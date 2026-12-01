@@ -3,8 +3,8 @@
 This project will train a Baby Dragon Hatchling (BDH) model on the Sudoku Extreme dataset. It will
 have one reproducible notebook and a tested Python package.
 
-This repo has the software environment, the data exploration and the split of the data. It has no
-model and no results yet.
+This repo has the software environment, the data exploration, the split of the data and the code of
+the model. It has no trained model and no results yet.
 
 This is an independent project. It is not affiliated with Pathway.
 
@@ -93,6 +93,18 @@ with `split-`. Remove that folder. The command saves these files in `data/split/
 
 The module `bdh_sudoku.split` describes the sets and has the rule and the draw.
 
+## Model
+
+The module `bdh_sudoku.model` has the model and describes its calculation. The model is a form of
+BDH-GPU from [The Dragon Hatchling](https://arxiv.org/abs/2509.26507), a paper from Pathway. It has
+1, 2 or 4 layers in each step. All layers use the same weights. Thus the model has 6,317,056
+parameters with each layer count.
+
+The file `tests/reference.npz` has the made-up puzzles and the reference logits of the regression
+test. This test compares the outputs of the model (its logits) with these saved outputs. It finds
+accidental changes to the calculation. The file does not have the random weights.
+`tests/test_model.py` makes the weights from their seed, order and shapes.
+
 ## Tests
 
 This command does the tests in the container:
@@ -134,6 +146,14 @@ The tests use only the CPU and made-up data. They show these facts:
   puzzle, a wrong order, a wrong mark for a random puzzle, and wrong grid numbers.
 - A second run gives the same files. The code refuses a changed or absent file. A stopped save, or
   a failed test of the saved files, leaves no folder with the final name.
+- The logits of the model agree with the reference logits for 1, 2 and 4 layers, after each of four
+  steps. The largest difference is at most 1e-5. The numbers are float32.
+- The puzzles in `tests/reference.npz` are made-up puzzles from a fixed seed.
+- The model has 6,317,056 parameters with each layer count. It refuses other layer counts. Its
+  first weights are normal random numbers with a standard deviation of 0.02. They come only from
+  the generator that the code gives to the model.
+- For each weight matrix, the gradient agrees with the effect of small changes to the weights. Two
+  calculations of the gradient on the CPU give the same numbers.
 
 For each pull request, `.github/workflows/tests.yml` starts these tests on GitHub. The GitHub job
 does not use the dev container. It uses the same Python version and the same packages.
