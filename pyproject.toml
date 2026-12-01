@@ -1,0 +1,16 @@
+[build-system]
+requires = ["setuptools"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "bdh-sudoku"
+version = "0.1.0"
+description = "Train a Baby Dragon Hatchling (BDH) model on Sudoku Extreme."
+requires-python = "==3.12.*"
+dependencies = ["packaging"]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
