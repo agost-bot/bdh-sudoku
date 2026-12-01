@@ -1,10 +1,10 @@
 # BDH Sudoku
 
 This project will train a Baby Dragon Hatchling (BDH) model on the Sudoku Extreme dataset. It will
-have one reproducible notebook and a tested Python package.
+have a tested Python package and two notebooks. Scripts will do the training and the scores.
 
 This repo has the software environment, the data exploration, the split of the data, the code of the
-model and the trainer. It has no trained model and no results yet.
+model, the trainer and the training script. It has no trained model and no results yet.
 
 This is an independent project. It is not affiliated with Pathway.
 
@@ -116,7 +116,9 @@ and the files of a run. The folder `configs/` has these config files:
   final run starts from the checkpoint at update 50,000 and ends at update 125,000.
 
 A run needs the GPU, `data/train.csv` and the split in `data/split/`. The trainer makes sure that
-the split has the checksums in `bdh_sudoku.split`. This command starts a run:
+the split has the checksums in `bdh_sudoku.split`. For the runs of this project, use the training
+script below. It also monitors the GPU and counts the time. This command starts one run with no
+monitor:
 
 ```bash
 devcontainer exec --workspace-folder . python -m bdh_sudoku.train configs/search_1.json
@@ -130,6 +132,69 @@ At the end of a run, the exit code is 0. If SIGTERM or SIGINT stops the training
 a checkpoint and the exit code is 3. Before the training starts, these signals end the process
 immediately, because it has nothing new to save. In this case, a shell shows the exit code 143 for
 SIGTERM and 130 for SIGINT.
+
+### Training script
+
+The module `bdh_sudoku.run_training` has the training script. It does the three search runs, one
+after another, and it monitors the GPU. If a run has a checkpoint, the script uses `--resume`. It
+skips a complete run. Only one copy of the script can run at a time. The module tells when the
+script gives a warning and when it stops. It also describes the files and the exit codes.
+
+This command starts the script in the background:
+
+```bash
+devcontainer exec --workspace-folder . bash -c 'mkdir -p runs/monitor &&
+  setsid --fork python -m bdh_sudoku.run_training < /dev/null >> runs/monitor/output.log 2>&1'
+```
+
+This command shows the status and the last messages:
+
+```bash
+devcontainer exec --workspace-folder . bash -c \
+  'cat runs/monitor/status.json; tail -n 20 runs/monitor/messages.log'
+```
+
+Some seconds after each start, make sure that the state is `running` and the time is new. If the
+state is different or the time is old, read `runs/monitor/output.log`. This file has the error
+messages of the script and the output of the trainer. During a run and its stop, the script
+replaces the status file about each 15 seconds. If its state is `running` and its time is more than
+2 minutes old, the script is not active. The status file has only the active warnings. The file
+`runs/monitor/messages.log` has all warnings.
+
+After a stop, use the start command again, with no `--used-hours`. For a final run, put its config
+file after `bdh_sudoku.run_training`, for example `configs/final_2.json`.
+
+This command stops the script and its run:
+
+```bash
+devcontainer exec --workspace-folder . pkill -f 'bdh_sudoku[.]run_training'
+```
+
+The script sends SIGTERM to the trainer and waits for its checkpoint. After that, the state is
+`stopped`.
+
+All jobs together can use 168 GPU hours. The script saves the total time in `runs/total_hours.json`,
+and it stops a job before this limit. If other GPU jobs used time before the first run, use
+`--used-hours` for the first start, for example `--used-hours 2`. After that, the file has this
+time. Do not use the option again. If the script cannot read the file, it stops with an error. It
+does not start again from 0. During a job, the total also has a reserve of 195 seconds. If the
+script dies during a job, the total can be up to about 195 seconds too high. If the trainer also
+does not stop in 180 seconds, the total can be too low.
+
+The temperature limits of the script are for the GPU of this project. The limit of this GPU is
+88 °C. Thus `WARM` is 10 °C below this limit, and `HOT` is 3 °C below it. Before the first start on
+a different GPU, use this command:
+
+```bash
+devcontainer exec --workspace-folder . nvidia-smi \
+  --query-gpu=temperature.gpu,temperature.gpu.tlimit --format=csv
+```
+
+The sum of the two values is the limit of the GPU. If it is not 88 °C, change `WARM` and `HOT` in
+the module to the same distances below the new limit. The script does not read the Xid errors of the
+GPU driver, because the container cannot read the kernel log.
+
+### Scores
 
 The module `bdh_sudoku.score` has the functions for all scores. If all 81 digits of its answer are
 correct, the model solves the puzzle. The progress scores are preliminary.
@@ -225,6 +290,21 @@ facts:
   A stop also ends a progress score after its current batch. A stop during a save does not start a
   new update. Before the training, these signals end the process, also if a shell started it with
   ignored signals. If a run has no checkpoint, the first command can start it again.
+- The training script starts its jobs in order. It continues a stopped run and skips a complete run.
+  If a progress score is due at the end and is absent, the run is not complete. If a job fails or
+  stops early, the script starts no other job.
+- If the script gets SIGTERM or SIGINT, it sends SIGTERM to the job and waits for it. A made-up hot
+  GPU also stops a made-up slow job, and so does an error of the script. If a job does not stop, the
+  script kills it. During the stop, the script continues to read the GPU. If a job fails during a
+  stop, the state is `failed`. Each job starts with the normal handlers of these signals.
+- The monitor uses each limit in `bdh_sudoku.run_training`. The readings of `nvidia-smi` and the
+  work speeds are made-up. The speed of a branch uses only the updates after its start. The
+  current speed uses only the updates after the job starts.
+- The total time is the sum of the times of all jobs, also of failed jobs. The script stops a
+  made-up job before the time limit. After a restart, the total is the same, and the script starts
+  no job above the limit. If the script cannot read the saved total, it stops and starts no job.
+- A second copy of the script cannot start. If the script dies, its job gets SIGTERM, and the saved
+  total includes a reserve for its stop. A new copy can start only after this job ends.
 
 The GPU test does three updates, one progress score and one resume with the 2-layer model. It uses
 bf16. It also uses `torch.compile` for the model and its averaged weights. It does not measure the
