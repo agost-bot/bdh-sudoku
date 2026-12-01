@@ -99,6 +99,7 @@ class Settings:
     progress_puzzles: int = 10_000
     progress_passes: int = 512
     checkpoint_minutes: float = 30
+    named_every: int = 10_000  # Each multiple after the start has a named checkpoint.
     log_every: int = 50
 
     def __post_init__(self):
@@ -440,6 +441,16 @@ def open_run(config, runs, puzzles, arrays, device, resume=False):
     return trainer, folder
 
 
+def is_named(updates, start, settings):
+    """Return True if the checkpoint after this number of updates is a named checkpoint.
+
+    `start` is the number of updates at the start of the run. It is 0 for a new run. If the start
+    is a multiple of `named_every`, this rule does not give it a named checkpoint.
+    """
+    multiple = updates > start and updates % settings.named_every == 0
+    return multiple or updates in (settings.decay_start, settings.updates)
+
+
 def write_lines(path, values):
     """Replace a log file. Other programs can read the old or the new file, but not a part."""
     new = path.with_suffix(".tmp")
@@ -462,6 +473,8 @@ def train(trainer, folder, should_stop=lambda: False):
     write_lines(folder / "progress.jsonl", trainer.progress.values())
     latest = checkpoint.latest(folder)
     saved = None if latest is None else checkpoint.number_of_updates(latest)
+    branch = trainer.branch
+    start = 0 if branch is None else checkpoint.number_of_updates(Path(branch["start"]))
     last_save = time.monotonic()
     while True:
         # A stop ends a progress score. The score that is due comes after the resume.
@@ -470,7 +483,7 @@ def train(trainer, folder, should_stop=lambda: False):
         if score:
             write_lines(folder / "progress.jsonl", trainer.progress.values())
         stop = (due and not score) or should_stop()
-        named = trainer.updates in (settings.decay_start, settings.updates)
+        named = is_named(trainer.updates, start, settings)
         late = time.monotonic() - last_save >= 60 * settings.checkpoint_minutes
         if score or (trainer.updates != saved and (stop or named or late)):
             checkpoint.save(folder, trainer.state(), named)

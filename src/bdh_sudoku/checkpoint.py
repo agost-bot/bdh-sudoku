@@ -3,8 +3,10 @@
 The folder of a run has two folders with checkpoints:
 
 - `regular/` has the last three regular checkpoints.
-- `named/` has the checkpoints of the start of the decay and of the end of the run. The code never
-  deletes these checkpoints.
+- `named/` has a checkpoint at each multiple of `named_every` updates (10,000 by default). It also
+  has the checkpoints of the start of the decay and of the end of the run. If the start of a run is
+  a multiple, this rule does not give it a named checkpoint. The code never deletes named
+  checkpoints.
 
 A checkpoint file gets its final name only after its content is on the disk. Thus each file with a
 final name is complete.

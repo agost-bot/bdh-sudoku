@@ -154,6 +154,7 @@ def test_default_settings_are_the_recipe_of_the_search_runs():
         "progress_puzzles": 10_000,
         "progress_passes": 512,
         "checkpoint_minutes": 30,
+        "named_every": 10_000,
         "log_every": 50,
     }
     # All scores use the same batch size. It must divide the 10,000 puzzles.
@@ -178,6 +179,18 @@ def test_configs_are_the_search_runs_and_the_final_runs(layers):
     final_settings = dataclasses.replace(settings, **final["changes"])
     assert all(train.learning_rate(u, final_settings) == 0.001 for u in range(50_001, 100_002))
     assert train.learning_rate(50_002, settings) < 0.001
+
+
+@pytest.mark.parametrize("layers", model.LAYER_COUNTS)
+def test_planned_runs_keep_a_checkpoint_each_10_000_updates(layers):
+    search, final = train.make_settings(layers), config(f"final_{layers}")
+    kept = [updates for updates in range(62_501) if train.is_named(updates, 0, search)]
+    assert kept == [10_000, 20_000, 30_000, 40_000, 50_000, 60_000, 62_500]
+    start = checkpoint.number_of_updates(Path(final["start"]))
+    settings = dataclasses.replace(search, **final["changes"])
+    kept = [n for n in range(start, 125_001) if train.is_named(n, start, settings)]
+    assert start == 50_000
+    assert kept == [60_000, 70_000, 80_000, 90_000, 100_000, 110_000, 120_000, 125_000]
 
 
 @pytest.mark.parametrize(
@@ -595,6 +608,11 @@ def names(folder):
     return sorted(str(path.relative_to(folder)) for path in folder.rglob("*.pt"))
 
 
+def updates_in(folder):
+    """Return the numbers of updates of the complete checkpoints in a folder."""
+    return sorted(checkpoint.number_of_updates(path) for path in folder.glob("update_*.pt"))
+
+
 def finished_run(runs, config=SMALL):
     trainer, folder = open_run(runs, config)
     assert train.train(trainer, folder)
@@ -636,6 +654,30 @@ def test_run_saves_its_checkpoints_and_files(tmp_path):
         train.learning_rate(update, trainer.settings) for update in (3, 6, 9, 10)
     ]
     assert not trainer.window
+
+
+@pytest.mark.parametrize("stop", [None, 0, 2, 3, 4])
+def test_run_keeps_each_multiple_but_not_its_start(tmp_path, stop):
+    config = SMALL | {"named_every": 3}
+    trainer, folder = open_run(tmp_path, config)
+    if stop is not None:
+        assert not train.train(trainer, folder, stop_at(trainer, stop))
+        kind = "named" if stop == 3 else "regular"
+        assert checkpoint.latest(folder) == folder / kind / f"update_{stop:08d}.pt"
+        trainer, folder = open_run(tmp_path, config, resume=True)
+    assert train.train(trainer, folder)
+    # The decay starts after update 8, and update 10 is the last update.
+    assert updates_in(folder / "named") == [3, 6, 8, 9, 10]
+
+
+def test_stop_during_the_score_at_a_multiple_gives_one_named_checkpoint(tmp_path):
+    config = SMALL | {"named_every": 4}
+    for resume, scores in ((False, []), (True, [4])):
+        trainer, folder = open_run(tmp_path, config, resume)
+        # The first run stops before its score, and the second run stops after it.
+        assert not train.train(trainer, folder, stop_at(trainer, 4, after_score=resume))
+        assert names(folder) == ["named/update_00000004.pt"]
+        assert list(checkpoint.load(folder / names(folder)[0])["progress"]) == scores
 
 
 def test_log_line_has_the_mean_of_its_updates():
@@ -692,6 +734,25 @@ def test_time_between_checkpoints(tmp_path, monkeypatch):
     assert [updates for updates, named in saved if named] == [8, 20]
     # The time starts again after each checkpoint, also after a named checkpoint.
     assert regular == [3, 6, 11, 14, 17]
+
+
+def test_old_regular_checkpoints_go_and_all_named_checkpoints_stay(tmp_path, monkeypatch):
+    # The clock of this test goes forward by 10 minutes in each update.
+    clock = [0.0]
+    monkeypatch.setattr(train.time, "monotonic", lambda: clock[0])
+    config = SMALL | {"progress_every": 1_000, "updates": 30, "named_every": 7}
+    trainer, folder = open_run(tmp_path, config)
+    real = trainer.update
+
+    def update():
+        real()
+        clock[0] += 600
+
+    monkeypatch.setattr(trainer, "update", update)
+    assert train.train(trainer, folder)
+    # The run also saved regular checkpoints after the updates 3, 6, 11 and 17.
+    assert updates_in(folder / "regular") == [20, 24, 27]
+    assert updates_in(folder / "named") == [7, 8, 14, 21, 28, 30]
 
 
 def stop_at(trainer, updates, after_score=False):
@@ -934,6 +995,7 @@ def test_resume_cannot_change_a_setting_the_data_or_the_run_type(tmp_path):
         "updates": 11,
         "p_max": 2,
         "checkpoint_minutes": 10,
+        "named_every": 5,
         "progress_puzzles": 4,
     }
     for name, value in other.items():
@@ -1015,6 +1077,33 @@ def test_branch_is_the_same_as_one_run_with_the_final_schedule(search, updates):
     assert {path: path.read_bytes() for path in (search / "search").rglob("*.pt")} == before
 
 
+@pytest.mark.parametrize("stop", [None, 6, 8, 9])
+def test_branch_keeps_each_multiple_but_not_its_start(tmp_path, stop):
+    # There is a progress score at each multiple. Thus a stop at update 9 is before its score.
+    values = {"named_every": 3, "progress_every": 3}
+    _, search_folder = finished_run(tmp_path, SEARCH | values)
+    assert updates_in(search_folder / "named") == [3, 6, 9]
+    trainer, folder = open_run(tmp_path, BRANCH)
+    if stop is not None:
+        assert not train.train(trainer, folder, stop_at(trainer, stop))
+        kind = "named" if stop == 9 else "regular"
+        assert checkpoint.latest(folder) == folder / kind / f"update_{stop:08d}.pt"
+        trainer, folder = open_run(tmp_path, BRANCH, resume=True)
+    assert train.train(trainer, folder)
+    # The branch starts at update 6. Its decay starts after update 11, and it ends at update 14.
+    assert updates_in(folder / "named") == [9, 11, 12, 14]
+    assert not set(updates_in(folder / "regular")) & {9, 11, 12, 14}
+    assert 9 in checkpoint.load(folder / "named/update_00000009.pt")["progress"]
+
+
+def test_branch_can_start_from_a_checkpoint_that_only_the_multiple_names(tmp_path):
+    finished_run(tmp_path, SEARCH | {"named_every": 3})
+    trainer, folder = open_run(tmp_path, BRANCH | {"start": "search/named/update_00000003.pt"})
+    assert trainer.updates == 3
+    assert train.train(trainer, folder)
+    assert updates_in(folder / "named") == [6, 9, 11, 12, 14]
+
+
 def test_branch_starts_before_the_first_lower_rate(search):
     source = checkpoint.load(search / BRANCH["start"])
     settings = train.Settings(**source["settings"])
@@ -1078,7 +1167,7 @@ def test_branch_must_end_after_its_start(search, updates):
 
 
 def test_branch_continues_after_the_first_run_changes_its_start(tmp_path):
-    values = {"progress_every": 6}
+    values = {"progress_every": 6, "named_every": 6}
     control, _ = finished_run(tmp_path, SEARCH | CHANGES | values | {"name": "control"})
     # The first run stops at its named checkpoint before its progress score.
     first, folder = open_run(tmp_path, SEARCH | values)
@@ -1087,7 +1176,12 @@ def test_branch_continues_after_the_first_run_changes_its_start(tmp_path):
     record = copy.deepcopy(trainer.branch)
     start = tmp_path / BRANCH["start"]
     assert record["start_sha256"] == checkpoint.file_sha256(start)
+    assert not train.train(trainer, folder, stop_at(trainer, 6))
+    trainer, folder = open_run(tmp_path, BRANCH, resume=True)
     assert not train.train(trainer, folder, stop_at(trainer, 7))
+    # After a stop, the branch scores its start. The start is a multiple, but it is not named.
+    assert names(folder) == ["regular/update_00000006.pt", "regular/update_00000007.pt"]
+    assert 6 in checkpoint.load(folder / "regular/update_00000006.pt")["progress"]
     # When the first run continues, it adds its score to the same named checkpoint.
     first, first_folder = open_run(tmp_path, SEARCH | values, resume=True)
     assert train.train(first, first_folder)
