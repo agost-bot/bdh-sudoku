@@ -1,8 +1,244 @@
 # BDH Sudoku
 
-This project will train a Baby Dragon Hatchling (BDH) model on the Sudoku Extreme dataset. It will
-have one reproducible notebook and a tested Python package.
+This project will train a Dragon Hatchling (BDH) model on the Sudoku Extreme dataset. It will have a
+tested Python package and two notebooks. Scripts will do the training and the scores.
 
-The repository has no code and no results yet.
+This repo has the software environment, the data exploration, the split of the data, the code of the
+model, the trainer and the training script. It has no trained model and no results yet.
 
 This is an independent project. It is not affiliated with Pathway.
+
+## Quick start
+
+The project needs Docker, the NVIDIA Container Toolkit, the `devcontainer` command and `git`. It
+also needs an NVIDIA graphics processing unit (GPU) with 16 GB of memory and native bf16 (bfloat16).
+
+These commands copy the repo and go into its folder:
+
+```bash
+git clone https://github.com/agostbiro/bdh-sudoku.git
+cd bdh-sudoku
+```
+
+This command makes the dev container and installs the packages:
+
+```bash
+devcontainer up --workspace-folder . --frozen-lockfile
+```
+
+This command downloads `train.csv` (about 719 MB) into the folder `data/`:
+
+```bash
+devcontainer exec --workspace-folder . bash -c 'mkdir -p data && cd data &&
+  curl --fail --location --output train.csv.part \
+    https://huggingface.co/datasets/sapientinc/sudoku-extreme/resolve/58942f96baeb572ca3127e2a9e9c70f330783d6b/train.csv &&
+  echo "64b46674db0148e0d73a16346dadeb2b1c00824d3fca3f85b2ae7037f6b4b38e  train.csv.part" |
+  sha256sum --check && mv train.csv.part train.csv'
+```
+
+This command makes a training set and two validation sets (selection and confirmation) from
+`train.csv`:
+
+```bash
+devcontainer exec --workspace-folder . python -m bdh_sudoku.split
+```
+
+The training script does the three search runs, one after another. This command starts the script in
+the background:
+
+```bash
+devcontainer exec --workspace-folder . bash -c 'mkdir -p runs/monitor &&
+  setsid --fork python -m bdh_sudoku.run_training < /dev/null >> runs/monitor/output.log 2>&1'
+```
+
+After some seconds, this command shows the status and the last messages:
+
+```bash
+devcontainer exec --workspace-folder . bash -c \
+  'cat runs/monitor/status.json; tail -n 20 runs/monitor/messages.log'
+```
+
+## Environment
+
+The dev container is the only supported setup. The [quick start](#quick-start) tells what it needs
+and how to make it.
+
+- `.devcontainer/devcontainer.json` gives the base image with its digest. It also gives the exact
+  version of Python. `.devcontainer/devcontainer-lock.json` gives the digest of each dev container
+  feature.
+- `requirements.in` gives the direct packages. `requirements.lock` gives the version and the hashes
+  of each package, also of the indirect packages.
+- The package compiles a small C program with `gcc`. The Python feature installs `gcc` in the
+  container.
+
+This command makes a new container and installs the packages. If there is an old container of
+this folder, the command first removes it.
+
+```bash
+devcontainer up --workspace-folder . --remove-existing-container --frozen-lockfile
+```
+
+After a change of `requirements.in`, this command makes `requirements.lock` again:
+
+```bash
+devcontainer exec --workspace-folder . bash .devcontainer/lock.sh
+```
+
+After a change of `requirements.lock` or of the container config, make a new container.
+
+### Sources
+
+The base image comes from Docker Hub. The dev container features come from the GitHub Container
+Registry. They install Ubuntu packages and build Python from its source code. In the tested build,
+the Python packages came from the Python Package Index (PyPI), PyTorch and NVIDIA.
+
+The digests identify the base image and the features. The hashes in `requirements.lock` identify
+the files of the Python packages. They do not show which host gave a file. The two package indexes
+in this file do not limit the hosts, because their pages can link to other hosts. The digests and
+hashes do not include the Ubuntu packages or the Python source code. The project does not promise
+an identical environment.
+
+## Data and split
+
+The project uses the dataset
+[sapientinc/sudoku-extreme](https://huggingface.co/datasets/sapientinc/sudoku-extreme), revision
+`58942f96baeb572ca3127e2a9e9c70f330783d6b`. The exploration and the split use only `train.csv`.
+The [quick start](#quick-start) has the command that downloads this file. If its checksum (Secure
+Hash Algorithm 256-bit, SHA-256) is not correct, the command does not make `train.csv`. Git ignores
+the folder `data/`. The code also tests the checksum of `train.csv`, its number of puzzles and each
+solution.
+
+The split command in the [quick start](#quick-start) explores the data and makes the split. It uses
+only the central processing unit (CPU). If the folder `data/split/` exists, the command stops,
+because a saved split does not change. Before it saves the split, it does the data tests and the
+leak tests. It also makes sure that all arrays agree with the draw. It saves the files in a
+temporary folder, loads them and does these tests again. Only after that, it gives the folder its
+final name. If the command stops early, it can leave a folder with a name that starts with `split-`.
+Remove that folder. The command saves these files in `data/split/`:
+
+- `training.npy`, `selection.npy` and `confirmation.npy` have the row numbers of each set. The first
+  puzzle of `train.csv` has the row number 0. The selection set and the confirmation set have only
+  puzzles with a score. The selection set has a fixed random order.
+- `selection_random.npy` and `confirmation_random.npy` tell if each of these puzzles is a random
+  puzzle.
+- `grids.npy` has the number of the solution grid of each puzzle in `train.csv`.
+- `settings.json` has the values of the rule, each option, the selected option and the result of
+  the draw. It also has the audit table and the row count of each `.npy` file.
+- `exploration.json` has the totals of the data exploration.
+- `checksums.json` has the checksum of each other file. When the code loads the split, it tests all
+  files and row counts.
+
+The module `bdh_sudoku.split` describes the sets and has the rule and the draw.
+
+## Model
+
+The module `bdh_sudoku.model` has the model and describes its calculation. The model uses the layers
+of BDH-GPU from [The Dragon Hatchling](https://arxiv.org/abs/2509.26507), a paper from Pathway. It
+is not the exact BDH-GPU model of the paper. In the paper, a token reads only earlier tokens. The
+paper's model keeps a state of a fixed size from token to token. In this model, each cell reads all
+other cells. This model does not keep such a state. It keeps the current vector and the first vector
+of each cell. Each layer uses the current vectors to calculate its read again. The model has 1, 2 or
+4 layers in each step. All layers use the same weights. Thus the model has 6,317,056 parameters with
+each layer count.
+
+The file `tests/reference.npz` has the made-up puzzles and the reference logits of the regression
+test. This test compares the outputs of the model (its logits) with these saved outputs. It finds
+accidental changes to the calculation. The file does not have the random weights.
+`tests/test_model.py` makes the weights from their seed, order and shapes.
+
+## Training
+
+The module `bdh_sudoku.train` has the trainer. It describes the config files, the runs, the stops
+and the files of a run. The folder `configs/` has these config files:
+
+- `search_1.json`, `search_2.json` and `search_4.json` are for the search runs with 1, 2 and 4
+  layers. Each run has 62,500 updates.
+- Each of the files `final_1.json`, `final_2.json` and `final_4.json` continues one search run. The
+  final run starts from the checkpoint at update 50,000 and ends at update 125,000.
+
+A run needs the GPU, `data/train.csv` and the split in `data/split/`. The trainer makes sure that
+the split has the checksums in `bdh_sudoku.split`. For the runs of this project, use the training
+script below. It also monitors the GPU and counts the time. This command starts one run with no
+monitor:
+
+```bash
+devcontainer exec --workspace-folder . python -m bdh_sudoku.train configs/search_1.json
+```
+
+A run can stop early. If it has a checkpoint, use the same command with `--resume`. The run
+continues from its last checkpoint. If it has no checkpoint, use the first command again, also if
+its folder exists. The run saves its files in `runs/`. Git ignores this folder.
+
+At the end of a run, the exit code is 0. If SIGTERM or SIGINT stops the training, the trainer saves
+a checkpoint and the exit code is 3. Before the training starts, these signals end the process
+immediately, because it has nothing new to save. In this case, a shell shows the exit code 143 for
+SIGTERM and 130 for SIGINT.
+
+### Training script
+
+The module `bdh_sudoku.run_training` has the training script. It does the three search runs, one
+after another, and it monitors the GPU. If a run has a checkpoint, the script uses `--resume`. It
+skips a complete run. Only one copy of the script can run at a time. The module tells when the
+script gives a warning and when it stops. It also describes the files and the exit codes.
+
+The [quick start](#quick-start) has the commands that start the script in the background and show
+its status. Some seconds after each start, make sure that the state is `running` and the time is
+new. If the state is different or the time is old, read `runs/monitor/output.log`. This file has the
+error messages of the script and the output of the trainer. During a run and its stop, the script
+replaces the status file about each 15 seconds. If its state is `running` and its time is more than
+2 minutes old, the script is not active. The status file has only the active warnings. The file
+`runs/monitor/messages.log` has all warnings.
+
+After a stop, use the start command again, with no `--used-hours`. For a final run, put its config
+file after `bdh_sudoku.run_training`, for example `configs/final_2.json`.
+
+This command stops the script and its run:
+
+```bash
+devcontainer exec --workspace-folder . pkill -f 'bdh_sudoku[.]run_training'
+```
+
+The script sends SIGTERM to the trainer and waits for its checkpoint. After that, the state is
+`stopped`.
+
+All jobs together can use 168 GPU hours. The script saves the total time in `runs/total_hours.json`,
+and it stops a job before this limit. If other GPU jobs used time before the first run, use
+`--used-hours` for the first start, for example `--used-hours 2`. After that, the file has this
+time. Do not use the option again. If the script cannot read the file, it stops with an error. It
+does not start again from 0. During a job, the total also has a reserve of 195 seconds. If the
+script dies during a job, the total can be up to about 195 seconds too high. If the trainer also
+does not stop in 180 seconds, the total can be too low.
+
+The temperature limits of the script are for the GPU of this project. The limit of this GPU is
+88 °C. Thus `WARM` is 10 °C below this limit, and `HOT` is 3 °C below it. Before the first start on
+a different GPU, use this command:
+
+```bash
+devcontainer exec --workspace-folder . nvidia-smi \
+  --query-gpu=temperature.gpu,temperature.gpu.tlimit --format=csv
+```
+
+The sum of the two values is the limit of the GPU. If it is not 88 °C, change `WARM` and `HOT` in
+the module to the same distances below the new limit. The script does not read the Xid errors of the
+GPU driver, because the container cannot read the kernel log.
+
+### Scores
+
+The module `bdh_sudoku.score` has the functions for all scores. If all 81 digits of its answer are
+correct, the model solves the puzzle. The progress scores are preliminary.
+
+## Tests
+
+All tests use only made-up data. This command does the tests that use only the CPU:
+
+```bash
+devcontainer exec --workspace-folder . python -m pytest
+```
+
+This command does one test that uses the GPU. The first command does not start it:
+
+```bash
+devcontainer exec --workspace-folder . python -m pytest -m gpu
+```
+
+For each pull request, GitHub starts the CPU tests.

@@ -1,0 +1,22 @@
+[build-system]
+requires = ["setuptools"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "bdh-sudoku"
+version = "0.1.0"
+description = "Train a Dragon Hatchling (BDH) model on Sudoku Extreme."
+requires-python = "==3.12.*"
+dependencies = ["numpy", "packaging", "torch"]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+bdh_sudoku = ["minlex.c"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+# The normal test command does not use the graphics processing unit (GPU). Use `-m gpu` for it.
+addopts = "-m 'not gpu'"
+markers = ["gpu: this test uses the GPU"]
