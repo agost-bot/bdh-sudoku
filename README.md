@@ -139,8 +139,13 @@ is not the exact BDH-GPU model of the paper. In the paper, a token reads only ea
 paper's model keeps a state of a fixed size from token to token. In this model, each cell reads all
 other cells. This model does not keep such a state. It keeps the current vector and the first vector
 of each cell. Each layer uses the current vectors to calculate its read again. The model has 1, 2 or
-4 layers in each step. All layers use the same weights. Thus the model has 6,317,056 parameters with
-each layer count.
+4 layers in each step. All layers use the same weights. Thus the number of parameters is the same
+with each layer count.
+
+The model has 8,192 neurons. This gives it a number of parameters that is similar to
+[TRM](https://arxiv.org/abs/2510.04871), the Tiny Recursive Model. The model has 6,317,056
+parameters. That is 1.26 times TRM-MLP (5,028,866) and 0.93 times TRM-Att (6,828,034). To keep the
+project short, this project did not test other sizes.
 
 The file `tests/reference.npz` has the made-up puzzles and the reference logits of the regression
 test. This test compares the outputs of the model (its logits) with these saved outputs. It finds
@@ -156,6 +161,18 @@ and the files of a run. The folder `configs/` has these config files:
   layers. Each run has 62,500 updates.
 - Each of the files `final_1.json`, `final_2.json` and `final_4.json` continues one search run. The
   final run starts from the checkpoint at update 50,000 and ends at update 125,000.
+
+This table has the main training settings.
+
+| Setting | Value |
+| --- | --- |
+| Optimizer | AdamW, betas 0.9 and 0.999, weight decay 0.1, gradient norm limit 1.0 |
+| Learning rate | 0.001. It increases linearly for 1,000 updates and stays constant to update 50,000 (search runs) or update 100,000 (final run). After that, it decreases linearly toward 0.0001 at the end of the run. The last update uses 0.000100072 (search runs) or 0.000100036 (final run). |
+| Averaged weights | Exponential moving average (EMA), decay `min(0.999, (1 + t) / (10 + t))`. `t` is the number of complete updates before this update. All scores use these weights. |
+| Batch | 256 puzzles (4 groups of 64) |
+| Number format | bf16 (bfloat16) autocast and `torch.compile` |
+| Dropout | 0 |
+| Data | Each use of a puzzle gets a new random Sudoku symmetry. The project permits no other augmentation. |
 
 A run needs the GPU, `data/train.csv` and the split in `data/split/`. The trainer makes sure that
 the split has the checksums in `bdh_sudoku.split`. For the runs of this project, use the training
