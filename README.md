@@ -1,7 +1,7 @@
 # BDH Sudoku
 
-This project will train a Baby Dragon Hatchling (BDH) model on the Sudoku Extreme dataset. It will
-have a tested Python package and two notebooks. Scripts will do the training and the scores.
+This project will train a Dragon Hatchling (BDH) model on the Sudoku Extreme dataset. It will have a
+tested Python package and two notebooks. Scripts will do the training and the scores.
 
 This repo has the software environment, the data exploration, the split of the data, the code of the
 model, the trainer and the training script. It has no trained model and no results yet.
@@ -132,10 +132,14 @@ The module `bdh_sudoku.split` describes the sets and has the rule and the draw.
 
 ## Model
 
-The module `bdh_sudoku.model` has the model and describes its calculation. The model is a form of
-BDH-GPU from [The Dragon Hatchling](https://arxiv.org/abs/2509.26507), a paper from Pathway. It has
-1, 2 or 4 layers in each step. All layers use the same weights. Thus the model has 6,317,056
-parameters with each layer count.
+The module `bdh_sudoku.model` has the model and describes its calculation. The model uses the layers
+of BDH-GPU from [The Dragon Hatchling](https://arxiv.org/abs/2509.26507), a paper from Pathway. It
+is not the exact BDH-GPU model of the paper. In the paper, a token reads only earlier tokens. The
+paper's model keeps a state of a fixed size from token to token. In this model, each cell reads all
+other cells. This model does not keep such a state. It keeps the current vector and the first vector
+of each cell. Each layer uses the current vectors to calculate its read again. The model has 1, 2 or
+4 layers in each step. All layers use the same weights. Thus the model has 6,317,056 parameters with
+each layer count.
 
 The file `tests/reference.npz` has the made-up puzzles and the reference logits of the regression
 test. This test compares the outputs of the model (its logits) with these saved outputs. It finds

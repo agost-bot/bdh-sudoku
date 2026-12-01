@@ -1,8 +1,11 @@
-"""This module has the Baby Dragon Hatchling (BDH) model for Sudoku.
+"""This module has the Dragon Hatchling (BDH) model for Sudoku.
 
-The model is a form of BDH-GPU from
-[The Dragon Hatchling](https://arxiv.org/abs/2509.26507), a paper from Pathway. `D_x`, `D_y` and `E`
-are names from this paper. Each cell of a puzzle is one token. There is no causal mask. The weights
+The model uses the layers of BDH-GPU from
+[The Dragon Hatchling](https://arxiv.org/abs/2509.26507), a paper from Pathway. It is not the exact
+BDH-GPU model of the paper. In the paper, a token reads only earlier tokens. In this model, each
+cell of a puzzle is one token and reads all other cells. Thus there is no causal mask. The paper's
+model keeps a state from token to token. Its matrix `U` rotates or damps this state. This model
+keeps no such state. It also has no `U`. `D_x`, `D_y` and `E` are names from the paper. The weights
 are:
 
     name        shape                         use
@@ -17,13 +20,17 @@ All layers use the same weights. Cell i has the vector v_i. LN is the layer norm
 rectified linear unit. Each head does the first four operations of a layer:
 
     x_i = ReLU(v_i D_x)
-    rho = sum of x_j^T v_j over all cells j      the state of the layer
+    rho = sum of x_j^T v_j over all cells j      a sum that the model does not keep
     a_i = x_i rho - (x_i · x_i) v_i              the read from all other cells
     y_i = ReLU(LN(a_i) D_y) * x_i
     v_i = LN(v_i + LN(y_i E))                    with the y_i of all heads
 
 Only the read moves information between cells. The code does not calculate `rho`. It calculates
 the sum of (x_i · x_j) v_j over all other cells j. This is the same read.
+
+A step uses each layer one time. After that, it adds the first vectors `v0` and normalizes the sum.
+`embed` gives the first vectors. Between the layers and the steps, the model keeps only the current
+vectors `v` and the first vectors `v0`. A layer uses only `v`.
 """
 
 import torch

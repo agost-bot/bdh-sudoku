@@ -1,1 +1,1 @@
-"""A package that trains a Baby Dragon Hatchling (BDH) model on the Sudoku Extreme dataset."""
+"""A package that trains a Dragon Hatchling (BDH) model on the Sudoku Extreme dataset."""

@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "bdh-sudoku"
 version = "0.1.0"
-description = "Train a Baby Dragon Hatchling (BDH) model on Sudoku Extreme."
+description = "Train a Dragon Hatchling (BDH) model on Sudoku Extreme."
 requires-python = "==3.12.*"
 dependencies = ["numpy", "packaging", "torch"]
 
