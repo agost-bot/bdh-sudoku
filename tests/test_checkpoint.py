@@ -1,4 +1,7 @@
-"""These tests cover the files of the checkpoints."""
+"""These tests cover the files of the checkpoints.
+
+The content of a checkpoint is on the disk before the file gets its final name.
+"""
 
 import os
 from pathlib import Path

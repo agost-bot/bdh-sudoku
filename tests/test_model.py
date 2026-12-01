@@ -1,7 +1,9 @@
 """These tests cover the model.
 
 `reference.npz` has made-up puzzles (4, 81) and the reference logits of the regression test. The
-logits have the shape (layer counts, steps, 4, 81, 9). The tests make the random weights.
+logits have the shape (layer counts, steps, 4, 81, 9). The tests make the random weights. For each
+layer count and after each of four steps, the largest difference from the reference is at most 1e-5.
+The numbers are float32. The first weights of a new model have a standard deviation of 0.02.
 """
 
 from pathlib import Path

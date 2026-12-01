@@ -1,4 +1,8 @@
-"""Tests of the split rule, the draw, the leak tests and the saved split."""
+"""Tests of the split rule, the draw, the leak tests and the saved split.
+
+For each option of the rule, the draw agrees with a slow version that draws one grid at a time. The
+test of the split compares each array with a new draw.
+"""
 
 import dataclasses
 import decimal

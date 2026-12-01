@@ -1,4 +1,9 @@
-"""These tests cover the training script. They use made-up jobs and a made-up `nvidia-smi`."""
+"""These tests cover the training script. They use made-up jobs and a made-up `nvidia-smi`.
+
+Each job makes sure that it starts with the normal handlers of the interrupt signal (SIGINT) and the
+termination signal (SIGTERM). The tests of the monitor use made-up times and work speeds. If a
+progress score is due at the end of a run and is absent, the run is not complete.
+"""
 
 import json
 import re

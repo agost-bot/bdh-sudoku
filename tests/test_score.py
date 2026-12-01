@@ -1,4 +1,7 @@
-"""These tests cover the answers and the solved puzzles."""
+"""These tests cover the answers and the solved puzzles.
+
+The number of puzzles in a batch does not include the empty puzzles that fill the last batch.
+"""
 
 import math
 

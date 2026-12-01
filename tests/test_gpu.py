@@ -1,6 +1,10 @@
 """This test uses the graphics processing unit (GPU) with made-up puzzles.
 
 The normal test command does not start it. This command starts it: `python -m pytest -m gpu`
+
+The test does three updates, one progress score and one resume with the 2-layer model. It makes sure
+that the logits are bf16 (bfloat16), and that the training and the score use `torch.compile`. It
+does not measure the speed or the memory. It does not test if two runs give the same numbers.
 """
 
 import math

@@ -1,4 +1,12 @@
-"""These tests cover the trainer. They use made-up puzzles, small settings and a small model."""
+"""These tests cover the trainer. They use made-up puzzles, small settings and a small model.
+
+On the central processing unit (CPU), a run that stops and continues is exactly the same as a run
+with no stop. The tests compare all saved values, except the times, and the next random draws. They
+stop a run in the middle of an epoch, before, during and after a progress score, and at each named
+checkpoint. One of them uses the full model. A different test compares a branch with a run that
+uses the final schedule from the start. Only the times and the record of the branch are different.
+If the loss or the gradient norm is not finite, there is no update and no new checkpoint.
+"""
 
 import copy
 import dataclasses

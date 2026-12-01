@@ -8,11 +8,61 @@ model, the trainer and the training script. It has no trained model and no resul
 
 This is an independent project. It is not affiliated with Pathway.
 
+## Quick start
+
+The project needs Docker, the NVIDIA Container Toolkit, the `devcontainer` command and `git`. It
+also needs an NVIDIA graphics processing unit (GPU) with 16 GB of memory and native bf16 (bfloat16).
+
+These commands copy the repo and go into its folder:
+
+```bash
+git clone https://github.com/agostbiro/bdh-sudoku.git
+cd bdh-sudoku
+```
+
+This command makes the dev container and installs the packages:
+
+```bash
+devcontainer up --workspace-folder . --frozen-lockfile
+```
+
+This command downloads `train.csv` (about 719 MB) into the folder `data/`:
+
+```bash
+devcontainer exec --workspace-folder . bash -c 'mkdir -p data && cd data &&
+  curl --fail --location --output train.csv.part \
+    https://huggingface.co/datasets/sapientinc/sudoku-extreme/resolve/58942f96baeb572ca3127e2a9e9c70f330783d6b/train.csv &&
+  echo "64b46674db0148e0d73a16346dadeb2b1c00824d3fca3f85b2ae7037f6b4b38e  train.csv.part" |
+  sha256sum --check && mv train.csv.part train.csv'
+```
+
+This command makes the split:
+
+```bash
+devcontainer exec --workspace-folder . python -m bdh_sudoku.split
+```
+
+The training script does the three search runs, one after another. Its temperature limits are for a
+GPU with a limit of 88 °C. If the limit of the GPU is different or not known, first read the
+section [Training script](#training-script). It also tells how to read the status, and how to stop
+the script and start it again. This command starts the script in the background:
+
+```bash
+devcontainer exec --workspace-folder . bash -c 'mkdir -p runs/monitor &&
+  setsid --fork python -m bdh_sudoku.run_training < /dev/null >> runs/monitor/output.log 2>&1'
+```
+
+After some seconds, this command shows the status and the last messages:
+
+```bash
+devcontainer exec --workspace-folder . bash -c \
+  'cat runs/monitor/status.json; tail -n 20 runs/monitor/messages.log'
+```
+
 ## Environment
 
-The dev container is the only supported setup. It needs Docker, the NVIDIA Container Toolkit and
-the `devcontainer` command. It also needs an NVIDIA graphics processing unit (GPU) with 16 GB of
-memory and native bf16 (bfloat16).
+The dev container is the only supported setup. The [quick start](#quick-start) tells what it needs
+and how to make it.
 
 - `.devcontainer/devcontainer.json` gives the base image with its digest. It also gives the exact
   version of Python. `.devcontainer/devcontainer-lock.json` gives the digest of each dev container
@@ -54,32 +104,18 @@ an identical environment.
 The project uses the dataset
 [sapientinc/sudoku-extreme](https://huggingface.co/datasets/sapientinc/sudoku-extreme), revision
 `58942f96baeb572ca3127e2a9e9c70f330783d6b`. The exploration and the split use only `train.csv`.
-This command downloads `train.csv` (about 719 MB) into the folder `data/`. If its checksum (Secure
-Hash Algorithm 256-bit, SHA-256) is not correct, the command does not make `train.csv`.
+The [quick start](#quick-start) has the command that downloads this file. If its checksum (Secure
+Hash Algorithm 256-bit, SHA-256) is not correct, the command does not make `train.csv`. Git ignores
+the folder `data/`. The code also tests the checksum of `train.csv`, its number of puzzles and each
+solution.
 
-```bash
-devcontainer exec --workspace-folder . bash -c 'mkdir -p data && cd data &&
-  curl --fail --location --output train.csv.part \
-    https://huggingface.co/datasets/sapientinc/sudoku-extreme/resolve/58942f96baeb572ca3127e2a9e9c70f330783d6b/train.csv &&
-  echo "64b46674db0148e0d73a16346dadeb2b1c00824d3fca3f85b2ae7037f6b4b38e  train.csv.part" |
-  sha256sum --check && mv train.csv.part train.csv'
-```
-
-Git ignores the folder `data/`. The code also tests the checksum of `train.csv`, its number of
-puzzles and each solution.
-
-This command explores the data and makes the split:
-
-```bash
-devcontainer exec --workspace-folder . python -m bdh_sudoku.split
-```
-
-The command uses only the central processing unit (CPU). If the folder `data/split/` exists, the
-command stops, because a saved split does not change. Before it saves the split, it does the data
-tests and the leak tests. It also makes sure that all arrays agree with the draw. It saves the
-files in a temporary folder, loads them and does these tests again. Only after that, it gives the
-folder its final name. If the command stops early, it can leave a folder with a name that starts
-with `split-`. Remove that folder. The command saves these files in `data/split/`:
+The split command in the [quick start](#quick-start) explores the data and makes the split. It uses
+only the central processing unit (CPU). If the folder `data/split/` exists, the command stops,
+because a saved split does not change. Before it saves the split, it does the data tests and the
+leak tests. It also makes sure that all arrays agree with the draw. It saves the files in a
+temporary folder, loads them and does these tests again. Only after that, it gives the folder its
+final name. If the command stops early, it can leave a folder with a name that starts with `split-`.
+Remove that folder. The command saves these files in `data/split/`:
 
 - `training.npy`, `selection.npy` and `confirmation.npy` have the row numbers of each set. The first
   puzzle of `train.csv` has the row number 0. The selection set and the confirmation set have only
@@ -142,23 +178,10 @@ after another, and it monitors the GPU. If a run has a checkpoint, the script us
 skips a complete run. Only one copy of the script can run at a time. The module tells when the
 script gives a warning and when it stops. It also describes the files and the exit codes.
 
-This command starts the script in the background:
-
-```bash
-devcontainer exec --workspace-folder . bash -c 'mkdir -p runs/monitor &&
-  setsid --fork python -m bdh_sudoku.run_training < /dev/null >> runs/monitor/output.log 2>&1'
-```
-
-This command shows the status and the last messages:
-
-```bash
-devcontainer exec --workspace-folder . bash -c \
-  'cat runs/monitor/status.json; tail -n 20 runs/monitor/messages.log'
-```
-
-Some seconds after each start, make sure that the state is `running` and the time is new. If the
-state is different or the time is old, read `runs/monitor/output.log`. This file has the error
-messages of the script and the output of the trainer. During a run and its stop, the script
+The [quick start](#quick-start) has the commands that start the script in the background and show
+its status. Some seconds after each start, make sure that the state is `running` and the time is
+new. If the state is different or the time is old, read `runs/monitor/output.log`. This file has the
+error messages of the script and the output of the trainer. During a run and its stop, the script
 replaces the status file about each 15 seconds. If its state is `running` and its time is more than
 2 minutes old, the script is not active. The status file has only the active warnings. The file
 `runs/monitor/messages.log` has all warnings.
@@ -203,113 +226,16 @@ correct, the model solves the puzzle. The progress scores are preliminary.
 
 ## Tests
 
-This command does the tests in the container:
+All tests use only made-up data. This command does the tests that use only the CPU:
 
 ```bash
 devcontainer exec --workspace-folder . python -m pytest
 ```
 
-This command does one test on the GPU. The first command does not start this test:
+This command does one test that uses the GPU. The first command does not start it:
 
 ```bash
 devcontainer exec --workspace-folder . python -m pytest -m gpu
 ```
 
-All tests use only made-up data. The tests of the first command use only the CPU. They show these
-facts:
-
-- The image name in the container config has a digest. It also has version 13.4 or older of CUDA
-  (Compute Unified Device Architecture). The config gives the container access to the GPU
-  (`--gpus=all`).
-- `.devcontainer/devcontainer-lock.json` has the digest of each feature in the container config.
-- `requirements.lock` has the version and a hash of each package, and it agrees with
-  `requirements.in`. It permits only wheels, and it gives only the package indexes of PyPI and
-  PyTorch.
-- The installed packages are the same as the packages in the lock file. PyTorch can use NumPy
-  arrays in a calculation on the CPU.
-- Each Sudoku symmetry keeps a solution valid and does not change its canonical form. With many
-  random symmetries, the test finds no difference from equal chances in three counts. They are the
-  orders of the rows and of the columns, the allowed pairs of two parts, and the different orders
-  of the digits. Equal random numbers do not change the chances.
-- For three solutions, the canonical form is the smallest grid that a search of all 3,359,232
-  symmetries of the cells finds.
-- The canonical form refuses a wrong input before it calls the C code.
-- The simple rules give the same result as a slow version that does one rule at a time.
-- The data reader refuses a wrong file. If a file changes after the checksum, the code still uses
-  the content that has the checksum. The data tests find each type of problem. The exploration
-  gives the known totals of small examples.
-- The split rule agrees with the formulas, the limits, the targets and the order in
-  `bdh_sudoku.split`. All its comparisons have no round-off.
-- For each of the 126 options, the draw agrees with a slow version that draws one grid at a time.
-  After a rejected draw, the rule selects the best of the other options.
-- The sets share no known solution grid. The leak tests find a shared grid, also if the puzzles are
-  different. They also find a shared puzzle.
-- The split test compares each array with a new draw. It finds an absent, additional or duplicate
-  puzzle, a wrong order, a wrong mark for a random puzzle, and wrong grid numbers.
-- A second run gives the same files. The code refuses a changed or absent file. A stopped save, or
-  a failed test of the saved files, leaves no folder with the final name.
-- The logits of the model agree with the reference logits for 1, 2 and 4 layers, after each of four
-  steps. The largest difference is at most 1e-5. The numbers are float32.
-- The puzzles in `tests/reference.npz` are made-up puzzles from a fixed seed.
-- The model has 6,317,056 parameters with each layer count. It refuses other layer counts. Its
-  first weights are normal random numbers with a standard deviation of 0.02. They come only from
-  the generator that the code gives to the model.
-- For each weight matrix, the gradient agrees with the effect of small changes to the weights. Two
-  calculations of the gradient on the CPU give the same numbers.
-- The batches keep the order of the puzzles. The number of puzzles in a batch does not include the
-  empty puzzles that fill the last batch. If one cell is wrong, the model does not solve the
-  puzzle. A number of layer passes must be a complete number of steps. The confidence of an answer
-  uses only the empty cells.
-- The learning rates agree with the formulas at the important updates of the search runs and the
-  final runs. The decay of the averaged weights agrees with its formula.
-- Each epoch uses each training puzzle one time. All layer counts use the same puzzles and
-  symmetries. Each type of random draw has its own stream of random numbers.
-- The trainer uses only the training set and the progress puzzles. The progress puzzles are fixed
-  random puzzles of the selection set.
-- The loss, the gradient and the update agree with a separate calculation of the recipe. The
-  gradient of each part of the loss goes only through the steps of that part. For each layer count,
-  one part has 16 layer passes.
-- If the loss or the gradient norm is not finite, the trainer stops. It does not do the update and
-  it saves no new checkpoint.
-- A progress score uses the averaged weights. It does not change the training.
-- On the CPU, a run that stops and continues is exactly the same as a run with no stop. The test
-  compares all saved values, except the times, and the next random draws. It stops a run in the
-  middle of an epoch, before, during and after a progress score, and at each named checkpoint. One
-  test uses the full model.
-- On the CPU, a branch with the final schedule is exactly the same as one run that uses it from the
-  start. The branch can also stop and continue.
-- A resume refuses a changed setting, different data or a different layer count. A branch needs a
-  named checkpoint and must end after it. It changes only its listed settings, and it records three
-  checksums. It continues from its own checkpoint, also if the first run changes its named
-  checkpoint later.
-- A checkpoint gets its final name only after its content is on the disk. Before the trainer
-  deletes an old checkpoint, the new name and the new folders are also on the disk. If a save fails
-  before the new name, all old checkpoints stay. The trainer keeps the last three regular
-  checkpoints and all named ones.
-- If the number of updates is not a multiple of the log interval, the log also has the last updates.
-- During the training, the signals SIGTERM and SIGINT stop the trainer after it saves a checkpoint.
-  A stop also ends a progress score after its current batch. A stop during a save does not start a
-  new update. Before the training, these signals end the process, also if a shell started it with
-  ignored signals. If a run has no checkpoint, the first command can start it again.
-- The training script starts its jobs in order. It continues a stopped run and skips a complete run.
-  If a progress score is due at the end and is absent, the run is not complete. If a job fails or
-  stops early, the script starts no other job.
-- If the script gets SIGTERM or SIGINT, it sends SIGTERM to the job and waits for it. A made-up hot
-  GPU also stops a made-up slow job, and so does an error of the script. If a job does not stop, the
-  script kills it. During the stop, the script continues to read the GPU. If a job fails during a
-  stop, the state is `failed`. Each job starts with the normal handlers of these signals.
-- The monitor uses each limit in `bdh_sudoku.run_training`. The readings of `nvidia-smi` and the
-  work speeds are made-up. The speed of a branch uses only the updates after its start. The
-  current speed uses only the updates after the job starts.
-- The total time is the sum of the times of all jobs, also of failed jobs. The script stops a
-  made-up job before the time limit. After a restart, the total is the same, and the script starts
-  no job above the limit. If the script cannot read the saved total, it stops and starts no job.
-- A second copy of the script cannot start. If the script dies, its job gets SIGTERM, and the saved
-  total includes a reserve for its stop. A new copy can start only after this job ends.
-
-The GPU test does three updates, one progress score and one resume with the 2-layer model. It uses
-bf16. It also uses `torch.compile` for the model and its averaged weights. It does not measure the
-speed or the memory. It does not test if two runs on the GPU give the same numbers.
-
-For each pull request, `.github/workflows/tests.yml` starts the CPU tests on GitHub. The GitHub job
-does not use the dev container. It uses the same Python version and the same packages.
+For each pull request, GitHub starts the CPU tests.

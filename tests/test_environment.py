@@ -1,4 +1,7 @@
-"""Tests of the container config, the lock file and the installed packages."""
+"""Tests of the container config, the lock file and the installed packages.
+
+One test also makes sure that PyTorch works with NumPy arrays on the central processing unit (CPU).
+"""
 
 import importlib.metadata
 import json

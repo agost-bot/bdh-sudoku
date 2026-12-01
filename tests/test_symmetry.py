@@ -1,4 +1,9 @@
-"""Tests of the Sudoku symmetries, and of their effect on the canonical form."""
+"""Tests of the Sudoku symmetries, and of their effect on the canonical form.
+
+With many random symmetries, the tests find no difference from equal chances. They count the orders
+of the rows and of the columns, and the pairs of two parts. They also count the different orders of
+the digits, and the different combinations of the orders of the rows and of the columns.
+"""
 
 from itertools import combinations, permutations, product
 
