@@ -1,6 +1,7 @@
 """These tests cover the answers and the solved puzzles.
 
-The number of puzzles in a batch does not include the empty puzzles that fill the last batch.
+The number of puzzles in a batch does not include the empty puzzles that fill the last batch. A full
+score has 37 saved points for each layer count. They include the calculation match.
 """
 
 import math
@@ -11,7 +12,13 @@ import torch.nn.functional as F
 from made_up import random_solutions
 
 from bdh_sudoku.model import BDH
-from bdh_sudoku.score import batch_answers, passes_to_steps, puzzle_batches, solved
+from bdh_sudoku.score import (
+    batch_answers,
+    passes_to_steps,
+    puzzle_batches,
+    saved_passes,
+    solved,
+)
 
 
 class ModelThatCounts:
@@ -122,3 +129,12 @@ def test_passes_to_steps(passes, layers, steps):
 def test_passes_must_be_complete_steps(passes, layers):
     with pytest.raises(ValueError, match=f"With {layers} layers, no number of steps does {passes}"):
         passes_to_steps(passes, layers)
+
+
+@pytest.mark.parametrize("layers, match", [(1, 359), (2, 358), (4, 356)])
+def test_saved_passes_are_the_37_points_of_a_full_score(layers, match):
+    passes = saved_passes(layers)
+    expected = {16, 32, 64, 672, match} | {128 * number for number in range(1, 33)}
+    assert passes == sorted(expected) and len(passes) == 37 and passes[-1] == 4_096
+    for count in passes:
+        assert layers * passes_to_steps(count, layers) == count

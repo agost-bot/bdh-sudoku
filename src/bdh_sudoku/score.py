@@ -8,7 +8,14 @@ A layer pass is one use of one layer. A step uses each layer one time.
 
 import torch
 
+from bdh_sudoku.model import NEURONS, D
+
 BATCH_SIZE = 1_000  # All scores use batches of this size.
+
+# TRM-MLP (Tiny Recursive Model with a multilayer perceptron) is a different model for Sudoku. It
+# uses this number of passes and this counted number of multiply-adds for one puzzle.
+TRM_PASSES = 672
+TRM_MULTIPLY_ADDS = 205_051_133_952
 
 
 def number_format(device):
@@ -24,6 +31,18 @@ def passes_to_steps(passes, layers):
     if passes < 1 or passes % layers:
         raise ValueError(f"With {layers} layers, no number of steps does {passes} layer passes.")
     return passes // layers
+
+
+def saved_passes(layers):
+    """Return the 37 pass counts of a full score, from the smallest to the largest.
+
+    One of them is the calculation match with TRM-MLP. It is the largest number of passes that
+    makes complete steps and fits in the multiply-adds of TRM-MLP.
+    """
+    neurons, width, cells = NEURONS, D, 81
+    layer = 3 * cells * width * neurons + cells**2 * neurons + 4 * cells**2 * width
+    match = layers * (TRM_MULTIPLY_ADDS // (layers * layer))
+    return sorted([16, 32, 64, match, TRM_PASSES, *range(128, 4_097, 128)])
 
 
 def puzzle_batches(clues, batch_size):

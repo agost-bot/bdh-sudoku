@@ -4,7 +4,8 @@ This project will train a Dragon Hatchling (BDH) model on the Sudoku Extreme dat
 tested Python package and two notebooks. Scripts will do the training and the scores.
 
 This repo has the software environment, the data exploration, the split of the data, the code of the
-model, the trainer and the training script. It has no trained model and no results yet.
+model, the trainer, the training script and the startup tests. It has no trained model and no
+results yet.
 
 This is an independent project. It is not affiliated with Pathway.
 
@@ -226,6 +227,21 @@ GPU driver, because the container cannot read the kernel log.
 
 The module `bdh_sudoku.score` has the functions for all scores. If all 81 digits of its answer are
 correct, the model solves the puzzle. The progress scores are preliminary.
+
+### Startup tests
+
+The startup tests come before the real training and start no real run. They measure the speed and
+the GPU memory, and they test a resume and a branch. On an NVIDIA GeForce RTX 5070 Ti, they took 34
+minutes. They need the same data as a training run. This command does them:
+
+```bash
+devcontainer exec --workspace-folder . python -m bdh_sudoku.startup_tests
+```
+
+If they stop early, use the same command again. The results are in `startup_tests/`, and Git ignores
+this folder. For the first start of the training script, include the value `total_hours` of
+`summary.json` in its option `--used-hours`. The module `bdh_sudoku.startup_tests` describes the
+parts, the exit code and the files, and it names the GPU monitor.
 
 ## Tests
 
