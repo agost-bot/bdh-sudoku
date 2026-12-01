@@ -7,10 +7,13 @@ name = "bdh-sudoku"
 version = "0.1.0"
 description = "Train a Baby Dragon Hatchling (BDH) model on Sudoku Extreme."
 requires-python = "==3.12.*"
-dependencies = ["packaging"]
+dependencies = ["numpy", "packaging", "torch"]
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.setuptools.package-data]
+bdh_sudoku = ["minlex.c"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

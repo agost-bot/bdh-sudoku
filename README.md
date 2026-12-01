@@ -3,7 +3,8 @@
 This project will train a Baby Dragon Hatchling (BDH) model on the Sudoku Extreme dataset. It will
 have one reproducible notebook and a tested Python package.
 
-This repo has the software environment and its tests. It has no model and no results yet.
+This repo has the software environment, the data exploration and the split of the data. It has no
+model and no results yet.
 
 This is an independent project. It is not affiliated with Pathway.
 
@@ -18,6 +19,8 @@ memory and native bf16 (bfloat16).
   feature.
 - `requirements.in` gives the direct packages. `requirements.lock` gives the version and the hashes
   of each package, also of the indirect packages.
+- The package compiles a small C program with `gcc`. The Python feature installs `gcc` in the
+  container.
 
 This command makes a new container and installs the packages. If there is an old container of
 this folder, the command first removes it.
@@ -55,6 +58,41 @@ in this file do not limit the hosts, because their pages can link to other hosts
 hashes do not include the Ubuntu packages or the Python source code. The project does not promise
 an identical environment.
 
+## Data and split
+
+The project uses the dataset
+[sapientinc/sudoku-extreme](https://huggingface.co/datasets/sapientinc/sudoku-extreme), revision
+`58942f96baeb572ca3127e2a9e9c70f330783d6b`. The exploration and the split use only `train.csv`. Put
+this file in the folder `data/`. Git ignores this folder. The code tests the checksum of the file,
+its number of puzzles and each solution.
+
+This command explores the data and makes the split:
+
+```bash
+devcontainer exec --workspace-folder . python -m bdh_sudoku.split
+```
+
+The command uses only the central processing unit (CPU). If the folder `data/split/` exists, the
+command stops, because a saved split does not change. Before it saves the split, it does the data
+tests and the leak tests. It also makes sure that all arrays agree with the draw. It saves the
+files in a temporary folder, loads them and does these tests again. Only after that, it gives the
+folder its final name. If the command stops early, it can leave a folder with a name that starts
+with `split-`. Remove that folder. The command saves these files in `data/split/`:
+
+- `training.npy`, `selection.npy` and `confirmation.npy` have the row numbers of each set. The first
+  puzzle of `train.csv` has the row number 0. The selection set and the confirmation set have only
+  puzzles with a score. The selection set has a fixed random order.
+- `selection_random.npy` and `confirmation_random.npy` tell if each of these puzzles is a random
+  puzzle.
+- `grids.npy` has the number of the solution grid of each puzzle in `train.csv`.
+- `settings.json` has the values of the rule, each option, the selected option and the result of
+  the draw. It also has the audit table and the row count of each `.npy` file.
+- `exploration.json` has the totals of the data exploration.
+- `checksums.json` has the checksum of each other file. When the code loads the split, it tests all
+  files and row counts.
+
+The module `bdh_sudoku.split` describes the sets and has the rule and the draw.
+
 ## Tests
 
 This command does the tests in the container:
@@ -63,7 +101,7 @@ This command does the tests in the container:
 devcontainer exec --workspace-folder . python -m pytest
 ```
 
-The tests use only the central processing unit (CPU). They show these facts:
+The tests use only the CPU and made-up data. They show these facts:
 
 - The image name in the container config has a digest. It also has version 13.4 or older of CUDA
   (Compute Unified Device Architecture). The config gives this name and access to the GPU
@@ -75,6 +113,27 @@ The tests use only the central processing unit (CPU). They show these facts:
 - The installed packages are the same as the packages in the lock file. PyTorch can use NumPy
   arrays in a calculation on the CPU.
 - The environment comparison finds each type of difference.
+- Each Sudoku symmetry keeps a solution valid and does not change its canonical form. With many
+  random symmetries, the test finds no difference from equal chances in three counts. They are the
+  orders of the rows and of the columns, the allowed pairs of two parts, and the different orders
+  of the digits. Equal random numbers do not change the chances.
+- For three solutions, the canonical form is the smallest grid that a search of all 3,359,232
+  symmetries of the cells finds.
+- The canonical form refuses a wrong input before it calls the C code.
+- The simple rules give the same result as a slow version that does one rule at a time.
+- The data reader refuses a wrong file. If a file changes after the checksum, the code still uses
+  the content that has the checksum. The data tests find each type of problem. The exploration
+  gives the known totals of small examples.
+- The split rule agrees with the formulas, the limits, the targets and the order in
+  `bdh_sudoku.split`. All its comparisons have no round-off.
+- For each of the 126 options, the draw agrees with a slow version that draws one grid at a time.
+  After a rejected draw, the rule selects the best of the other options.
+- The sets share no known solution grid. The leak tests find a shared grid, also if the puzzles are
+  different. They also find a shared puzzle.
+- The split test compares each array with a new draw. It finds an absent, additional or duplicate
+  puzzle, a wrong order, a wrong mark for a random puzzle, and wrong grid numbers.
+- A second run gives the same files. The code refuses a changed or absent file. A stopped save, or
+  a failed test of the saved files, leaves no folder with the final name.
 
 For each pull request, `.github/workflows/tests.yml` starts these tests on GitHub. The GitHub job
 does not use the dev container. It uses the same Python version and the same packages.
