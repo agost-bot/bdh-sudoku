@@ -3,8 +3,8 @@
 This project will train a Baby Dragon Hatchling (BDH) model on the Sudoku Extreme dataset. It will
 have one reproducible notebook and a tested Python package.
 
-This repo has the software environment, the data exploration, the split of the data and the code of
-the model. It has no trained model and no results yet.
+This repo has the software environment, the data exploration, the split of the data, the code of the
+model and the trainer. It has no trained model and no results yet.
 
 This is an independent project. It is not affiliated with Pathway.
 
@@ -105,6 +105,35 @@ test. This test compares the outputs of the model (its logits) with these saved 
 accidental changes to the calculation. The file does not have the random weights.
 `tests/test_model.py` makes the weights from their seed, order and shapes.
 
+## Training
+
+The module `bdh_sudoku.train` has the trainer. It describes the config files, the runs, the stops
+and the files of a run. The folder `configs/` has these config files:
+
+- `search_1.json`, `search_2.json` and `search_4.json` are for the search runs with 1, 2 and 4
+  layers. Each run has 62,500 updates.
+- Each of the files `final_1.json`, `final_2.json` and `final_4.json` continues one search run. The
+  final run starts from the checkpoint at update 50,000 and ends at update 125,000.
+
+A run needs the GPU, `data/train.csv` and the split in `data/split/`. The trainer makes sure that
+the split has the checksums in `bdh_sudoku.split`. This command starts a run:
+
+```bash
+devcontainer exec --workspace-folder . python -m bdh_sudoku.train configs/search_1.json
+```
+
+A run can stop early. If it has a checkpoint, use the same command with `--resume`. The run
+continues from its last checkpoint. If it has no checkpoint, use the first command again, also if
+its folder exists. The run saves its files in `runs/`. Git ignores this folder.
+
+At the end of a run, the exit code is 0. If SIGTERM or SIGINT stops the training, the trainer saves
+a checkpoint and the exit code is 3. Before the training starts, these signals end the process
+immediately, because it has nothing new to save. In this case, a shell shows the exit code 143 for
+SIGTERM and 130 for SIGINT.
+
+The module `bdh_sudoku.score` has the functions for all scores. If all 81 digits of its answer are
+correct, the model solves the puzzle. The progress scores are preliminary.
+
 ## Tests
 
 This command does the tests in the container:
@@ -113,7 +142,14 @@ This command does the tests in the container:
 devcontainer exec --workspace-folder . python -m pytest
 ```
 
-The tests use only the CPU and made-up data. They show these facts:
+This command does one test on the GPU. The first command does not start this test:
+
+```bash
+devcontainer exec --workspace-folder . python -m pytest -m gpu
+```
+
+All tests use only made-up data. The tests of the first command use only the CPU. They show these
+facts:
 
 - The image name in the container config has a digest. It also has version 13.4 or older of CUDA
   (Compute Unified Device Architecture). The config gives this name and access to the GPU
@@ -154,6 +190,45 @@ The tests use only the CPU and made-up data. They show these facts:
   the generator that the code gives to the model.
 - For each weight matrix, the gradient agrees with the effect of small changes to the weights. Two
   calculations of the gradient on the CPU give the same numbers.
+- The batches keep the order of the puzzles. The number of puzzles in a batch does not include the
+  empty puzzles that fill the last batch. If one cell is wrong, the model does not solve the
+  puzzle. A number of layer passes must be a complete number of steps. The confidence of an answer
+  uses only the empty cells.
+- The learning rates agree with the formulas at the important updates of the search runs and the
+  final runs. The decay of the averaged weights agrees with its formula.
+- Each epoch uses each training puzzle one time. All layer counts use the same puzzles and
+  symmetries. Each type of random draw has its own stream of random numbers.
+- The trainer uses only the training set and the progress puzzles. The progress puzzles are fixed
+  random puzzles of the selection set.
+- The loss, the gradient and the update agree with a separate calculation of the recipe. The
+  gradient of each part of the loss goes only through the steps of that part. For each layer count,
+  one part has 16 layer passes.
+- If the loss or the gradient norm is not finite, the trainer stops. It does not do the update and
+  it saves no new checkpoint.
+- A progress score uses the averaged weights. It does not change the training.
+- On the CPU, a run that stops and continues is exactly the same as a run with no stop. The test
+  compares all saved values, except the times, and the next random draws. It stops a run in the
+  middle of an epoch, before, during and after a progress score, and at each named checkpoint. One
+  test uses the full model.
+- On the CPU, a branch with the final schedule is exactly the same as one run that uses it from the
+  start. The branch can also stop and continue.
+- A resume refuses a changed setting, different data or a different layer count. A branch needs a
+  named checkpoint and must end after it. It changes only its listed settings, and it records three
+  checksums. It continues from its own checkpoint, also if the first run changes its named
+  checkpoint later.
+- A checkpoint gets its final name only after its content is on the disk. Before the trainer
+  deletes an old checkpoint, the new name and the new folders are also on the disk. If a save fails
+  before the new name, all old checkpoints stay. The trainer keeps the last three regular
+  checkpoints and all named ones.
+- If the number of updates is not a multiple of the log interval, the log also has the last updates.
+- During the training, the signals SIGTERM and SIGINT stop the trainer after it saves a checkpoint.
+  A stop also ends a progress score after its current batch. A stop during a save does not start a
+  new update. Before the training, these signals end the process, also if a shell started it with
+  ignored signals. If a run has no checkpoint, the first command can start it again.
 
-For each pull request, `.github/workflows/tests.yml` starts these tests on GitHub. The GitHub job
+The GPU test does three updates, one progress score and one resume with the 2-layer model. It uses
+bf16. It also uses `torch.compile` for the model and its averaged weights. It does not measure the
+speed or the memory. It does not test if two runs on the GPU give the same numbers.
+
+For each pull request, `.github/workflows/tests.yml` starts the CPU tests on GitHub. The GitHub job
 does not use the dev container. It uses the same Python version and the same packages.

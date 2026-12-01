@@ -816,6 +816,16 @@ def test_list_of_checksums_must_have_each_file(saved_split, name):
         split.load_split(saved_split)
 
 
+def test_loader_can_test_the_checksums_of_the_project_split(saved_split):
+    assert split.PROJECT_SHA256.keys() == {*FILES} - {"settings.json"}
+    found = {name: checksums(saved_split)[name] for name in split.PROJECT_SHA256}
+    split.load_split(saved_split, found)
+    for name, checksum in split.PROJECT_SHA256.items():
+        assert len(checksum) == 64
+        with pytest.raises(ValueError, match=f"{name} is not the expected checksum"):
+            split.load_split(saved_split, found | {name: checksum})
+
+
 @pytest.mark.parametrize("name", FILES)
 def test_loader_uses_the_content_with_the_correct_checksum(saved_split, monkeypatch, name):
     expected, settings, exploration = split.load_split(saved_split)

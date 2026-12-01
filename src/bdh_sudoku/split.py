@@ -474,6 +474,18 @@ ARRAYS = ("grids", "training", "selection", "confirmation")
 ARRAYS += ("selection_random", "confirmation_random")
 CHECKSUMS = "checksums.json"
 
+# The checksums of the files in the split of this project. `settings.json` is not in this list. The
+# last digits of the numbers in its report are not part of the split.
+PROJECT_SHA256 = {
+    "confirmation.npy": "adaa5ef19d4d38700457dd067c8f28be6d1e61b1503d7d1277b15a25dfc0f0b8",
+    "confirmation_random.npy": "c3789990a15ccb6272842b585ae35c506aab43aea8a98ef1c0c1d70f494a99af",
+    "exploration.json": "b1b7ac59f68c3e56dacf069bfb81c4be0da6e90a95abce00590aa4b20373d633",
+    "grids.npy": "837cfd0c16bf379def1526c13e8c2b12012159779c2082fc252a7ce274a19a60",
+    "selection.npy": "3a9e8987844c92891b8124207f622975e81eea872274a5c543e5951b62efbee9",
+    "selection_random.npy": "7a12cc4cbe0d77e90e3e77a40ed11ec8df7db0ff6a6f800f45d11dd7fa9d84e9",
+    "training.npy": "a081da3ae6cbfda4ccb48c3bdeb7fbf79fb2020cf8e5fdd88c77cfa40ce80815",
+}
+
 
 def save_split(folder, puzzles, grids, arrays, settings, exploration):
     """Save the split in a new folder, with the row counts and the checksum of each other file.
@@ -502,11 +514,11 @@ def save_split(folder, puzzles, grids, arrays, settings, exploration):
     new.rename(folder)
 
 
-def load_split(folder):
+def load_split(folder, expected=None):
     """Return the arrays, the settings and the exploration totals of a saved split.
 
     The function tests the files and the row counts. All results come from the content that has the
-    correct checksums.
+    correct checksums. `expected` can give the checksums of files, for example `PROJECT_SHA256`.
     """
     checksums = json.loads((folder / CHECKSUMS).read_bytes())
     files = {f"{name}.npy" for name in ARRAYS} | {"settings.json", "exploration.json"}
@@ -516,6 +528,8 @@ def load_split(folder):
     for name, content in contents.items():
         if data.sha256(content) != checksums[name]:
             raise ValueError(f"The checksum of {name} is not the saved checksum.")
+        if expected and checksums[name] != expected.get(name, checksums[name]):
+            raise ValueError(f"The checksum of {name} is not the expected checksum.")
     settings = json.loads(contents["settings.json"])
     arrays = {name: np.load(io.BytesIO(contents[f"{name}.npy"])) for name in ARRAYS}
     if settings["rows"] != {name: len(array) for name, array in arrays.items()}:

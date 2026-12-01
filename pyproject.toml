@@ -17,3 +17,6 @@ bdh_sudoku = ["minlex.c"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+# The normal test command does not use the graphics processing unit (GPU). Use `-m gpu` for it.
+addopts = "-m 'not gpu'"
+markers = ["gpu: this test uses the GPU"]

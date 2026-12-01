@@ -1,0 +1,8 @@
+{
+ "name": "final_1",
+ "start": "search_1/named/update_00050000.pt",
+ "changes": {
+  "updates": 125000,
+  "decay_start": 100000
+ }
+}
