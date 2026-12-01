@@ -36,16 +36,15 @@ devcontainer exec --workspace-folder . bash -c 'mkdir -p data && cd data &&
   sha256sum --check && mv train.csv.part train.csv'
 ```
 
-This command makes the split:
+This command makes a training set and two validation sets (selection and confirmation) from
+`train.csv`:
 
 ```bash
 devcontainer exec --workspace-folder . python -m bdh_sudoku.split
 ```
 
-The training script does the three search runs, one after another. Its temperature limits are for a
-GPU with a limit of 88 °C. If the limit of the GPU is different or not known, first read the
-section [Training script](#training-script). It also tells how to read the status, and how to stop
-the script and start it again. This command starts the script in the background:
+The training script does the three search runs, one after another. This command starts the script in
+the background:
 
 ```bash
 devcontainer exec --workspace-folder . bash -c 'mkdir -p runs/monitor &&
