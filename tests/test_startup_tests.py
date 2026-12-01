@@ -570,26 +570,6 @@ def test_loss_that_is_not_finite_ends_the_part(tmp_path):
         run_test("speed_2", tmp_path, change)
 
 
-def test_versions_show_a_changed_work_tree(tmp_path, monkeypatch):
-    for name in ("GIT_DIR", "GIT_WORK_TREE"):
-        monkeypatch.delenv(name, raising=False)
-    monkeypatch.setattr(startup_tests, "REPO_DIR", tmp_path)
-    monkeypatch.setattr(startup_tests, "nvidia_smi", lambda *_: ["GPU", "1.2"])
-    user = ["-c", "user.name=test", "-c", "user.email=test"]
-
-    def git(*arguments):
-        command = ["git", *user, *arguments]
-        return subprocess.run(command, cwd=tmp_path, capture_output=True, text=True, check=True)
-
-    git("init")
-    git("commit", "--allow-empty", "-m", "test")
-    versions = startup_tests.versions()
-    assert versions["commit"] == git("rev-parse", "HEAD").stdout.strip() and versions["clean_tree"]
-    assert (versions["gpu"], versions["driver"]) == ("GPU", "1.2")
-    (tmp_path / "new").touch()
-    assert not startup_tests.versions()["clean_tree"]
-
-
 def test_short_schedules_have_the_form_of_the_planned_schedules(monkeypatch):
     monkeypatch.undo()  # Use the real values.
     planned = train.make_settings(2)

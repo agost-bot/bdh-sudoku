@@ -49,9 +49,13 @@ The script writes these files:
 - `runs/monitor/messages.log` has a message for each start, warning, stop and end.
 - `runs/monitor/gpu.jsonl` has all GPU readings and the work speed in updates per hour.
 - `runs/monitor/lock` stops a second copy of the script.
+
+The script `bdh_sudoku.evaluate` uses the same lock, monitor, total time and files. Thus only one of
+these scripts can run at a time.
 """
 
 import argparse
+import contextlib
 import fcntl
 import itertools
 import json
@@ -186,7 +190,7 @@ class Monitor:
         if len(speeds) != self.lines:
             self.lines, self.line_time = len(speeds), now
         if now - self.line_time >= QUIET_SECONDS:
-            warnings.append(f"The trainer added no log line for {QUIET_SECONDS} seconds.")
+            warnings.append(f"The job added no log line for {QUIET_SECONDS} seconds.")
         return values | {"updates_per_hour": speed}, warnings, reason
 
 
@@ -269,22 +273,25 @@ def stop_job(name, job, report, kill_time):
     return True
 
 
-def run_job(name, command, report, lock, stops, start_update=0):
+def run_job(
+    name, command, report, lock, stops, start_update=0, log=None, death_signal="TERM"
+):
     """Do a command and monitor the GPU.
 
     Return the exit code, the reason for a stop or None, and True if the script killed the job.
     `lock` is the open lock file. The signal handlers of the script add names to `stops`.
-    `start_update` is the number of updates at the start of the run.
+    `start_update` is the number of updates at the start of the run. `log` has the work speed of the
+    job. By default, it is the log of the trainer. If the script dies, the job gets `death_signal`.
     """
     report.message(f"{name}: The job starts.", state="running", run=name, warnings=[])
-    # If the script dies, the kernel sends SIGTERM to the job. The job also has the lock until it
-    # ends. Thus a new copy of the script cannot start a second job at the same time.
-    command = ["setpriv", "--pdeathsig", "TERM", *command]
+    # If the script dies, the kernel sends this signal to the job. The job also has the lock until
+    # it ends. Thus a new copy of the script cannot start a second job at the same time.
+    command = ["setpriv", "--pdeathsig", death_signal, *command]
     hours, start = report.status["hours"], time.monotonic()
     job = subprocess.Popen(command, pass_fds=[lock.fileno()])
     reason, kill_time, report.reserve = None, None, RESERVE_SECONDS
     try:
-        monitor = Monitor(RUNS / name / "train.jsonl", start_update, start)
+        monitor = Monitor(log or RUNS / name / "train.jsonl", start_update, start)
         # After SIGTERM, the script continues to read the GPU until the job ends.
         while job.poll() is None and (kill_time is None or time.monotonic() < kill_time):
             now = time.monotonic()
@@ -310,6 +317,26 @@ def run_job(name, command, report, lock, stops, start_update=0):
     return job.returncode, reason or early_stop(report.status["hours"], stops), killed
 
 
+def end_job(name, code, reason, killed, report):
+    """Write the message at the end of a job.
+
+    `code` is None if the job did not start. The other values come from `run_job`. Return None if
+    the job is complete. If not, return the exit code of the script.
+    """
+    if code == 0 and reason is None:
+        report.message(f"{name}: The job is complete.")
+        return None
+    # SIGTERM can end a job before its work. Only a kill of the script has the last code.
+    end = "There was no job." if code is None else f"The exit code of the job is {code}."
+    end = " ".join(filter(None, (reason, end)))
+    clean = [None, 0, -signal.SIGINT, -signal.SIGTERM] + [-signal.SIGKILL] * killed
+    if code == STOPPED or (reason is not None and code in clean):
+        report.message(f"{name}: The script stopped. {end}", state="stopped")
+        return STOPPED
+    report.message(f"{name}: The job failed. {end}", state="failed")
+    return FAILED
+
+
 def is_complete(path):
     """Return True if a checkpoint has all updates of its run and the last progress score."""
     state = checkpoint.load(path)
@@ -331,20 +358,42 @@ def run_configs(paths, report, lock, stops):
             command = [*TRAINER, str(path)] + ([] if latest is None else ["--resume"])
             start = checkpoint.number_of_updates(Path(config["start"])) if "start" in config else 0
             code, reason, killed = run_job(name, command, report, lock, stops, start)
-        if code == 0 and reason is None:
-            report.message(f"{name}: The run is complete.")
-            continue
-        # SIGTERM can end a job before its training. Only a kill of the script has the last code.
-        end = "There was no job." if code is None else f"The exit code of the job is {code}."
-        end = " ".join(filter(None, (reason, end)))
-        clean = [None, 0, -signal.SIGINT, -signal.SIGTERM] + [-signal.SIGKILL] * killed
-        if code == STOPPED or (reason is not None and code in clean):
-            report.message(f"{name}: The script stopped. {end}", state="stopped")
-            return STOPPED
-        report.message(f"{name}: The run failed. {end}", state="failed")
-        return FAILED
+        exit_code = end_job(name, code, reason, killed, report)
+        if exit_code is not None:
+            return exit_code
     report.message("All runs are complete.", state="complete")
     return 0
+
+
+@contextlib.contextmanager
+def open_report(parser, used_hours=None):
+    """Get the lock and the total time. Give the report and the open lock file.
+
+    If a different script or job has the lock, or if the total time is not correct, end with an
+    error of the parser. `used_hours` is the GPU time before the first job.
+    """
+    (RUNS / "monitor").mkdir(parents=True, exist_ok=True)
+    with open(RUNS / "monitor" / "lock", "w") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            parser.error("The training script, the evaluation script or their job is active.")
+        saved, hours = RUNS / "total_hours.json", used_hours or 0
+        if saved.exists():
+            if used_hours is not None:
+                parser.error(f"{saved} has the total time. Do not use --used-hours.")
+            try:
+                hours = json.loads(saved.read_text())["hours"]
+                if type(hours) not in (int, float) or not 0 <= hours < math.inf:
+                    raise ValueError(f"{hours!r} is not a valid number of hours.")
+            except (OSError, ValueError, KeyError, TypeError) as error:
+                parser.error(f"The script cannot read the total time in {saved}: {error!r}")
+        report = Report(hours)
+        try:
+            yield report, lock
+        except Exception as error:
+            report.message(f"The script has an error: {error!r}", state="failed")
+            raise
 
 
 def main():
@@ -369,28 +418,8 @@ def main():
     for number in (signal.SIGINT, signal.SIGTERM):
         signal.signal(number, lambda number, _: stops.append(signal.Signals(number).name))
 
-    (RUNS / "monitor").mkdir(parents=True, exist_ok=True)
-    with open(RUNS / "monitor" / "lock", "w") as lock:
-        try:
-            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError:
-            parser.error("A copy of this script or its job is active.")
-        saved, hours = RUNS / "total_hours.json", args.used_hours or 0
-        if saved.exists():
-            if args.used_hours is not None:
-                parser.error(f"{saved} has the total time. Do not use --used-hours.")
-            try:
-                hours = json.loads(saved.read_text())["hours"]
-                if type(hours) not in (int, float) or not 0 <= hours < math.inf:
-                    raise ValueError(f"{hours!r} is not a valid number of hours.")
-            except (OSError, ValueError, KeyError, TypeError) as error:
-                parser.error(f"The script cannot read the total time in {saved}: {error!r}")
-        report = Report(hours)
-        try:
-            code = run_configs(paths, report, lock, stops)
-        except Exception as error:
-            report.message(f"The script has an error: {error!r}", state="failed")
-            raise
+    with open_report(parser, args.used_hours) as (report, lock):
+        code = run_configs(paths, report, lock, stops)
     raise SystemExit(code)
 
 

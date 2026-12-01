@@ -92,6 +92,7 @@ import torch
 from bdh_sudoku import checkpoint, data, run_training, split, train
 from bdh_sudoku.model import LAYER_COUNTS
 from bdh_sudoku.paths import REPO_DIR
+from bdh_sudoku.records import versions, write_json
 from bdh_sudoku.score import (
     BATCH_SIZE,
     batch_answers,
@@ -362,13 +363,6 @@ PARTS |= {"repeatability": repeatability_test, "branch": branch_test}
 # ---- The processes, the GPU monitor and the summary ----
 
 
-def write_json(path, value):
-    """Replace a file. Other programs can read the old or the new file, but not a part."""
-    new = path.with_suffix(".tmp")
-    new.write_text(json.dumps(value, indent=1) + "\n")
-    new.replace(path)
-
-
 def do_part(part, args):
     """Do one part in this process and save its result."""
     arrays, _, _ = split.load_split(args.split, split.PROJECT_SHA256)
@@ -389,34 +383,6 @@ def do_part(part, args):
             NOT_FINITE if isinstance(error, FloatingPointError) else NO_MEMORY
         ) from error
     write_json(args.out / f"{part}.json", result)
-
-
-def nvidia_smi(*names):
-    """Return the values of `nvidia-smi` for the first GPU as texts."""
-    query = "--query-gpu=" + ",".join(names)
-    command = ["nvidia-smi", "--id=0", query, "--format=csv,noheader,nounits"]
-    result = subprocess.run(command, capture_output=True, text=True, timeout=10, check=True)
-    return [text.strip() for text in result.stdout.split(",")]
-
-
-def versions():
-    """Return the commit, the state of the work tree, and the GPU, driver and PyTorch versions."""
-
-    def git(*arguments):
-        command = ["git", "--no-optional-locks", *arguments]
-        result = subprocess.run(
-            command, cwd=REPO_DIR, stdout=subprocess.PIPE, text=True, check=True
-        )
-        return result.stdout.strip()
-
-    gpu, driver = nvidia_smi("name", "driver_version")
-    return {
-        "commit": git("rev-parse", "HEAD"),
-        "clean_tree": git("status", "--porcelain") == "",
-        "gpu": gpu,
-        "driver": driver,
-        "pytorch": torch.__version__,
-    }
 
 
 def load_tries(out):
