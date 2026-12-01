@@ -66,8 +66,8 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from bdh_sudoku import checkpoint
-from bdh_sudoku.environment import REPO_DIR
 from bdh_sudoku.model import LAYER_COUNTS
+from bdh_sudoku.paths import REPO_DIR
 from bdh_sudoku.train import STOPPED, write_lines
 
 RUNS = REPO_DIR / "runs"  # The trainer uses this folder by default.

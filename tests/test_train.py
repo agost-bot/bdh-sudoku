@@ -15,7 +15,7 @@ import torch
 from made_up import made_up_puzzles
 
 from bdh_sudoku import checkpoint, data, model, score, split, train
-from bdh_sudoku.environment import REPO_DIR
+from bdh_sudoku.paths import REPO_DIR
 from bdh_sudoku.symmetry import apply_symmetries, random_symmetries
 
 PUZZLES = made_up_puzzles(16, seed=70)[0]

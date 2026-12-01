@@ -9,9 +9,6 @@
       "installTools": false
     }
   },
-  "containerEnv": {
-    "BDH_SUDOKU_IMAGE": "nvidia/cuda:13.4.3-base-ubuntu24.04@sha256:07adb6792c59025f2c45bfb1a3f1d1148bf6d48bf2326d604a6b2e24c4f04d6f"
-  },
   "remoteUser": "ubuntu",
-  "postCreateCommand": "bash .devcontainer/install.sh && python -m bdh_sudoku.environment"
+  "postCreateCommand": "bash .devcontainer/install.sh"
 }

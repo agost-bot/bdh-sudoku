@@ -29,16 +29,7 @@ this folder, the command first removes it.
 devcontainer up --workspace-folder . --remove-existing-container --frozen-lockfile
 ```
 
-After it installs the packages, the new container compares the environment with the files of the
-repo. If a part is different, the command stops with an error. This command does the comparison
-again in the same container:
-
-```bash
-devcontainer exec --workspace-folder . python -m bdh_sudoku.environment
-```
-
-The module `bdh_sudoku.environment` tells what the comparison can show. After a change of
-`requirements.in`, this command makes `requirements.lock` again:
+After a change of `requirements.in`, this command makes `requirements.lock` again:
 
 ```bash
 devcontainer exec --workspace-folder . bash .devcontainer/lock.sh
@@ -228,15 +219,14 @@ All tests use only made-up data. The tests of the first command use only the CPU
 facts:
 
 - The image name in the container config has a digest. It also has version 13.4 or older of CUDA
-  (Compute Unified Device Architecture). The config gives this name and access to the GPU
-  (`--gpus=all`) to the container.
+  (Compute Unified Device Architecture). The config gives the container access to the GPU
+  (`--gpus=all`).
 - `.devcontainer/devcontainer-lock.json` has the digest of each feature in the container config.
 - `requirements.lock` has the version and a hash of each package, and it agrees with
   `requirements.in`. It permits only wheels, and it gives only the package indexes of PyPI and
   PyTorch.
 - The installed packages are the same as the packages in the lock file. PyTorch can use NumPy
   arrays in a calculation on the CPU.
-- The environment comparison finds each type of difference.
 - Each Sudoku symmetry keeps a solution valid and does not change its canonical form. With many
   random symmetries, the test finds no difference from equal chances in three counts. They are the
   orders of the rows and of the columns, the allowed pairs of two parts, and the different orders

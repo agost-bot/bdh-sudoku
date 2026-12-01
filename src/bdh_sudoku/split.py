@@ -37,9 +37,9 @@ import numpy as np
 
 from bdh_sudoku import data
 from bdh_sudoku.canonical import grid_numbers
-from bdh_sudoku.environment import REPO_DIR
 from bdh_sudoku.explore import after_split, before_split
 from bdh_sudoku.grid import grid_keys
+from bdh_sudoku.paths import REPO_DIR
 
 DRAW_SEED = 71002
 SELECTION_ORDER_SEED = 71004

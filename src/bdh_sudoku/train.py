@@ -51,8 +51,8 @@ import torch
 import torch.nn.functional as F
 
 from bdh_sudoku import checkpoint, data, split
-from bdh_sudoku.environment import REPO_DIR
 from bdh_sudoku.model import BDH, LAYER_COUNTS
+from bdh_sudoku.paths import REPO_DIR
 from bdh_sudoku.score import (
     BATCH_SIZE,
     batch_answers,

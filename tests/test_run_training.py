@@ -11,7 +11,7 @@ from unittest.mock import Mock
 import pytest
 
 from bdh_sudoku import checkpoint, run_training
-from bdh_sudoku.environment import REPO_DIR
+from bdh_sudoku.paths import REPO_DIR
 from bdh_sudoku.run_training import Monitor
 
 TRAINER = run_training.TRAINER
