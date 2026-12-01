@@ -62,9 +62,20 @@ an identical environment.
 
 The project uses the dataset
 [sapientinc/sudoku-extreme](https://huggingface.co/datasets/sapientinc/sudoku-extreme), revision
-`58942f96baeb572ca3127e2a9e9c70f330783d6b`. The exploration and the split use only `train.csv`. Put
-this file in the folder `data/`. Git ignores this folder. The code tests the checksum of the file,
-its number of puzzles and each solution.
+`58942f96baeb572ca3127e2a9e9c70f330783d6b`. The exploration and the split use only `train.csv`.
+This command downloads `train.csv` (about 719 MB) into the folder `data/`. If its checksum (Secure
+Hash Algorithm 256-bit, SHA-256) is not correct, the command does not make `train.csv`.
+
+```bash
+devcontainer exec --workspace-folder . bash -c 'mkdir -p data && cd data &&
+  curl --fail --location --output train.csv.part \
+    https://huggingface.co/datasets/sapientinc/sudoku-extreme/resolve/58942f96baeb572ca3127e2a9e9c70f330783d6b/train.csv &&
+  echo "64b46674db0148e0d73a16346dadeb2b1c00824d3fca3f85b2ae7037f6b4b38e  train.csv.part" |
+  sha256sum --check && mv train.csv.part train.csv'
+```
+
+Git ignores the folder `data/`. The code also tests the checksum of `train.csv`, its number of
+puzzles and each solution.
 
 This command explores the data and makes the split:
 
