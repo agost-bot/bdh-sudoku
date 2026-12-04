@@ -13,21 +13,20 @@ This is an independent project. It is not affiliated with Pathway.
 
 ## Quick start
 
-The project needs Docker, the NVIDIA Container Toolkit, the `devcontainer` command and `git`. It
-also needs an NVIDIA graphics processing unit (GPU) with 16 GB of memory and native bf16 (bfloat16).
+The project needs Docker, the NVIDIA Container Toolkit and the `devcontainer` command. It also needs
+an NVIDIA graphics processing unit (GPU) with 16 GB of memory and native bf16 (bfloat16). Use the
+commands in a Git clone of the repo.
 
-These commands copy the repo and go into its folder:
+The search trains three models with 1, 2 and 4 layers, with 62,500 updates each. The final run
+continues the best search model to update 125,000.
 
-```bash
-git clone https://github.com/agostbiro/bdh-sudoku.git
-cd bdh-sudoku
-```
-
-This command makes the dev container and installs the packages:
+### 1. Make the dev container
 
 ```bash
 devcontainer up --workspace-folder . --frozen-lockfile
 ```
+
+### 2. Download the data
 
 This command downloads `train.csv` (about 719 MB) into the folder `data/`:
 
@@ -39,27 +38,65 @@ devcontainer exec --workspace-folder . bash -c 'mkdir -p data && cd data &&
   sha256sum --check && mv train.csv.part train.csv'
 ```
 
-This command makes a training set and two validation sets (selection and confirmation) from
-`train.csv`:
+### 3. Make the split
+
+This command makes a training set and two validation sets (selection and confirmation):
 
 ```bash
 devcontainer exec --workspace-folder . python -m bdh_sudoku.split
 ```
 
-The training script does the three search runs, one after another. This command starts the script in
-the background:
+### 4. Train the search models
+
+This command starts the training script in the background. The script does the three search runs using 1, 2 and 4 layer models,
+one after another. The section [Training script](#training-script) tells how to stop and restart it.
 
 ```bash
 devcontainer exec --workspace-folder . bash -c 'mkdir -p runs/monitor &&
   setsid --fork python -m bdh_sudoku.run_training < /dev/null >> runs/monitor/output.log 2>&1'
 ```
 
-After some seconds, this command shows the status and the last messages:
+### 5. Monitor the jobs
+
+This command shows the status and the last messages each 30 seconds. Push Ctrl+C to stop the
+display. The section [Training script](#training-script) tells what the status means.
 
 ```bash
-devcontainer exec --workspace-folder . bash -c \
-  'cat runs/monitor/status.json; tail -n 20 runs/monitor/messages.log'
+devcontainer exec --workspace-folder . watch -n 30 \
+  'python -m json.tool runs/monitor/status.json; tail -n 5 runs/monitor/messages.log'
 ```
+
+### 6. Score the search models
+
+After the search, this command scores the three models on the selection set. The section
+[Scores](#scores) tells how to find the winner.
+
+```bash
+devcontainer exec --workspace-folder . bash -c 'mkdir -p runs/monitor &&
+  setsid --fork python -m bdh_sudoku.evaluate selection < /dev/null >> runs/monitor/output.log 2>&1'
+```
+
+### 7. Do the final run
+
+This command continues the winner from update 50,000. The example uses the model with 2 layers.
+
+```bash
+devcontainer exec --workspace-folder . bash -c 'mkdir -p runs/monitor &&
+  setsid --fork python -m bdh_sudoku.run_training configs/final_2.json \
+    < /dev/null >> runs/monitor/output.log 2>&1'
+```
+
+### 8. Score the final model
+
+```bash
+devcontainer exec --workspace-folder . bash -c 'mkdir -p runs/monitor &&
+  setsid --fork python -m bdh_sudoku.evaluate selection final_2/named/update_00125000.pt \
+    < /dev/null >> runs/monitor/output.log 2>&1'
+```
+
+The section [Scores](#scores) gives the next steps: the choice and the freeze of the official model
+and its scores. The section [Results](#results) gives the commands that make the results and run
+notebook 2.
 
 ## Environment
 
@@ -212,13 +249,13 @@ after another, and it monitors the GPU. If a run has a checkpoint, the script us
 skips a complete run. Only one copy of the script can run at a time. The module tells when the
 script gives a warning and when it stops. It also describes the files and the exit codes.
 
-The [quick start](#quick-start) has the commands that start the script in the background and show
-its status. Some seconds after each start, make sure that the state is `running` and the time is
-new. If the state is different or the time is old, read `runs/monitor/output.log`. This file has the
-error messages of the script and the output of the trainer. During a run and its stop, the script
-replaces the status file about each 15 seconds. If its state is `running` and its time is more than
-2 minutes old, the script is not active. The status file has only the active warnings. The file
-`runs/monitor/messages.log` has all warnings.
+Steps 4 and 5 of the [quick start](#quick-start) have the commands that start the script in the
+background and show its status. Some seconds after each start, make sure that the state is `running`
+and the time is new. If the state is different or the time is old, read `runs/monitor/output.log`.
+This file has the error messages of the script and the output of the trainer. During a run and its
+stop, the script replaces the status file about each 15 seconds. If its state is `running` and its
+time is more than 2 minutes old, the script is not active. The status file has only the active
+warnings. The file `runs/monitor/messages.log` has all warnings.
 
 After a stop, use the start command again, with no `--used-hours`. For a final run, put its config
 file after `bdh_sudoku.run_training`, for example `configs/final_2.json`.
@@ -270,6 +307,33 @@ devcontainer exec --workspace-folder . bash -c 'mkdir -p runs/monitor &&
 
 The status and the messages are in the same files as for the training script. After a stop, use the
 same command again. The results are in `runs/scores/`, and Git ignores this folder.
+
+The file `runs/monitor/messages.log` gives the number of solved random puzzles of each score. The
+search model with the most solved random selection puzzles is the winner. If two models are equal,
+the model with fewer layers wins. If the final model solves at least as many random selection
+puzzles as the winner, it is the official model. If not, the search model of the winner is the
+official model.
+
+After the selection score of the final model, the jobs come in this order. For a background job,
+put its arguments in place of `evaluate selection` in the command above. The examples use the model
+with 2 layers.
+
+1. `evaluate training search_2/named/update_00062500.pt` scores the winner on 5,000 training
+   puzzles. If the final model is the official model, also use
+   `evaluate training final_2/named/update_00125000.pt`.
+2. `devcontainer exec --workspace-folder . python -m bdh_sudoku.evaluate freeze NAME` freezes the
+   official model in the foreground. `NAME` is the folder of its selection score in `runs/scores/`,
+   for example `selection_final_2_125000_run1`.
+3. `devcontainer exec --workspace-folder . python -m bdh_sudoku.results --freeze` saves the error
+   analysis of the official model.
+4. `evaluate repeat`, `evaluate confirmation`, `evaluate symmetry` and `evaluate more_passes` score
+   the frozen model, one after another.
+5. `evaluate test --approved "YYYY-MM-DD PERSON"` is the official test. The project owner must
+   approve it. It needs
+   [`test.csv`](https://huggingface.co/datasets/sapientinc/sudoku-extreme/resolve/58942f96baeb572ca3127e2a9e9c70f330783d6b/test.csv)
+   in `data/`.
+6. The section [Results](#results) gives the commands that make the public results and run
+   notebook 2.
 
 ### Startup tests
 
