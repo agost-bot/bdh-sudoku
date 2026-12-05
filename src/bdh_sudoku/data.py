@@ -1,7 +1,8 @@
 """The puzzles of the Sudoku Extreme dataset.
 
 `load_train` reads `train.csv`. It tests the checksum of the file (Secure Hash Algorithm 256-bit,
-SHA-256). A row number is the position of a puzzle in its file. The first puzzle has the number 0.
+SHA-256). `load_test` reads `test.csv`. Only the official test uses this function. A row number is
+the position of a puzzle in its file. The first puzzle has the number 0.
 """
 
 import csv
@@ -17,6 +18,7 @@ DATASET = "sapientinc/sudoku-extreme"
 REVISION = "58942f96baeb572ca3127e2a9e9c70f330783d6b"
 TRAIN_PUZZLES = 3_831_994
 TRAIN_SHA256 = "64b46674db0148e0d73a16346dadeb2b1c00824d3fca3f85b2ae7037f6b4b38e"
+TEST_PUZZLES = 422_786
 
 COLUMNS = ["source", "question", "answer", "rating"]
 
@@ -99,6 +101,15 @@ def check_solutions(puzzles):
         raise ValueError(f"The data test failed: {wrong}.")
 
 
+def _load(content, count):
+    """Read the content of a dataset file. If its number of puzzles or its data is wrong, raise."""
+    puzzles = read_puzzles(io.TextIOWrapper(io.BytesIO(content), encoding="utf-8", newline=""))
+    if len(puzzles.clues) != count:
+        raise ValueError(f"The file has {len(puzzles.clues)} puzzles, not {count}.")
+    check_solutions(puzzles)
+    return puzzles
+
+
 def load_train(path):
     """Read `train.csv` of the dataset. If the file or its data is wrong, raise an error.
 
@@ -111,8 +122,13 @@ def load_train(path):
             f"The file is not train.csv of the revision {REVISION}. "
             f"Its SHA-256 checksum is {checksum}."
         )
-    puzzles = read_puzzles(io.TextIOWrapper(io.BytesIO(content), encoding="utf-8", newline=""))
-    if len(puzzles.clues) != TRAIN_PUZZLES:
-        raise ValueError(f"The file has {len(puzzles.clues)} puzzles, not {TRAIN_PUZZLES}.")
-    check_solutions(puzzles)
-    return puzzles
+    return _load(content, TRAIN_PUZZLES)
+
+
+def load_test(path):
+    """Read `test.csv` of the dataset. Return its puzzles and its checksum.
+
+    If the number of puzzles or the data is wrong, raise an error.
+    """
+    content = path.read_bytes()
+    return _load(content, TEST_PUZZLES), sha256(content)

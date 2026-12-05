@@ -302,6 +302,24 @@ def test_job_that_does_not_stop_is_killed(folder, monkeypatch):
     assert f"The exit code of the job is {-signal.SIGKILL}." in status(folder)["message"]
 
 
+@pytest.mark.parametrize(
+    ("options", "name"), [({}, "TERM"), ({"death_signal": "KILL"}, "KILL")]
+)
+def test_job_gets_this_signal_if_the_script_dies(folder, monkeypatch, options, name):
+    (folder / "runs" / "monitor").mkdir(parents=True)
+    commands = []
+
+    def popen(command, **_):
+        commands.append(command)
+        return Mock(poll=lambda: 0, returncode=0)
+
+    monkeypatch.setattr(run_training.subprocess, "Popen", popen)
+    report = run_training.Report(0)
+    lock = Mock(fileno=lambda: 0)
+    assert run_training.run_job("job", ["a"], report, lock, [], **options) == (0, None, False)
+    assert commands == [["setpriv", "--pdeathsig", name, "a"]]
+
+
 def test_second_copy_cannot_start_until_the_job_ends(folder, monkeypatch, capsys):
     """Kill the script. The job must save, and it must block a new copy until it ends."""
     path, *_ = configs(folder, first="hold")
@@ -311,7 +329,8 @@ def test_second_copy_cannot_start_until_the_job_ends(folder, monkeypatch, capsys
         before = saved_hours(folder)
         wait_for(lambda: saved_hours(folder) > before)
         assert command(monkeypatch, path) == 2
-        assert "A copy of this script or its job is active." in capsys.readouterr().err
+        error = capsys.readouterr().err
+        assert "The training script, the evaluation script or their job is active." in error
         script.kill()
         script.wait()
         wait_for((folder / "saved").exists)
@@ -491,7 +510,7 @@ def test_first_line_can_be_longer_than_one_hour(folder, read):
 
 
 def test_quiet_trainer_gives_a_warning_after_30_minutes(folder, read):
-    warning = ["The trainer added no log line for 1800 seconds."]
+    warning = ["The job added no log line for 1800 seconds."]
     assert read(2799, gpu_text()) == ([], None)
     assert read(2800, gpu_text()) == (warning, None)
     write_log(folder / "train.jsonl", [100])
