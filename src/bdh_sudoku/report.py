@@ -700,7 +700,7 @@ def score_figure(results):
             band_passes, low, high = zip(*bands, strict=True)
             axes.fill_between(band_passes, np.multiply(low, 100), np.multiply(high, 100),
                               color=color, alpha=0.15)
-    axes.set(ylabel="Solved random puzzles (%)")
+    axes.set(ylabel="Solved puzzles (%)")
     passes_axis(axes)
     axes.set_title(f"Score curve of {name}")
     axes.grid(alpha=0.3)
@@ -1064,8 +1064,9 @@ def question_5(results):
     title, values = last_analysis(results)
     source = values["conclusions"]["source"]["value"] or "no single row of sources"
     caption = (
-        f"Which features have a relation to failure? {SOURCE_RULE} The figure shows the {title}. "
-        f"The highest error rate of these rows is in {source}. Each bar or line is "
+        f"Which features have a relation to failure? {SOURCE_RULE} The figure shows each error "
+        f"analysis. In the {title}, the highest error rate of these rows is in {source}. Each bar "
+        "or line is "
         "the error rate of the random puzzles in a bin. A line covers the values of its bin. A bin "
         f"of a number has at least {analysis.SMALLEST_BIN} puzzles, if there are enough puzzles. "
         "This is a relation, not a cause."

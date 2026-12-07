@@ -1,25 +1,29 @@
 # BDH Sudoku
 
-This project trains a Dragon Hatchling (BDH) model on the Sudoku Extreme dataset. It has a tested
-Python package and two notebooks. Scripts train and score the models.
-
-This repo has the software environment, the data exploration, the split of the data, the code of the
-model, the trainer, the training script, the evaluation script and the startup tests. It also has
-notebook 1 with the data and the split, the results command and notebook 2 with the results and the
-error analysis. The repo does not have the official model and the real results yet. The outputs of
-notebook 2 in this repo come from made-up results.
+This project trains a [Dragon Hatchling (BDH)](https://pathway.com/research/bdh-explainer) model on
+the [Sudoku Extreme](https://huggingface.co/datasets/sapientinc/sudoku-extreme) dataset. It has a
+Python package with the BDH implementation and notebooks for data exploration and error analysis.
+Scripts train and score the models.
 
 This is an independent project. It is not affiliated with Pathway.
 
+## Main result
+
+The best model has an accuracy of 98.26% on the Sudoku Extreme test set after 2,048 steps. The
+accuracy is the ratio of solved test puzzles to all test puzzles. The model solves a puzzle only if
+all digits of its answer are correct.
+
+The best model has 8,192 neurons and 2 layers. The weights of the best model are in the Hugging Face
+repo [agostbiro/bdh-sudoku](https://huggingface.co/agostbiro/bdh-sudoku).
+
 ## Quick start
+
+The project first did a basic hyperparameter search with models of 1, 2 and 4 layers. After that, it
+continued the winner in a final run. The steps below train and score these models.
 
 The project needs Docker, the NVIDIA Container Toolkit, the `devcontainer` command and GNU Make. It
 also needs an NVIDIA graphics processing unit (GPU) with 16 GB of memory and native bf16 (bfloat16).
-Use the commands in a Git clone of the repo. The file `Makefile` has the commands. Run `make` on the
-host. The scripts of the project run in the dev container. `make` with no target shows the targets.
-
-The search trains three models with 1, 2 and 4 layers, with 62,500 updates each. The final run
-continues the best search model to update 125,000.
+Run `make` on the host. The scripts of the project run in the dev container.
 
 ### 1. Make the dev container
 
@@ -86,8 +90,8 @@ make score ARGS="selection final_2/named/update_00125000.pt"
 ```
 
 The section [Scores](#scores) gives the next steps: the choice and the freeze of the official model
-and its scores. The section [Results](#results) gives the commands that make the results and run
-notebook 2.
+and its scores. The section [Results](#results) gives the commands that make the results and run the
+results notebook.
 
 ## Environment
 
@@ -117,55 +121,19 @@ make lock
 
 After a change of `requirements.lock` or of the container config, make a new container.
 
-### Sources
-
-The base image comes from Docker Hub. The dev container features come from the GitHub Container
-Registry. They install Ubuntu packages and build Python from its source code. In the tested build,
-the Python packages came from the Python Package Index (PyPI), PyTorch and NVIDIA.
-
-The digests identify the base image and the features. The hashes in `requirements.lock` identify
-the files of the Python packages. They do not show which host gave a file. The two package indexes
-in this file do not limit the hosts, because their pages can link to other hosts. The digests and
-hashes do not include the Ubuntu packages or the Python source code. The project does not promise
-an identical environment.
-
 ## Data and split
 
 The project uses the dataset
 [sapientinc/sudoku-extreme](https://huggingface.co/datasets/sapientinc/sudoku-extreme), revision
-`58942f96baeb572ca3127e2a9e9c70f330783d6b`. The exploration and the split use only `train.csv`.
-The [quick start](#quick-start) has the command that downloads this file. If its checksum (Secure
-Hash Algorithm 256-bit, SHA-256) is not correct, the command does not make `train.csv`. Git ignores
-the folder `data/`. The code also tests the checksum of `train.csv`, its number of puzzles and each
-solution.
+`58942f96baeb572ca3127e2a9e9c70f330783d6b`. The exploration and the split use only `train.csv`. The
+[quick start](#quick-start) has the command that downloads this file.
 
-The split command in the [quick start](#quick-start) explores the data and makes the split. It uses
-only the central processing unit (CPU). If the folder `data/split/` exists, the command stops,
-because a saved split does not change. Before it saves the split, it does the data tests and the
-leak tests. It also makes sure that all arrays agree with the draw. It saves the files in a
-temporary folder, loads them and does these tests again. Only after that, it gives the folder its
-final name. If the command stops early, it can leave a folder with a name that starts with `split-`.
-Remove that folder. The command saves these files in `data/split/`:
+The split command in the [quick start](#quick-start) explores the data and makes the split. The
+module `bdh_sudoku.split` describes the sets and has the rule and the draw.
 
-- `training.npy`, `selection.npy` and `confirmation.npy` have the row numbers of each set. The first
-  puzzle of `train.csv` has the row number 0. The selection set and the confirmation set have only
-  puzzles with a score. The selection set has a fixed random order.
-- `selection_random.npy` and `confirmation_random.npy` tell if each of these puzzles is a random
-  puzzle.
-- `grids.npy` has the number of the solution grid of each puzzle in `train.csv`.
-- `settings.json` has the values of the rule, each option, the selected option and the result of
-  the draw. It also has the audit table and the row count of each `.npy` file.
-- `exploration.json` has the totals of the data exploration.
-- `checksums.json` has the checksum of each other file. When the code loads the split, it tests all
-  files and row counts.
-
-The module `bdh_sudoku.split` describes the sets and has the rule and the draw.
-
-Notebook 1 (`notebooks/data.ipynb`) shows the data exploration and the split. It reads `train.csv`
-and the files in `data/split/`. It needs no GPU and no model file. It does the data tests and the
-leak tests again. The outputs of notebook 1 in this repo come from the real `train.csv` and the
-split of this project. This command runs the notebook from top to bottom in a new kernel and saves
-its outputs:
+The [data notebook](notebooks/data.ipynb) has the data exploration and the split. It reads
+`train.csv` and the files in `data/split/`. This command runs the notebook from top to bottom in a
+new kernel and saves its outputs:
 
 ```bash
 make data-notebook
@@ -174,23 +142,22 @@ make data-notebook
 ## Model
 
 The module `bdh_sudoku.model` has the model and describes its calculation. The model uses the layers
-of BDH-GPU from [The Dragon Hatchling](https://arxiv.org/abs/2509.26507), a paper from Pathway. It
-is not the exact BDH-GPU model of the paper. In the paper, a token reads only earlier tokens. The
-paper's model keeps a state of a fixed size from token to token. In this model, each cell reads all
-other cells. This model does not keep such a state. It keeps the current vector and the first vector
-of each cell. Each layer uses the current vectors to calculate its read again. The model has 1, 2 or
-4 layers in each step. All layers use the same weights. Thus the number of parameters is the same
-with each layer count.
+of BDH-GPU from the initial [The Dragon Hatchling: The Missing Link between the Transformer and
+Models of the Brain](https://arxiv.org/abs/2509.26507) paper.
+
+It is not the exact BDH-GPU model of the paper. In the paper, a token reads only earlier tokens. In
+this model, each cell reads all other cells.
+
+The paper's model keeps a state of fixed size for each layer, from token to token. This model keeps
+no such state. Between the steps, it keeps only two vectors for each cell: the current vector and
+the first vector. A step uses 1, 2 or 4 layers. Each layer calculates its linear attention again
+from the current vectors of all cells. As in the paper, all layers use the same weights. Thus the
+number of parameters is the same with each layer count.
 
 The model has 8,192 neurons. This gives it a number of parameters that is similar to
 [TRM](https://arxiv.org/abs/2510.04871), the Tiny Recursive Model. The model has 6,317,056
 parameters. That is 1.26 times TRM-MLP (5,028,866) and 0.93 times TRM-Att (6,828,034). To keep the
 project short, this project did not test other sizes.
-
-The file `tests/reference.npz` has the made-up puzzles and the reference logits of the regression
-test. This test compares the outputs of the model (its logits) with these saved outputs. It finds
-accidental changes to the calculation. The file does not have the random weights.
-`tests/test_model.py` makes the weights from their seed, order and shapes.
 
 ## Training
 
@@ -223,21 +190,18 @@ monitor:
 make train-one CONFIG=configs/search_1.json
 ```
 
-A run can stop early. If it has a checkpoint, use the same command with `RESUME=1`. The run
-continues from its last checkpoint. If it has no checkpoint, use the first command again, also if
-its folder exists. The run saves its files in `runs/`. Git ignores this folder.
-
-At the end of a run, the exit code is 0. If SIGTERM or SIGINT stops the training, the trainer saves
-a checkpoint and the exit code is 3. Before the training starts, these signals end the process
-immediately, because it has nothing new to save. In this case, a shell shows the exit code 143 for
-SIGTERM and 130 for SIGINT.
+If a run stopped early and has a checkpoint, use the same command with `RESUME=1`. The run continues
+from its last checkpoint.
 
 ### Training script
 
 The module `bdh_sudoku.run_training` has the training script. It does the three search runs, one
-after another, and it monitors the GPU. If a run has a checkpoint, the script uses `--resume`. It
-skips a complete run. Only one copy of the script can run at a time. The module tells when the
-script gives a warning and when it stops. It also describes the files and the exit codes.
+after another, and it monitors the GPU. For each run, the script finds the last checkpoint. If the
+run has no checkpoint, the run starts from its beginning. If the last checkpoint has all updates of
+the run and its last progress score, the script skips the run. If not, the script uses `--resume`,
+and the run continues from the last checkpoint. The trainer repeats the updates after this
+checkpoint and a progress score that the stop interrupted. If all runs are complete, a new start
+changes nothing, and the exit code is 0. Only one copy of the script can run at a time.
 
 Steps 4 and 5 of the [quick start](#quick-start) have the commands that start the script in the
 background and show its status. Some seconds after each start, make sure that the state is `running`
@@ -318,63 +282,32 @@ give its arguments in `ARGS`, as in the command above. The examples use the mode
    `make test-data` downloads
    [`test.csv`](https://huggingface.co/datasets/sapientinc/sudoku-extreme/resolve/58942f96baeb572ca3127e2a9e9c70f330783d6b/test.csv)
    into `data/`. Then `make score ARGS='test --approved "YYYY-MM-DD PERSON"'` does the test.
-6. The section [Results](#results) gives the commands that make the public results and run
-   notebook 2.
-
-### Startup tests
-
-The startup tests come before the real training and start no real run. They measure the speed and
-the GPU memory, and they test a resume and a branch. On an NVIDIA GeForce RTX 5070 Ti, they took 34
-minutes. They need the same data as a training run. This command does them:
-
-```bash
-make startup-tests
-```
-
-If they stop early, use the same command again. The results are in `startup_tests/`, and Git ignores
-this folder. For the first start of the training script, include the value `total_hours` of
-`summary.json` in `USED_HOURS`. The module `bdh_sudoku.startup_tests` describes the
-parts, the exit code and the files, and it names the GPU monitor.
+6. The section [Results](#results) gives the commands that make the public results and run the
+   results notebook.
 
 ## Results
 
 The module `bdh_sudoku.results` makes the public results from the files in `runs/`, `train.csv` and
-the split. It uses only the CPU and starts no training and no score. The module describes the rules
-of the choice, the decisions of the project owner and the freeze of the analysis code. This command
-saves the results in `results/`:
+the split. It uses only the central processing unit (CPU) and starts no training and no score. The
+module describes the rules of the choice, the decisions of the project owner and the freeze of the
+analysis code. This command saves the results in `results/`:
 
 ```bash
 make results
 ```
 
-Notebook 2 (`notebooks/results.ipynb`) shows the results and the error analysis. It reads only the
-files in `results/`. It needs no GPU, no dataset file and no model file. This command runs the
-notebook from top to bottom in a new kernel and saves its outputs:
+The [results notebook](notebooks/results.ipynb) shows the results and the error analysis. This
+command runs the notebook from top to bottom in a new kernel and saves its outputs:
 
 ```bash
 make results-notebook
 ```
 
-After the freeze of the official model, and before the repeat test and the confirmation score, use
-`make freeze-analysis`. It saves the checksums of the analysis code and the error analysis of the
-official model on the selection set. The module `bdh_sudoku.results` describes the order of the
-commands. The command writes in `results/`. A score job stops if its work tree changes. Thus do not
-use the command in a work tree where the evaluation script is active.
-
-The files in `results/` of this repo come from made-up results (`tests/made_up_results.py`).
-
-This command makes the HTML copy of the notebook:
-
-```bash
-make results-html
-```
-
-[The calculation match](docs/calculation_match.md) gives the counted operations of the model and
-of TRM-MLP.
-
 ## Tests
 
-All tests use only made-up data. This command does the tests that use only the CPU:
+Most tests use made-up data. Two tests read real files. One test reads the real results in
+`results/`. One test reads the saved outputs of the data notebook. This command does the tests that
+use only the CPU:
 
 ```bash
 make tests
