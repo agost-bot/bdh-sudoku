@@ -19,7 +19,8 @@ This command writes all stages in a new folder. The results of each stage are in
 
     python tests/made_up_results.py FOLDER
 
-The files in `results/` of the repo are the results of the stage `complete`.
+The files in `results/` of the repo have the real results. They have the same form as the results
+of the stage `complete`.
 """
 
 import argparse

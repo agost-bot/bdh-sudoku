@@ -376,7 +376,8 @@ of TRM-MLP.
 
 ## Tests
 
-All tests use only made-up data. This command does the tests that use only the CPU:
+The tests use made-up data. One test also reads the real results in `results/`, which have only
+totals. This command does the tests that use only the CPU:
 
 ```bash
 make tests
