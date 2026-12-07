@@ -7,9 +7,30 @@ This repo has the software environment, the data exploration, the split of the d
 model, the trainer, the training script, the evaluation script and the startup tests. It also has
 notebook 1 with the data and the split, the results command and notebook 2 with the results and the
 error analysis. The files in `results/` and the outputs of notebook 2 have the real results of the
-project. The official weights are not public yet.
+project. The section [Main results](#main-results) has the main scores and the link to the official
+weights.
 
 This is an independent project. It is not affiliated with Pathway.
+
+## Main results
+
+The official model is `final_2` at update 125,000. It has 2 layers in each step. A layer pass is one
+use of one layer. Thus 4,096 layer passes are 2,048 steps. The model solves a puzzle only if all 81
+digits of its answer are correct.
+
+| Set | Solved puzzles at 4,096 passes | Share |
+| --- | --- | --- |
+| `test.csv` of the dataset, all puzzles | 415,427 of 422,786 | 98.26% |
+| Confirmation set, random puzzles | 39,287 of 39,949 | 98.34% (95% margin: 98.06% to 98.60%) |
+
+- No solution grid of `test.csv` is in the training set.
+- On the confirmation set, each of the 662 wrong answers breaks a Sudoku rule.
+- Notebook 2 has the score curves, the scores of the groups of puzzles and the error analysis.
+
+The weights of the official model are in the Hugging Face repo
+[agostbiro/bdh-sudoku](https://huggingface.co/agostbiro/bdh-sudoku), commit
+`9e5b50d259de93305cdce59664ec37f965a52635`. The repo also has the model card. The SHA-256 checksum
+of `official.safetensors` is `e30f666d880b6b7c6a1ada22913af2a5e847e30fd2c9a1f1b8a102d1487707b6`.
 
 ## Quick start
 
