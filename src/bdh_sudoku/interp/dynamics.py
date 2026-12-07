@@ -392,6 +392,10 @@ def question_1(grids_of, probe=None):
     unsolved = {step: ~failures.solved(step) for step in (jobs.MAIN_STEP, jobs.LONG_STEP)}
     out["at_main_step"] = window_measures(failures, jobs.MAIN_STEP, every_f, tests, seed, f_grids)
     out["at_long_step"] = window_measures(failures, jobs.LONG_STEP, every_f, tests, seed, f_grids)
+    # Descriptive: only the puzzles of F that are unsolved at the long step.
+    out["at_long_step_unsolved"] = window_measures(
+        failures, jobs.LONG_STEP, unsolved[jobs.LONG_STEP], tests, seed, f_grids
+    )
     out["unsolved_at_main_step_in_j4"] = int(unsolved[jobs.MAIN_STEP].sum())
     correct_empty = failures["correct_empty"].astype(float)
     out["curves"] = {

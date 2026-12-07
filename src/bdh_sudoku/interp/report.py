@@ -157,13 +157,17 @@ def q1_window_table(summaries):
         ("L at T", found["at_late_step"]["late"], False),
         ("F - L at T", found["at_late_step"]["failures_minus_late"], True),
         ("F at 2,048", found["at_main_step"], False),
-        ("F at 8,192", found["at_long_step"], False),
+        ("All F at 8,192", found["at_long_step"], False),
+        ("F unsolved at 8,192", found["at_long_step_unsolved"], False),
     )
     rows = []
     for key, name, digits, percent in WINDOW_MEASURES:
         rows.append((name, *(with_margin(values.get(key), digits, percent, sign)
                              for _, values, sign in columns)))
-    return table(("Measure", *(name for name, _, _ in columns)), rows)
+    note = ("At step 8,192, the column \"All F\" includes the puzzles that the model solves after "
+            "step 2,048. The last column has only the puzzles that are unsolved at step 8,192 "
+            "(descriptive).")
+    return table(("Measure", *(name for name, _, _ in columns)), rows) + "\n\n" + note
 
 
 def q1_curve_figure(summaries):
@@ -581,7 +585,8 @@ def q5_graph_text(summaries):
         f"{number(v['relabel']['mean'], 3)} ± {number(v['relabel']['sd'], 3)}"
         for kind, v in secondary.items()) + ".")
     note = (f"The paper's form, {graph.EDGES_PER_HEAD:,} edges for each head graph, Louvain best "
-            f"of {graph.LOUVAIN_SEEDS} seeds, {graph.RELABELS} relabel draws for each head.")
+            f"of {graph.LOUVAIN_SEEDS} seeds, {graph.RELABELS} relabel draws for each head. A "
+            "neuron with no edge is a community of one neuron.")
     return table(header, rows) + "\n\n" + bullets(lines) + "\n\n" + note
 
 
