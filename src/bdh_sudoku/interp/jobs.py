@@ -318,9 +318,17 @@ def puzzle_checksum(clues, solutions):
     return data.sha256(content)
 
 
+def neuron_checksum(extra):
+    """Return the checksum of the synapse neurons of a condition, or None."""
+    if extra is None:
+        return None
+    return data.sha256(json.dumps(extra, default=np.ndarray.tolist, sort_keys=True).encode())
+
+
 def prepare(job, item, training):
     """Make the folder of a condition. If it exists, make sure that it has the same settings."""
     path = folder() / job / item.condition.name
+    training.check(item.rows)
     clues, solutions = training.clues(item.rows), training.solutions(item.rows)
     base = None
     if item.condition.puzzles in ("hint_conf", "hint_low"):
@@ -336,6 +344,8 @@ def prepare(job, item, training):
         "rows_sha256": samples.checksum(item.rows),
         "puzzles_sha256": puzzle_checksum(clues, solutions),
         "changed_puzzles": int(changed.sum()),
+        "model": OFFICIAL_SHA256 if item.condition.model == "official" else "untrained",
+        "synapse_neurons_sha256": neuron_checksum(item.extra),
         "code": code_checksums(),
     }
     if (path / "job.json").exists():
@@ -345,7 +355,6 @@ def prepare(job, item, training):
         if [saved[key] for key in keys] != json.loads(json.dumps([record[key] for key in keys])):
             raise RuntimeError(f"{path} has different settings. Use a new folder.")
         return path
-    training.check(item.rows)
     path.mkdir(parents=True)
     values = {"rows": item.rows, "clues": clues, "solutions": solutions, "changed": changed}
     np.savez(path / "puzzles.npz", **values)

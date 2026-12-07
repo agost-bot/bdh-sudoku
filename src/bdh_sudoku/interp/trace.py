@@ -65,9 +65,9 @@ def log_confidence(logits, answer):
     does not round to 0 when the probability is near 1.
     """
     values = logits.double()
-    winner = values.gather(-1, answer.long()[..., None] - 1)
-    others = (values - winner).exp().sum(-1) - 1  # The answer adds exp(0) = 1.
-    return (-torch.log1p(others.clamp(min=0))).float()
+    place = answer.long()[..., None] - 1
+    terms = (values - values.gather(-1, place)).exp().scatter(-1, place, 0.0)
+    return (-torch.log1p(terms.sum(-1))).float()
 
 
 def conflicts(clues, answers):
