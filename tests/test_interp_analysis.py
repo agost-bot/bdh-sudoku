@@ -121,8 +121,11 @@ def test_graph_of_a_head_uses_its_neurons():
 def test_concepts():
     solutions = random_solutions(4, seed=10)
     clues = random_clues(solutions, seed=11)
-    labels, kinds, cells = synapses.concepts(clues, solutions)
+    labels, valid, kinds, cells = synapses.concepts(clues, solutions)
     assert labels.shape == (4, 1_539) and np.bincount(kinds).tolist() == [81, 729, 729]
+    # A solution concept of cell c uses only the puzzles where cell c is empty.
+    assert np.array_equal(valid[:, 810 + 9 * 7 + 2], clues[:, 7] == 0)
+    assert valid[:, :810].all()
     assert np.array_equal(labels[:, :81], clues > 0)
     assert labels[0, 81 + 9 * 5 + int(clues[0, 5]) - 1] == (clues[0, 5] > 0)
     assert labels[1, 810 + 9 * 7 + int(solutions[1, 7]) - 1]
@@ -141,3 +144,38 @@ def test_synapse_selection_and_test():
     results = synapses.test_synapses(features[1_000:], labels[1_000:], chosen, signs, 9, cells)
     assert results[1]["passed"] and results[1]["auc"] > 0.8 and results[1]["ratio"] < 0.5
     assert not results[0]["passed"]
+
+
+def test_masked_correlations_against_numpy():
+    rng = np.random.default_rng(13)
+    features = rng.normal(size=(300, 5))
+    labels = rng.random((300, 3)) < 0.4
+    valid = rng.random((300, 3)) < 0.7
+    found = synapses.correlations(features, labels, valid)
+    for label in range(3):
+        mask = valid[:, label]
+        for feature in range(5):
+            expected = np.corrcoef(features[mask, feature], labels[mask, label])[0, 1]
+            assert found[feature, label] == pytest.approx(expected, abs=1e-10)
+    constant = np.c_[np.full(300, 3.0), features[:, :1]]
+    assert synapses.correlations(constant, labels)[0].tolist() == [0.0, 0.0, 0.0]
+
+
+def test_a_clue_synapse_does_not_pass_a_solution_concept():
+    # Synapse 0 follows only the clue of cell 0. Its solution concept uses only empty cells.
+    rng = np.random.default_rng(14)
+    count = 2_000
+    solutions = np.tile(random_solutions(1, seed=15), (count, 1))
+    solutions[:, 0] = rng.integers(1, 10, count)  # The digit of cell 0 changes.
+    clues = np.where(rng.random((count, 81)) < 0.5, solutions, 0).astype(np.uint8)
+    labels, valid, kinds, cells = synapses.concepts(clues, solutions)
+    concept = 810 + int(solutions[0, 0]) - 1
+    # The clue concept, the solution concept and clue_c of cell 1 (a concept of another cell).
+    keep = np.array([81 + int(solutions[0, 0]) - 1, concept, 1])
+    features = np.c_[(clues[:, 0] == solutions[0, 0]) * 1.0, rng.normal(size=(count, 3))]
+    chosen, signs = synapses.select(features, labels[:, keep], valid[:, keep])
+    results = synapses.test_synapses(
+        features, labels[:, keep], chosen, signs, 6, cells[keep], valid[:, keep]
+    )
+    assert results[0]["passed"]  # The clue concept passes.
+    assert not results[1]["passed"]  # The solution concept with cell 0 empty does not.

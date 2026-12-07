@@ -200,8 +200,12 @@ def question_4(index, first_states):
         )
         result["candidates"] = {
             "official_auc": dynamics.summary(means[0], *official_auc),
-            "untrained_auc": float(means[1]),
-            "s0_auc": float(means[2]),
+            "untrained_auc": dynamics.summary(
+                means[1], *stats.normal_interval(means[1], mean_draws[:, 1], tests)
+            ),
+            "s0_auc": dynamics.summary(
+                means[2], *stats.normal_interval(means[2], mean_draws[:, 2], tests)
+            ),
             "official_minus_untrained": dynamics.summary(means[0] - means[1], *difference),
         }
         gap = result["official"]["probe_minus_readout"]

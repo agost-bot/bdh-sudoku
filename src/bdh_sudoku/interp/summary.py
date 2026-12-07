@@ -48,11 +48,19 @@ def study_record():
     names = sorted(p.name for p in (REPO_DIR / "src" / "bdh_sudoku" / "interp").glob("*.py"))
     code = {name: checkpoint.file_sha256(REPO_DIR / "src" / "bdh_sudoku" / "interp" / name)
             for name in names}
+    # The job code of each condition comes from its own job.json.
+    job_code, condition_code = [], {}
+    for path in sorted(jobs.folder().glob("J*/*/job.json")):
+        saved = json.loads(path.read_text())["code"]
+        if saved not in job_code:
+            job_code.append(saved)
+        condition_code[f"{path.parent.parent.name}/{path.parent.name}"] = job_code.index(saved)
     return {
         "model_sha256": jobs.OFFICIAL_SHA256,
         "seeds": samples.SEEDS,
         "samples": record,
-        "job_code": jobs.code_checksums(),
+        "job_code": job_code,
+        "job_code_of_each_condition": condition_code,
         "analysis_code": code,
     }
 

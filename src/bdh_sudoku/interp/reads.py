@@ -32,29 +32,32 @@ def peer_answer(low, high):
     return "unclear"
 
 
-def causal_rule(base, changed, null, clusters, tests, seed):
+def causal_rule(base, changed, null, clusters, tests, seed, cross=None):
     """Return the causal rule of plan section 3 for one condition.
 
     `base`, `changed` and `null` are True for each solved puzzle. The net loss share is (lost -
     gained) / N. The null turnover share is the share of puzzles with a different result in the
-    null condition. The contrast of the two is computed inside each resample.
+    null condition. The contrast of the two is computed inside each resample. `cross` is True for
+    each puzzle of the third noise null (plan section 2). The condition must also clear it.
     """
     lost, gained = base & ~changed, ~base & changed
-    net = lost.astype(float) - gained
-    turnover = (base != null).astype(float)
-    numerators = np.stack([net, turnover], axis=1)
+    columns = [lost.astype(float) - gained, (base != null).astype(float)]
+    if cross is not None:
+        columns.append(cross.astype(float))
+    numerators = np.stack(columns, axis=1)
     denominators = np.ones_like(numerators)
     draws = stats.ratio_draws(numerators, denominators, clusters, seed)
-    low, high = stats.interval(draws[:, 0] - draws[:, 1], tests)
-    net_share, null_share = stats.ratio(numerators, denominators)
-    return {
-        "lost": int(lost.sum()),
-        "gained": int(gained.sum()),
-        "net_loss_share": float(net_share),
-        "null_turnover_share": float(null_share),
-        "contrast": dynamics.summary(net_share - null_share, low, high),
-        "needed": bool(low > 0 and net_share >= SMALLEST_EFFECT),
-    }
+    values = stats.ratio(numerators, denominators)
+    out = {"lost": int(lost.sum()), "gained": int(gained.sum()),
+           "net_loss_share": float(values[0])}
+    lows = []
+    for column, name in enumerate(("batch250", "cross_job")[: len(columns) - 1], 1):
+        low, high = stats.interval(draws[:, 0] - draws[:, column], tests)
+        out[f"{name}_turnover_share"] = float(values[column])
+        out[f"contrast_with_{name}"] = dynamics.summary(values[0] - values[column], low, high)
+        lows.append(low)
+    out["needed"] = bool(min(lows) > 0 and values[0] >= SMALLEST_EFFECT)
+    return out
 
 
 def solved_at_end(job, name):
@@ -81,16 +84,25 @@ def shares(condition, count=None):
     return share_sum[..., 0], share_sum[..., 1], read_cells
 
 
-def peer_share_table(peers, cells, grids, tests, seed):
-    """Return the peer share on empty cells for each statistics step, layer and head."""
-    steps, count, layers = peers.shape[:3]
-    numerators = peers[..., 0].transpose(1, 0, 2, 3).reshape(count, -1)
-    denominators = cells[..., 0].transpose(1, 0, 2, 3).reshape(count, -1)
+def share_table(numerators, denominators, grids, tests, seed):
+    """Return the ratio of sums (value, low, high) for each step and place, and the draws.
+
+    The arrays have the shape (steps, n, ...). The draws have one column for each step and place.
+    """
+    shape = (numerators.shape[0],) + numerators.shape[2:]
+    count = numerators.shape[1]
+    numerators = np.moveaxis(numerators, 1, 0).reshape(count, -1)
+    denominators = np.moveaxis(denominators, 1, 0).reshape(count, -1)
     draws = stats.ratio_draws(numerators, denominators, grids, seed)
     low, high = stats.interval(draws, tests)
     values = stats.ratio(numerators, denominators)
-    shape = (steps, layers, HEADS)
     return values.reshape(shape), low.reshape(shape), high.reshape(shape), draws
+
+
+def table_of(values, low, high):
+    """Return a value table with its margins, as lists for JSON."""
+    return {"value": np.round(values, 4).tolist(), "low": np.round(low, 4).tolist(),
+            "high": np.round(high, 4).tolist()}
 
 
 def question_3(index):
@@ -99,38 +111,39 @@ def question_3(index):
     official = dynamics.Condition("J1", "official")
     untrained = dynamics.Condition("J2", "untrained")
     probes = samples.SUBSETS["probes"][1]
-    grids = index(official.rows)
-    peers, clue_shares, cells = shares(official)
-    values, low, high, _ = peer_share_table(peers, cells, grids, tests, seed)
-    u_peers, u_clues, u_cells = shares(untrained, probes)
-    untrained_values = stats.ratio(
-        u_peers[..., 0].sum(axis=1), u_cells[..., 0].sum(axis=1)
-    )  # (steps, layers, HEADS)
-    table = {}
-    for place, step in enumerate(jobs.POWERS):
-        for kind, name in ((0, "empty"), (1, "clue")):
-            peer = stats.ratio(peers[place][..., kind], cells[place][..., kind])
-            clue = stats.ratio(clue_shares[place][..., kind], cells[place][..., kind])
-            u_peer = stats.ratio(u_peers[place][..., kind], u_cells[place][..., kind])
-            table[f"step{step}_{name}"] = {
-                "official_peer_share": np.round(peer, 4).tolist(),
-                "official_clue_share": np.round(clue, 4).tolist(),
-                "untrained_peer_share": np.round(u_peer, 4).tolist(),
-            }
+    # M3.1: official on S1, official and untrained on P4. Kind 0 is the empty cells.
+    table, found = {}, {}
+    for name, condition, count in (
+        ("official_main", official, None),
+        ("official_probe_set", official, probes),
+        ("untrained_probe_set", untrained, probes),
+    ):
+        peers, clue_shares, cells = shares(condition, count)
+        grids = index(condition.rows[: len(cells[0])])
+        found[name] = share_table(peers, cells, grids, tests, seed)
+        clue = share_table(clue_shares, cells, grids, tests, seed)
+        table[name] = {
+            "steps": list(jobs.POWERS),
+            "axes": ["step", "layer", "head", "cell kind (empty, clue)"],
+            "peer_share": table_of(*found[name][:3]),
+            "clue_share": table_of(*clue[:3]),
+        }
+    values, low, high, _ = found["official_main"]
+    untrained_values = found["untrained_probe_set"][0]
     rules = {}
     for step in RULE_STEPS:
         place = jobs.POWERS.index(step)
         for layer in range(2):
             for head in range(HEADS):
-                found = (values[place, layer, head], low[place, layer, head],
-                         high[place, layer, head])
+                at = (place, layer, head, 0)
                 rules[f"step{step}_layer{layer + 1}_head{head}"] = {
-                    "peer_share": dynamics.summary(*found),
-                    "untrained_peer_share": float(untrained_values[place, layer, head]),
-                    "answer": peer_answer(found[1], found[2]),
+                    "peer_share": dynamics.summary(values[at], low[at], high[at]),
+                    "untrained_peer_share": float(untrained_values[at]),
+                    "answer": peer_answer(low[at], high[at]),
                 }
     base = solved_at_end("J8", "base")
     null = solved_at_end("J8", "batch250")
+    cross = dynamics.cross_job_turnover("J8", "base", "J1", "official")
     clusters = pair_clusters(len(base))
     removed = {
         "read0": "all reads and all updates",
@@ -139,9 +152,9 @@ def question_3(index):
         "nonpeers": "the reads from the 20 peers",
     } | {f"head{h}": f"the reads and writes of head {h}" for h in range(HEADS)}
     for name, text in removed.items():
-        result = causal_rule(base, solved_at_end("J8", name), null, clusters, tests, seed)
+        result = causal_rule(base, solved_at_end("J8", name), null, clusters, tests, seed, cross)
         rules[f"condition_{name}"] = result | {"removed_input": text}
-    return {"table": table, "rules": rules}
+    return {"table": table, "cross_job_differences": int(cross.sum()), "rules": rules}
 
 
 def activity(condition, count=None):
@@ -167,17 +180,15 @@ def question_5_sparsity(index):
         ("untrained_probe_set", untrained, probes),
     ):
         active, kinds = activity(condition, count)
-        found = {}
-        for place, step in enumerate(jobs.POWERS):
-            # The mean over the heads. Each head has the same cells.
-            mean = active[place].mean(axis=2)  # (n, layers, 2 kinds, 2)
-            for layer in range(2):
-                for kind, kind_name in ((0, "empty"), (1, "clue")):
-                    x, y = (stats.ratio(mean[:, layer, kind, k], kinds[:, kind]) for k in (0, 1))
-                    found[f"step{step}_layer{layer + 1}_{kind_name}"] = {
-                        "x_active": float(x), "y_active": float(y)
-                    }
-        out["shares"][name] = found
+        # The mean over the heads. Each head has the same cells.
+        mean = active.mean(axis=3)  # (steps, n, layers, 2 kinds, 2)
+        cells = np.broadcast_to(kinds[None, :, None, :, None], mean.shape)
+        grids = index(condition.rows[: mean.shape[1]])
+        out["shares"][name] = {
+            "steps": list(jobs.POWERS),
+            "axes": ["step", "layer", "cell kind (empty, clue)", "neuron kind (x, y)"],
+            "active_share": table_of(*share_table(mean, cells, grids, tests, seed)[:3]),
+        }
     out["paper_value"] = "about 5% of y (section 1.3) and of x (section 4.1)"
     out["neurons"] = {
         "official_main": neuron_summary(jobs.folder() / "J1" / "official", None),
@@ -244,8 +255,9 @@ def question_6(index):
     seed, tests = samples.SEEDS["bootstrap"], TESTS_6
     base = solved_at_end("J8", "base")
     null = solved_at_end("J8", "batch250")
+    cross = dynamics.cross_job_turnover("J8", "base", "J1", "official")
     clusters = pair_clusters(len(base))
-    rules, out = {}, {}
+    rules, out = {}, {"cross_job_differences": int(cross.sum())}
     # M6.1 and T1 to T3: the number of layers in each step.
     curves = {}
     for k in (1, 3, 4):
@@ -258,13 +270,14 @@ def question_6(index):
             + [float((correct[-1] == 81).mean())],
         }
         rules[f"T_layers_per_step_{k}"] = causal_rule(
-            base, solved_at_end("J9", f"K{k}"), null, clusters, tests, seed
+            base, solved_at_end("J9", f"K{k}"), null, clusters, tests, seed, cross
         )
     base_correct = dynamics.Condition("J8", "base")["correct"]
     steps = np.arange(192, len(base_correct) + 1, 192)
     curves["K2"] = {
-        "passes": (2 * steps).tolist(),
-        "solved_share": [float((base_correct[s - 1] == 81).mean()) for s in steps],
+        "passes": (2 * steps).tolist() + [2 * len(base_correct)],
+        "solved_share": [float((base_correct[s - 1] == 81).mean()) for s in steps]
+        + [float((base_correct[-1] == 81).mean())],
     }
     out["layer_count_curves"] = curves
     if all(rules[f"T_layers_per_step_{k}"]["needed"] for k in (1, 3, 4)):
@@ -275,24 +288,28 @@ def question_6(index):
         for head in range(HEADS):
             name = f"layer{layer}_head{head}"
             solved[name] = solved_at_end("J9", name)
-            rules[f"T_{name}_off"] = causal_rule(base, solved[name], null, clusters, tests, seed)
+            rules[f"T_{name}_off"] = causal_rule(
+                base, solved[name], null, clusters, tests, seed, cross
+            )
     turnover = (base != null).astype(float)
     different_jobs = []
     for head in range(HEADS):
         first, second = solved[f"layer1_head{head}"], solved[f"layer2_head{head}"]
-        numerators = np.stack([first, second, turnover], axis=1).astype(float)
+        numerators = np.stack([first, second, turnover, cross], axis=1).astype(float)
         draws = stats.ratio_draws(numerators, np.ones_like(numerators), clusters, seed)
         values = stats.ratio(numerators, np.ones_like(numerators))
         d = values[0] - values[1]
         sign = 1.0 if d >= 0 else -1.0
         d_low, d_high = stats.interval(draws[:, 0] - draws[:, 1], tests)
-        c_low, c_high = stats.interval(sign * (draws[:, 0] - draws[:, 1]) - draws[:, 2], tests)
-        holds = bool((d_low > 0.01 or d_high < -0.01) and c_low > 0)
-        rules[f"T_head{head}_layer1_against_layer2"] = {
-            "difference": dynamics.summary(d, d_low, d_high),
-            "against_null": dynamics.summary(sign * d - values[2], c_low, c_high),
-            "answer": holds,
-        }
+        result = {"difference": dynamics.summary(d, d_low, d_high)}
+        lows = []
+        for column, name in ((2, "batch250"), (3, "cross_job")):
+            contrast = sign * (draws[:, 0] - draws[:, 1]) - draws[:, column]
+            c_low, c_high = stats.interval(contrast, tests)
+            result[f"against_{name}"] = dynamics.summary(sign * d - values[column], c_low, c_high)
+            lows.append(c_low)
+        holds = bool((d_low > 0.01 or d_high < -0.01) and min(lows) > 0)
+        rules[f"T_head{head}_layer1_against_layer2"] = result | {"answer": holds}
         different_jobs.append(holds)
     # M6.3: the readout after layer 1 against the answer after the step.
     official = dynamics.Condition("J1", "official")
@@ -300,16 +317,18 @@ def question_6(index):
     step_answers = official.at("answers", list(jobs.POWERS))
     empty = official.clues == 0
     grids = index(official.rows)
+    counts = np.stack([
+        ((lens == official.solutions) & empty).sum(axis=-1),
+        ((lens == step_answers) & empty).sum(axis=-1),
+        ((step_answers == official.solutions) & empty).sum(axis=-1),
+    ], axis=-1).astype(float)  # (steps, n, 3)
+    cells = np.broadcast_to(empty.sum(axis=-1)[None, :, None], counts.shape).astype(float)
+    lens_table = share_table(counts, cells, grids, tests, seed)[:3]
     out["readout_after_layer_1"] = {
-        str(step): {
-            "accuracy_empty": float(((lens[p] == official.solutions) & empty).sum() / empty.sum()),
-            "same_as_step_answer_empty": float(((lens[p] == step_answers[p]) & empty).sum()
-                                               / empty.sum()),
-            "step_answer_accuracy_empty": float(
-                ((step_answers[p] == official.solutions) & empty).sum() / empty.sum()
-            ),
-        }
-        for p, step in enumerate(jobs.POWERS)
+        "steps": list(jobs.POWERS),
+        "axes": ["step", "share of empty cells (right after layer 1, same as the step answer, "
+                 "right after the step)"],
+        "shares": table_of(*lens_table),
     }
     # M6.4 and T16 to T23: the peer share of layer 1 against layer 2 for each head.
     peers, _, cells = shares(official)

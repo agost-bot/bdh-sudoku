@@ -356,7 +356,8 @@ def prepare(job, item, training):
             raise RuntimeError(f"{path} has different settings. Use a new folder.")
         return path
     path.mkdir(parents=True)
-    values = {"rows": item.rows, "clues": clues, "solutions": solutions, "changed": changed}
+    values = {"rows": item.rows, "clues": clues, "solutions": solutions, "changed": changed,
+              "groups": training.groups[np.asarray(item.rows)]}
     np.savez(path / "puzzles.npz", **values)
     if item.extra is not None:
         np.savez(path / "extra.npz", y_index=item.extra["y_index"],
@@ -531,6 +532,11 @@ def run_jobs(jobs, args, report, lock, stops):
             if complete(path):
                 report.message(f"{name}: The condition is complete. The script skips it.")
                 saved = json.loads((path / "job.json").read_text())["code"]
+                if saved != code_checksums() and job == "J0":
+                    # J0 makes sure that the job code gives the answers of the score.
+                    text = f"{name}: The condition used different job code. Do J0 again."
+                    report.message(text, state="failed")
+                    return run_training.FAILED
                 if saved != code_checksums():
                     report.message(f"{name}: Warning: The condition used different job code.")
                 continue

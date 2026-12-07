@@ -92,14 +92,16 @@ def modularity(size, rows, columns, seeds):
     return float(best), int(communities)
 
 
-def relabel(size, columns, random):
+def relabel(size, columns, random, tie_random=None):
     """Return the readers after a random permutation inside bins of neurons with the same in-degree.
 
     The bins have STRATUM neurons in the order of the in-degree. Equal in-degrees get a random
-    order. The neurons with no in-edge make their own bins.
+    order from `tie_random`. Thus the same `tie_random` gives the same bins for each draw. The
+    neurons with no in-edge make their own bins.
     """
     in_degree = np.bincount(columns, minlength=size)
-    order = np.lexsort((random.random(size), in_degree))
+    tie_random = random if tie_random is None else tie_random
+    order = np.lexsort((tie_random.random(size), in_degree))
     permutation = np.arange(size)
     for group in (order[in_degree[order] == 0], order[in_degree[order] > 0]):
         for start in range(0, len(group), STRATUM):
@@ -131,7 +133,8 @@ def null_q(task):
     kind, size, rows, columns, key = task
     random = draw_generator(*key)
     if kind == "relabel":
-        columns = relabel(size, columns, random)
+        # The bins come from the key without the draw number: the same bins for all draws.
+        columns = relabel(size, columns, random, draw_generator(*key[:-1]))
     elif kind == "gnm":
         rows, columns = random_edges(size, len(rows), random)
     elif kind == "product":
@@ -186,7 +189,8 @@ def question_5_graph(official, untrained, relabels=RELABELS, random_draws=RANDOM
                 seeds,
             )[0]
             p = (1 + int((draws >= q).sum())) / (1 + len(draws))
-            baselines = [random_q["gnm"]["mean"], random_q["product"]["mean"], untrained_q]
+            baselines = [random_q["gnm"]["mean"], random_q["product"]["mean"], untrained_q,
+                         float(draws.mean())]
             heads.append({
                 "q": q, "communities": communities, "untrained_q": untrained_q,
                 "relabel": mean_sd(draws), "relabel_p": p,

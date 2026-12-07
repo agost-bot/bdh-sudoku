@@ -170,3 +170,15 @@ def test_auc_draws_agree_with_the_weighted_auc():
     index, count = stats.grid_index(grids)
     for row, draw in zip(next(stats.weight_chunks(count, 5, 14)), draws, strict=True):
         assert draw == pytest.approx(stats.auc(scores, labels, row[index[puzzles]]))
+
+
+def test_shared_grid_index_gives_the_same_weights():
+    rng = np.random.default_rng(21)
+    first_grids, second_grids = np.array([1, 2, 3, 5]), np.array([2, 5, 8])
+    every = np.r_[first_grids, second_grids]
+    first = stats.weighted_median_draws(rng.random(4), first_grids, 3, 50, all_grids=every)
+    second = stats.weighted_median_draws(np.ones(3), second_grids, 3, 50, all_grids=every)
+    assert first.shape == second.shape == (50,)
+    # The weight of a grid comes from its place in the list of all grids.
+    index, count = stats.grid_index(second_grids, every)
+    assert count == 5 and index.tolist() == [1, 3, 4]

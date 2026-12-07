@@ -19,8 +19,15 @@ AUC_RESAMPLES = 1_000
 CHUNK = 500  # The resamples in one matrix product.
 
 
-def grid_index(grids):
-    """Return the position of each puzzle's grid in the list of different grids, and their count."""
+def grid_index(grids, all_grids=None):
+    """Return the position of each puzzle's grid in the list of different grids, and their count.
+
+    With `all_grids`, the list has the different grids of `all_grids`. Two calls with the same
+    `all_grids` and seed then give the same weight to the same grid.
+    """
+    if all_grids is not None:
+        unique = np.unique(np.asarray(all_grids))
+        return np.searchsorted(unique, np.asarray(grids)).ravel(), len(unique)
     _, index = np.unique(np.asarray(grids), return_inverse=True)
     return index.ravel(), int(index.max()) + 1 if len(index) else 0
 
@@ -148,15 +155,15 @@ def hoeffding_p(auc_value, first_count, second_count):
     return math.exp(-2 * min(first_count, second_count) * gap**2)
 
 
-def weighted_median_draws(values, grids, seed, resamples=RESAMPLES):
+def weighted_median_draws(values, grids, seed, resamples=RESAMPLES, all_grids=None):
     """Return the weighted median of the values (puzzles) in each resample of the grids.
 
     The weighted median is the smallest value where the sum of the weights up to it is at least
-    half of all weights.
+    half of all weights. `all_grids` is as in `grid_index`.
     """
     values = np.asarray(values, float)
     order = np.argsort(values, kind="stable")
-    index, count = grid_index(np.asarray(grids)[order])
+    index, count = grid_index(np.asarray(grids)[order], all_grids)
     parts = []
     for weights in weight_chunks(count, resamples, seed):
         puzzle_weights = weights[:, index]
@@ -187,12 +194,13 @@ def auc(scores, labels, weights=None):
     return float((positive * (below + negative / 2)).sum() / total) if total else math.nan
 
 
-def auc_draws(scores, labels, puzzles, grids, seed, resamples=AUC_RESAMPLES):
+def auc_draws(scores, labels, puzzles, grids, seed, resamples=AUC_RESAMPLES, all_grids=None):
     """Return the AUC in each resample. `puzzles` gives the puzzle of each item.
 
     `grids` gives the grid of each puzzle. The items of a puzzle keep the weight of its grid.
+    `all_grids` is as in `grid_index`.
     """
-    index, count = grid_index(grids)
+    index, count = grid_index(grids, all_grids)
     item_grid = index[np.asarray(puzzles)]
     labels = np.asarray(labels, bool)
     _, inverse = np.unique(np.asarray(scores, float), return_inverse=True)

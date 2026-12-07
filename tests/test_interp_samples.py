@@ -119,4 +119,5 @@ def test_training_loader_reads_only_the_given_rows(tmp_path, monkeypatch):
     others = np.setdiff1d(np.arange(len(clues)), rows)
     assert not clues[others].any() and not solutions[others].any()
     expected = [samples.group_of(puzzles.source_names[s]) for s in puzzles.sources]
-    assert groups.tolist() == expected
+    assert groups[rows].tolist() == [expected[row] for row in rows]
+    assert (groups[others] == -1).all()  # The loader does not read the other rows.

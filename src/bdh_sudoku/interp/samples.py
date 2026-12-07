@@ -21,7 +21,6 @@ The samples:
 
 import csv
 import hashlib
-import io
 import json
 
 import numpy as np
@@ -94,21 +93,24 @@ def group_of(source):
 def load_training_puzzles(path, rows):
     """Return the clues and the solutions of the training rows, and the group of each row.
 
-    The function checks the checksum of the whole file. It changes to digits and checks only the
-    puzzles of `rows`. The clues and solutions of the other rows stay 0.
+    The function checks the checksum of the whole file. The file has one puzzle on each line. The
+    function reads the fields of the lines of `rows` only. The clues and solutions of the other rows
+    stay 0, and their group is -1.
     """
     content = path.read_bytes()
     if data.sha256(content) != data.TRAIN_SHA256:
         raise ValueError("The file is not the train.csv of the project.")
-    reader = csv.reader(io.TextIOWrapper(io.BytesIO(content), encoding="utf-8", newline=""))
-    if next(reader) != data.COLUMNS:
+    lines = content.split(b"\n")
+    if lines[-1] == b"":
+        lines.pop()
+    if next(csv.reader([lines[0].decode("utf-8")])) != data.COLUMNS:
         raise ValueError("The columns of train.csv are not correct.")
-    lines = list(reader)
-    if len(lines) != data.TRAIN_PUZZLES:
+    if len(lines) - 1 != data.TRAIN_PUZZLES:
         raise ValueError("train.csv does not have the correct number of puzzles.")
-    groups = np.array([group_of(line[0]) for line in lines], dtype=np.int8)
+    chosen = [next(csv.reader([lines[row + 1].decode("utf-8")])) for row in rows]
+    groups = np.full(len(lines) - 1, -1, dtype=np.int8)
+    groups[rows] = [group_of(line[0]) for line in chosen]
     digits = {digit: str(digit) for digit in range(1, 10)}
-    chosen = [lines[row] for row in rows]
     puzzles = data.Puzzles(
         clues=data._digits([line[1] for line in chosen], digits | {0: "."}),
         solutions=data._digits([line[2] for line in chosen], digits),
@@ -117,8 +119,8 @@ def load_training_puzzles(path, rows):
         source_names=[],
     )
     data.check_solutions(puzzles)
-    clues = np.zeros((len(lines), 81), dtype=np.uint8)
-    solutions = np.zeros((len(lines), 81), dtype=np.uint8)
+    clues = np.zeros((len(groups), 81), dtype=np.uint8)
+    solutions = np.zeros((len(groups), 81), dtype=np.uint8)
     clues[rows], solutions[rows] = puzzles.clues, puzzles.solutions
     return clues, solutions, groups
 

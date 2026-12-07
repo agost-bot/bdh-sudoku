@@ -13,6 +13,7 @@ WINDOW_PERIODS = range(2, 33)  # The periods of a cycle.
 WRONG_LIMIT = 10  # A solve starts after the last step with this many wrong empty cells or more.
 TESTS_1 = 14
 TESTS_2 = 5
+SMALLEST_GROUP = 10  # A public mean of a group of puzzles needs this many puzzles or more.
 
 
 # ---- Measurements on arrays ----
@@ -120,6 +121,11 @@ def solve_speed(correct_empty, empty_counts, first, start_after):
 # ---- Rules ----
 
 
+def group_mean(values, mask):
+    """Return the mean of the values of a group, or None for a group too small to publish."""
+    return float(np.mean(values[mask])) if mask.sum() >= SMALLEST_GROUP else None
+
+
 def summary(value, low, high):
     return {"value": float(value), "low": float(low), "high": float(high)}
 
@@ -178,7 +184,7 @@ class Condition:
         self.answer_steps = list(record["spec"]["answer_steps"])
         with np.load(self.path / "puzzles.npz") as puzzles:
             self.rows, self.clues = puzzles["rows"], puzzles["clues"]
-            self.solutions = puzzles["solutions"]
+            self.solutions, self.groups = puzzles["solutions"], puzzles["groups"]
         self.cache = {}
 
     def __getitem__(self, name):
@@ -195,65 +201,127 @@ class Condition:
         return self["correct"][step - 1] == 81
 
 
-def window_measures(condition, end, keep, tests, seed, grids):
-    """Return the measurements M1.1 and M1.3 to M1.5 in the window that ends at `end`.
+TYPE_NAMES = ("fixed", "cycle", "wander")
 
-    `keep` selects the puzzles. The summaries use only these puzzles.
+
+def window_values(condition, end, keep):
+    """Return the values of M1.1 to M1.5 for each puzzle of `keep` in the window that ends at `end`.
+
+    `ratios` has pairs (numerators, denominators). Each measure is the ratio of the sums. The end
+    types (M1.1) and the final run use only the puzzles that are unsolved at `end`.
     """
     steps = jobs.window(end)
     answers = condition.at("answers", steps)[:, keep]
     clues, solutions = condition.clues[keep], condition.solutions[keep]
-    grids = grids[keep]
-    kinds, final_run = end_types(answers)
-    ones = np.ones(len(kinds))
-    types = np.stack([kinds == k for k in range(3)], axis=1).astype(float)
+    unsolved = ~condition.solved(end)[keep]
+    kinds, final_run = end_types(answers[:, unsolved])
+    types = np.zeros((len(clues), 3))
+    types[unsolved] = np.stack([kinds == k for k in range(3)], axis=1)
+    ones = np.ones(len(clues))
     moved = moves(answers, clues, solutions)
-    transitions = moved["transitions"]
     empty = clues == 0
     last = answers[-1]
     right = (last == solutions) & empty
     wrong = (last != solutions) & empty
-    confidence = np.exp(condition.at("log_confidences", [end])[0][keep].astype(np.float64))
-    conflicts = condition["conflicts"][np.array(steps) - 1][:, keep].mean(axis=0)
-    puzzles = np.repeat(np.arange(len(kinds)), 81).reshape(len(kinds), 81)
-    cells = right | wrong
     log_confidence = condition.at("log_confidences", [end])[0][keep]
-    auc_value = stats.auc(-log_confidence[cells], wrong[cells])
-    auc_draws = stats.auc_draws(-log_confidence[cells], wrong[cells], puzzles[cells], grids, seed)
-    auc_low, auc_high = stats.normal_interval(auc_value, auc_draws, tests)
-    wrong_counts = wrong.sum(axis=1).astype(float)
-    median_draws = stats.weighted_median_draws(wrong_counts, grids, seed)
-    median_low, median_high = stats.interval(median_draws, tests)
-    move_columns = np.stack(
-        [moved["moves"] / transitions, moved["from_right"], moved["to_right"],
-         moved["net_gain_per_step"]], axis=1,
-    )
-    move_denominators = np.stack(
-        [ones, moved["moves"], moved["moves"], ones], axis=1
-    ).astype(float)
-    move_values = ratio_summary(move_columns, move_denominators, grids, tests, seed)
-    confidence_values = ratio_summary(
-        np.stack([(confidence * right).sum(1), (confidence * wrong).sum(1)], axis=1),
-        np.stack([right.sum(1), wrong.sum(1)], axis=1).astype(float),
-        grids, tests, seed,
-    )
-    final_draws = stats.weighted_median_draws(final_run.astype(float), grids, seed)
-    final_low, final_high = stats.interval(final_draws, tests)
-    return {
-        "puzzles": int(len(kinds)),
-        "window": [steps[0], steps[-1]],
-        "end_types": dict(zip(("fixed", "cycle", "wander"),
-                              ratio_summary(types, np.ones_like(types), grids, tests, seed),
-                              strict=True)),
-        "final_run_median": summary(stats.weighted_median(final_run), final_low, final_high),
-        "moves": dict(zip(("per_step", "from_right_share", "to_right_share", "net_gain_per_step"),
-                          move_values, strict=True)),
-        "conflicts_mean": ratio_summary(conflicts, ones, grids, tests, seed),
-        "confidence_right_empty": confidence_values[0],
-        "confidence_wrong_empty": confidence_values[1],
-        "auc_low_confidence_for_wrong": summary(auc_value, auc_low, auc_high),
-        "wrong_empty_median": summary(stats.weighted_median(wrong_counts), median_low, median_high),
+    confidence = np.exp(log_confidence.astype(np.float64))
+    conflicts = condition["conflicts"][np.array(steps) - 1][:, keep].mean(axis=0)
+    cells = right | wrong
+    puzzles = np.repeat(np.arange(len(clues)), 81).reshape(len(clues), 81)
+    ratios = {f"end_type_{name}": (types[:, k], unsolved.astype(float))
+              for k, name in enumerate(TYPE_NAMES)}
+    ratios |= {
+        "correct_empty_at_end": (right.sum(1).astype(float), ones),
+        "moves_per_step": (moved["moves"] / moved["transitions"], ones),
+        "moves_from_right_share": (moved["from_right"].astype(float), moved["moves"]),
+        "moves_to_right_share": (moved["to_right"].astype(float), moved["moves"]),
+        "net_gain_per_step": (moved["net_gain_per_step"], ones),
+        "conflicts_mean": (conflicts, ones),
+        "confidence_right_empty": ((confidence * right).sum(1), right.sum(1)),
+        "confidence_wrong_empty": ((confidence * wrong).sum(1), wrong.sum(1)),
     }
+    return {
+        "steps": steps,
+        "unsolved": unsolved,
+        "ratios": ratios,
+        "final_run": final_run.astype(float),
+        "wrong_empty": wrong.sum(axis=1).astype(float),
+        # The AUC of (- log confidence) for wrong against right empty cells.
+        "auc": (-log_confidence[cells], wrong[cells], puzzles[cells]),
+    }
+
+
+def window_measures(condition, end, keep, tests, seed, grids):
+    """Return the measurements M1.1 to M1.5 in the window that ends at `end`.
+
+    `keep` selects the puzzles. The end types and the final run use only the puzzles of `keep`
+    that are unsolved at `end`. With fewer than SMALLEST_GROUP of them, they are None.
+    """
+    found = window_values(condition, end, keep)
+    grids = grids[keep]
+    unsolved = found["unsolved"]
+    small = unsolved.sum() < SMALLEST_GROUP
+    out = {
+        "puzzles": int(keep.sum()),
+        "window": [found["steps"][0], found["steps"][-1]],
+        "end_type_puzzles": int(unsolved.sum()),
+    }
+    for name, (numerators, denominators) in found["ratios"].items():
+        skip = small and name.startswith("end_type")
+        out[name] = None if skip else ratio_summary(numerators, denominators, grids, tests, seed)
+    out["final_run_median"] = None if small else median_summary(
+        found["final_run"], grids[unsolved], tests, seed
+    )
+    out["wrong_empty_median"] = median_summary(found["wrong_empty"], grids, tests, seed)
+    scores, labels, puzzles = found["auc"]
+    value = stats.auc(scores, labels)
+    draws = stats.auc_draws(scores, labels, puzzles, grids, seed)
+    out["auc_low_confidence_for_wrong"] = summary(
+        value, *stats.normal_interval(value, draws, tests)
+    )
+    return out
+
+
+def median_summary(values, grids, tests, seed, all_grids=None):
+    draws = stats.weighted_median_draws(values, grids, seed, all_grids=all_grids)
+    return summary(stats.weighted_median(values), *stats.interval(draws, tests))
+
+
+def difference(first, second, first_grids, second_grids, tests, seed):
+    """Return first - second for the measures of `window_values`, with one grid index for both.
+
+    A grid in both sets gets the same weight in each resample (plan section 4).
+    """
+    grids = np.concatenate([first_grids, second_grids])
+    out = {}
+    for name in first["ratios"]:
+        (n1, d1), (n2, d2) = first["ratios"][name], second["ratios"][name]
+        zeros1, zeros2 = np.zeros(len(n1)), np.zeros(len(n2))
+        numerators = np.stack([np.r_[n1, zeros2], np.r_[zeros1, n2]], axis=1)
+        denominators = np.stack([np.r_[d1, zeros2], np.r_[zeros1, d2]], axis=1)
+        draws = stats.ratio_draws(numerators, denominators, grids, seed)
+        low, high = stats.interval(draws[:, 0] - draws[:, 1], tests)
+        values = stats.ratio(numerators, denominators)
+        out[name] = summary(values[0] - values[1], low, high)
+    for name, first_grids_of, second_grids_of in (
+        ("final_run_median", first_grids[first["unsolved"]], second_grids[second["unsolved"]]),
+        ("wrong_empty_median", first_grids, second_grids),
+    ):
+        key = "final_run" if name == "final_run_median" else "wrong_empty"
+        draws = [stats.weighted_median_draws(found[key], g, seed, all_grids=grids)
+                 for found, g in ((first, first_grids_of), (second, second_grids_of))]
+        value = stats.weighted_median(first[key]) - stats.weighted_median(second[key])
+        out[name] = summary(value, *stats.interval(draws[0] - draws[1], tests))
+    values, draws = [], []
+    for found, g in ((first, first_grids), (second, second_grids)):
+        scores, labels, puzzles = found["auc"]
+        values.append(stats.auc(scores, labels))
+        draws.append(stats.auc_draws(scores, labels, puzzles, g, seed, all_grids=grids))
+    value = values[0] - values[1]
+    out["auc_low_confidence_for_wrong"] = summary(
+        value, *stats.normal_interval(value, draws[0] - draws[1], tests)
+    )
+    return out
 
 
 def curve(values, every_steps):
@@ -280,6 +348,21 @@ def causal_contrast(changed, null, grids, tests, seed):
     }
 
 
+def cross_job_turnover(job, name, reference_job, reference_name):
+    """Return True for each puzzle of a base run with a different solved state at step 2,048.
+
+    The reference run has the same puzzles in a different job. Plan section 2: if a puzzle has a
+    different state, this turnover is a third noise null. Each causal decision on the set must
+    also clear it.
+    """
+    base, reference = Condition(job, name), Condition(reference_job, reference_name)
+    order = np.argsort(reference.rows)
+    places = order[np.searchsorted(reference.rows, base.rows, sorter=order)]
+    if not np.array_equal(reference.rows[places], base.rows):
+        raise ValueError(f"The reference run does not have all puzzles of {job}/{name}.")
+    return base.solved(jobs.MAIN_STEP) != reference.solved(jobs.MAIN_STEP)[places]
+
+
 def question_1(grids_of, probe=None):
     """Return the summary of question 1. `grids_of` gives the grid number of rows.
 
@@ -298,14 +381,17 @@ def question_1(grids_of, probe=None):
         "excluded_late": int((~keep_l).sum()),
         "failures": window_measures(failures, late_step, keep_f, tests, seed, f_grids),
         "late": window_measures(late, late_step, keep_l, tests, seed, l_grids),
+        # F - L, descriptive. One grid index for F and L together (plan section 4).
+        "failures_minus_late": difference(
+            window_values(failures, late_step, keep_f), window_values(late, late_step, keep_l),
+            f_grids[keep_f], l_grids[keep_l], tests, seed,
+        ),
     }
+    # At the later steps, all of F. The end types use the puzzles unsolved at the window end.
+    every_f = np.ones(len(failures.rows), dtype=bool)
     unsolved = {step: ~failures.solved(step) for step in (jobs.MAIN_STEP, jobs.LONG_STEP)}
-    out["at_main_step"] = window_measures(
-        failures, jobs.MAIN_STEP, unsolved[jobs.MAIN_STEP], tests, seed, f_grids
-    )
-    out["at_long_step"] = window_measures(
-        failures, jobs.LONG_STEP, unsolved[jobs.LONG_STEP], tests, seed, f_grids
-    )
+    out["at_main_step"] = window_measures(failures, jobs.MAIN_STEP, every_f, tests, seed, f_grids)
+    out["at_long_step"] = window_measures(failures, jobs.LONG_STEP, every_f, tests, seed, f_grids)
     out["unsolved_at_main_step_in_j4"] = int(unsolved[jobs.MAIN_STEP].sum())
     correct_empty = failures["correct_empty"].astype(float)
     out["curves"] = {
@@ -320,16 +406,18 @@ def question_1(grids_of, probe=None):
     progress = ratio_summary(change_long, ones, f_grids, tests, seed)
     selection = ratio_summary(change_late, ones, f_grids, tests, seed)
     never = ~(failures["correct"] == 81).any(axis=0)
-    types = out["at_main_step"]["end_types"]
+    types = {name: out["at_main_step"][f"end_type_{name}"] for name in TYPE_NAMES}
     # T1 to T3: an end type with a lower margin of 50% or more. Only one type can have it.
-    common = [name for name in ("fixed", "cycle", "wander") if types[name]["low"] >= 0.5]
+    common = [name for name in TYPE_NAMES if types[name] and types[name]["low"] >= 0.5]
     rules = {"T1_T3_end_type_at_main_step": common[0] if common else "mixed"}
     rules["T4_progress_after_4096_passes"] = {
         "change": progress,
         "answer": progress_answer(progress["low"], progress["high"]),
-        "solved_at_16384_passes": clopper_summary(failures.solved(jobs.LONG_STEP).sum(),
-                                                  len(ones), tests),
-        "change_of_never_solved": float(change_long[never].mean()) if never.any() else None,
+        "solved_at_16384_passes": ratio_summary(
+            failures.solved(jobs.LONG_STEP).astype(float), ones, f_grids, tests, seed
+        ),
+        "never_solved": int(never.sum()),
+        "change_of_never_solved": group_mean(change_long, never),
     }
     rules["T5_change_from_late_step_to_main_step"] = {
         "change": selection,
@@ -355,19 +443,18 @@ def hint_rules(grids_of, tests, seed):
     base = solved("CF_base")
     grids = grids_of(Condition("J7", "CF_base").rows)
     nulls = {name: solved(f"CF_{name}") & ~base for name in ("batch250", "sym")}
+    nulls["cross_job"] = cross_job_turnover("J7", "CF_base", "J3", "official")
+    out["cross_job_differences_of_the_failure_set"] = int(nulls["cross_job"].sum())
     gains = {
         "hint1": np.mean([solved(f"CF_hint1_{k}") & ~base for k in (1, 2, 3)], axis=0),
         "hint_conf": solved("CF_hint_conf") & ~base,
         "hint_low": solved("CF_hint_low") & ~base,
     }
-    number = 6
-    for name, gained in gains.items():
-        result = {}
-        for null_name, null in nulls.items():
-            result[f"against_{null_name}"] = causal_contrast(gained, null, grids, tests, seed)
-            number += 1
+    for number, (name, gained) in zip((6, 8, 10), gains.items(), strict=True):
+        result = {f"against_{null_name}": causal_contrast(gained, null, grids, tests, seed)
+                  for null_name, null in nulls.items()}
         result["answer"] = all(r["contrast"]["low"] > 0 for r in result.values())
-        out[f"T{number - 2}_T{number - 1}_{name}_releases_failures"] = result
+        out[f"T{number}_T{number + 1}_{name}_releases_failures"] = result
     placement = causal_contrast(
         solved("CF_hint_conf"), solved("CF_hint_low"), grids, tests, seed
     )["contrast"]
@@ -378,14 +465,42 @@ def hint_rules(grids_of, tests, seed):
     late_base = solved("CL_base")
     late_grids = grids_of(Condition("J7", "CL_base").rows)
     lost = late_base & ~solved("CL_hint1_1")
+    late_nulls = {name: late_base != solved(f"CL_{name}") for name in ("batch250", "sym")}
+    late_nulls["cross_job"] = cross_job_turnover("J7", "CL_base", "J3", "official")
     out["late_set_losses_descriptive"] = {
-        f"against_{name}": causal_contrast(
-            lost, late_base & ~solved(f"CL_{name}") | ~late_base & solved(f"CL_{name}"),
-            late_grids, tests, seed,
-        )
-        for name in ("batch250", "sym")
+        f"against_{name}": causal_contrast(lost, null, late_grids, tests, seed)
+        for name, null in late_nulls.items()
     }
     return out
+
+
+def unsolved_changes(condition, columns):
+    """Return M2.5 for the puzzles of `columns`, for each 128-pass interval.
+
+    The values use the puzzles that are unsolved at the end of the interval: the share whose answer
+    changes in the interval, the mean confidence of the empty cells at its end, and the mean state
+    change of one step in the interval. A group with fewer than SMALLEST_GROUP puzzles gets None.
+    """
+    steps = np.arange(64, jobs.LONG_STEP + 1, 64)
+    answers = condition.at("answers", steps)[:, columns]
+    changed = (answers[1:] != answers[:-1]).any(axis=-1).astype(float)
+    unsolved = condition["correct"][steps[1:] - 1][:, columns] < 81
+    empty = (condition.clues[columns] == 0).astype(float)
+    confidence = np.exp(condition.at("log_confidences", steps[1:])[:, columns].astype(np.float64))
+    confidence = (confidence * empty).sum(axis=-1) / empty.sum(axis=-1)
+    state = condition["state_change"][steps[0] : steps[-1], columns].astype(np.float64)
+    state = state.reshape(len(steps) - 1, 64, -1).mean(axis=1)
+    return {
+        "passes": (2 * steps[1:]).tolist(),
+        "unsolved": unsolved.sum(axis=1).tolist(),
+        "answer_change_share": [group_mean(c, u) for c, u in zip(changed, unsolved, strict=True)],
+        "mean_confidence_empty": [
+            group_mean(c, u) for c, u in zip(confidence, unsolved, strict=True)
+        ],
+        "mean_state_change_per_step": [
+            group_mean(c, u) for c, u in zip(state, unsolved, strict=True)
+        ],
+    }
 
 
 def question_2(grids_of):
@@ -399,9 +514,10 @@ def question_2(grids_of):
     correct = long["correct"]
     f1_correct = failures["correct"][:, f1]
     out = {"long": len(long.rows), "failures_one": int(f1.sum())}
-    out["curves"] = {
-        "long_solved_share": curve((correct == 81).astype(float), 64),
-        "failures_one_solved_share": curve((f1_correct == 81).astype(float), 64),
+    # M2.1: the solved count at each step, from step 1.
+    out["solved_counts"] = {
+        "long": (correct == 81).sum(axis=1).tolist(),
+        "failures_one": (f1_correct == 81).sum(axis=1).tolist(),
     }
     for name, values in (("long", correct), ("failures_one", f1_correct)):
         blocks = block_rates(values, 256)
@@ -414,26 +530,10 @@ def question_2(grids_of):
         }
         ever = (values == 81).any(axis=0)
         out[f"{name}_regressions"] = clopper_summary(regressions(values).sum(), ever.sum(), tests)
-    # M2.5: answer changes of the unsolved puzzles each 128 passes.
-    answers = long["answers"]
-    steps = np.array(long.answer_steps)
-    changes = (answers[1:] != answers[:-1]).any(axis=-1)
-    unsolved = correct[steps[1:] - 1] < 81
-    confidence = np.exp(long["log_confidences"].astype(np.float64)).mean(axis=-1)
+    # M2.5: answer changes, confidence and state change of the unsolved puzzles.
     out["m2_5_unsolved"] = {
-        "passes": (2 * steps[1:]).tolist(),
-        "unsolved": unsolved.sum(axis=1).tolist(),
-        "answer_change_share": [
-            float(c[u].mean()) if u.any() else None for c, u in zip(changes, unsolved, strict=True)
-        ],
-        "mean_confidence": [
-            float(c[u].mean()) if u.any() else None
-            for c, u in zip(confidence[1:], unsolved, strict=True)
-        ],
-        "mean_state_change": [
-            float(long["state_change"][s - 1][u].astype(float).mean()) if u.any() else None
-            for s, u in zip(steps[1:], unsolved, strict=True)
-        ],
+        "long": unsolved_changes(long, np.ones(len(long.rows), dtype=bool)),
+        "failures_one": unsolved_changes(failures, f1),
     }
     first = first_solved(correct)
     final = correct[-1] == 81
@@ -442,6 +542,16 @@ def question_2(grids_of):
         "first_solved_513_to_4096_passes": (first > 256) & (first <= 2_048),
         "first_solved_4097_to_16384_passes": first > 2_048,
         "never_solved": first == 0,
+    }
+    # The source groups of LONG (samples.group_of).
+    out["source_groups"] = {
+        name: {
+            "puzzles": int((long.groups == number).sum()),
+            "solved_at_4096_passes": int((long.solved(jobs.MAIN_STEP) & (long.groups == number))
+                                         .sum()),
+            "solved_at_16384_passes": int((final & (long.groups == number)).sum()),
+        }
+        for number, name in enumerate(("forum_hardest", "01_file1", "other_sources"))
     }
     out["m2_6_groups"] = {
         name: {"puzzles": int(mask.sum()), "solved_at_16384_passes": int((mask & final).sum())}
@@ -489,19 +599,21 @@ def question_2(grids_of):
     ever = (correct == 81).any(axis=0)
     rules["T4_solved_answers_are_stable"] = {
         "regressions": found, "answer": answer,
-        "solved_then_unsolved_at_16384_passes": int((ever & ~final).sum()),
+        "lasting_losses": clopper_summary((ever & ~final).sum(), ever.sum(), tests),
     }
     # T5: the speed of a solve.
     empty_counts = (long.clues == 0).sum(axis=1)
     d, late = solve_speed(long["correct_empty"], empty_counts, first, 256)
     has = ~np.isnan(d)
-    draws = stats.weighted_median_draws(d[has], grids[has], seed)
-    low, high = stats.interval(draws, tests)
+    median = None
+    if has.sum() >= SMALLEST_GROUP:
+        median = median_summary(d[has], grids[has], tests, seed)
+    names = ("sudden", "gradual", "between", "unclear")
     rules["T5_speed_of_a_solve"] = {
         "puzzles_first_solved_after_512_passes": int(late.sum()),
         "with_d": int(has.sum()),
-        "median_d_passes": summary(stats.weighted_median(d[has]), low, high),
-        "answer": band_answer(low, high, 64, 256, ("sudden", "gradual", "between", "unclear")),
+        "median_d_passes": median,
+        "answer": band_answer(median["low"], median["high"], 64, 256, names) if median else None,
     }
     out["rules"] = rules
     return out
