@@ -6,8 +6,8 @@ Python package and two notebooks. Scripts train and score the models.
 This repo has the software environment, the data exploration, the split of the data, the code of the
 model, the trainer, the training script, the evaluation script and the startup tests. It also has
 notebook 1 with the data and the split, the results command and notebook 2 with the results and the
-error analysis. The repo does not have the official model and the real results yet. The outputs of
-notebook 2 in this repo come from made-up results.
+error analysis. The files in `results/` and the outputs of notebook 2 have the real results of the
+project. The official weights are not public yet.
 
 This is an independent project. It is not affiliated with Pathway.
 
@@ -361,7 +361,9 @@ official model on the selection set. The module `bdh_sudoku.results` describes t
 commands. The command writes in `results/`. A score job stops if its work tree changes. Thus do not
 use the command in a work tree where the evaluation script is active.
 
-The files in `results/` of this repo come from made-up results (`tests/made_up_results.py`).
+The files in `results/` of this repo have the real results. The file `results/decisions.json` has
+the decisions of the project owner. The tests use made-up results (`tests/made_up_results.py`) in a
+different folder.
 
 This command makes the HTML copy of the notebook:
 
