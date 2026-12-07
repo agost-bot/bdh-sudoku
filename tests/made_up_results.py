@@ -1,4 +1,4 @@
-"""Made-up results for the tests and for the outputs of notebook 2.
+"""Made-up results for the tests.
 
 `make_stages` writes a made-up `train.csv` and its split. After that, it writes the files of the
 training runs and the scores, one stage after the other. The real evaluator makes the scores and the
