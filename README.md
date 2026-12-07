@@ -2,8 +2,8 @@
 
 This project trains a [Dragon Hatchling (BDH)](https://pathway.com/research/bdh-explainer) model on
 the [Sudoku Extreme](https://huggingface.co/datasets/sapientinc/sudoku-extreme) dataset. It has a
-Python package with the BDH implementation and notebooks for data exploration and error analysis.
-Scripts train and score the models.
+Python package with the BDH implementation and notebooks for data exploration, error analysis and
+interpretability. Scripts train and score the models.
 
 This is an independent project. It is not affiliated with Pathway.
 
@@ -302,6 +302,28 @@ command runs the notebook from top to bottom in a new kernel and saves its outpu
 ```bash
 make results-notebook
 ```
+
+## Interpretability study
+
+The [interpretability notebook](notebooks/interpretability.ipynb) shows the interpretability study
+of the official model. The study asks six questions about how the model solves Sudoku puzzles. It
+compares the official model with an untrained model of the same design. It uses only puzzles of the
+final training set. The files in `results/interpretability/` are the public summaries of the study.
+They have only values over sets of puzzles.
+
+The GPU jobs write private job folders in `runs/interp/`. They need the dataset, the frozen
+official model and the GPU. Each job uses the lock and the GPU monitor of the training script. The
+analysis makes the public summaries on the CPU. The last command runs the notebook and saves its
+outputs:
+
+```bash
+make interp-jobs
+make interp-analysis
+make interp-notebook
+```
+
+The module `bdh_sudoku.interp.jobs` describes the jobs. The module `bdh_sudoku.interp.summary`
+describes the summaries.
 
 ## Tests
 

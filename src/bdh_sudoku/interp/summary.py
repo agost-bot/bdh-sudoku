@@ -55,7 +55,11 @@ def study_record():
         if saved not in job_code:
             job_code.append(saved)
         condition_code[f"{path.parent.parent.name}/{path.parent.name}"] = job_code.index(saved)
+    # The checks of plan section 2: counts and shares over sets of puzzles only.
+    checks = {path.parent.name: json.loads(path.read_text())
+              for path in sorted(jobs.folder().glob("J*/checks.json"))}
     return {
+        "job_checks": checks,
         "model_sha256": jobs.OFFICIAL_SHA256,
         "seeds": samples.SEEDS,
         "samples": record,
@@ -97,17 +101,22 @@ def question(number, index):
     raise ValueError(f"The question {number} is not known.")
 
 
+def make_summaries(questions=(1, 2, 3, 4, 5, 6), split_path=REPO_DIR / "data" / "split"):
+    """Write study.json and the summaries of the questions in RESULTS."""
+    index = samples.GridIndex(split_path)
+    RESULTS.mkdir(parents=True, exist_ok=True)
+    write_json(RESULTS / "study.json", plain(study_record()))
+    for number in questions:
+        write_json(RESULTS / f"question_{number}.json", plain(question(number, index)))
+        print(f"Question {number}: complete.", flush=True)
+
+
 def main():
     parser = argparse.ArgumentParser(description="Make the public summaries of the study.")
     parser.add_argument("questions", nargs="*", type=int, default=[1, 2, 3, 4, 5, 6])
     parser.add_argument("--split", type=Path, default=REPO_DIR / "data" / "split")
     args = parser.parse_args()
-    index = samples.GridIndex(args.split)
-    RESULTS.mkdir(parents=True, exist_ok=True)
-    write_json(RESULTS / "study.json", plain(study_record()))
-    for number in args.questions:
-        write_json(RESULTS / f"question_{number}.json", plain(question(number, index)))
-        print(f"Question {number}: complete.", flush=True)
+    make_summaries(args.questions, args.split)
 
 
 if __name__ == "__main__":
