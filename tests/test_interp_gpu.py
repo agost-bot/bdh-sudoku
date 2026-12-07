@@ -52,4 +52,5 @@ def test_conditions_compile_on_the_gpu(tmp_path):
     plain = answers("model", Condition("model"))
     assert np.array_equal(answers("copy", Condition("copy", copy=True)), plain)
     for number, change in enumerate(CHANGES):
-        assert answers(f"change{number}", Condition(f"change{number}", change=change)).shape == plain.shape
+        found = answers(f"change{number}", Condition(f"change{number}", change=change))
+        assert found.shape == plain.shape

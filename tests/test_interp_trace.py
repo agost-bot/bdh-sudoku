@@ -246,3 +246,13 @@ def test_synapses_against_a_loop(model, puzzles):
                 y = record["y"][h, b][:, y_index[position, h]]
                 x = record["x"][h, b][:, x_index["top"][position, h]]
                 assert torch.allclose(sigma[b, position, h], y.T @ x, atol=1e-4)
+
+
+def test_log_confidence_does_not_round_to_zero():
+    logits = torch.zeros(1, 3, 9)
+    logits[0, 0, 0], logits[0, 1, 0], logits[0, 2, 0] = 30.0, 31.0, 2.0
+    answer = torch.ones(1, 3, dtype=torch.uint8)
+    found = trace.log_confidence(logits, answer)[0]
+    expected = [-np.log1p(8 * np.exp(-gap)) for gap in (30.0, 31.0, 2.0)]
+    assert np.allclose(found.numpy(), expected, rtol=1e-6)
+    assert found[0] < found[1] < 0

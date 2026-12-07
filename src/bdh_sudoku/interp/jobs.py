@@ -309,7 +309,8 @@ def spec_of(record):
 def versions():
     """Return the GPU, driver and PyTorch versions. The study code has its checksums in the job."""
     gpu, driver = nvidia_smi("name", "driver_version") if DEVICE.type == "cuda" else ("cpu", "")
-    return {"gpu": gpu, "driver": driver, "pytorch": torch.__version__}
+    return {"gpu": gpu, "driver": driver, "pytorch": torch.__version__,
+            "weights_sha256": OFFICIAL_SHA256}
 
 
 def puzzle_checksum(clues, solutions):
@@ -389,8 +390,11 @@ def work(path):
     step_function = conditions.step_function(model, condition, DEVICE)
     clues = torch.from_numpy(clues).to(DEVICE)
     solutions = torch.from_numpy(solutions).to(DEVICE)
+    # All batches of a condition use the same versions.
     if not (path / "versions.json").exists():
         write_json(path / "versions.json", versions())
+    elif json.loads((path / "versions.json").read_text()) != versions():
+        raise RuntimeError(f"The versions are different from the first start of {path}.")
     stops = []
     for number in (signal.SIGINT, signal.SIGTERM):
         signal.signal(number, lambda *_: stops.append(True))
@@ -432,8 +436,36 @@ def different(first, second):
     return int((first != second).any(axis=-1).sum())
 
 
+# The checks of the base answers at step 2,048: (job, condition, sample, reference job, condition).
+REFERENCES = [
+    ("J4", "official", "pool", "J3", "official"),
+    ("J5", "official", "pool", "J3", "official"),
+    ("J7", "CF_base", "pool", "J3", "official"),
+    ("J7", "CL_base", "pool", "J3", "official"),
+    ("J6", "official", "main", "J1", "official"),
+    ("J8", "base", "main", "J1", "official"),
+]
+J0_AGREEMENT = 0.999  # The smallest share of cells with the same eager and compiled answers.
+
+
+def complete(path):
+    return (path / "complete.json").exists()
+
+
+def j0_passes(found):
+    """Return True if the checks of job J0 permit the other jobs."""
+    agreement = min(found["eager_cell_agreement"].values())
+    return found["a_against_saved_score"] == 0 and found["b_against_a"] == 0 and (
+        agreement >= J0_AGREEMENT
+    )
+
+
 def checks(job):
-    """Return the checks of a job (plan section 2)."""
+    """Return the checks of a job (plan section 2).
+
+    A check against a different job needs both jobs. Thus the checks of a job also do the checks
+    of earlier jobs that need this job.
+    """
     base = folder() / job
     if job == "J0":
         passes = saved_passes(2)
@@ -455,22 +487,22 @@ def checks(job):
             "c_turnover_at_main_step": int(turnover.sum()),
             "eager_cell_agreement": agreement,
         }
-    pool = samples.load(samples_folder(), "pool") if job in ("J4", "J5", "J7") else None
-    main = samples.load(samples_folder(), "main") if job in ("J6", "J8") else None
-    pairs = {
-        "J4": [("official", "failures", pool, "J3")],
-        "J5": [("official", "late", pool, "J3")],
-        "J7": [("CF_base", "causal_failures", pool, "J3"), ("CL_base", "causal_late", pool, "J3")],
-        "J6": [("official", None, main, "J1")],
-        "J8": [("base", None, main, "J1")],
-    }.get(job, [])
     out = {}
-    for name, set_name, of, reference in pairs:
-        with np.load(base / name / "puzzles.npz") as puzzles:
-            rows = puzzles["rows"]
-        own = answers_at(base / name, MAIN_STEP)
-        other = answers_at(folder() / reference / "official", MAIN_STEP)[positions_of(rows, of)]
-        out[f"{name}_against_{reference}"] = different(own, other)
+    for own_job, name, sample, reference, reference_name in REFERENCES:
+        own, other = folder() / own_job / name, folder() / reference / reference_name
+        if job not in (own_job, reference) or not (complete(own) and complete(other)):
+            continue
+        with np.load(own / "puzzles.npz") as puzzles:
+            rows, solutions = puzzles["rows"], puzzles["solutions"]
+        places = positions_of(rows, samples.load(samples_folder(), sample))
+        own_answers = answers_at(own, MAIN_STEP)
+        other_answers = answers_at(other, MAIN_STEP)[places]
+        own_solved, other_solved = solved(own_answers, solutions), solved(other_answers, solutions)
+        out[f"{own_job}_{name}_against_{reference}"] = {
+            "different_answers": different(own_answers, other_answers),
+            "solved_only_here": int((own_solved & ~other_solved).sum()),
+            "solved_only_in_reference": int((~own_solved & other_solved).sum()),
+        }
     return out
 
 
@@ -487,8 +519,11 @@ def run_jobs(jobs, args, report, lock, stops):
         for item in job_items(job, args):
             path = prepare(job, item, training)
             name = f"interp_{job}_{item.condition.name}"
-            if (path / "complete.json").exists():
+            if complete(path):
                 report.message(f"{name}: The condition is complete. The script skips it.")
+                saved = json.loads((path / "job.json").read_text())["code"]
+                if saved != code_checksums():
+                    report.message(f"{name}: Warning: The condition used different job code.")
                 continue
             code, killed = None, False
             reason = run_training.early_stop(report.status["hours"], stops)
@@ -504,8 +539,8 @@ def run_jobs(jobs, args, report, lock, stops):
         found = checks(job)
         write_json(folder() / job / "checks.json", found)
         report.message(f"interp_{job}: The checks: {json.dumps(found)}")
-        if job == "J0" and found["b_against_a"]:
-            text = "interp_J0: The copy of the layer gives different answers."
+        if job == "J0" and not j0_passes(found):
+            text = "interp_J0: The answers are not the answers of the score. Find the cause."
             report.message(text, state="failed")
             return run_training.FAILED
     report.message("All study jobs are complete.", state="complete")

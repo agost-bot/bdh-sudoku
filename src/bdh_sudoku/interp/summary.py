@@ -1,0 +1,106 @@
+"""The public summaries of the interpretability study.
+
+    python -m bdh_sudoku.interp.summary            # All questions.
+    python -m bdh_sudoku.interp.summary 1 3        # Only questions 1 and 3.
+
+The script reads the private job folders in `runs/interp/` and writes one file for each question
+in `results/interpretability/`, for example `question_1.json`. Each file has counts, shares,
+margins and the answers of the rules of the measurement plan. No file has a value of one puzzle.
+The file `study.json` has the seeds, the sample checksums, the model checksum and the code
+checksums.
+"""
+
+import argparse
+import json
+from pathlib import Path
+
+import numpy as np
+import torch
+
+from bdh_sudoku import checkpoint
+from bdh_sudoku.interp import dynamics, graph, jobs, probes, reads, samples, synapses
+from bdh_sudoku.paths import REPO_DIR
+from bdh_sudoku.records import write_json
+
+RESULTS = REPO_DIR / "results" / "interpretability"
+
+
+def plain(value):
+    """Return the value with numpy numbers changed to Python numbers, for JSON."""
+    if isinstance(value, dict):
+        return {str(key): plain(item) for key, item in value.items()}
+    if isinstance(value, list | tuple):
+        return [plain(item) for item in value]
+    if isinstance(value, np.ndarray):
+        return plain(value.tolist())
+    if isinstance(value, np.bool_):
+        return bool(value)
+    if isinstance(value, np.integer):
+        return int(value)
+    if isinstance(value, np.floating):
+        return float(value)
+    return value
+
+
+def study_record():
+    """Return the seeds, the sample sizes and checksums, and the code checksums."""
+    record = json.loads((jobs.samples_folder() / "samples.json").read_text())
+    names = sorted(p.name for p in (REPO_DIR / "src" / "bdh_sudoku" / "interp").glob("*.py"))
+    code = {name: checkpoint.file_sha256(REPO_DIR / "src" / "bdh_sudoku" / "interp" / name)
+            for name in names}
+    return {
+        "model_sha256": jobs.OFFICIAL_SHA256,
+        "seeds": samples.SEEDS,
+        "samples": record,
+        "job_code": jobs.code_checksums(),
+        "analysis_code": code,
+    }
+
+
+def first_states(model, clues):
+    """Return the first states s0 (n, 81, 256) of the model, on the CPU, as float32."""
+    with torch.no_grad():
+        return model.embed(torch.from_numpy(clues)).numpy()
+
+
+def question(number, index):
+    """Return the summary of one question."""
+    if number == 1:
+        return dynamics.question_1(index, probes.failure_probe(index))
+    if number == 2:
+        return dynamics.question_2(index)
+    if number == 3:
+        return reads.question_3(index)
+    if number == 4:
+        official = jobs.load_model("official")
+        condition = dynamics.Condition("J1", "official")
+        clues = condition.clues[: samples.SUBSETS["probes"][1]]
+        return probes.question_4(index, first_states(official, clues))
+    if number == 5:
+        official, untrained = jobs.load_model("official"), jobs.load_model("untrained")
+        return {
+            "sparse_activity": reads.question_5_sparsity(index),
+            "modular_graph": graph.question_5_graph(official, untrained),
+            "secondary_graph_descriptive": graph.secondary_graph(official),
+            "synapses": synapses.question_5_synapses(index),
+        }
+    if number == 6:
+        return reads.question_6(index)
+    raise ValueError(f"The question {number} is not known.")
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Make the public summaries of the study.")
+    parser.add_argument("questions", nargs="*", type=int, default=[1, 2, 3, 4, 5, 6])
+    parser.add_argument("--split", type=Path, default=REPO_DIR / "data" / "split")
+    args = parser.parse_args()
+    index = samples.GridIndex(args.split)
+    RESULTS.mkdir(parents=True, exist_ok=True)
+    write_json(RESULTS / "study.json", plain(study_record()))
+    for number in args.questions:
+        write_json(RESULTS / f"question_{number}.json", plain(question(number, index)))
+        print(f"Question {number}: complete.", flush=True)
+
+
+if __name__ == "__main__":
+    main()

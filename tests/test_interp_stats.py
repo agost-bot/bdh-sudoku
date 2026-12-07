@@ -152,3 +152,21 @@ def test_hoeffding_p_is_a_bound():
     found = [stats.auc(values, rng.permutation(labels)) for _ in range(2_000)]
     tail = np.mean(np.array(found) >= 0.6)
     assert tail <= stats.hoeffding_p(0.6, 40, 360)
+
+
+def test_ratio_draws_with_one_numerator_and_two_denominators():
+    draws = stats.ratio_draws(np.ones(10), np.stack([np.ones(10), 2 * np.ones(10)], axis=1),
+                              np.arange(10), seed=12, resamples=20)
+    assert draws.shape == (20, 2) and np.allclose(draws, [1.0, 0.5])
+
+
+def test_auc_draws_agree_with_the_weighted_auc():
+    rng = np.random.default_rng(13)
+    scores = rng.integers(0, 4, 60).astype(float)
+    labels = rng.random(60) < 0.5
+    puzzles = np.arange(60) // 3
+    grids = np.arange(20) // 2
+    draws = stats.auc_draws(scores, labels, puzzles, grids, seed=14, resamples=5)
+    index, count = stats.grid_index(grids)
+    for row, draw in zip(next(stats.weight_chunks(count, 5, 14)), draws, strict=True):
+        assert draw == pytest.approx(stats.auc(scores, labels, row[index[puzzles]]))

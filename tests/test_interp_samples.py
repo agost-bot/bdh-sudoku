@@ -95,9 +95,28 @@ def test_save_and_load(training, tmp_path):
 def test_subsets():
     main = np.arange(20_000)
     assert samples.subset(main, "causal_main").tolist() == list(range(3_000))
-    neurons = samples.subset(main, "neurons")
-    assert neurons[0] == 8_000 and len(neurons) == 12_000
+    assert samples.subset(main, "neurons").tolist() == list(range(8_000, 12_000))
     both = samples.untrained_set(main)
     assert both.tolist() == list(range(4_000)) + list(range(8_000, 12_000))
     # The puzzles of the synapse test and of the neuron choice do not overlap.
     assert not np.isin(samples.subset(main, "synapses"), samples.subset(main, "neurons")).any()
+
+
+def test_training_loader_reads_only_the_given_rows(tmp_path, monkeypatch):
+    from made_up import made_up_puzzles, write_csv
+
+    from bdh_sudoku import data
+
+    puzzles = made_up_puzzles(8, seed=3)[0]
+    path = tmp_path / "train.csv"
+    write_csv(path, puzzles)
+    monkeypatch.setattr(data, "TRAIN_SHA256", data.sha256(path.read_bytes()))
+    monkeypatch.setattr(data, "TRAIN_PUZZLES", len(puzzles.clues))
+    rows = np.array([1, 4, 5])
+    clues, solutions, groups = samples.load_training_puzzles(path, rows)
+    assert np.array_equal(clues[rows], puzzles.clues[rows])
+    assert np.array_equal(solutions[rows], puzzles.solutions[rows])
+    others = np.setdiff1d(np.arange(len(clues)), rows)
+    assert not clues[others].any() and not solutions[others].any()
+    expected = [samples.group_of(puzzles.source_names[s]) for s in puzzles.sources]
+    assert groups.tolist() == expected

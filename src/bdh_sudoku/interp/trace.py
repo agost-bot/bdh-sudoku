@@ -58,6 +58,18 @@ class Spec:
                 raise ValueError("Each list of steps must be sorted, different and in 1 to steps.")
 
 
+def log_confidence(logits, answer):
+    """Return the log of the probability of the answer (n, 81) as float32.
+
+    The value is -log(1 + sum of exp(l - l_answer)) over the other 8 digits, in float64. Thus it
+    does not round to 0 when the probability is near 1.
+    """
+    values = logits.double()
+    winner = values.gather(-1, answer.long()[..., None] - 1)
+    others = (values - winner).exp().sum(-1) - 1  # The answer adds exp(0) = 1.
+    return (-torch.log1p(others.clamp(min=0))).float()
+
+
 def conflicts(clues, answers):
     """Return the number of peer pairs (n) that show the same digit."""
     shown = torch.where(clues > 0, clues, answers)
@@ -205,7 +217,7 @@ def run_batch(model, step_function, clues, solutions, count, first, spec, change
                 others = logits.float().scatter(-1, answer.long()[..., None] - 1, -torch.inf)
                 answers.append(answer)
                 runners_up.append((others.argmax(-1) + 1).byte())
-                log_confidences.append(logits.float().log_softmax(-1).amax(-1))
+                log_confidences.append(log_confidence(logits, answer))
             if step in spec.state_steps and state_count:
                 states.append(v[:state_count].half())
 

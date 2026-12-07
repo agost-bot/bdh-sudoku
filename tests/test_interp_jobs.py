@@ -159,13 +159,32 @@ def test_checks_against_the_reference(runs, puzzles):
     record = {"main": {"sha256": samples.checksum(main)}}
     (samples_folder / "samples.json").write_text(json.dumps(record))
     reference = np.stack([solutions])  # J1 has the answers at step 2,048 for all 6 puzzles.
-    save_condition(runs / "interp" / "J1" / "official", [2_048], reference)
+    reference_path = runs / "interp" / "J1" / "official"
+    save_condition(reference_path, [2_048], reference)
     rows = main[[4, 1, 2]]
     answers = solutions[[4, 1, 2]].copy()
-    answers[1, 0] = answers[1, 0] % 9 + 1  # One different answer.
+    answers[1, 0] = answers[1, 0] % 9 + 1  # One different answer: a lost puzzle.
     base = runs / "interp" / "J8" / "base"
     save_condition(base, [2_048], answers[None], rows, solutions[[4, 1, 2]])
-    assert jobs.checks("J8") == {"base_against_J1": 1}
+    long = runs / "interp" / "J6" / "official"
+    save_condition(long, [2_048], reference, main, solutions)
+    # The checks need complete conditions. J6 runs before J1, so the J1 checks have it.
+    assert jobs.checks("J6") == {}
+    for path in (reference_path, base, long):
+        (path / "complete.json").write_text("{}")
+    expected = {"different_answers": 1, "solved_only_here": 0, "solved_only_in_reference": 1}
+    assert jobs.checks("J8") == {"J8_base_against_J1": expected}
+    found = jobs.checks("J1")
+    assert set(found) == {"J8_base_against_J1", "J6_official_against_J1"}
+    assert found["J6_official_against_J1"]["different_answers"] == 0
+
+
+def test_j0_passes():
+    found = {"a_against_saved_score": 0, "b_against_a": 0,
+             "eager_cell_agreement": {"8": 0.9995, "2048": 1.0}}
+    assert jobs.j0_passes(found)
+    assert not jobs.j0_passes(found | {"a_against_saved_score": 1})
+    assert not jobs.j0_passes(found | {"eager_cell_agreement": {"8": 0.99, "2048": 1.0}})
 
 
 def test_synapse_neurons_use_only_the_neuron_puzzles(runs):

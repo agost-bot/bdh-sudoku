@@ -43,7 +43,7 @@ def ratio_draws(numerators, denominators, grids, seed, resamples=RESAMPLES):
     of 0 in its denominator is NaN.
     """
     numerators, denominators = np.asarray(numerators, float), np.asarray(denominators, float)
-    flat = numerators.ndim == 1
+    flat = numerators.ndim == 1 and denominators.ndim == 1
     numerators, denominators = np.atleast_2d(numerators.T).T, np.atleast_2d(denominators.T).T
     index, count = grid_index(grids)
     sums_n = np.zeros((count, numerators.shape[1]))
@@ -194,9 +194,19 @@ def auc_draws(scores, labels, puzzles, grids, seed, resamples=AUC_RESAMPLES):
     """
     index, count = grid_index(grids)
     item_grid = index[np.asarray(puzzles)]
+    labels = np.asarray(labels, bool)
+    _, inverse = np.unique(np.asarray(scores, float), return_inverse=True)
+    inverse = inverse.ravel()
+    size = int(inverse.max()) + 1 if len(inverse) else 0
     draws = []
     for weights in weight_chunks(count, resamples, seed):
-        draws.extend(auc(scores, labels, row[item_grid]) for row in weights)
+        for row in weights:
+            item = row[item_grid]
+            positive = np.bincount(inverse, item * labels, minlength=size)
+            negative = np.bincount(inverse, item * ~labels, minlength=size)
+            below = np.cumsum(negative) - negative
+            total = positive.sum() * negative.sum()
+            draws.append((positive * (below + negative / 2)).sum() / total if total else math.nan)
     return np.array(draws)
 
 

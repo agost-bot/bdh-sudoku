@@ -19,7 +19,9 @@ The samples:
 - `causal_failures` and `causal_late`: random parts of `failures` and `late`.
 """
 
+import csv
 import hashlib
+import io
 import json
 
 import numpy as np
@@ -46,7 +48,7 @@ SUBSETS = {
     "causal_main": (0, 3_000),
     "probes": (0, 4_000),
     "synapses": (0, 8_000),
-    "neurons": (8_000, 20_000),  # The choice of the synapse neurons uses only these puzzles.
+    "neurons": (8_000, 12_000),  # The choice of the synapse neurons uses only these puzzles.
     "long": (0, 10_000),
 }
 CAUSAL_SIZE = 3_000
@@ -62,20 +64,79 @@ def checksum(rows):
     return hashlib.sha256(np.asarray(rows, dtype=np.int64).tobytes()).hexdigest()
 
 
+def parts_table(grid_count):
+    """Return the grid part (0 for A, 1 for B) of each grid number."""
+    return generator("parts").integers(0, 2, size=grid_count, dtype=np.int8)
+
+
+class GridIndex:
+    """The grid number and the grid part of each row of `train.csv`, from the project split only."""
+
+    def __init__(self, split_path):
+        arrays, _, _ = split.load_split(split_path, split.PROJECT_SHA256)
+        self.grids = arrays["grids"]
+        self.parts = parts_table(int(self.grids.max()) + 1)
+
+    def __call__(self, rows):
+        """Return the grid number of each row."""
+        return self.grids[np.asarray(rows)]
+
+    def part(self, rows):
+        """Return the grid part of each row."""
+        return self.parts[self.grids[np.asarray(rows)]]
+
+
+def group_of(source):
+    """Return the group of a source name: 0 forum_hardest, 1 01_file1, 2 the other sources."""
+    return 0 if "forum_hardest" in source else 1 if source == "01_file1" else 2
+
+
+def load_training_puzzles(path, rows):
+    """Return the clues and the solutions of the training rows, and the group of each row.
+
+    The function checks the checksum of the whole file. It changes to digits and checks only the
+    puzzles of `rows`. The clues and solutions of the other rows stay 0.
+    """
+    content = path.read_bytes()
+    if data.sha256(content) != data.TRAIN_SHA256:
+        raise ValueError("The file is not the train.csv of the project.")
+    reader = csv.reader(io.TextIOWrapper(io.BytesIO(content), encoding="utf-8", newline=""))
+    if next(reader) != data.COLUMNS:
+        raise ValueError("The columns of train.csv are not correct.")
+    lines = list(reader)
+    if len(lines) != data.TRAIN_PUZZLES:
+        raise ValueError("train.csv does not have the correct number of puzzles.")
+    groups = np.array([group_of(line[0]) for line in lines], dtype=np.int8)
+    digits = {digit: str(digit) for digit in range(1, 10)}
+    chosen = [lines[row] for row in rows]
+    puzzles = data.Puzzles(
+        clues=data._digits([line[1] for line in chosen], digits | {0: "."}),
+        solutions=data._digits([line[2] for line in chosen], digits),
+        ratings=np.zeros(len(chosen)),
+        sources=np.zeros(len(chosen)),
+        source_names=[],
+    )
+    data.check_solutions(puzzles)
+    clues = np.zeros((len(lines), 81), dtype=np.uint8)
+    solutions = np.zeros((len(lines), 81), dtype=np.uint8)
+    clues[rows], solutions[rows] = puzzles.clues, puzzles.solutions
+    return clues, solutions, groups
+
+
 class Training:
-    """The training puzzles of the project split, with the group and the grid of each row."""
+    """The training puzzles of the project split, with the group and the grid of each row.
+
+    Only the training rows have their clues and solutions. The other rows have zeros.
+    """
 
     def __init__(self, train_path, split_path):
-        self.puzzles = data.load_train(train_path)
         arrays, _, _ = split.load_split(split_path, split.PROJECT_SHA256)
         self.rows = np.sort(arrays["training"])
         self.grids = arrays["grids"]  # The grid number of each row of train.csv.
         self.held_out = np.concatenate([arrays["selection"], arrays["confirmation"]])
-        names = self.puzzles.source_names
-        kinds = [0 if "forum_hardest" in name else 1 if name == "01_file1" else 2 for name in names]
-        self.groups = np.array(kinds, dtype=np.int8)[self.puzzles.sources]
-        grid_count = int(self.grids.max()) + 1
-        self.parts = generator("parts").integers(0, 2, size=grid_count, dtype=np.int8)
+        clues, solutions, self.groups = load_training_puzzles(train_path, self.rows)
+        self.puzzles = data.Puzzles(clues, solutions, None, None, [])
+        self.parts = parts_table(int(self.grids.max()) + 1)
 
     def check(self, rows):
         """Raise an error if a row is not a training row, or if it is a held-out row."""
@@ -185,6 +246,5 @@ def subset(main, name):
 
 
 def untrained_set(main):
-    """Return the puzzles of the untrained model: the probe puzzles, then 4,000 neuron puzzles."""
-    start = SUBSETS["neurons"][0]
-    return np.concatenate([subset(main, "probes"), main[start : start + 4_000]])
+    """Return the puzzles of the untrained model: the probe puzzles, then the neuron puzzles."""
+    return np.concatenate([subset(main, "probes"), subset(main, "neurons")])
