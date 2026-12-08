@@ -370,19 +370,22 @@ def _metric_num(item, digits=4, sign=False):
 
 
 def exploratory_prob_one_step_table(data):
-    """Return Markdown table for the exploratory 2-layer probabilistic Sudoku BP 1-step copy."""
+    """Return Markdown table for the exploratory 2-layer BDH-inspired probabilistic step copy."""
     exp = data["summary"].get("exploratory_probabilistic_copy")
     if not exp:
         return "No exploratory probabilistic copy results."
     one = exp["one_step_part_b"]
-    labels = {
-        "step_1_to_2": "Step 1 -> 2",
-        "steps_2_to_8": "Steps 2 to 8",
-        "early": "All early (1 to 31)",
-        "late": "Late windows",
-    }
+    labels = (
+        ("step_1_to_2", "Step 1 -> 2"),
+        ("steps_2_to_8", "Steps 2 to 8"),
+        ("steps_9_to_31", "Steps 9 to 31"),
+        ("early", "All early (1 to 31)"),
+        ("early_hard", "Early — hard (18–21 clues)"),
+        ("late", "Late windows"),
+        ("late_hard", "Late — hard (18–21 clues)"),
+    )
     rows = []
-    for key in ("step_1_to_2", "steps_2_to_8", "early", "late"):
+    for key, label in labels:
         if key not in one:
             continue
         b = one[key]
@@ -394,9 +397,10 @@ def exploratory_prob_one_step_table(data):
         )
         rows.append(
             (
-                labels[key],
+                label,
                 with_margin(b["all_empty"]["prob_bp"]),
                 with_margin(b["all_empty"]["prob_bp_minus_keep_current"], sign=True),
+                with_margin(b["changed_empty_unconditional"]["prob_bp"]),
                 with_margin(b["changed_empty_conditional"]["prob_bp_excluding_current"]),
                 with_margin(b["changed_empty_conditional"]["prob_bp_minus_second_choice"], sign=True),
                 _metric_num(b["kl_divergence"]["prob_bp_minus_keep_probs"], 4, sign=True),
@@ -408,7 +412,8 @@ def exploratory_prob_one_step_table(data):
         "Slice (Part B, exploratory)",
         "All empty (Prob BP)",
         "vs Keep current",
-        "Changed digit (excl. cur.)",
+        "Changed (uncond.)",
+        "Changed (excl. cur.)",
         "vs Second choice",
         "KL diff (neg. better)",
         "Brier diff (neg. better)",
@@ -417,59 +422,113 @@ def exploratory_prob_one_step_table(data):
     return table(header, rows)
 
 
-def exploratory_standalone_figure(data):
-    """Plot standalone solve curve of the probabilistic rule engine vs official BDH on Part B."""
-    exp = data["summary"].get("exploratory_probabilistic_copy")
-    st = exp["standalone_part_b"]
-    curve = st["curve"]
+def _plot_solve_panel(ax, st_block, dr_block, title):
+    """Plot BDH, dual-memory probabilistic solver, and parallel DR curves on one axis."""
+    curve = st_block["curve"]
     steps = [pt["step"] for pt in curve]
-    bp_vals = [100 * pt["prob_copy_share"]["value"] for pt in curve]
-    bp_lo = [100 * pt["prob_copy_share"]["low"] for pt in curve]
-    bp_hi = [100 * pt["prob_copy_share"]["high"] for pt in curve]
     bdh_vals = [100 * pt["bdh_share"]["value"] for pt in curve]
     bdh_lo = [100 * pt["bdh_share"]["low"] for pt in curve]
     bdh_hi = [100 * pt["bdh_share"]["high"] for pt in curve]
+    bp_vals = [100 * pt["prob_copy_share"]["value"] for pt in curve]
+    bp_lo = [100 * pt["prob_copy_share"]["low"] for pt in curve]
+    bp_hi = [100 * pt["prob_copy_share"]["high"] for pt in curve]
 
-    figure, (ax,) = new_figure("rule-copy-standalone", columns=1, rows=1, width=9.0, height=3.8)
-    ax.plot(steps, bdh_vals, marker="o", color="#1b6ca8", label="Official BDH model (2 layers/step)")
-    ax.fill_between(steps, bdh_lo, bdh_hi, color="#1b6ca8", alpha=0.15)
+    ax.plot(steps, bdh_vals, marker="o", color="#1b6ca8", label="Official BDH (2 layers/step)")
+    ax.fill_between(steps, bdh_lo, bdh_hi, color="#1b6ca8", alpha=0.14)
     ax.plot(
         steps,
         bp_vals,
         marker="s",
         color="#2a9d8f",
-        label="Independent probabilistic rule copy (zero weights, zero recursion)",
+        label="Dual-memory probabilistic rule copy",
     )
-    ax.fill_between(steps, bp_lo, bp_hi, color="#2a9d8f", alpha=0.15)
+    ax.fill_between(steps, bp_lo, bp_hi, color="#2a9d8f", alpha=0.14)
+
+    if dr_block is not None:
+        dr_curve = dr_block["curve"]
+        dr_steps = [pt["step"] for pt in dr_curve]
+        dr_vals = [100 * pt["prob_copy_share"]["value"] for pt in dr_curve]
+        dr_lo = [100 * pt["prob_copy_share"]["low"] for pt in dr_curve]
+        dr_hi = [100 * pt["prob_copy_share"]["high"] for pt in dr_curve]
+        ax.plot(
+            dr_steps,
+            dr_vals,
+            marker="^",
+            color="#e09f3e",
+            label="Pure parallel continuous DR + lock",
+        )
+        ax.fill_between(steps, dr_lo, dr_hi, color="#e09f3e", alpha=0.14)
+
     ax.set(
         xscale="log",
         xlabel="Steps (2 layers per step)",
         ylabel="Solved Part B puzzles (%)",
         ylim=(0, 105),
-        title="Exploratory: Standalone probabilistic rule copy vs Official BDH (Part B)",
+        title=title,
     )
     ax.grid(alpha=0.3)
-    ax.legend(loc="lower right")
+
+
+def exploratory_standalone_figure(data):
+    """Plot standalone solve curves vs official BDH on Part B (all puzzles and hard subset)."""
+    exp = data["summary"].get("exploratory_probabilistic_copy")
+    st = exp["standalone_part_b"]
+    dr = exp.get("parallel_dr_part_b")
+    has_hard = st.get("hard_subset") is not None
+
+    if has_hard:
+        figure, axes = new_figure("rule-copy-standalone", columns=2, rows=1, width=11.0, height=4.0)
+        _plot_solve_panel(
+            axes[0],
+            st,
+            dr,
+            f"All Part B ({st['puzzles']:,} canonical grids)",
+        )
+        _plot_solve_panel(
+            axes[1],
+            st["hard_subset"],
+            dr.get("hard_subset") if dr else None,
+            f"Hard 18–21 clue Part B ({st['hard_subset']['puzzles']:,} grids)",
+        )
+        axes[0].legend(loc="lower right", fontsize=8.5)
+    else:
+        figure, (ax,) = new_figure("rule-copy-standalone", columns=1, rows=1, width=9.0, height=3.8)
+        _plot_solve_panel(
+            ax,
+            st,
+            dr,
+            "Exploratory: Standalone probabilistic rule copies vs Official BDH (Part B)",
+        )
+        ax.legend(loc="lower right")
+
     caption = (
         f"Exploratory standalone evaluation on all {st['puzzles']:,} held-out Part B puzzles "
-        f"({st['distinct_grids']:,} canonical grids). At step {st['steps']:,}, the independent "
+        f"({st['distinct_grids']:,} canonical grids). At step {st['steps']:,}, the dual-memory "
         f"probabilistic rule engine solves {st['prob_copy_solved_at_end']:,} / {st['puzzles']:,} "
         f"({100 * st['prob_copy_solved_at_end'] / st['puzzles']:.1f}%) vs BDH's "
         f"{st['bdh_solved_at_end']:,} / {st['puzzles']:,} "
         f"({100 * st['bdh_solved_at_end'] / st['puzzles']:.1f}%), with "
         f"{st['prob_copy_regressions']} regressions."
     )
+    if dr is not None:
+        caption += (
+            f" The purely parallel continuous reflection copy (zero discrete propagation) solves "
+            f"{dr['prob_copy_solved_at_end']:,} / {dr['puzzles']:,} "
+            f"({100 * dr['prob_copy_solved_at_end'] / dr['puzzles']:.1f}%) with "
+            f"{dr['prob_copy_regressions']} regressions."
+        )
     return figure, caption
 
 
 def exploratory_standalone_text(data):
-    """Return Markdown summary of the standalone probabilistic rule copy vs official BDH."""
+    """Return Markdown summary of the standalone probabilistic rule copies vs official BDH."""
     exp = data["summary"].get("exploratory_probabilistic_copy")
     st = exp["standalone_part_b"]
+    dr = exp.get("parallel_dr_part_b")
     end_pt = st["curve"][-1]
     lines = [
-        f"**Standalone solved rate at step {st['steps']:,} (Part B, {st['puzzles']:,} grids):** "
-        f"Probabilistic rule copy solves **{st['prob_copy_solved_at_end']:,} / {st['puzzles']:,}** "
+        f"**Standalone solved rate at step {st['steps']:,} (All Part B, {st['puzzles']:,} grids):** "
+        f"Dual-memory probabilistic rule copy solves **{st['prob_copy_solved_at_end']:,} / {st['puzzles']:,}** "
         f"({with_margin(end_pt['prob_copy_share'])}) vs Official BDH "
         f"**{st['bdh_solved_at_end']:,} / {st['puzzles']:,}** ({with_margin(end_pt['bdh_share'])}); "
         f"difference {with_margin(end_pt['prob_copy_minus_bdh'], sign=True)}.",
@@ -478,12 +537,101 @@ def exploratory_standalone_text(data):
         f"BDH only {st['solved_by_bdh_only']:,}, neither {st['solved_by_neither']:,}.",
         f"**Stability (regressions after first solve):** probabilistic rule copy "
         f"{st['prob_copy_regressions']}, official BDH {st['bdh_regressions']}.",
-        f"**Difficulty correlation:** Pearson correlation of `log(first_solved_step)` across "
-        f"mutually solved puzzles is "
+        f"**Difficulty correlation (`solve_standalone`):** Pearson correlation of `log(first_solved_step)` "
+        f"across mutually solved puzzles is "
         + (
             f"**{st['log_solve_step_correlation']:+.3f}**."
             if st["log_solve_step_correlation"] is not None
             else "unavailable."
         ),
     ]
+    hard = st.get("hard_subset")
+    if hard is not None:
+        h_by_step = {pt["step"]: pt for pt in hard["curve"]}
+        h_end = hard["curve"][-1]
+        ck_parts = []
+        for s in (16, 32, 64, 128, st["steps"]):
+            if s in h_by_step:
+                pt = h_by_step[s]
+                ck_parts.append(
+                    f"step {s:,}: {pct(pt['prob_copy_share']['value'])} vs BDH {pct(pt['bdh_share']['value'])}"
+                )
+        lines.append(
+            f"**Hard 18–21 clue Part B ({hard['puzzles']:,} grids):** "
+            f"{hard['prob_copy_solved_at_end']:,} / {hard['puzzles']:,} "
+            f"({with_margin(h_end['prob_copy_share'])}) vs BDH "
+            f"{hard['bdh_solved_at_end']:,} / {hard['puzzles']:,} ({with_margin(h_end['bdh_share'])}); "
+            + "; ".join(ck_parts)
+            + "."
+        )
+    if dr is not None:
+        dr_end = dr["curve"][-1]
+        dr_corr = (
+            f"{dr['log_solve_step_correlation']:+.3f}"
+            if dr["log_solve_step_correlation"] is not None
+            else "unavailable"
+        )
+        dr_line = (
+            f"**Purely parallel continuous reflection copy (`solve_parallel_dr`, zero discrete propagation):** "
+            f"solves **{dr['prob_copy_solved_at_end']:,} / {dr['puzzles']:,}** "
+            f"({with_margin(dr_end['prob_copy_share'])}) with {dr['prob_copy_regressions']} regressions "
+            f"and `log(first_solved_step)` correlation **{dr_corr}** with BDH"
+        )
+        dr_hard = dr.get("hard_subset")
+        if dr_hard is not None:
+            dr_h_corr = (
+                f", hard `log_r` = {dr_hard['log_solve_step_correlation']:+.3f}"
+                if dr_hard["log_solve_step_correlation"] is not None
+                else ""
+            )
+            dr_line += (
+                f" (hard 18–21 clues: {dr_hard['prob_copy_solved_at_end']:,} / {dr_hard['puzzles']:,}"
+                f" = {pct(dr_hard['curve'][-1]['prob_copy_share']['value'])}{dr_h_corr})"
+            )
+        hr = dr.get("one_hint_release")
+        if hr is not None:
+            dr_line += (
+                f"; adding 1 solution hint releases **{hr['solved_with_one_hint']:,} / "
+                f"{hr['tested_unsolved_puzzles']:,}** ({pct(hr['release_share'])}) of its unsolved puzzles."
+            )
+        else:
+            dr_line += "."
+        lines.append(dr_line)
     return bullets(lines)
+
+
+def exploratory_dynamics_table(data):
+    """Return Markdown table comparing wandering dynamical signatures of BDH vs parallel DR on Part B."""
+    exp = data["summary"].get("exploratory_probabilistic_copy")
+    if not exp or not exp.get("parallel_dr_part_b"):
+        return "No parallel continuous dynamics summary available."
+    dr = exp["parallel_dr_part_b"]
+    d_dr = dr.get("unsolved_dynamics_dr")
+    d_bdh = dr.get("unsolved_dynamics_bdh_window128")
+    if not d_dr:
+        return "No parallel continuous dynamics summary available."
+
+    def _fmt_f(val, digits=2, sign=False):
+        if val is None:
+            return "—"
+        return f"{val:{'+' if sign else ''}.{digits}f}"
+
+    def _fmt_p(val):
+        return "—" if val is None else pct(val)
+
+    rows = [
+        ("Active unsolved puzzles in window", str(d_bdh["puzzles"]) if d_bdh else "—", str(d_dr["puzzles"])),
+        ("End type: wandering", _fmt_p(d_bdh["end_type_wander_share"]) if d_bdh else "—", _fmt_p(d_dr["end_type_wander_share"])),
+        ("End type: short cycle", _fmt_p(d_bdh["end_type_cycle_share"]) if d_bdh else "—", _fmt_p(d_dr["end_type_cycle_share"])),
+        ("End type: fixed wrong grid", _fmt_p(d_bdh["end_type_fixed_share"]) if d_bdh else "—", _fmt_p(d_dr["end_type_fixed_share"])),
+        ("Moves per step (empty cells)", _fmt_f(d_bdh["moves_per_step"]) if d_bdh else "—", _fmt_f(d_dr["moves_per_step"])),
+        ("Conflicting cells (mean)", _fmt_f(d_bdh["conflicts_mean"], 1) if d_bdh else "—", _fmt_f(d_dr["conflicts_mean"], 1)),
+        ("Mean confidence (empty cells)", _fmt_f(d_bdh["mean_confidence_empty"], 3) if d_bdh else "—", _fmt_f(d_dr["mean_confidence_empty"], 3)),
+        ("Flips to runner-up digit", _fmt_p(d_bdh["flip_to_second_share"]) if d_bdh else "—", _fmt_p(d_dr["flip_to_second_share"])),
+        ("Update autocorrelation `corr(dP_{t-1}, dP_t)`", _fmt_f(d_bdh["dp_autocorr"], 3, sign=True) if d_bdh else "—", _fmt_f(d_dr["dp_autocorr"], 3, sign=True)),
+        ("Regressions after first solve", str(dr["bdh_regressions"]), str(dr["prob_copy_regressions"])),
+    ]
+    return table(
+        ("Dynamical signature (Part B unsolved, exploratory)", "Official BDH (window 121–128)", "Parallel continuous DR + lock (steps 200–263)"),
+        rows,
+    )

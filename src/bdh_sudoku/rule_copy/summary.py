@@ -74,6 +74,7 @@ def make_summaries(out_dir=RESULTS):
         recorded_steps=recorded_steps,
         grids=grids,
         parts=parts,
+        sample_part=sample_part,
     )
 
     study_dict = {

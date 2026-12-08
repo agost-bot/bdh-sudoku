@@ -580,43 +580,52 @@ def test_probabilistic_bp_validity_and_symmetry_equivariance():
     solutions = random_solutions(4, seed=941)
     clues = random_clues(solutions, seed=942)
     answers, confs = _random_confidences(4, seed=943)
+    _, prev_confs = _random_confidences(4, seed=945)
 
     # clue_anchor matches exact propagation.fill_cells on valid puzzles.
     assert np.array_equal(
         probabilistic.clue_anchor(clues), propagation.fill_cells(clues, locked_candidates=True)
     )
 
-    pred, cond_next, probs = probabilistic.probabilistic_bp_predict(clues, answers, confs)
-    assert probs.shape == (4, 81, 9)
-    assert np.all(probs >= 0.0)
-    assert np.allclose(probs.sum(axis=-1), 1.0, atol=1e-5)
-    assert np.array_equal(pred[clues > 0], clues[clues > 0])
-    assert (cond_next[clues == 0] != answers[clues == 0]).all()
+    for prev in (None, prev_confs):
+        pred, cond_next, probs = probabilistic.probabilistic_bp_predict(
+            clues, answers, confs, prev_confidences=prev
+        )
+        assert probs.shape == (4, 81, 9)
+        assert np.all(probs >= 0.0)
+        assert np.allclose(probs.sum(axis=-1), 1.0, atol=1e-5)
+        assert np.array_equal(pred[clues > 0], clues[clues > 0])
+        assert (cond_next[clues == 0] != answers[clues == 0]).all()
 
-    # Check Sudoku symmetry equivariance.
-    gen = torch.Generator().manual_seed(944)
-    cells, digits = random_symmetries(4, gen)
-    sym_clues = apply_symmetries(torch.from_numpy(clues), cells, digits).numpy().astype(np.uint8)
-    sym_answers = apply_symmetries(torch.from_numpy(answers), cells, digits).numpy().astype(np.uint8)
-    sym_confs = np.empty_like(confs)
-    for i in range(4):
-        c_perm = cells[i].numpy()
-        d_map = digits[i].numpy()[1:] - 1
-        sym_confs[i, :, d_map] = confs[i, c_perm].T
-    sym_pred, _, sym_probs = probabilistic.probabilistic_bp_predict(sym_clues, sym_answers, sym_confs)
-    expected_pred = apply_symmetries(torch.from_numpy(pred), cells, digits).numpy().astype(np.uint8)
-    assert np.array_equal(sym_pred, expected_pred)
-    for i in range(4):
-        c_perm = cells[i].numpy()
-        d_map = digits[i].numpy()[1:] - 1
-        expected_p = np.empty_like(probs[i])
-        expected_p[:, d_map] = probs[i, c_perm]
-        assert np.allclose(sym_probs[i], expected_p, atol=1e-5)
+        # Check Sudoku symmetry equivariance (both Markov and stateful with prev_confidences).
+        gen = torch.Generator().manual_seed(944)
+        cells, digits = random_symmetries(4, gen)
+        sym_clues = apply_symmetries(torch.from_numpy(clues), cells, digits).numpy().astype(np.uint8)
+        sym_answers = apply_symmetries(torch.from_numpy(answers), cells, digits).numpy().astype(np.uint8)
+        sym_confs = np.empty_like(confs)
+        sym_prev = np.empty_like(prev_confs) if prev is not None else None
+        for i in range(4):
+            c_perm = cells[i].numpy()
+            d_map = digits[i].numpy()[1:] - 1
+            sym_confs[i, :, d_map] = confs[i, c_perm].T
+            if sym_prev is not None:
+                sym_prev[i, :, d_map] = prev_confs[i, c_perm].T
+        sym_pred, _, sym_probs = probabilistic.probabilistic_bp_predict(
+            sym_clues, sym_answers, sym_confs, prev_confidences=sym_prev
+        )
+        expected_pred = apply_symmetries(torch.from_numpy(pred), cells, digits).numpy().astype(np.uint8)
+        assert np.array_equal(sym_pred, expected_pred)
+        for i in range(4):
+            c_perm = cells[i].numpy()
+            d_map = digits[i].numpy()[1:] - 1
+            expected_p = np.empty_like(probs[i])
+            expected_p[:, d_map] = probs[i, c_perm]
+            assert np.allclose(sym_probs[i], expected_p, atol=1e-5)
 
 
 def test_probabilistic_standalone_solves_puzzles_with_zero_regressions():
     solutions = random_solutions(6, seed=951)
-    # Give ~30 clues so puzzles are valid and cleanly solvable within 64 steps.
+    # Give ~34 clues so puzzles are valid and cleanly solvable within 64 steps.
     rng = np.random.default_rng(952)
     clues = np.zeros_like(solutions)
     for i in range(6):
@@ -641,6 +650,33 @@ def test_probabilistic_standalone_solves_puzzles_with_zero_regressions():
     assert not (ever & ~out["solved_at_step"]).any()
 
 
+def test_parallel_dr_validity_locking_and_window_recording():
+    solutions = random_solutions(4, seed=955)
+    rng = np.random.default_rng(956)
+    clues = np.zeros_like(solutions)
+    for i in range(4):
+        keep = rng.choice(81, size=45, replace=False)
+        clues[i, keep] = solutions[i, keep]
+    out = probabilistic.solve_parallel_dr(clues, steps=64, seed=72409, record_window=(10, 15))
+    assert out["final_answers"].shape == (4, 81)
+    assert out["solved_at_step"].shape == (64, 4)
+    assert out["window_answers"].shape == (6, 4, 81)
+    assert out["window_confidences"].shape == (6, 4, 81, 9)
+    assert np.allclose(out["window_confidences"].sum(axis=-1), 1.0, atol=1e-5)
+    # Must be deterministic for fixed seed.
+    again = probabilistic.solve_parallel_dr(clues, steps=64, seed=72409)
+    assert np.array_equal(out["final_answers"], again["final_answers"])
+    assert np.array_equal(out["first_solved"], again["first_solved"])
+    # Zero regressions after first solve (global lock).
+    ever = np.maximum.accumulate(out["solved_at_step"], axis=0)
+    assert not (ever & ~out["solved_at_step"]).any()
+    for i in np.flatnonzero(out["first_solved"] > 0):
+        grid = out["final_answers"][i]
+        assert np.array_equal(grid[clues[i] > 0], clues[i, clues[i] > 0])
+        for unit in UNITS:
+            assert sorted(grid[unit].tolist()) == list(range(1, 10))
+
+
 def test_exploratory_probabilistic_evaluation_and_report(tmp_path):
     n = 30
     solutions = random_solutions(n, seed=961)
@@ -656,17 +692,25 @@ def test_exploratory_probabilistic_evaluation_and_report(tmp_path):
     correct[-1, :15] = 81
     grids = np.arange(n, dtype=np.int64)
     parts = np.array([0] * 15 + [1] * 15, dtype=np.int8)
+    sample_part = np.array([0] * 5 + [1] * 10 + [0] * 5 + [1] * 10, dtype=np.int8)
 
     exp = evaluate.evaluate_probabilistic_copy(
         clues, solutions, answers, confs, correct, recorded, grids, parts,
-        resamples=200, standalone_steps=16,
+        sample_part=sample_part, resamples=200, standalone_steps=16,
     )
     assert exp["exploratory"] is True
     assert "early" in exp["one_step_part_b"]
+    assert "early_hard" in exp["one_step_part_b"]
+    assert "early" in exp["one_step_markov_part_b"]
     assert exp["standalone_part_b"]["puzzles"] == 15
+    assert exp["standalone_part_b"]["hard_subset"]["puzzles"] == 10
+    assert exp["parallel_dr_part_b"]["puzzles"] == 15
+    assert exp["parallel_dr_part_b"]["unsolved_dynamics_dr"] is not None
     data = {"study": {}, "summary": {"exploratory_probabilistic_copy": exp}}
     assert "Prob BP" in report.exploratory_prob_one_step_table(data)
+    assert "Hard 18–21 clue" in report.exploratory_standalone_text(data)
     assert "Standalone solved rate" in report.exploratory_standalone_text(data)
+    assert "Moves per step" in report.exploratory_dynamics_table(data)
     fig, caption = report.exploratory_standalone_figure(data)
     assert "<svg" in base_report.svg(fig) and len(caption) > 10
 

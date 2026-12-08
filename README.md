@@ -354,7 +354,8 @@ make rule-copy-notebook
 The module `bdh_sudoku.rule_copy.jobs` describes the trace job. The module
 `bdh_sudoku.rule_copy.summary` describes the public summaries. The exploratory module
 `bdh_sudoku.rule_copy.probabilistic` has the independent, human-readable probabilistic Sudoku rule
-copy (both one-step soft belief propagation and the stateless standalone solver).
+copy (2-layer BDH-inspired step transition rules, dual-memory standalone solver, and purely parallel
+continuous reflection model).
 
 ## Tests
 
