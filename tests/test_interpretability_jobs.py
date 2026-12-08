@@ -9,9 +9,9 @@ from made_up import random_clues, random_solutions
 
 from bdh_sudoku import evaluate, run_training, split
 from bdh_sudoku.grid import UNITS
-from bdh_sudoku.interp import conditions, jobs, samples, trace
-from bdh_sudoku.interp.conditions import Condition
-from bdh_sudoku.interp.layers import Change
+from bdh_sudoku.interpretability import conditions, jobs, samples, trace
+from bdh_sudoku.interpretability.conditions import Condition
+from bdh_sudoku.interpretability.layers import Change
 from bdh_sudoku.model import BDH
 
 

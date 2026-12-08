@@ -3,7 +3,7 @@
 import numpy as np
 import pytest
 
-from bdh_sudoku.interp import samples
+from bdh_sudoku.interpretability import samples
 
 
 class MadeUpTraining(samples.Training):

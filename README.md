@@ -319,13 +319,18 @@ Start the analysis only after the message "All study jobs are complete." The ana
 public summaries on the CPU. The last command runs the notebook and saves its outputs:
 
 ```bash
-make interp-jobs
-make interp-analysis
-make interp-notebook
+make interpretability-jobs
+make interpretability-analysis
+make interpretability-notebook
 ```
 
-The module `bdh_sudoku.interp.jobs` describes the jobs. The module `bdh_sudoku.interp.summary`
-describes the summaries.
+The module `bdh_sudoku.interpretability.jobs` describes the jobs. The module
+`bdh_sudoku.interpretability.summary` describes the summaries.
+
+The GPU jobs of the published summaries ran with the job code of commit f30fe67. At that commit,
+the module had the path `src/bdh_sudoku/interp/`. The file `study.json` gives the checksums of
+that job code. If the job folders come from that commit, the job script tells you to do job J0
+again.
 
 ## Tests
 

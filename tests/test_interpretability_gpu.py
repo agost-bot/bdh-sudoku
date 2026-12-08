@@ -11,9 +11,9 @@ import pytest
 import torch
 from made_up import random_clues, random_solutions
 
-from bdh_sudoku.interp import conditions, trace
-from bdh_sudoku.interp.conditions import Condition
-from bdh_sudoku.interp.layers import Change
+from bdh_sudoku.interpretability import conditions, trace
+from bdh_sudoku.interpretability.conditions import Condition
+from bdh_sudoku.interpretability.layers import Change
 from bdh_sudoku.model import BDH
 
 pytestmark = pytest.mark.gpu

@@ -1,7 +1,7 @@
 """The public summaries of the interpretability study.
 
-    python -m bdh_sudoku.interp.summary            # All questions.
-    python -m bdh_sudoku.interp.summary 1 3        # Only questions 1 and 3.
+    python -m bdh_sudoku.interpretability.summary            # All questions.
+    python -m bdh_sudoku.interpretability.summary 1 3        # Only questions 1 and 3.
 
 The script reads the private job folders in `runs/interp/` and writes one file for each question
 in `results/interpretability/`, for example `question_1.json`. Each file has counts, shares,
@@ -18,7 +18,7 @@ import numpy as np
 import torch
 
 from bdh_sudoku import checkpoint
-from bdh_sudoku.interp import dynamics, graph, jobs, probes, reads, samples, synapses
+from bdh_sudoku.interpretability import dynamics, graph, jobs, probes, reads, samples, synapses
 from bdh_sudoku.paths import REPO_DIR
 from bdh_sudoku.records import write_json
 
@@ -45,9 +45,9 @@ def plain(value):
 def study_record():
     """Return the seeds, the sample sizes and checksums, and the code checksums."""
     record = json.loads((jobs.samples_folder() / "samples.json").read_text())
-    names = sorted(p.name for p in (REPO_DIR / "src" / "bdh_sudoku" / "interp").glob("*.py"))
-    code = {name: checkpoint.file_sha256(REPO_DIR / "src" / "bdh_sudoku" / "interp" / name)
-            for name in names}
+    module = REPO_DIR / "src" / "bdh_sudoku" / "interpretability"
+    names = sorted(p.name for p in module.glob("*.py"))
+    code = {name: checkpoint.file_sha256(module / name) for name in names}
     # The job code of each condition comes from its own job.json.
     job_code, condition_code = [], {}
     for path in sorted(jobs.folder().glob("J*/*/job.json")):

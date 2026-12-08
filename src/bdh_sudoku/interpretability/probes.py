@@ -13,8 +13,8 @@ margins keep the probe fixed and resample the grids of part B.
 import numpy as np
 import torch
 
-from bdh_sudoku.interp import dynamics, jobs, samples, stats
-from bdh_sudoku.interp.layers import PEERS
+from bdh_sudoku.interpretability import dynamics, jobs, samples, stats
+from bdh_sudoku.interpretability.layers import PEERS
 
 ITERATIONS = 400
 TESTS_4 = 24

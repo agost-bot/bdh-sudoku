@@ -6,7 +6,7 @@ import math
 import numpy as np
 import pytest
 
-from bdh_sudoku.interp import stats
+from bdh_sudoku.interpretability import stats
 
 
 def test_ratio_draws_with_one_puzzle_per_grid():

@@ -27,7 +27,7 @@ import os
 import networkx as nx
 import numpy as np
 
-from bdh_sudoku.interp import samples
+from bdh_sudoku.interpretability import samples
 from bdh_sudoku.model import HEADS
 
 EDGES_PER_HEAD = 46_820 // 4

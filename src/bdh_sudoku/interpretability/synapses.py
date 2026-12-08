@@ -19,7 +19,7 @@ label shuffle of part A gives a random selection to compare.
 
 import numpy as np
 
-from bdh_sudoku.interp import jobs, samples, stats, trace
+from bdh_sudoku.interpretability import jobs, samples, stats, trace
 
 SMALLEST_COUNT = 100
 SELECTIVE = 0.5

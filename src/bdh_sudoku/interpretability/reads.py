@@ -8,7 +8,7 @@ pairs for the swap of reads, so its bootstrap resamples the pairs.
 
 import numpy as np
 
-from bdh_sudoku.interp import dynamics, jobs, samples, stats
+from bdh_sudoku.interpretability import dynamics, jobs, samples, stats
 from bdh_sudoku.model import HEADS
 
 TESTS_3 = 24
@@ -226,7 +226,7 @@ def question_5_sparsity(index):
 
 def neuron_summary(path, positions):
     """Return the silent, rare and top neurons over the 12 statistics steps (M5.2)."""
-    from bdh_sudoku.interp import trace
+    from bdh_sudoku.interpretability import trace
 
     counts = trace.load(path, "neuron_counts", positions).sum(axis=0)  # (layers, HEADS, 2, 2, n)
     with np.load(path / "puzzles.npz") as puzzles:

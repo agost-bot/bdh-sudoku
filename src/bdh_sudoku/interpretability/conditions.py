@@ -20,9 +20,9 @@ import functools
 import numpy as np
 import torch
 
-from bdh_sudoku.interp import layers
-from bdh_sudoku.interp.layers import Change
-from bdh_sudoku.interp.samples import SEEDS
+from bdh_sudoku.interpretability import layers
+from bdh_sudoku.interpretability.layers import Change
+from bdh_sudoku.interpretability.samples import SEEDS
 from bdh_sudoku.score import BATCH_SIZE
 from bdh_sudoku.symmetry import apply_symmetries, random_symmetries
 

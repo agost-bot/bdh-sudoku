@@ -1,6 +1,6 @@
 """The jobs of the interpretability study on the graphics processing unit (GPU), and their checks.
 
-    python -m bdh_sudoku.interp.jobs J0 J3 J4
+    python -m bdh_sudoku.interpretability.jobs J0 J3 J4
 
 The script does the jobs in the given order. Each condition of a job is one process. The GPU
 monitor of the training script watches it (`run_training.run_job`): the lock, the temperature
@@ -33,9 +33,9 @@ import numpy as np
 import torch
 
 from bdh_sudoku import checkpoint, data, evaluate, run_training, split, train, weights
-from bdh_sudoku.interp import conditions, samples, trace
-from bdh_sudoku.interp.conditions import Condition
-from bdh_sudoku.interp.layers import Change
+from bdh_sudoku.interpretability import conditions, samples, trace
+from bdh_sudoku.interpretability.conditions import Condition
+from bdh_sudoku.interpretability.layers import Change
 from bdh_sudoku.model import BDH, HEADS
 from bdh_sudoku.paths import REPO_DIR
 from bdh_sudoku.records import nvidia_smi, write_json
@@ -284,7 +284,7 @@ def synapse_neurons(model):
 
 def code_checksums():
     """Return the checksums of the score code, the locked packages and the job code of the study."""
-    names = [f"src/bdh_sudoku/interp/{name}" for name in JOB_CODE]
+    names = [f"src/bdh_sudoku/interpretability/{name}" for name in JOB_CODE]
     study = {name: checkpoint.file_sha256(REPO_DIR / name) for name in names}
     return evaluate.code_checksums() | study
 
@@ -543,7 +543,8 @@ def run_jobs(jobs, args, report, lock, stops):
             code, killed = None, False
             reason = run_training.early_stop(report.status["hours"], stops)
             if reason is None:
-                command = [sys.executable, "-m", "bdh_sudoku.interp.jobs", "--worker", str(path)]
+                module = "bdh_sudoku.interpretability.jobs"
+                command = [sys.executable, "-m", module, "--worker", str(path)]
                 log = path / "speed.jsonl"
                 code, reason, killed = run_training.run_job(
                     name, command, report, lock, stops, log=log, death_signal="KILL"

@@ -30,7 +30,7 @@ import time
 import numpy as np
 import torch
 
-from bdh_sudoku.interp.layers import PEER_MASK, PEERS, Change, layer, layer_count
+from bdh_sudoku.interpretability.layers import PEER_MASK, PEERS, Change, layer, layer_count
 from bdh_sudoku.model import HEADS, layer_norm
 from bdh_sudoku.score import BATCH_SIZE, number_format, puzzle_batches
 

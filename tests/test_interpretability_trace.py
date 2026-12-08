@@ -6,8 +6,8 @@ import torch
 from made_up import random_clues, random_solutions
 
 from bdh_sudoku.grid import UNITS
-from bdh_sudoku.interp import layers, trace
-from bdh_sudoku.interp.layers import PEER_MASK, PEERS, Change
+from bdh_sudoku.interpretability import layers, trace
+from bdh_sudoku.interpretability.layers import PEER_MASK, PEERS, Change
 from bdh_sudoku.model import BDH, layer_norm
 
 

@@ -7,7 +7,7 @@ of puzzles only.
 
 import numpy as np
 
-from bdh_sudoku.interp import jobs, samples, stats, trace
+from bdh_sudoku.interpretability import jobs, samples, stats, trace
 
 WINDOW_PERIODS = range(2, 33)  # The periods of a cycle.
 WRONG_LIMIT = 10  # A solve starts after the last step with this many wrong empty cells or more.

@@ -5,8 +5,8 @@ import pytest
 import torch
 from made_up import random_clues, random_solutions
 
-from bdh_sudoku.interp import dynamics, graph, probes, reads, synapses
-from bdh_sudoku.interp.layers import PEERS
+from bdh_sudoku.interpretability import dynamics, graph, probes, reads, synapses
+from bdh_sudoku.interpretability.layers import PEERS
 from bdh_sudoku.model import BDH
 
 
@@ -57,7 +57,7 @@ def test_auc_draws_many_agrees_with_one_auc():
     puzzles = np.arange(200) // 4
     grids = np.arange(50)
     draws = probes.auc_draws_many(scores, labels, puzzles, grids, seed=5, resamples=10)
-    from bdh_sudoku.interp import stats
+    from bdh_sudoku.interpretability import stats
 
     for column in range(2):
         expected = stats.auc_draws(scores[column], labels, puzzles, grids, seed=5, resamples=10)

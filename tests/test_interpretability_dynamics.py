@@ -2,7 +2,7 @@
 
 import numpy as np
 
-from bdh_sudoku.interp import dynamics
+from bdh_sudoku.interpretability import dynamics
 
 
 def grids_of(ids, steps=64):

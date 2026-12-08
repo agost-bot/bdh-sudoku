@@ -1,8 +1,9 @@
 """The tables, the figures and the texts of the interpretability notebook.
 
-Each function gets the public summaries of `bdh_sudoku.interp.summary` as one dict: the key "study"
-has `study.json`, and the keys 1 to 6 have the summaries of the questions. A function returns
-Markdown text, or a figure with its caption. The function `bdh_sudoku.report.show` shows them.
+Each function gets the public summaries of `bdh_sudoku.interpretability.summary` as one dict: the
+key "study" has `study.json`, and the keys 1 to 6 have the summaries of the questions. A function
+returns Markdown text, or a figure with its caption. The function `bdh_sudoku.report.show` shows
+them.
 
 A share is a number of puzzles or cells divided by a number of puzzles or cells. A margin is the
 interval of the study at the level of its question (plan section 4). The text gives a margin in
@@ -16,7 +17,7 @@ import numpy as np
 from matplotlib.figure import Figure
 from matplotlib.ticker import MaxNLocator, StrMethodFormatter
 
-from bdh_sudoku.interp import graph, jobs
+from bdh_sudoku.interpretability import graph, jobs
 from bdh_sudoku.model import HEADS
 from bdh_sudoku.report import bullets, table
 
