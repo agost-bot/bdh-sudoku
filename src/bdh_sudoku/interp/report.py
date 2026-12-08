@@ -14,6 +14,7 @@ from pathlib import Path
 
 import numpy as np
 from matplotlib.figure import Figure
+from matplotlib.ticker import MaxNLocator, StrMethodFormatter
 
 from bdh_sudoku.interp import graph, jobs
 from bdh_sudoku.model import HEADS
@@ -99,7 +100,7 @@ def setup_text(summaries):
                      j0["c_turnover_at_main_step"], "reported"))
         for step, value in j0["eager_cell_agreement"].items():
             rows.append((f"J0 (a) eager pass at step {step}: cells with the same answer",
-                         number(value, percent=True), "99.9% or more"))
+                         f"{100 * value:.3f}%", "99.9% or more"))
     for job, found in checks.items():
         if job == "J0":
             continue
@@ -181,6 +182,8 @@ def q1_curve_figure(summaries):
             axes[place].plot(np.multiply(curve["steps"], 2), curve["mean"], color=color,
                              label="F (failures)" if name == "failures" else "L (late solves)")
         axes[place].axvline(2 * jobs.MAIN_STEP, color="#3d3d3d", linewidth=0.8, linestyle=":")
+        axes[place].xaxis.set_major_locator(MaxNLocator(5))
+        axes[place].xaxis.set_major_formatter(StrMethodFormatter("{x:,.0f}"))
         axes[place].set(xlabel="Layer passes", ylabel=label)
         axes[place].grid(alpha=0.3)
     axes[0].legend()
@@ -318,8 +321,8 @@ def q2_rules_text(summaries):
         f"{number(high, percent=True)}]. Answer **{more['answer']}**. Net change "
         f"{number(more['net_change_share'], percent=True, sign=True)} of LONG.",
         f"T2, gains continue at the end (F1, 12,288 to 16,384 passes): {end['gains']['events']:,} "
-        f"of {end['gains']['tries']:,}, {with_margin(end['gains'], percent=True)}. Answer **{end['answer']}**. Losses in the "
-        f"same window: {end['losses']:,}.",
+        f"of {end['gains']['tries']:,}, {with_margin(end['gains'], percent=True)}. Answer "
+        f"**{end['answer']}**. Losses in the same window: {end['losses']:,}.",
         f"T3, gains shrink (block rate of passes 513-1,024 - block rate of passes 3,585-4,096): "
         f"{with_margin(shrink['difference'], percent=True, sign=True)}. Answer "
         f"**{yes_no(shrink['answer'])}**.",
@@ -415,13 +418,17 @@ def q3_rules_table(summaries):
 
 
 def causal_rows(rules, names):
-    """Return the table rows of the causal rules. `names` has pairs (key of the rule, name)."""
+    """Return the table rows of the causal rules.
+
+    `names` has the triples (key of the rule, name, removed input). An empty removed input uses
+    the text of the rule.
+    """
     rows = []
-    for key, name in names:
+    for key, name, removed in names:
         found = rules[key]
         rows.append((
             name,
-            found.get("removed_input", ""),
+            removed or found.get("removed_input", ""),
             found["lost"], found["gained"],
             number(found["net_loss_share"], percent=True, sign=True),
             with_margin(found["contrast_with_batch250"], percent=True, sign=True),
@@ -438,7 +445,7 @@ CAUSAL_HEADER = ("Condition", "Removed input", "Lost", "Gained", "Net loss",
 def q3_conditions_table(summaries):
     """Return the causal conditions T17 to T24 on CM."""
     found = summaries[3]
-    names = [(key, key.replace("condition_", "")) for key in found["rules"]
+    names = [(key, key.replace("condition_", ""), "") for key in found["rules"]
              if key.startswith("condition_")]
     rows = causal_rows(found["rules"], names)
     note = (f"CM base runs with a different result in J8 and J1: {found['cross_job_differences']:,}"
@@ -614,6 +621,11 @@ def q5_synapse_text(summaries):
 # ---- Question 6 ----
 
 
+def layers_text(count):
+    """Return the name of the condition with `count` layers in each step."""
+    return f"{count} layer{'' if count == 1 else 's'} in each step"
+
+
 def q6_layer_figure(summaries):
     """Return the solved share with 1 to 4 layers in each step."""
     curves = summaries[6]["layer_count_curves"]
@@ -621,7 +633,7 @@ def q6_layer_figure(summaries):
     for name in sorted(curves):
         curve = curves[name]
         axes.plot(curve["passes"], np.multiply(curve["solved_share"], 100), marker=".",
-                  label=f"{name[1:]} layers in each step")
+                  label=layers_text(int(name[1:])))
     axes.set(xlabel="Layer passes", ylabel="Solved puzzles of CM (%)")
     axes.grid(alpha=0.3)
     axes.legend()
@@ -634,8 +646,9 @@ def q6_rules_text(summaries):
     """Return the causal rules, the readout after layer 1 and the layer differences."""
     found = summaries[6]
     rules = found["rules"]
-    names = [(f"T_layers_per_step_{k}", f"{k} layers in each step") for k in (1, 3, 4)]
-    names += [(f"T_layer{layer}_head{head}_off", f"head {head} off in layer {layer}")
+    names = [(f"T_layers_per_step_{k}", layers_text(k), layers_text(2)) for k in (1, 3, 4)]
+    names += [(f"T_layer{layer}_head{head}_off", f"head {head} off in layer {layer}",
+               f"the reads and writes of head {head} in layer {layer}")
               for layer in (1, 2) for head in range(HEADS)]
     causal = table(CAUSAL_HEADER, causal_rows(rules, names))
     rows = []

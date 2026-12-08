@@ -29,8 +29,8 @@ KINDS = ("clue_c", "clue_c_d", "solution_c_d")
 def concepts(clues, solutions):
     """Return the labels (n, concepts), the puzzles of each concept, the kind and the cell.
 
-    The puzzles of a concept (n, concepts) are True where the label counts. For `solution_c_d`, these
-    are the puzzles where cell c is empty.
+    The puzzles of a concept (n, concepts) are True where the label counts. For `solution_c_d`,
+    these are the puzzles where cell c is empty.
     """
     clues, solutions = np.asarray(clues), np.asarray(solutions)
     digits = np.arange(1, 10)
