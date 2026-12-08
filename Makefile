@@ -92,7 +92,7 @@ interp-jobs: ## Start the GPU jobs of the interpretability study in the backgrou
 interp-analysis: ## Make the summaries of the interpretability study in results/interpretability/.
 	$(DC) python -m bdh_sudoku.interp.summary
 
-interp-notebook: ## Run notebook 3 and save its outputs.
+interp-notebook: ## Run the interpretability notebook and save its outputs.
 	$(DC) jupyter nbconvert --to notebook --execute --inplace \
 	  --ExecutePreprocessor.record_timing=False notebooks/interpretability.ipynb
 

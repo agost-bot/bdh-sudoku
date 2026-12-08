@@ -1,4 +1,4 @@
-"""The tables, the figures and the texts of notebook 3, the interpretability study.
+"""The tables, the figures and the texts of the interpretability notebook.
 
 Each function gets the public summaries of `bdh_sudoku.interp.summary` as one dict: the key "study"
 has `study.json`, and the keys 1 to 6 have the summaries of the questions. A function returns
