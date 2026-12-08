@@ -1,0 +1,568 @@
+"""CPU unit tests for the rule-based copy study (`bdh_sudoku.rule_copy`)."""
+
+import json
+
+import numpy as np
+import pytest
+import torch
+from made_up import random_clues, random_solutions
+
+from bdh_sudoku import evaluate as score_eval
+from bdh_sudoku import report as base_report
+from bdh_sudoku import run_training, weights
+from bdh_sudoku.grid import UNITS, UNITS_OF_CELL
+from bdh_sudoku.interpretability import samples
+from bdh_sudoku.interpretability.layers import PEERS
+from bdh_sudoku.model import BDH
+from bdh_sudoku.rule_copy import copies, evaluate, jobs, report, summary, trace
+from bdh_sudoku.rule_copy.tree import DecisionTree
+from bdh_sudoku.symmetry import apply_symmetries, random_symmetries
+
+
+def _random_confidences(n, seed):
+    rng = np.random.default_rng(seed)
+    logits = rng.normal(size=(n, 81, 9))
+    logits -= logits.max(axis=-1, keepdims=True)
+    exp = np.exp(logits)
+    probs = (exp / exp.sum(axis=-1, keepdims=True)).astype(np.float32)
+    answers = (probs.argmax(axis=-1) + 1).astype(np.uint8)
+    return answers, probs
+
+
+# ---- Vectorized rule signals against brute-force reference loops ----
+
+
+def test_rule_signals_match_brute_force_loop():
+    solutions = random_solutions(3, seed=101)
+    clues = random_clues(solutions, seed=102)
+    answers, confs = _random_confidences(3, seed=103)
+    sig = copies.compute_rule_signals(clues, answers, confs)
+
+    for p in range(3):
+        shown = np.where(clues[p] > 0, clues[p], answers[p])
+        eff = np.where(
+            (clues[p] > 0)[:, None],
+            (clues[p][:, None] == np.arange(1, 10)).astype(np.float32),
+            confs[p],
+        )
+        for c in range(81):
+            peers = PEERS[c]
+            clue_peers = [int(clues[p, q]) for q in peers if clues[p, q] > 0]
+            shown_peers = [int(shown[q]) for q in peers]
+            for d in range(1, 10):
+                assert sig["clue_conflict"][p, c, d - 1] == (d in clue_peers)
+                assert sig["peer_answer_conflicts"][p, c, d - 1] == shown_peers.count(d)
+                e_vals = [float(confs[p, q, d - 1]) for q in peers if clues[p, q] == 0]
+                assert sig["empty_peer_conf_sum"][p, c, d - 1] == pytest.approx(sum(e_vals), abs=1e-5)
+                assert sig["empty_peer_conf_max"][p, c, d - 1] == pytest.approx(
+                    max(e_vals, default=0.0), abs=1e-6
+                )
+                unit_maxes = []
+                for u in UNITS_OF_CELL[c]:
+                    other_vals = [float(eff[q, d - 1]) for q in UNITS[u] if q != c]
+                    unit_maxes.append(max(other_vals))
+                assert sig["unit_other_max_conf"][p, c, d - 1] == pytest.approx(
+                    min(unit_maxes), abs=1e-6
+                )
+
+        # Verify hidden singles against brute force for peer_allowed.
+        for c in range(81):
+            for d in range(1, 10):
+                is_hs = False
+                if clues[p, c] == 0 and sig["peer_allowed"][p, c, d - 1]:
+                    for u in UNITS_OF_CELL[c]:
+                        if any(clues[p, q] == d for q in UNITS[u]):
+                            continue
+                        allowed_cells = [
+                            q for q in UNITS[u] if clues[p, q] == 0 and sig["peer_allowed"][p, q, d - 1]
+                        ]
+                        if allowed_cells == [c]:
+                            is_hs = True
+                            break
+                assert sig["peer_hidden"][p, c, d - 1] == is_hs
+
+
+# ---- Baselines and hard/soft copies ----
+
+
+def test_baselines_keep_current_and_second_choice():
+    clues = np.zeros((2, 81), dtype=np.uint8)
+    answers, confs = _random_confidences(2, seed=104)
+    assert np.array_equal(copies.keep_current(clues, answers, confs), answers)
+    sec = copies.second_choice(clues, answers, confs)
+    assert (sec != answers).all()
+    for p in range(2):
+        for c in range(81):
+            order = np.argsort(-confs[p, c], kind="stable")
+            assert sec[p, c] == order[1] + 1
+
+
+def test_hard_copy_explicit_rules():
+    # Construct a single valid solution and test each rule of hard_copy in isolation.
+    sol = random_solutions(1, seed=201)[0]
+
+    # 1. Clue cell keeps its clue even if current answer disagrees.
+    clues = sol.copy()[None]
+    answers = ((sol % 9) + 1)[None].astype(np.uint8)
+    confs = np.full((1, 81, 9), 1.0 / 9.0, dtype=np.float32)
+    assert np.array_equal(copies.hard_copy(clues, answers, confs), sol[None])
+
+    # 2. Naked single: leave cell 0 empty; all 20 peers have clues covering 8 digits.
+    clues = sol.copy()[None]
+    clues[0, 0] = 0
+    wrong = (sol[0] % 9) + 1
+    answers = sol.copy()[None]
+    answers[0, 0] = wrong
+    confs = np.full((1, 81, 9), 0.05, dtype=np.float32)
+    confs[0, 0, wrong - 1] = 0.6
+    pred = copies.hard_copy(clues, answers, confs)
+    assert pred[0, 0] == sol[0]
+
+    # 3. Hidden single: empty cell 0 and cell 1 in row 0, and block sol[0] in cell 1 via a peer clue.
+    # Cell 0 has 2 candidates (not a naked single), so hidden single must fire for sol[0].
+    clues = np.zeros((1, 81), dtype=np.uint8)
+    # Place clues in row 0 for columns 2..8 (7 digits), leaving cells 0 and 1 empty.
+    for col in range(2, 9):
+        clues[0, col] = sol[col]
+    # Also place sol[0] as a clue in column 1 (row 3) so cell 1 cannot take sol[0], while cell 0
+    # still has 2 allowed digits (sol[0] and sol[1]). Wait: with row 0 having 7 clues, only 2
+    # digits remain for cells 0 and 1: sol[0] and sol[1]. Blocking sol[0] in cell 1 makes cell 1 a
+    # naked single for sol[1], and makes cell 0 a hidden single for sol[0] in row 0!
+    clues[0, 3 * 9 + 1] = sol[0]
+    answers = np.full((1, 81), sol[1], dtype=np.uint8)
+    confs = np.full((1, 81, 9), 0.05, dtype=np.float32)
+    confs[0, 0, sol[1] - 1] = 0.6  # Current answer is sol[1], not sol[0].
+    pred = copies.hard_copy(clues, answers, confs)
+    assert pred[0, 0] == sol[0]
+    assert pred[0, 1] == sol[1]
+
+    # 4. Clue-conflict repair: cell 0 is empty with many allowed digits, current answer conflicts
+    # with a clue in cell 1, and digit `best` is highest-confidence conflict-free digit.
+    clues = np.zeros((1, 81), dtype=np.uint8)
+    clues[0, 1] = 5  # Peer clue in row 0.
+    answers = np.full((1, 81), 3, dtype=np.uint8)
+    answers[0, 0] = 5  # Conflicts with clue peer cell 1.
+    confs = np.full((1, 81, 9), 0.01, dtype=np.float32)
+    confs[0, 0, 4] = 0.50  # digit 5 (conflicts with clue!)
+    confs[0, 0, 2] = 0.30  # digit 3 (conflicts with empty peers showing 3)
+    confs[0, 0, 7] = 0.15  # digit 8 (zero peer conflict!)
+    pred = copies.hard_copy(clues, answers, confs)
+    assert pred[0, 0] == 8
+
+    # 5. Otherwise keep current answer.
+    answers[0, 0] = 8
+    pred = copies.hard_copy(clues, answers, confs)
+    assert pred[0, 0] == 8
+
+
+def test_soft_copy_penalizes_clue_and_peer_conflicts():
+    clues = np.zeros((1, 81), dtype=np.uint8)
+    clues[0, 1] = 4  # Clue peer of cell 0 has digit 4.
+    answers = np.full((1, 81), 9, dtype=np.uint8)
+    answers[0, 0] = 4
+    confs = np.full((1, 81, 9), 0.01, dtype=np.float32)
+    # Cell 0 prefers digit 4 slightly over digit 7, but clue peer forbids 4.
+    confs[0, 0, 3] = 0.60
+    confs[0, 0, 6] = 0.32
+    pred = copies.soft_copy(clues, answers, confs)
+    assert pred[0, 0] == 7
+    assert pred[0, 1] == 4  # Clue kept.
+
+    # Empty peer inhibition: peer cell 2 strongly believes digit 7; cell 0 slightly favors 7 over 2.
+    clues[0, 1] = 0
+    confs = np.full((1, 81, 9), 0.01, dtype=np.float32)
+    confs[0, 0, 6] = 0.50  # digit 7
+    confs[0, 0, 1] = 0.42  # digit 2
+    confs[0, 2, 6] = 0.95  # peer strongly has digit 7
+    answers = (confs.argmax(axis=-1) + 1).astype(np.uint8)
+    pred = copies.soft_copy(clues, answers, confs)
+    assert pred[0, 0] == 2
+
+
+def test_copies_and_features_are_sudoku_symmetry_equivariant():
+    solutions = random_solutions(4, seed=301)
+    clues = random_clues(solutions, seed=302)
+    answers, confs = _random_confidences(4, seed=303)
+    gen = torch.Generator().manual_seed(304)
+    cells, digits = random_symmetries(4, gen)
+
+    sym_clues = apply_symmetries(torch.from_numpy(clues), cells, digits).numpy().astype(np.uint8)
+    sym_answers = apply_symmetries(torch.from_numpy(answers), cells, digits).numpy().astype(np.uint8)
+    # Permute confidence channels and cell positions using the exact same symmetry.
+    sym_confs = np.empty_like(confs)
+    for i in range(4):
+        c_perm = cells[i].numpy()
+        d_map = digits[i].numpy()[1:] - 1  # digit k (0..8) maps to d_map[k]
+        # Grid cell c gets old cell c_perm[c]; new digit d_map[k] gets old prob of digit k.
+        reordered = confs[i, c_perm]
+        sym_confs[i, :, d_map] = reordered.T
+
+    for fn in (copies.keep_current, copies.second_choice, copies.hard_copy, copies.soft_copy):
+        base_pred = fn(clues, answers, confs)
+        expected = apply_symmetries(torch.from_numpy(base_pred), cells, digits).numpy().astype(np.uint8)
+        actual = fn(sym_clues, sym_answers, sym_confs)
+        assert np.array_equal(actual, expected), f"{fn.__name__} broke symmetry equivariance"
+
+
+# ---- Decision tree upper reference ----
+
+
+def test_decision_tree_recovers_planted_rule_and_respects_bounds():
+    rng = np.random.default_rng(401)
+    m = 4_000
+    x = rng.uniform(0, 1, size=(m, len(copies.FEATURE_NAMES))).astype(np.float32)
+    y = (((x[:, 0] > 0.6) & (x[:, 5] < 0.5)) | (x[:, 9] > 0.8)).astype(np.int8)
+    tree = DecisionTree(max_depth=4, min_samples_leaf=20).fit(x[:3_000], y[:3_000])
+    assert tree.depth() <= 4
+    assert tree.leaf_count() <= 16
+    probs = tree.predict_proba(x[3_000:])
+    acc = ((probs >= 0.5) == y[3_000:]).mean()
+    assert acc > 0.96
+    info = tree.summary()
+    assert sum(info["feature_importances"].values()) == pytest.approx(1.0)
+    json.dumps(info)  # Must be JSON-serializable.
+
+
+# ---- Trace and job runner ----
+
+
+class TinyTraining(samples.Training):
+    """Twelve made-up training puzzles with known grids and groups."""
+
+    def __init__(self, clues, solutions, grids, parts):
+        self.puzzles = type("Puzzles", (), {"clues": clues, "solutions": solutions})()
+        self.rows = np.arange(len(clues), dtype=np.int64)
+        self.held_out = np.array([], dtype=np.int64)
+        self.grids = grids
+        self.groups = np.zeros(len(clues), dtype=np.int8)
+        self.parts = parts
+
+
+@torch.no_grad()
+def test_trace_and_jobs_end_to_end_on_cpu(tmp_path, monkeypatch):
+    solutions = random_solutions(12, seed=501)
+    clues = random_clues(solutions, seed=502)
+    # Give puzzles 6..11 18..21 clues so draw_sample's hard_part selects from them.
+    for i in range(6, 12):
+        keep = np.zeros(81, dtype=bool)
+        keep[:20] = True
+        clues[i] = np.where(keep, solutions[i], 0)
+    grids = np.arange(12, dtype=np.int64)
+    parts = np.array([0, 1] * 6, dtype=np.int8)
+    training = TinyTraining(clues, solutions, grids, parts)
+
+    monkeypatch.setattr(samples, "MAIN_COUNTS", (("forum_hardest", 6),))
+    rows, sample_part = jobs.draw_sample(training, main_count=6, hard_count=4)
+    assert len(rows) == 10
+    assert (sample_part == 0).sum() == 6 and (sample_part == 1).sum() == 4
+    assert len(np.intersect1d(grids[rows[sample_part == 0]], grids[rows[sample_part == 1]])) == 0
+
+    model = BDH(2, torch.Generator().manual_seed(503)).requires_grad_(False)
+    monkeypatch.setattr(run_training, "RUNS", tmp_path)
+    monkeypatch.setattr(jobs, "MAIN_COUNT", 6)
+    monkeypatch.setattr(jobs, "HARD_COUNT", 4)
+    monkeypatch.setattr(jobs, "load_official_model", lambda: model)
+    monkeypatch.setattr(jobs.signal, "signal", lambda *args: None)
+
+    # Save weights so load_official_model test can also verify checksum mismatch if needed.
+    frozen = tmp_path / "frozen"
+    frozen.mkdir()
+    weights.export(model, frozen / "official.safetensors")
+
+    recorded = (1, 2, 3, 5, 6)
+    path = jobs.prepare(training, steps=6, recorded_steps=recorded, batch_size=4)
+    jobs.work(path, torch.device("cpu"))
+    assert (path / "complete.json").exists()
+
+    answers = trace.load(path, "answers")
+    confs = trace.load(path, "confidences")
+    correct = trace.load(path, "correct")
+    assert answers.shape == (len(recorded), 10, 81)
+    assert confs.shape == (len(recorded), 10, 81, 9)
+    assert correct.shape == (6, 10)
+    assert np.allclose(confs.sum(axis=-1), 1.0, atol=1e-5)
+
+    # Verify step 6 matches direct model execution.
+    with np.load(path / "puzzles.npz") as saved:
+        saved_clues = saved["clues"]
+    v = v0 = model.embed(torch.from_numpy(saved_clues))
+    for _ in range(6):
+        v = model.step(v, v0)
+    logits = model.logits(v)
+    expected_ans = (logits.argmax(-1) + 1).numpy().astype(np.uint8)
+    expected_prob = logits.float().softmax(-1).numpy()
+    assert np.array_equal(answers[-1], expected_ans)
+    assert np.allclose(confs[-1], expected_prob, atol=1e-5)
+
+
+# ---- Evaluation, answer rule, privacy and report rendering ----
+
+
+def test_evaluate_enforces_grid_disjoint_split_and_zero_keep_on_changed():
+    n = 40
+    solutions = random_solutions(n, seed=601)
+    clues = random_clues(solutions, seed=602)
+    recorded = (1, 2, 3, 4, 121, 122, 123)
+    rng = np.random.default_rng(603)
+    answers = np.empty((len(recorded), n, 81), dtype=np.uint8)
+    confs = np.empty((len(recorded), n, 81, 9), dtype=np.float32)
+    for idx in range(len(recorded)):
+        a, c = _random_confidences(n, seed=700 + idx)
+        answers[idx] = np.where(clues > 0, clues, a)
+        confs[idx] = c
+    correct = np.zeros((123, n), dtype=np.uint8)
+    correct[-1, :20] = 81  # Half solved, half unsolved.
+    grids = np.arange(n, dtype=np.int64)
+    parts = np.array([0] * 20 + [1] * 20, dtype=np.int8)
+
+    # Shared grid between Part A and Part B must raise ValueError.
+    bad_grids = grids.copy()
+    bad_grids[20] = bad_grids[0]
+    with pytest.raises(ValueError, match="share at least one canonical solution grid"):
+        evaluate.analyze_trace(
+            clues, solutions, answers, confs, correct, recorded, bad_grids, parts, resamples=200
+        )
+
+    out, tree_info = evaluate.analyze_trace(
+        clues, solutions, answers, confs, correct, recorded, grids, parts,
+        resamples=200, max_tree_cells=5_000,
+    )
+    assert out["counts"]["shared_grids_between_a_and_b"] == 0
+    # On changed cells, keep_current must be identically 0.0.
+    for reg in ("early", "late"):
+        kc = out["part_b"][reg]["all"]["changed_empty"]["shares"]["keep_current"]
+        assert kc is not None and kc["value"] == 0.0
+    assert out["answer_rule"]["overall_answer"] in (
+        "rules_explain_steps",
+        "partial",
+        "rules_do_not_explain_steps",
+        "unclear",
+    )
+    assert tree_info["leaves"] >= 1
+
+
+def test_answer_rule_verdicts():
+    def block(low_keep, high_keep, low_sec, high_sec):
+        return {
+            "contrasts": {
+                "hard_copy": {
+                    "minus_keep_current": {"value": 0.0, "low": low_keep, "high": high_keep},
+                    "minus_second_choice": {"value": 0.0, "low": low_sec, "high": high_sec},
+                },
+                "soft_copy": {
+                    "minus_keep_current": {"value": -0.05, "low": -0.06, "high": -0.04},
+                    "minus_second_choice": {"value": -0.05, "low": -0.06, "high": -0.04},
+                },
+                "tree_copy": {
+                    "minus_keep_current": {"value": 0.05, "low": 0.03, "high": 0.07},
+                    "minus_second_choice": {"value": 0.05, "low": 0.03, "high": 0.07},
+                },
+            }
+        }
+
+    # Case 1: hard_copy clears +2 pts on both all_empty and changed_empty in early -> rules_explain_steps.
+    primary = {
+        "early": {"all_empty": block(0.03, 0.05, 0.20, 0.25), "changed_empty": block(0.30, 0.35, 0.04, 0.08)},
+        "late": {"all_empty": block(-0.02, 0.01, 0.10, 0.15), "changed_empty": block(0.20, 0.25, -0.02, 0.01)},
+    }
+    ans = evaluate.apply_answer_rule(primary)
+    assert ans["overall_answer"] == "rules_explain_steps"
+
+    # Case 2: hard_copy clears +2 pts on changed_empty only -> partial.
+    primary["early"]["all_empty"] = block(-0.01, 0.01, 0.20, 0.25)
+    ans = evaluate.apply_answer_rule(primary)
+    assert ans["overall_answer"] == "partial"
+
+    # Case 3: both fixed copies at or below +2 pts everywhere -> rules_do_not_explain_steps.
+    primary["early"]["changed_empty"] = block(0.20, 0.25, -0.01, 0.01)
+    ans = evaluate.apply_answer_rule(primary)
+    assert ans["overall_answer"] == "rules_do_not_explain_steps"
+    assert len(ans["tree_above_threshold_cells"]) == 4
+
+
+def test_report_renders_markdown_and_svg(tmp_path):
+    n = 40
+    solutions = random_solutions(n, seed=801)
+    clues = random_clues(solutions, seed=802)
+    recorded = (1, 2, 3, 121, 122, 505, 506, 2041, 2042)
+    answers = np.empty((len(recorded), n, 81), dtype=np.uint8)
+    confs = np.empty((len(recorded), n, 81, 9), dtype=np.float32)
+    for idx in range(len(recorded)):
+        a, c = _random_confidences(n, seed=810 + idx)
+        answers[idx] = np.where(clues > 0, clues, a)
+        confs[idx] = c
+    correct = np.zeros((2042, n), dtype=np.uint8)
+    correct[-1, :20] = 81
+    grids = np.arange(n, dtype=np.int64)
+    parts = np.array([0] * 20 + [1] * 20, dtype=np.int8)
+    sample_part = np.array([0] * 20 + [1] * 20, dtype=np.int8)
+
+    sum_dict, tree_info = evaluate.analyze_trace(
+        clues, solutions, answers, confs, correct, recorded, grids, parts,
+        sample_part=sample_part, resamples=200, max_tree_cells=5_000,
+    )
+    study_dict = {
+        "model_sha256": jobs.OFFICIAL_SHA256,
+        "plan_sha256": "0" * 64,
+        "seeds": jobs.SEEDS,
+        "samples": {"rule_copy": {"rows": n, "sha256": "0" * 64}},
+        "steps": 2042,
+        "recorded_steps": list(recorded),
+        "versions": {"device": "cpu", "dtype": "float32", "gpu": "cpu", "pytorch": torch.__version__},
+        "tree": tree_info,
+    }
+    (tmp_path / "study.json").write_text(json.dumps(study_dict))
+    (tmp_path / "summary.json").write_text(json.dumps(sum_dict))
+
+    loaded = report.load(tmp_path)
+    assert "Part B" in report.setup_text(loaded)
+    assert "Overall pre-registered answer" in report.answer_summary_text(loaded)
+    assert "Keep current" in report.shares_table(loaded)
+    assert "window 128" in report.late_windows_table(loaded)
+    assert "Gini importance" in report.tree_summary_text(loaded)
+
+    for fn in (report.comparison_figure, report.outcome_figure, report.early_curve_figure):
+        fig, caption = fn(loaded)
+        svg_text = base_report.svg(fig)
+        assert "<svg" in svg_text and len(caption) > 10
+
+
+def test_public_summary_has_no_per_puzzle_data():
+    """Verify no list or dict in the real results (when present) has one entry per puzzle."""
+    if not (summary.RESULTS / "summary.json").exists():
+        pytest.skip("Public rule_copy summaries have not been generated yet.")
+    loaded = report.load(summary.RESULTS)
+    puzzles = loaded["summary"]["counts"]["total_puzzles"]
+
+    def max_len(obj):
+        if isinstance(obj, dict):
+            return max([len(obj), *(max_len(v) for v in obj.values())]) if obj else 0
+        if isinstance(obj, list):
+            return max([len(obj), *(max_len(v) for v in obj)]) if obj else 0
+        return 0
+
+    assert max_len(loaded["summary"]) < puzzles
+    assert max_len(loaded["study"]) < puzzles
+
+
+def test_small_group_returns_none_shares():
+    # Fewer than SMALLEST_GROUP (10) active puzzles must return None shares.
+    n = 24
+    solutions = random_solutions(n, seed=901)
+    clues = random_clues(solutions, seed=902)
+    recorded = (1, 2)
+    a0, c0 = _random_confidences(n, seed=903)
+    a1 = a0.copy()
+    # Only 5 puzzles have any changed empty cell.
+    for i in range(5):
+        empty = np.flatnonzero(clues[i] == 0)
+        a1[i, empty[0]] = (a0[i, empty[0]] % 9) + 1
+    answers = np.stack([a0, a1], axis=0)
+    confs = np.stack([c0, c0], axis=0)
+    eval_data = evaluate.evaluate_transitions(clues, answers, confs, recorded)
+    grids = np.arange(n, dtype=np.int64)
+    res = evaluate.summarize_slice(
+        eval_data, np.array([True]), np.ones(n, dtype=bool), grids, resamples=200
+    )
+    assert res["all_empty"]["active_puzzles"] == n
+    assert res["all_empty"]["shares"]["keep_current"] is not None
+    assert res["changed_empty"]["active_puzzles"] == 5
+    assert all(v is None for v in res["changed_empty"]["shares"].values())
+    assert res["changed_empty"]["contrasts"] == {}
+
+
+def test_grid_clustered_bootstrap_accounts_for_shared_grids():
+    # Two identical puzzles per grid vs one puzzle per grid: cluster resampling should give wider
+    # margins when multiple puzzles share the same grid and outcome.
+    n = 40
+    solutions = random_solutions(n, seed=911)
+    clues = random_clues(solutions, seed=912)
+    recorded = (1, 2)
+    a0, c0 = _random_confidences(n, seed=913)
+    a1 = a0.copy()
+    # Half the puzzles match keep_current completely, half change every empty cell.
+    for i in range(n // 2, n):
+        a1[i] = (a0[i] % 9) + 1
+    answers = np.stack([a0, a1], axis=0)
+    confs = np.stack([c0, c0], axis=0)
+    eval_data = evaluate.evaluate_transitions(clues, answers, confs, recorded)
+
+    distinct_grids = np.arange(n, dtype=np.int64)
+    clustered_grids = np.repeat(np.arange(n // 4, dtype=np.int64), 4)
+    # Assign clusters so each cluster of 4 puzzles lies cleanly in either the 0% or 100% half.
+    r_distinct = evaluate.summarize_slice(
+        eval_data, np.array([True]), np.ones(n, dtype=bool), distinct_grids, resamples=2_000
+    )
+    r_clustered = evaluate.summarize_slice(
+        eval_data, np.array([True]), np.ones(n, dtype=bool), clustered_grids, resamples=2_000
+    )
+    w_distinct = (
+        r_distinct["all_empty"]["shares"]["keep_current"]["high"]
+        - r_distinct["all_empty"]["shares"]["keep_current"]["low"]
+    )
+    w_clustered = (
+        r_clustered["all_empty"]["shares"]["keep_current"]["high"]
+        - r_clustered["all_empty"]["shares"]["keep_current"]["low"]
+    )
+    assert w_clustered > w_distinct * 1.4
+
+
+def test_summary_make_summaries_end_to_end(tmp_path, monkeypatch):
+    # Exercise summary.make_summaries end-to-end on a tiny completed synthetic trace folder.
+    n = 30
+    solutions = random_solutions(n, seed=921)
+    clues = random_clues(solutions, seed=922)
+    recorded = (1, 2, 3, 121, 122, 505, 506, 2041, 2042)
+    answers = np.empty((len(recorded), n, 81), dtype=np.uint8)
+    confs = np.empty((len(recorded), n, 81, 9), dtype=np.float32)
+    for idx in range(len(recorded)):
+        a, c = _random_confidences(n, seed=930 + idx)
+        answers[idx] = np.where(clues > 0, clues, a)
+        confs[idx] = c
+    correct = np.zeros((2042, n), dtype=np.uint8)
+    correct[-1, :15] = 81
+    grids = np.arange(n, dtype=np.int64)
+    parts = np.array([0] * 15 + [1] * 15, dtype=np.int8)
+    sample_part = np.array([0] * 15 + [1] * 15, dtype=np.int8)
+
+    monkeypatch.setattr(run_training, "RUNS", tmp_path)
+    monkeypatch.setattr(summary.evaluate.stats, "RESAMPLES", 200)
+    monkeypatch.setattr(evaluate, "MAX_TREE_CELLS", 3_000)
+
+    s_dir = jobs.samples_folder()
+    s_dir.mkdir(parents=True)
+    (s_dir / "samples.json").write_text(json.dumps({"rule_copy": {"rows": n, "sha256": "0" * 64}}))
+
+    c_dir = jobs.condition_folder()
+    (c_dir / "batches").mkdir(parents=True)
+    np.savez(
+        c_dir / "puzzles.npz",
+        rows=np.arange(n, dtype=np.int64),
+        clues=clues,
+        solutions=solutions,
+        groups=np.zeros(n, dtype=np.int8),
+        grids=grids,
+        parts=parts,
+        sample_part=sample_part,
+    )
+    (c_dir / "job.json").write_text(
+        json.dumps({"steps": 2042, "recorded_steps": list(recorded), "batch_size": n, "code": {}})
+    )
+    (c_dir / "versions.json").write_text(
+        json.dumps({"device": "cpu", "dtype": "float32", "gpu": "cpu", "pytorch": torch.__version__})
+    )
+    (c_dir / "complete.json").write_text(
+        json.dumps({"puzzles": n, "steps": 2042, "solved_at_end": 15})
+    )
+    trace.save_batch(
+        c_dir / "batches" / "0000000.npz",
+        {"correct": correct, "answers": answers, "confidences": confs},
+    )
+
+    out_dir = tmp_path / "out_results"
+    study_d, summary_d = summary.make_summaries(out_dir=out_dir)
+    assert (out_dir / "study.json").exists() and (out_dir / "summary.json").exists()
+    assert study_d["trace_complete"]["solved_at_end"] == 15
+    assert summary_d["counts"]["part_a_puzzles"] == 15
+    assert summary_d["counts"]["part_b_puzzles"] == 15
+

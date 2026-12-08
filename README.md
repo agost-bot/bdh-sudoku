@@ -332,6 +332,28 @@ the module had the path `src/bdh_sudoku/interp/`. The file `study.json` gives th
 that job code. If the job folders come from that commit, the job script tells you to do job J0
 again.
 
+## Rule-based copy study
+
+The [rule-based copy notebook](notebooks/rule_copy.ipynb) tests whether simple Sudoku rules explain
+how the official model changes its answer grid from one step to the next. It compares a hard copy,
+a soft copy and a small decision tree (fit on a grid-disjoint half of the sample) against two
+baselines ("keep the current answer" and "second choice"). It uses only puzzles of the final
+training set. The pre-registered measurement plan is in
+[docs/rule_copy_plan.md](docs/rule_copy_plan.md), and the public summaries are in
+`results/rule_copy/`. They contain only values over sets of puzzles.
+
+The trace job writes private files in `runs/rule_copy/` and uses the lock and GPU monitor of the
+training script when run on a GPU host:
+
+```bash
+make rule-copy-jobs
+make rule-copy-analysis
+make rule-copy-notebook
+```
+
+The module `bdh_sudoku.rule_copy.jobs` describes the trace job. The module
+`bdh_sudoku.rule_copy.summary` describes the public summaries.
+
 ## Tests
 
 Most tests use made-up data. Two tests read real files. One test reads the real results in

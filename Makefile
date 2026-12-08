@@ -17,7 +17,7 @@ background = $(DC) bash -c \
 .PHONY: help container rebuild lock data test-data split data-notebook train train-one stop \
 	monitor gpu-limit score freeze freeze-analysis results results-notebook results-html \
 	startup-tests tests gpu-tests interpretability-jobs interpretability-analysis \
-	interpretability-notebook
+	interpretability-notebook rule-copy-jobs rule-copy-analysis rule-copy-notebook
 
 help: ## Show the list of the targets.
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F ':.*## ' '{printf "%-26s %s\n", $$1, $$2}'
@@ -96,6 +96,16 @@ interpretability-analysis: ## Make the summaries of the interpretability study i
 interpretability-notebook: ## Run the interpretability notebook and save its outputs.
 	$(DC) jupyter nbconvert --to notebook --execute --inplace \
 	  --ExecutePreprocessor.record_timing=False notebooks/interpretability.ipynb
+
+rule-copy-jobs: ## Start the trace job of the rule-based copy study in the background.
+	$(call background,python -m bdh_sudoku.rule_copy.jobs)
+
+rule-copy-analysis: ## Make the summaries of the rule-based copy study in results/rule_copy/.
+	$(DC) python -m bdh_sudoku.rule_copy.summary
+
+rule-copy-notebook: ## Run the rule-based copy notebook and save its outputs.
+	$(DC) jupyter nbconvert --to notebook --execute --inplace \
+	  --ExecutePreprocessor.record_timing=False notebooks/rule_copy.ipynb
 
 startup-tests: ## Do the startup tests.
 	$(DC) python -m bdh_sudoku.startup_tests
