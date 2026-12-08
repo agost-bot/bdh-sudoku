@@ -8,13 +8,14 @@ import torch
 from made_up import random_clues, random_solutions
 
 from bdh_sudoku import evaluate as score_eval
+from bdh_sudoku import propagation
 from bdh_sudoku import report as base_report
 from bdh_sudoku import run_training, weights
 from bdh_sudoku.grid import UNITS, UNITS_OF_CELL
 from bdh_sudoku.interpretability import samples
 from bdh_sudoku.interpretability.layers import PEERS
 from bdh_sudoku.model import BDH
-from bdh_sudoku.rule_copy import copies, evaluate, jobs, report, summary, trace
+from bdh_sudoku.rule_copy import copies, evaluate, jobs, probabilistic, report, summary, trace
 from bdh_sudoku.rule_copy.tree import DecisionTree
 from bdh_sudoku.symmetry import apply_symmetries, random_symmetries
 
@@ -528,6 +529,13 @@ def test_summary_make_summaries_end_to_end(tmp_path, monkeypatch):
     monkeypatch.setattr(run_training, "RUNS", tmp_path)
     monkeypatch.setattr(summary.evaluate.stats, "RESAMPLES", 200)
     monkeypatch.setattr(evaluate, "MAX_TREE_CELLS", 3_000)
+    monkeypatch.setattr(
+        evaluate,
+        "evaluate_probabilistic_copy",
+        lambda *a, _orig=evaluate.evaluate_probabilistic_copy, **kw: _orig(
+            *a, **(kw | {"resamples": 200, "standalone_steps": 16})
+        ),
+    )
 
     s_dir = jobs.samples_folder()
     s_dir.mkdir(parents=True)
@@ -565,4 +573,101 @@ def test_summary_make_summaries_end_to_end(tmp_path, monkeypatch):
     assert study_d["trace_complete"]["solved_at_end"] == 15
     assert summary_d["counts"]["part_a_puzzles"] == 15
     assert summary_d["counts"]["part_b_puzzles"] == 15
+    assert "exploratory_probabilistic_copy" in summary_d
+
+
+def test_probabilistic_bp_validity_and_symmetry_equivariance():
+    solutions = random_solutions(4, seed=941)
+    clues = random_clues(solutions, seed=942)
+    answers, confs = _random_confidences(4, seed=943)
+
+    # clue_anchor matches exact propagation.fill_cells on valid puzzles.
+    assert np.array_equal(
+        probabilistic.clue_anchor(clues), propagation.fill_cells(clues, locked_candidates=True)
+    )
+
+    pred, cond_next, probs = probabilistic.probabilistic_bp_predict(clues, answers, confs)
+    assert probs.shape == (4, 81, 9)
+    assert np.all(probs >= 0.0)
+    assert np.allclose(probs.sum(axis=-1), 1.0, atol=1e-5)
+    assert np.array_equal(pred[clues > 0], clues[clues > 0])
+    assert (cond_next[clues == 0] != answers[clues == 0]).all()
+
+    # Check Sudoku symmetry equivariance.
+    gen = torch.Generator().manual_seed(944)
+    cells, digits = random_symmetries(4, gen)
+    sym_clues = apply_symmetries(torch.from_numpy(clues), cells, digits).numpy().astype(np.uint8)
+    sym_answers = apply_symmetries(torch.from_numpy(answers), cells, digits).numpy().astype(np.uint8)
+    sym_confs = np.empty_like(confs)
+    for i in range(4):
+        c_perm = cells[i].numpy()
+        d_map = digits[i].numpy()[1:] - 1
+        sym_confs[i, :, d_map] = confs[i, c_perm].T
+    sym_pred, _, sym_probs = probabilistic.probabilistic_bp_predict(sym_clues, sym_answers, sym_confs)
+    expected_pred = apply_symmetries(torch.from_numpy(pred), cells, digits).numpy().astype(np.uint8)
+    assert np.array_equal(sym_pred, expected_pred)
+    for i in range(4):
+        c_perm = cells[i].numpy()
+        d_map = digits[i].numpy()[1:] - 1
+        expected_p = np.empty_like(probs[i])
+        expected_p[:, d_map] = probs[i, c_perm]
+        assert np.allclose(sym_probs[i], expected_p, atol=1e-5)
+
+
+def test_probabilistic_standalone_solves_puzzles_with_zero_regressions():
+    solutions = random_solutions(6, seed=951)
+    # Give ~30 clues so puzzles are valid and cleanly solvable within 64 steps.
+    rng = np.random.default_rng(952)
+    clues = np.zeros_like(solutions)
+    for i in range(6):
+        keep = rng.choice(81, size=34, replace=False)
+        clues[i, keep] = solutions[i, keep]
+    out = probabilistic.solve_standalone(clues, steps=64, seed=72409)
+    assert out["final_answers"].shape == (6, 81)
+    assert out["solved_at_step"].shape == (64, 6)
+    # Must be deterministic for fixed seed.
+    again = probabilistic.solve_standalone(clues, steps=64, seed=72409)
+    assert np.array_equal(out["final_answers"], again["final_answers"])
+    assert np.array_equal(out["first_solved"], again["first_solved"])
+    # Every solved puzzle must be a valid Sudoku matching clues, with 0 regressions.
+    solved_mask = out["first_solved"] > 0
+    assert solved_mask.sum() >= 5
+    for i in np.flatnonzero(solved_mask):
+        grid = out["final_answers"][i]
+        assert np.array_equal(grid[clues[i] > 0], clues[i, clues[i] > 0])
+        for unit in UNITS:
+            assert sorted(grid[unit].tolist()) == list(range(1, 10))
+    ever = np.maximum.accumulate(out["solved_at_step"], axis=0)
+    assert not (ever & ~out["solved_at_step"]).any()
+
+
+def test_exploratory_probabilistic_evaluation_and_report(tmp_path):
+    n = 30
+    solutions = random_solutions(n, seed=961)
+    clues = random_clues(solutions, seed=962)
+    recorded = (1, 2, 3, 4, 121, 122)
+    answers = np.empty((len(recorded), n, 81), dtype=np.uint8)
+    confs = np.empty((len(recorded), n, 81, 9), dtype=np.float32)
+    for idx in range(len(recorded)):
+        a, c = _random_confidences(n, seed=970 + idx)
+        answers[idx] = np.where(clues > 0, clues, a)
+        confs[idx] = c
+    correct = np.zeros((16, n), dtype=np.uint8)
+    correct[-1, :15] = 81
+    grids = np.arange(n, dtype=np.int64)
+    parts = np.array([0] * 15 + [1] * 15, dtype=np.int8)
+
+    exp = evaluate.evaluate_probabilistic_copy(
+        clues, solutions, answers, confs, correct, recorded, grids, parts,
+        resamples=200, standalone_steps=16,
+    )
+    assert exp["exploratory"] is True
+    assert "early" in exp["one_step_part_b"]
+    assert exp["standalone_part_b"]["puzzles"] == 15
+    data = {"study": {}, "summary": {"exploratory_probabilistic_copy": exp}}
+    assert "Prob BP" in report.exploratory_prob_one_step_table(data)
+    assert "Standalone solved rate" in report.exploratory_standalone_text(data)
+    fig, caption = report.exploratory_standalone_figure(data)
+    assert "<svg" in base_report.svg(fig) and len(caption) > 10
+
 

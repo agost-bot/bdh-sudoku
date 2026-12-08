@@ -360,3 +360,130 @@ def tree_summary_text(data):
         ]
     )
     return info + "\n\n" + table(("Feature", "Gini importance share"), rows)
+
+
+def _metric_num(item, digits=4, sign=False):
+    if item is None:
+        return "no value"
+    fmt = f"{{:{'+' if sign else ''}.{digits}f}}"
+    return f"{fmt.format(item['value'])} [{fmt.format(item['low'])}, {fmt.format(item['high'])}]"
+
+
+def exploratory_prob_one_step_table(data):
+    """Return Markdown table for the exploratory 2-layer probabilistic Sudoku BP 1-step copy."""
+    exp = data["summary"].get("exploratory_probabilistic_copy")
+    if not exp:
+        return "No exploratory probabilistic copy results."
+    one = exp["one_step_part_b"]
+    labels = {
+        "step_1_to_2": "Step 1 -> 2",
+        "steps_2_to_8": "Steps 2 to 8",
+        "early": "All early (1 to 31)",
+        "late": "Late windows",
+    }
+    rows = []
+    for key in ("step_1_to_2", "steps_2_to_8", "early", "late"):
+        if key not in one:
+            continue
+        b = one[key]
+        auc = b["change_detection_auc"]
+        auc_txt = (
+            f"{auc['prob_bp']:.3f} vs {auc['keep_probs']:.3f}"
+            if auc["prob_bp"] is not None
+            else "—"
+        )
+        rows.append(
+            (
+                labels[key],
+                with_margin(b["all_empty"]["prob_bp"]),
+                with_margin(b["all_empty"]["prob_bp_minus_keep_current"], sign=True),
+                with_margin(b["changed_empty_conditional"]["prob_bp_excluding_current"]),
+                with_margin(b["changed_empty_conditional"]["prob_bp_minus_second_choice"], sign=True),
+                _metric_num(b["kl_divergence"]["prob_bp_minus_keep_probs"], 4, sign=True),
+                _metric_num(b["brier_score"]["prob_bp_minus_keep_probs"], 4, sign=True),
+                auc_txt,
+            )
+        )
+    header = (
+        "Slice (Part B, exploratory)",
+        "All empty (Prob BP)",
+        "vs Keep current",
+        "Changed digit (excl. cur.)",
+        "vs Second choice",
+        "KL diff (neg. better)",
+        "Brier diff (neg. better)",
+        "Change AUC (BP vs P_t)",
+    )
+    return table(header, rows)
+
+
+def exploratory_standalone_figure(data):
+    """Plot standalone solve curve of the probabilistic rule engine vs official BDH on Part B."""
+    exp = data["summary"].get("exploratory_probabilistic_copy")
+    st = exp["standalone_part_b"]
+    curve = st["curve"]
+    steps = [pt["step"] for pt in curve]
+    bp_vals = [100 * pt["prob_copy_share"]["value"] for pt in curve]
+    bp_lo = [100 * pt["prob_copy_share"]["low"] for pt in curve]
+    bp_hi = [100 * pt["prob_copy_share"]["high"] for pt in curve]
+    bdh_vals = [100 * pt["bdh_share"]["value"] for pt in curve]
+    bdh_lo = [100 * pt["bdh_share"]["low"] for pt in curve]
+    bdh_hi = [100 * pt["bdh_share"]["high"] for pt in curve]
+
+    figure, (ax,) = new_figure("rule-copy-standalone", columns=1, rows=1, width=9.0, height=3.8)
+    ax.plot(steps, bdh_vals, marker="o", color="#1b6ca8", label="Official BDH model (2 layers/step)")
+    ax.fill_between(steps, bdh_lo, bdh_hi, color="#1b6ca8", alpha=0.15)
+    ax.plot(
+        steps,
+        bp_vals,
+        marker="s",
+        color="#2a9d8f",
+        label="Independent probabilistic rule copy (zero weights, zero recursion)",
+    )
+    ax.fill_between(steps, bp_lo, bp_hi, color="#2a9d8f", alpha=0.15)
+    ax.set(
+        xscale="log",
+        xlabel="Steps (2 layers per step)",
+        ylabel="Solved Part B puzzles (%)",
+        ylim=(0, 105),
+        title="Exploratory: Standalone probabilistic rule copy vs Official BDH (Part B)",
+    )
+    ax.grid(alpha=0.3)
+    ax.legend(loc="lower right")
+    caption = (
+        f"Exploratory standalone evaluation on all {st['puzzles']:,} held-out Part B puzzles "
+        f"({st['distinct_grids']:,} canonical grids). At step {st['steps']:,}, the independent "
+        f"probabilistic rule engine solves {st['prob_copy_solved_at_end']:,} / {st['puzzles']:,} "
+        f"({100 * st['prob_copy_solved_at_end'] / st['puzzles']:.1f}%) vs BDH's "
+        f"{st['bdh_solved_at_end']:,} / {st['puzzles']:,} "
+        f"({100 * st['bdh_solved_at_end'] / st['puzzles']:.1f}%), with "
+        f"{st['prob_copy_regressions']} regressions."
+    )
+    return figure, caption
+
+
+def exploratory_standalone_text(data):
+    """Return Markdown summary of the standalone probabilistic rule copy vs official BDH."""
+    exp = data["summary"].get("exploratory_probabilistic_copy")
+    st = exp["standalone_part_b"]
+    end_pt = st["curve"][-1]
+    lines = [
+        f"**Standalone solved rate at step {st['steps']:,} (Part B, {st['puzzles']:,} grids):** "
+        f"Probabilistic rule copy solves **{st['prob_copy_solved_at_end']:,} / {st['puzzles']:,}** "
+        f"({with_margin(end_pt['prob_copy_share'])}) vs Official BDH "
+        f"**{st['bdh_solved_at_end']:,} / {st['puzzles']:,}** ({with_margin(end_pt['bdh_share'])}); "
+        f"difference {with_margin(end_pt['prob_copy_minus_bdh'], sign=True)}.",
+        f"**Overlap at step {st['steps']:,}:** both solved {st['solved_by_both']:,}, "
+        f"probabilistic rule copy only {st['solved_by_prob_copy_only']:,}, "
+        f"BDH only {st['solved_by_bdh_only']:,}, neither {st['solved_by_neither']:,}.",
+        f"**Stability (regressions after first solve):** probabilistic rule copy "
+        f"{st['prob_copy_regressions']}, official BDH {st['bdh_regressions']}.",
+        f"**Difficulty correlation:** Pearson correlation of `log(first_solved_step)` across "
+        f"mutually solved puzzles is "
+        + (
+            f"**{st['log_solve_step_correlation']:+.3f}**."
+            if st["log_solve_step_correlation"] is not None
+            else "unavailable."
+        ),
+    ]
+    return bullets(lines)

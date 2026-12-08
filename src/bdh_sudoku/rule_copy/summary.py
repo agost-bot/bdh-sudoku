@@ -65,6 +65,16 @@ def make_summaries(out_dir=RESULTS):
         parts=parts,
         sample_part=sample_part,
     )
+    summary_dict["exploratory_probabilistic_copy"] = evaluate.evaluate_probabilistic_copy(
+        clues=clues,
+        solutions=solutions,
+        answers=answers,
+        confidences=confidences,
+        correct=correct,
+        recorded_steps=recorded_steps,
+        grids=grids,
+        parts=parts,
+    )
 
     study_dict = {
         "model_sha256": jobs.OFFICIAL_SHA256,
