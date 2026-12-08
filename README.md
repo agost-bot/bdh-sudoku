@@ -2,8 +2,8 @@
 
 This project trains a [Dragon Hatchling (BDH)](https://pathway.com/research/bdh-explainer) model on
 the [Sudoku Extreme](https://huggingface.co/datasets/sapientinc/sudoku-extreme) dataset. It has a
-Python package with the BDH implementation and notebooks for data exploration and error analysis.
-Scripts train and score the models.
+Python package with the BDH implementation and notebooks for data exploration, error analysis and
+interpretability. Scripts train and score the models.
 
 This is an independent project. It is not affiliated with Pathway.
 
@@ -302,6 +302,35 @@ command runs the notebook from top to bottom in a new kernel and saves its outpu
 ```bash
 make results-notebook
 ```
+
+## Interpretability study
+
+The [interpretability notebook](notebooks/interpretability.ipynb) shows the interpretability study
+of the official model. The study asks six questions about how the model solves Sudoku puzzles. It
+compares the official model with an untrained model of the same design. It uses only puzzles of the
+final training set. The files in `results/interpretability/` are the public summaries of the study.
+They have only values over sets of puzzles.
+
+The GPU jobs write private job folders in `runs/interp/`. They need the dataset, the GPU, the
+frozen official model and its training score. Steps 1 and 2 of the section [Scores](#scores) make
+the training score and the freeze. Each job uses the lock and the GPU monitor of the training
+script. The first command starts all jobs in the background, and `make monitor` shows their status.
+Start the analysis only after the message "All study jobs are complete." The analysis makes the
+public summaries on the CPU. The last command runs the notebook and saves its outputs:
+
+```bash
+make interpretability-jobs
+make interpretability-analysis
+make interpretability-notebook
+```
+
+The module `bdh_sudoku.interpretability.jobs` describes the jobs. The module
+`bdh_sudoku.interpretability.summary` describes the summaries.
+
+The GPU jobs of the published summaries ran with the job code of commit f30fe67. At that commit,
+the module had the path `src/bdh_sudoku/interp/`. The file `study.json` gives the checksums of
+that job code. If the job folders come from that commit, the job script tells you to do job J0
+again.
 
 ## Tests
 

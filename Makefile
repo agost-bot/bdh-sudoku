@@ -16,10 +16,11 @@ background = $(DC) bash -c \
 
 .PHONY: help container rebuild lock data test-data split data-notebook train train-one stop \
 	monitor gpu-limit score freeze freeze-analysis results results-notebook results-html \
-	startup-tests tests gpu-tests
+	startup-tests tests gpu-tests interpretability-jobs interpretability-analysis \
+	interpretability-notebook
 
 help: ## Show the list of the targets.
-	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F ':.*## ' '{printf "%-17s %s\n", $$1, $$2}'
+	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F ':.*## ' '{printf "%-26s %s\n", $$1, $$2}'
 
 container: ## Make the dev container and install the packages.
 	devcontainer up --workspace-folder . --frozen-lockfile
@@ -83,6 +84,18 @@ results-notebook: ## Run notebook 2 and save its outputs.
 
 results-html: ## Make the HTML copy of notebook 2.
 	$(DC) jupyter nbconvert --to html notebooks/results.ipynb
+
+INTERPRETABILITY_JOBS := J0 J3 J4 J5 J7 J6 J1 J2 J8 J10 J9
+
+interpretability-jobs: ## Start the GPU jobs of the interpretability study in the background. JOBS is optional.
+	$(call background,python -m bdh_sudoku.interpretability.jobs $(or $(JOBS),$(INTERPRETABILITY_JOBS)))
+
+interpretability-analysis: ## Make the summaries of the interpretability study in results/interpretability/.
+	$(DC) python -m bdh_sudoku.interpretability.summary
+
+interpretability-notebook: ## Run the interpretability notebook and save its outputs.
+	$(DC) jupyter nbconvert --to notebook --execute --inplace \
+	  --ExecutePreprocessor.record_timing=False notebooks/interpretability.ipynb
 
 startup-tests: ## Do the startup tests.
 	$(DC) python -m bdh_sudoku.startup_tests
