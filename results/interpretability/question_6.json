@@ -1,0 +1,663 @@
+{
+ "cross_job_differences": 0,
+ "layer_count_curves": {
+  "K1": {
+   "passes": [
+    384,
+    768,
+    1152,
+    1536,
+    1920,
+    2304,
+    2688,
+    3072,
+    3456,
+    3840,
+    4096
+   ],
+   "solved_share": [
+    0.16133333333333333,
+    0.16233333333333333,
+    0.16266666666666665,
+    0.16233333333333333,
+    0.16266666666666665,
+    0.16333333333333333,
+    0.163,
+    0.16333333333333333,
+    0.164,
+    0.16233333333333333,
+    0.162
+   ]
+  },
+  "K3": {
+   "passes": [
+    384,
+    768,
+    1152,
+    1536,
+    1920,
+    2304,
+    2688,
+    3072,
+    3456,
+    3840,
+    4095
+   ],
+   "solved_share": [
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0
+   ]
+  },
+  "K4": {
+   "passes": [
+    384,
+    768,
+    1152,
+    1536,
+    1920,
+    2304,
+    2688,
+    3072,
+    3456,
+    3840,
+    4096
+   ],
+   "solved_share": [
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0
+   ]
+  },
+  "K2": {
+   "passes": [
+    384,
+    768,
+    1152,
+    1536,
+    1920,
+    2304,
+    2688,
+    3072,
+    3456,
+    3840,
+    4096
+   ],
+   "solved_share": [
+    0.945,
+    0.9636666666666667,
+    0.9693333333333334,
+    0.9726666666666667,
+    0.975,
+    0.976,
+    0.978,
+    0.9793333333333333,
+    0.9796666666666667,
+    0.98,
+    0.98
+   ]
+  }
+ },
+ "layer_count_answer": "the model is tuned to 2 layers per step",
+ "readout_after_layer_1": {
+  "steps": [
+   1,
+   2,
+   4,
+   8,
+   16,
+   32,
+   64,
+   128,
+   256,
+   512,
+   1024,
+   2048
+  ],
+  "axes": [
+   "step",
+   "share of empty cells (right after layer 1, same as the step answer, right after the step)"
+  ],
+  "shares": {
+   "value": [
+    [
+     0.2625,
+     0.2504,
+     0.4698
+    ],
+    [
+     0.4929,
+     0.7219,
+     0.5455
+    ],
+    [
+     0.6292,
+     0.8183,
+     0.6626
+    ],
+    [
+     0.7733,
+     0.9023,
+     0.793
+    ],
+    [
+     0.875,
+     0.9527,
+     0.882
+    ],
+    [
+     0.9259,
+     0.9745,
+     0.9282
+    ],
+    [
+     0.9505,
+     0.9841,
+     0.9518
+    ],
+    [
+     0.9645,
+     0.9889,
+     0.9651
+    ],
+    [
+     0.9744,
+     0.992,
+     0.9747
+    ],
+    [
+     0.9816,
+     0.9944,
+     0.9817
+    ],
+    [
+     0.9857,
+     0.9958,
+     0.9859
+    ],
+    [
+     0.9891,
+     0.9969,
+     0.9892
+    ]
+   ],
+   "low": [
+    [
+     0.2611,
+     0.2486,
+     0.4681
+    ],
+    [
+     0.4909,
+     0.7203,
+     0.5431
+    ],
+    [
+     0.6259,
+     0.8169,
+     0.6589
+    ],
+    [
+     0.7686,
+     0.9004,
+     0.7881
+    ],
+    [
+     0.8704,
+     0.9509,
+     0.8773
+    ],
+    [
+     0.9219,
+     0.973,
+     0.9242
+    ],
+    [
+     0.9471,
+     0.9829,
+     0.9484
+    ],
+    [
+     0.9615,
+     0.9879,
+     0.9621
+    ],
+    [
+     0.9718,
+     0.9912,
+     0.9722
+    ],
+    [
+     0.9793,
+     0.9936,
+     0.9795
+    ],
+    [
+     0.9837,
+     0.9952,
+     0.984
+    ],
+    [
+     0.9873,
+     0.9963,
+     0.9875
+    ]
+   ],
+   "high": [
+    [
+     0.2638,
+     0.2522,
+     0.4715
+    ],
+    [
+     0.4949,
+     0.7235,
+     0.548
+    ],
+    [
+     0.6325,
+     0.8198,
+     0.6663
+    ],
+    [
+     0.778,
+     0.9041,
+     0.7978
+    ],
+    [
+     0.8798,
+     0.9545,
+     0.8866
+    ],
+    [
+     0.9299,
+     0.9759,
+     0.9321
+    ],
+    [
+     0.954,
+     0.9853,
+     0.9552
+    ],
+    [
+     0.9675,
+     0.9899,
+     0.968
+    ],
+    [
+     0.977,
+     0.9928,
+     0.9773
+    ],
+    [
+     0.9838,
+     0.9951,
+     0.9839
+    ],
+    [
+     0.9877,
+     0.9964,
+     0.9878
+    ],
+    [
+     0.9908,
+     0.9974,
+     0.9909
+    ]
+   ]
+  }
+ },
+ "rules": {
+  "T_layers_per_step_1": {
+   "lost": 2454,
+   "gained": 0,
+   "net_loss_share": 0.818,
+   "batch250_turnover_share": 0.0,
+   "contrast_with_batch250": {
+    "value": 0.818,
+    "low": 0.7966666666666666,
+    "high": 0.8387684782608703
+   },
+   "cross_job_turnover_share": 0.0,
+   "contrast_with_cross_job": {
+    "value": 0.818,
+    "low": 0.7966666666666666,
+    "high": 0.8387684782608703
+   },
+   "needed": true
+  },
+  "T_layers_per_step_3": {
+   "lost": 2940,
+   "gained": 0,
+   "net_loss_share": 0.98,
+   "batch250_turnover_share": 0.0,
+   "contrast_with_batch250": {
+    "value": 0.98,
+    "low": 0.9716666666666667,
+    "high": 0.9873333333333333
+   },
+   "cross_job_turnover_share": 0.0,
+   "contrast_with_cross_job": {
+    "value": 0.98,
+    "low": 0.9716666666666667,
+    "high": 0.9873333333333333
+   },
+   "needed": true
+  },
+  "T_layers_per_step_4": {
+   "lost": 2940,
+   "gained": 0,
+   "net_loss_share": 0.98,
+   "batch250_turnover_share": 0.0,
+   "contrast_with_batch250": {
+    "value": 0.98,
+    "low": 0.9716666666666667,
+    "high": 0.9873333333333333
+   },
+   "cross_job_turnover_share": 0.0,
+   "contrast_with_cross_job": {
+    "value": 0.98,
+    "low": 0.9716666666666667,
+    "high": 0.9873333333333333
+   },
+   "needed": true
+  },
+  "T_layer1_head0_off": {
+   "lost": 2344,
+   "gained": 3,
+   "net_loss_share": 0.7803333333333333,
+   "batch250_turnover_share": 0.0,
+   "contrast_with_batch250": {
+    "value": 0.7803333333333333,
+    "low": 0.7576666666666667,
+    "high": 0.8026666666666666
+   },
+   "cross_job_turnover_share": 0.0,
+   "contrast_with_cross_job": {
+    "value": 0.7803333333333333,
+    "low": 0.7576666666666667,
+    "high": 0.8026666666666666
+   },
+   "needed": true
+  },
+  "T_layer1_head1_off": {
+   "lost": 376,
+   "gained": 40,
+   "net_loss_share": 0.112,
+   "batch250_turnover_share": 0.0,
+   "contrast_with_batch250": {
+    "value": 0.112,
+    "low": 0.09166666666666666,
+    "high": 0.13233333333333333
+   },
+   "cross_job_turnover_share": 0.0,
+   "contrast_with_cross_job": {
+    "value": 0.112,
+    "low": 0.09166666666666666,
+    "high": 0.13233333333333333
+   },
+   "needed": true
+  },
+  "T_layer1_head2_off": {
+   "lost": 2833,
+   "gained": 0,
+   "net_loss_share": 0.9443333333333334,
+   "batch250_turnover_share": 0.0,
+   "contrast_with_batch250": {
+    "value": 0.9443333333333334,
+    "low": 0.9316666666666666,
+    "high": 0.9566666666666667
+   },
+   "cross_job_turnover_share": 0.0,
+   "contrast_with_cross_job": {
+    "value": 0.9443333333333334,
+    "low": 0.9316666666666666,
+    "high": 0.9566666666666667
+   },
+   "needed": true
+  },
+  "T_layer1_head3_off": {
+   "lost": 2882,
+   "gained": 0,
+   "net_loss_share": 0.9606666666666667,
+   "batch250_turnover_share": 0.0,
+   "contrast_with_batch250": {
+    "value": 0.9606666666666667,
+    "low": 0.9496666666666667,
+    "high": 0.971
+   },
+   "cross_job_turnover_share": 0.0,
+   "contrast_with_cross_job": {
+    "value": 0.9606666666666667,
+    "low": 0.9496666666666667,
+    "high": 0.971
+   },
+   "needed": true
+  },
+  "T_layer2_head0_off": {
+   "lost": 1196,
+   "gained": 3,
+   "net_loss_share": 0.39766666666666667,
+   "batch250_turnover_share": 0.0,
+   "contrast_with_batch250": {
+    "value": 0.39766666666666667,
+    "low": 0.37066666666666664,
+    "high": 0.4246666666666667
+   },
+   "cross_job_turnover_share": 0.0,
+   "contrast_with_cross_job": {
+    "value": 0.39766666666666667,
+    "low": 0.37066666666666664,
+    "high": 0.4246666666666667
+   },
+   "needed": true
+  },
+  "T_layer2_head1_off": {
+   "lost": 2905,
+   "gained": 0,
+   "net_loss_share": 0.9683333333333334,
+   "batch250_turnover_share": 0.0,
+   "contrast_with_batch250": {
+    "value": 0.9683333333333334,
+    "low": 0.9583333333333334,
+    "high": 0.9776666666666667
+   },
+   "cross_job_turnover_share": 0.0,
+   "contrast_with_cross_job": {
+    "value": 0.9683333333333334,
+    "low": 0.9583333333333334,
+    "high": 0.9776666666666667
+   },
+   "needed": true
+  },
+  "T_layer2_head2_off": {
+   "lost": 1396,
+   "gained": 0,
+   "net_loss_share": 0.4653333333333333,
+   "batch250_turnover_share": 0.0,
+   "contrast_with_batch250": {
+    "value": 0.4653333333333333,
+    "low": 0.438,
+    "high": 0.49310181159420363
+   },
+   "cross_job_turnover_share": 0.0,
+   "contrast_with_cross_job": {
+    "value": 0.4653333333333333,
+    "low": 0.438,
+    "high": 0.49310181159420363
+   },
+   "needed": true
+  },
+  "T_layer2_head3_off": {
+   "lost": 2851,
+   "gained": 0,
+   "net_loss_share": 0.9503333333333334,
+   "batch250_turnover_share": 0.0,
+   "contrast_with_batch250": {
+    "value": 0.9503333333333334,
+    "low": 0.938,
+    "high": 0.962
+   },
+   "cross_job_turnover_share": 0.0,
+   "contrast_with_cross_job": {
+    "value": 0.9503333333333334,
+    "low": 0.938,
+    "high": 0.962
+   },
+   "needed": true
+  },
+  "T_head0_layer1_against_layer2": {
+   "difference": {
+    "value": -0.3826666666666667,
+    "low": -0.41433333333333333,
+    "high": -0.351564855072463
+   },
+   "against_batch250": {
+    "value": 0.3826666666666667,
+    "low": 0.35156485507246377,
+    "high": 0.41433333333333333
+   },
+   "against_cross_job": {
+    "value": 0.3826666666666667,
+    "low": 0.35156485507246377,
+    "high": 0.41433333333333333
+   },
+   "answer": true
+  },
+  "T_head1_layer1_against_layer2": {
+   "difference": {
+    "value": 0.8563333333333333,
+    "low": 0.836,
+    "high": 0.876
+   },
+   "against_batch250": {
+    "value": 0.8563333333333333,
+    "low": 0.836,
+    "high": 0.876
+   },
+   "against_cross_job": {
+    "value": 0.8563333333333333,
+    "low": 0.836,
+    "high": 0.876
+   },
+   "answer": true
+  },
+  "T_head2_layer1_against_layer2": {
+   "difference": {
+    "value": -0.47900000000000004,
+    "low": -0.5063333333333334,
+    "high": -0.45133333333333336
+   },
+   "against_batch250": {
+    "value": 0.47900000000000004,
+    "low": 0.45133333333333336,
+    "high": 0.5063333333333334
+   },
+   "against_cross_job": {
+    "value": 0.47900000000000004,
+    "low": 0.45133333333333336,
+    "high": 0.5063333333333334
+   },
+   "answer": true
+  },
+  "T_head3_layer1_against_layer2": {
+   "difference": {
+    "value": -0.010333333333333333,
+    "low": -0.016666666666666666,
+    "high": -0.005000000000000001
+   },
+   "against_batch250": {
+    "value": 0.010333333333333333,
+    "low": 0.005000000000000001,
+    "high": 0.016666666666666666
+   },
+   "against_cross_job": {
+    "value": 0.010333333333333333,
+    "low": 0.005000000000000001,
+    "high": 0.016666666666666666
+   },
+   "answer": false
+  },
+  "T_step8_head0_peer_share_layer1_minus_layer2": {
+   "difference": {
+    "value": 0.09188754857928916,
+    "low": 0.0911204873300605,
+    "high": 0.09265579060626848
+   },
+   "answer": false
+  },
+  "T_step8_head1_peer_share_layer1_minus_layer2": {
+   "difference": {
+    "value": 0.2341736157720955,
+    "low": 0.23385092031099494,
+    "high": 0.23449064963551233
+   },
+   "answer": true
+  },
+  "T_step8_head2_peer_share_layer1_minus_layer2": {
+   "difference": {
+    "value": 0.09391889371698148,
+    "low": 0.09335310499403465,
+    "high": 0.09449812190591829
+   },
+   "answer": false
+  },
+  "T_step8_head3_peer_share_layer1_minus_layer2": {
+   "difference": {
+    "value": 0.053510629258249565,
+    "low": 0.053121665693414304,
+    "high": 0.05389995575692726
+   },
+   "answer": false
+  },
+  "T_step2048_head0_peer_share_layer1_minus_layer2": {
+   "difference": {
+    "value": 0.11655870160141413,
+    "low": 0.11643296529932654,
+    "high": 0.11668113233982876
+   },
+   "answer": true
+  },
+  "T_step2048_head1_peer_share_layer1_minus_layer2": {
+   "difference": {
+    "value": 0.17360201951569537,
+    "low": 0.17338887637070302,
+    "high": 0.1738132105539593
+   },
+   "answer": true
+  },
+  "T_step2048_head2_peer_share_layer1_minus_layer2": {
+   "difference": {
+    "value": 0.14890801197575199,
+    "low": 0.14860875370998752,
+    "high": 0.14920896043708673
+   },
+   "answer": true
+  },
+  "T_step2048_head3_peer_share_layer1_minus_layer2": {
+   "difference": {
+    "value": 0.13630303573283864,
+    "low": 0.13600873944002376,
+    "high": 0.1365911259040635
+   },
+   "answer": true
+  }
+ },
+ "layers_do_different_jobs": true
+}
