@@ -82,7 +82,10 @@ def question(number, index):
     if number == 2:
         return dynamics.question_2(index)
     if number == 3:
-        return reads.question_3(index)
+        # The read map is descriptive. It uses the probe set P4 of job J1 on the CPU.
+        clues = dynamics.Condition("J1", "official").clues[: samples.SUBSETS["probes"][1]]
+        read_map = reads.read_map_summary(jobs.load_model("official"), clues)
+        return reads.question_3(index) | {"read_map_descriptive": read_map}
     if number == 4:
         official = jobs.load_model("official")
         condition = dynamics.Condition("J1", "official")

@@ -14,10 +14,13 @@ import json
 from pathlib import Path
 
 import numpy as np
+from matplotlib.colors import LinearSegmentedColormap
 from matplotlib.figure import Figure
+from matplotlib.patches import Rectangle
 from matplotlib.ticker import MaxNLocator, StrMethodFormatter
 
 from bdh_sudoku.interpretability import graph, jobs
+from bdh_sudoku.interpretability.layers import PEERS
 from bdh_sudoku.model import HEADS
 from bdh_sudoku.report import bullets, table
 
@@ -25,6 +28,10 @@ TESTS = {1: 14, 2: 5, 3: 24, 4: 24, 5: 3, 6: 23}
 KINDS = ("empty", "clue")
 TYPE_NAMES = ("fixed", "cycle", "wander")
 COLORS = {"official": "#1b6ca8", "untrained": "#9a9a9a", "s0": "#2a9d8f", "late": "#d1495b"}
+# One hue from light to dark, for magnitudes such as the read share of a cell.
+SEQUENTIAL = LinearSegmentedColormap.from_list(
+    "blue", ["#ffffff", "#cce3fd", "#84b9f3", "#338ced", "#1757ac", "#0e3d7e"]
+)
 
 
 # ---- Numbers ----
@@ -408,6 +415,36 @@ def q3_peer_figure(summaries):
                "untrained model on P4 (dashed). A uniform read gives 0.25 (dotted line).")
     return figure, caption
 
+
+
+def q3_read_map_figure(summaries):
+    """Return the mean read share of one empty cell on each cell of the grid, for each head."""
+    found = summaries[3]["read_map_descriptive"]
+    share = np.array(found["share"])
+    peers = PEERS[found["cell"]]
+    row, column = divmod(found["cell"], 9)
+    figure, axes = new_figure("q3-read-map", columns=HEADS, rows=2, height=2.6)
+    for layer in range(2):
+        for head in range(HEADS):
+            item = axes[layer * HEADS + head]
+            image = item.imshow(share[layer, head].reshape(9, 9), cmap=SEQUENTIAL, vmin=0,
+                                vmax=share.max())
+            for line in (2.5, 5.5):
+                item.axhline(line, color="#3d3d3d", linewidth=0.8)
+                item.axvline(line, color="#3d3d3d", linewidth=0.8)
+            item.add_patch(Rectangle((column - 0.5, row - 0.5), 1, 1, fill=False,
+                                     edgecolor="#f47230", linewidth=2))
+            peer_share = share[layer, head, peers].sum()
+            item.set(xticks=[], yticks=[],
+                     title=f"Layer {layer + 1}, head {head}: peers {peer_share:.2f}")
+            item.title.set_fontsize(9)
+    figure.colorbar(image, ax=list(axes), shrink=0.8, label="Share of the read weight")
+    caption = (f"Where cell r{row + 1}c{column + 1} (orange square) reads at step {found['step']}. "
+               "Each square is one cell of the grid. A darker cell gets a larger share of the "
+               f"read weight. The mean uses the {found['readers'][0][0]:,} puzzles of P4 where "
+               f"r{row + 1}c{column + 1} is empty. The lines show the boxes. A uniform read gives "
+               "each cell 1/80 = 0.0125. The untrained model reads about uniformly.")
+    return figure, caption
 
 def q3_rules_table(summaries):
     """Return the answers of the peer-share rules T1 to T16."""

@@ -5,7 +5,7 @@ import pytest
 import torch
 from made_up import random_clues, random_solutions
 
-from bdh_sudoku.interpretability import dynamics, graph, probes, reads, synapses
+from bdh_sudoku.interpretability import dynamics, graph, layers, probes, reads, synapses
 from bdh_sudoku.interpretability.layers import PEERS
 from bdh_sudoku.model import BDH
 
@@ -71,6 +71,27 @@ def test_peer_answer():
     assert reads.peer_answer(0.4, 0.45) == "between"
     assert reads.peer_answer(0.3, 0.45) == "unclear"
 
+
+
+def test_read_map_agrees_with_the_layer():
+    model = BDH(2, torch.Generator().manual_seed(5)).requires_grad_(False)
+    clues = random_clues(random_solutions(6, seed=5), seed=6)
+    clues[:4, reads.MAP_CELL] = 0
+    clues[4:, reads.MAP_CELL] = 1
+    share, readers = reads.read_map(model, clues, step=2)
+    assert share.shape == (2, 4, 81)
+    assert np.allclose(share.sum(-1), 1)
+    assert np.all(share[..., reads.MAP_CELL] == 0)
+    assert np.all(readers == 4)  # Only the puzzles with the cell empty.
+    # The same mean from one direct pass of the second step.
+    with torch.no_grad():
+        v0 = model.embed(torch.from_numpy(clues[:4]))
+        v = model.step(v0, v0)
+        record = {}
+        layers.layer(model, v, 0, record=record)
+    weights = record["weights"][:, :, reads.MAP_CELL].double()
+    expected = (weights / weights.sum(-1, keepdim=True)).mean(1).numpy()
+    assert np.allclose(share[0], expected)
 
 def test_causal_rule():
     rng = np.random.default_rng(6)

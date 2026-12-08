@@ -7,8 +7,9 @@ pairs for the swap of reads, so its bootstrap resamples the pairs.
 """
 
 import numpy as np
+import torch
 
-from bdh_sudoku.interpretability import dynamics, jobs, samples, stats
+from bdh_sudoku.interpretability import dynamics, jobs, layers, samples, stats
 from bdh_sudoku.model import HEADS
 
 TESTS_3 = 24
@@ -17,6 +18,9 @@ TESTS_6 = 23
 RULE_STEPS = (8, jobs.MAIN_STEP)
 SMALLEST_EFFECT = 0.01  # A needed input changes 1% or more of the puzzles.
 RARE = 1e-4  # A rare neuron is active on fewer than 1 in 10,000 cells.
+MAP_CELL = 40  # The reader cell of the read map: row 5, column 5.
+MAP_STEP = 8
+MAP_CHUNK = 250  # The puzzles of one pass on the CPU.
 
 
 def peer_answer(low, high):
@@ -156,6 +160,47 @@ def question_3(index):
         rules[f"condition_{name}"] = result | {"removed_input": text}
     return {"table": table, "cross_job_differences": int(cross.sum()), "rules": rules}
 
+
+
+def read_map(model, clues, step=MAP_STEP, cell=MAP_CELL):
+    """Return the mean read share of `cell` on each cell (layers, HEADS, 81) and the reader count.
+
+    The model does `step` - 1 steps on the CPU. In the next step, each layer gives the read weights
+    of `cell`. The share of cell j is w_ij divided by the sum of the read weights of `cell`. The
+    mean uses only the puzzles where `cell` is empty and has a read weight above 0.
+    """
+    sums = torch.zeros(model.layers, HEADS, 81, dtype=torch.float64)
+    readers = torch.zeros(model.layers, HEADS, dtype=torch.float64)
+    with torch.no_grad():
+        for start in range(0, len(clues), MAP_CHUNK):
+            part = torch.from_numpy(np.asarray(clues[start : start + MAP_CHUNK]))
+            v = v0 = model.embed(part)
+            for _ in range(step - 1):
+                v = model.step(v, v0)
+            empty = part[:, cell] == 0
+            for position in range(model.layers):
+                record = {}
+                v = layers.layer(model, v, position, record=record)
+                weights = record["weights"][:, :, cell].double()  # (HEADS, n, 81)
+                total = weights.sum(-1, keepdim=True)
+                keep = (total[..., 0] > 0) & empty
+                share = weights / torch.where(total > 0, total, torch.ones_like(total))
+                sums[position] += (share * keep[..., None]).sum(1)
+                readers[position] += keep.sum(1)
+    return (sums / readers[..., None]).numpy(), readers.numpy()
+
+
+def read_map_summary(model, clues):
+    """Return the descriptive read map of question 3 for the puzzles `clues`."""
+    share, readers = read_map(model, clues)
+    return {
+        "cell": MAP_CELL,
+        "step": MAP_STEP,
+        "puzzles": len(clues),
+        "readers": readers.astype(int).tolist(),
+        "axes": ["layer", "head", "cell"],
+        "share": np.round(share, 5).tolist(),
+    }
 
 def activity(condition, count=None):
     """Return the active shares of x and y (steps, n, layers, HEADS, 2 kinds, 2) and cell counts."""
