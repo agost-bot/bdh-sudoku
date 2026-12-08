@@ -5,7 +5,7 @@ import pytest
 import torch
 from made_up import random_clues, random_solutions
 
-from bdh_sudoku.interp import graph, probes, reads, synapses
+from bdh_sudoku.interp import dynamics, graph, probes, reads, synapses
 from bdh_sudoku.interp.layers import PEERS
 from bdh_sudoku.model import BDH
 
@@ -90,7 +90,9 @@ def test_graph_edges_and_relabel():
     assert len(rows) == 100 and (rows != columns).all()
     off = matrix[~np.eye(50, dtype=bool)]
     assert matrix[rows, columns].min() >= np.sort(off)[-100]
-    new = graph.relabel(50, columns, rng)
+    new = graph.relabel(50, rows, columns, rng)
+    # The relabel makes no self-loop, as top_edges.
+    assert (new != rows).all()
     assert np.array_equal(np.sort(np.bincount(new, minlength=50)) > 0,
                           np.sort(np.bincount(columns, minlength=50)) > 0)
     # The relabel keeps the out-edges of each writer and changes readers only inside a bin.
@@ -99,6 +101,23 @@ def test_graph_edges_and_relabel():
     assert np.array_equal(before, after)
     rows, columns = graph.random_edges(30, 200, rng)
     assert len(set(zip(rows.tolist(), columns.tolist()))) == 200 and (rows != columns).all()
+    # In a bin with all edges between its neurons, only the old labels make no self-loop.
+    rows, columns = np.nonzero(~np.eye(graph.STRATUM, dtype=bool))
+    assert np.array_equal(graph.relabel(graph.STRATUM, rows, columns, rng), columns)
+
+
+def test_exact_margin_of_a_share_at_one():
+    # 50 grids with 2 puzzles each. All puzzles have the type, so the bootstrap gives no margin.
+    grids = np.repeat(np.arange(50), 2)
+    units = np.ones(100)
+    found = dynamics.ratio_summary(units, units, grids, tests=1, seed=3)
+    assert found["low"] == found["high"] == 1.0
+    exact = dynamics.exact_margin(found, units, grids, tests=1)
+    assert exact["exact_margin_grids"] == 50
+    assert exact["low"] == pytest.approx(0.025 ** (1 / 50), rel=1e-6) and exact["high"] == 1.0
+    # A share between 0 and 1 keeps its bootstrap margin.
+    half = dynamics.ratio_summary(units * (grids % 2), units, grids, tests=1, seed=3)
+    assert dynamics.exact_margin(half, units, grids, tests=1) == half
 
 
 def test_modularity_of_two_groups():

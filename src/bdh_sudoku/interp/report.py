@@ -60,6 +60,8 @@ def with_margin(found, digits=2, percent=False, sign=False):
         return "no value (too few puzzles)"
     parts = (number(found[key], digits, percent, sign) for key in ("value", "low", "high"))
     value, low, high = parts
+    if found["low"] == found["high"]:
+        return f"{value} (no margin)"
     return f"{value} [{low}, {high}]"
 
 
@@ -132,7 +134,9 @@ def q1_end_type_table(summaries):
                      with_margin(values["final_run_median"], 0)))
     header = ("Set", "Unsolved puzzles", "Fixed", "Cycle", "Wander", "Final run (median steps)")
     note = (f"Step T is step {found['late_step']:,}. Margins at the level {level(1)}. Each window "
-            "has 64 steps and ends at the step of the row.")
+            "has 64 steps and ends at the step of the row. At a share of 0% or 100%, each grid "
+            "resample gives the same share. There, the margin is the exact Clopper-Pearson "
+            "interval with each grid as one try.")
     return table(header, rows) + "\n\n" + note
 
 
@@ -359,7 +363,7 @@ def q2_unsolved_figure(summaries):
     """Return the changes of the unsolved puzzles (M2.5, descriptive)."""
     found = summaries[2]["m2_5_unsolved"]
     figure, axes = new_figure("q2-unsolved", columns=3, width=11)
-    names = (("answer_change_share", "Answer changes in 128 passes (%)", 100),
+    names = (("answer_change_share", "Answer differs from 128 passes before (%)", 100),
              ("mean_confidence_empty", "Confidence of empty cells (%)", 100),
              ("mean_state_change_per_step", "State change per step (mean)", 1))
     for name, label, color in (("long", "LONG", COLORS["official"]),
@@ -509,6 +513,13 @@ def q4_rules_text(summaries):
              answers.items()]
     lines.append("The state holds the clue candidates: "
                  + (f"steps {', '.join(holds)}." if holds else "at no step."))
+    flat = [f"{step:,}" for step in steps
+            if len({found["steps"][str(step)]["candidates"]["official_auc"][key]
+                    for key in ("low", "high")}) == 1]
+    if flat:
+        where = f"step{'s' if len(flat) > 1 else ''} {', '.join(flat)}"
+        lines.append(f"At {where}, each test pair is in the right order in each resample. Thus the "
+                     "bootstrap gives no margin, and T(s, b) uses the value.")
     header = ("Step", "Probe - readout", "T(s, a)", "Candidate AUC", "AUC - untrained", "T(s, b)")
     sizes = (f"Probe puzzles: {found['puzzles']:,} ({found['train_puzzles']:,} in part A for "
              f"training, {found['test_puzzles']:,} in part B for the test).")
@@ -568,18 +579,21 @@ def q5_graph_text(summaries):
     for kind in ("x", "y"):
         for head, values in enumerate(found["heads"][kind]):
             rows.append((kind, head, number(values["q"], 3), values["communities"],
+                         f"{values['neurons_with_edges']:,}",
                          number(values["untrained_q"], 3),
                          f"{number(values['relabel']['mean'], 3)} ± "
                          f"{number(values['relabel']['sd'], 3)}",
                          number(values["relabel_p"], 4),
                          yes_no(values["modular_descriptive"])))
-    header = ("Kind", "Head", "Q", "Communities", "Untrained Q", "Relabel Q (mean ± SD)",
-              "Relabel p", "Modular (descriptive)")
+    header = ("Kind", "Head", "Q", "Communities", "Neurons with edges", "Untrained Q",
+              "Relabel Q (mean ± SD)", "Relabel p", "Modular (descriptive)")
     lines = [
         f"Random baselines with {found['edges']:,} edges on {found['neurons_per_head']:,} neurons: "
         f"G(n, m) Q {number(baselines['gnm']['mean'], 3)} ± {number(baselines['gnm']['sd'], 3)}, "
         f"thresholded Gaussian product Q {number(baselines['product']['mean'], 3)} ± "
-        f"{number(baselines['product']['sd'], 3)}.",
+        f"{number(baselines['product']['sd'], 3)}. Their edges touch "
+        f"{baselines['gnm']['neurons_with_edges_mean']:,.0f} and "
+        f"{baselines['product']['neurons_with_edges_mean']:,.0f} neurons (mean).",
     ]
     for key, rule in found["rules"].items():
         lines.append(f"{key.split('_')[0]} ({key.split('_')[1]} graphs), a neuron-level part in "

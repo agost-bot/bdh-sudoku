@@ -15,7 +15,7 @@ baselines use the same edge count and the same Q:
 - The stratified reader relabel: the readers (the end nodes of the edges) get new labels from a
   random permutation inside bins of 32 neurons with about the same in-degree. The null keeps the
   edges of each writer and about the in-degree of each neuron. It breaks the link between neuron i
-  as a reader and neuron i as a writer.
+  as a reader and neuron i as a writer. It makes no self-loop.
 
 The secondary, descriptive graph has all 8,192 neurons in the cosine form: each entry divided by
 the norm of its row of E and of its column of D, with 5.9 edges for each neuron.
@@ -35,6 +35,7 @@ LOUVAIN_SEEDS = 5
 RELABELS = 200
 RANDOM_DRAWS = 10
 STRATUM = 32
+SWAPS = 100 * STRATUM
 SECONDARY_EDGES_PER_NEURON = 5.9
 SECONDARY_RELABELS = 20
 TESTS_5 = 3
@@ -78,6 +79,11 @@ def louvain_seeds():
     return [int(seed) for seed in samples.generator("graph").integers(0, 2**31, LOUVAIN_SEEDS)]
 
 
+def touched(rows, columns):
+    """Return the number of neurons with at least one edge."""
+    return len(np.union1d(rows, columns))
+
+
 def modularity(size, rows, columns, seeds):
     """Return the best directed modularity over the seeds, and the number of its communities."""
     graph = nx.DiGraph()
@@ -92,22 +98,43 @@ def modularity(size, rows, columns, seeds):
     return float(best), int(communities)
 
 
-def relabel(size, columns, random, tie_random=None):
+def relabel(size, rows, columns, random, tie_random=None):
     """Return the readers after a random permutation inside bins of neurons with the same in-degree.
 
     The bins have STRATUM neurons in the order of the in-degree. Equal in-degrees get a random
     order from `tie_random`. Thus the same `tie_random` gives the same bins for each draw. The
-    neurons with no in-edge make their own bins.
+    neurons with no in-edge make their own bins. The permutation of each bin comes from
+    `swap_chain`. Thus the null graphs have no self-loop, as the graphs of `top_edges`.
     """
+    rows, columns = np.asarray(rows), np.asarray(columns)
     in_degree = np.bincount(columns, minlength=size)
     tie_random = random if tie_random is None else tie_random
     order = np.lexsort((tie_random.random(size), in_degree))
+    edges = set(zip(rows.tolist(), columns.tolist(), strict=True))
     permutation = np.arange(size)
     for group in (order[in_degree[order] == 0], order[in_degree[order] > 0]):
         for start in range(0, len(group), STRATUM):
             block = group[start : start + STRATUM]
-            permutation[block] = random.permutation(block)
+            permutation[block] = swap_chain(block.tolist(), edges, random)
     return permutation[columns]
+
+
+def swap_chain(block, edges, random):
+    """Return the new labels of the neurons in `block`: a random permutation with no self-loop.
+
+    Reader i with the new label j makes the edge (j, i) a self-loop. Thus reader i cannot get
+    label j if the edge (j, i) is in `edges`. The chain starts with the old labels. At each of
+    SWAPS steps, two random readers swap their labels if the swap makes no self-loop. In the
+    stationary distribution of the chain, each permutation that the swaps can reach has the same
+    probability. A permutation of the full bin with a test for self-loops can need too many
+    tries: some bins of the y graphs hold hubs with many edges between them.
+    """
+    allowed = [[(j, i) not in edges for j in block] for i in block]
+    labels = list(range(len(block)))
+    for a, b in random.integers(0, len(block), (SWAPS, 2)).tolist():
+        if allowed[a][labels[b]] and allowed[b][labels[a]]:
+            labels[a], labels[b] = labels[b], labels[a]
+    return [block[j] for j in labels]
 
 
 def random_edges(size, count, random):
@@ -129,18 +156,21 @@ def draw_generator(*key):
 
 
 def null_q(task):
-    """Return Q of one null draw. `task` is (kind of null, size, rows, columns, key)."""
+    """Return Q of one null draw and the number of its neurons with an edge.
+
+    `task` is (kind of null, size, rows, columns, key).
+    """
     kind, size, rows, columns, key = task
     random = draw_generator(*key)
     if kind == "relabel":
         # The bins come from the key without the draw number: the same bins for all draws.
-        columns = relabel(size, columns, random, draw_generator(*key[:-1]))
+        columns = relabel(size, rows, columns, random, draw_generator(*key[:-1]))
     elif kind == "gnm":
         rows, columns = random_edges(size, len(rows), random)
     elif kind == "product":
         first, second = random.normal(size=(2, size, 256))
         rows, columns = top_edges(first @ second.T, len(rows))
-    return modularity(size, rows, columns, louvain_seeds())[0]
+    return modularity(size, rows, columns, louvain_seeds())[0], touched(rows, columns)
 
 
 def run_tasks(tasks, workers=None):
@@ -175,24 +205,28 @@ def question_5_graph(official, untrained, relabels=RELABELS, random_draws=RANDOM
             tasks.append((null, size, np.zeros(EDGES_PER_HEAD, int), None, (9, kind_number, draw)))
             places.append(null)
     found = run_tasks(tasks)
-    random_q = {null: mean_sd([q for q, p in zip(found, places, strict=True) if p == null])
-                for null in ("gnm", "product")}
+    random_q = {}
+    for null in ("gnm", "product"):
+        values = [v for v, p in zip(found, places, strict=True) if p == null]
+        random_q[null] = mean_sd([q for q, _ in values]) | {
+            "neurons_with_edges_mean": float(np.mean([n for _, n in values]))}
     out["random_baselines"] = random_q
     rules = {}
     for kind in ("x", "y"):
         p_values, heads = [], []
         for head in range(HEADS):
             q, communities = modularity(size, *graphs[(kind, head)], seeds)
-            draws = np.array([v for v, p in zip(found, places, strict=True) if p == (kind, head)])
-            untrained_q = modularity(
-                size, *top_edges(head_matrix(weights["untrained"], kind, head), EDGES_PER_HEAD),
-                seeds,
-            )[0]
+            draws = np.array([v[0] for v, p in zip(found, places, strict=True)
+                              if p == (kind, head)])
+            untrained = top_edges(head_matrix(weights["untrained"], kind, head), EDGES_PER_HEAD)
+            untrained_q = modularity(size, *untrained, seeds)[0]
             p = (1 + int((draws >= q).sum())) / (1 + len(draws))
             baselines = [random_q["gnm"]["mean"], random_q["product"]["mean"], untrained_q,
                          float(draws.mean())]
             heads.append({
                 "q": q, "communities": communities, "untrained_q": untrained_q,
+                "neurons_with_edges": touched(*graphs[(kind, head)]),
+                "untrained_neurons_with_edges": touched(*untrained),
                 "relabel": mean_sd(draws), "relabel_p": p,
                 "modular_descriptive": bool(q >= max(baselines) + MODULAR_MARGIN),
             })
@@ -224,5 +258,5 @@ def secondary_graph(official, relabels=SECONDARY_RELABELS):
         q, communities = modularity(size, rows, columns, seeds)
         tasks = [("relabel", size, rows, columns, (5, number, draw)) for draw in range(relabels)]
         out[kind] = {"edges": count, "q": q, "communities": communities,
-                     "relabel": mean_sd(run_tasks(tasks))}
+                     "relabel": mean_sd([q for q, _ in run_tasks(tasks)])}
     return out

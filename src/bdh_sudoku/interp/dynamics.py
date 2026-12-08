@@ -140,6 +140,20 @@ def ratio_summary(numerators, denominators, grids, tests, seed):
     return [summary(*values) for values in zip(value, low, high, strict=True)]
 
 
+def exact_margin(found, units, grids, tests):
+    """Return the summary `found` of a share, with an exact margin if the share is 0 or 1.
+
+    At a share of 0 or 1, each grid resample gives the same share. Thus the bootstrap gives no
+    margin. Then the margin is the Clopper-Pearson interval with each grid as one try. This margin
+    is wider than a margin with each puzzle as one try.
+    """
+    if found["value"] not in (0.0, 1.0):
+        return found
+    tries = len(np.unique(grids[np.asarray(units) > 0]))
+    low, high = stats.clopper_pearson(int(found["value"]) * tries, tries, tests)
+    return found | {"low": low, "high": high, "exact_margin_grids": tries}
+
+
 def clopper_summary(events, tries, tests):
     low, high = stats.clopper_pearson(int(events), int(tries), tests)
     return {"events": int(events), "tries": int(tries), "value": events / tries if tries else None,
@@ -269,6 +283,8 @@ def window_measures(condition, end, keep, tests, seed, grids):
     for name, (numerators, denominators) in found["ratios"].items():
         skip = small and name.startswith("end_type")
         out[name] = None if skip else ratio_summary(numerators, denominators, grids, tests, seed)
+        if out[name] is not None and name.startswith("end_type"):
+            out[name] = exact_margin(out[name], denominators, grids, tests)
     out["final_run_median"] = None if small else median_summary(
         found["final_run"], grids[unsolved], tests, seed
     )
@@ -303,6 +319,11 @@ def difference(first, second, first_grids, second_grids, tests, seed):
         low, high = stats.interval(draws[:, 0] - draws[:, 1], tests)
         values = stats.ratio(numerators, denominators)
         out[name] = summary(values[0] - values[1], low, high)
+        if name.startswith("end_type") and set(values) <= {0.0, 1.0}:
+            # Both shares are 0 or 1, so the bootstrap gives no margin. Use the exact margins.
+            one = exact_margin(summary(values[0], 0, 0), d1, first_grids, tests)
+            two = exact_margin(summary(values[1], 0, 0), d2, second_grids, tests)
+            out[name] |= {"low": one["low"] - two["high"], "high": one["high"] - two["low"]}
     for name, first_grids_of, second_grids_of in (
         ("final_run_median", first_grids[first["unsolved"]], second_grids[second["unsolved"]]),
         ("wrong_empty_median", first_grids, second_grids),
@@ -482,8 +503,9 @@ def unsolved_changes(condition, columns):
     """Return M2.5 for the puzzles of `columns`, for each 128-pass interval.
 
     The values use the puzzles that are unsolved at the end of the interval: the share whose answer
-    changes in the interval, the mean confidence of the empty cells at its end, and the mean state
-    change of one step in the interval. A group with fewer than SMALLEST_GROUP puzzles gets None.
+    at the end of the interval is different from the answer at its start, the mean confidence of
+    the empty cells at its end, and the mean state change of one step in the interval. A group
+    with fewer than SMALLEST_GROUP puzzles gets None.
     """
     steps = np.arange(64, jobs.LONG_STEP + 1, 64)
     answers = condition.at("answers", steps)[:, columns]

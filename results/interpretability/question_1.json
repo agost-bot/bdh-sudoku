@@ -15,17 +15,20 @@
    "end_type_fixed": {
     "value": 0.0,
     "low": 0.0,
-    "high": 0.0
+    "high": 0.0009880971661339723,
+    "exact_margin_grids": 6401
    },
    "end_type_cycle": {
     "value": 0.0,
     "low": 0.0,
-    "high": 0.0
+    "high": 0.0009880971661339723,
+    "exact_margin_grids": 6401
    },
    "end_type_wander": {
     "value": 1.0,
-    "low": 1.0,
-    "high": 1.0
+    "low": 0.999011902833872,
+    "high": 1.0,
+    "exact_margin_grids": 6401
    },
    "correct_empty_at_end": {
     "value": 23.52883132901634,
@@ -64,7 +67,7 @@
    },
    "confidence_wrong_empty": {
     "value": 0.4876835175611163,
-    "low": 0.4855123162361642,
+    "low": 0.48551231623616414,
     "high": 0.4899116803038839
    },
    "final_run_median": {
@@ -93,17 +96,20 @@
    "end_type_fixed": {
     "value": 0.0,
     "low": 0.0,
-    "high": 0.0
+    "high": 0.0009796834866444481,
+    "exact_margin_grids": 6456
    },
    "end_type_cycle": {
     "value": 0.0,
     "low": 0.0,
-    "high": 0.0
+    "high": 0.0009796834866444481,
+    "exact_margin_grids": 6456
    },
    "end_type_wander": {
     "value": 1.0,
-    "low": 1.0,
-    "high": 1.0
+    "low": 0.9990203165135687,
+    "high": 1.0,
+    "exact_margin_grids": 6456
    },
    "correct_empty_at_end": {
     "value": 25.566759173604687,
@@ -127,7 +133,7 @@
    },
    "net_gain_per_step": {
     "value": 0.004241124962679079,
-    "low": 0.0012503036106001294,
+    "low": 0.0012503036106001285,
     "high": 0.007218349870567055
    },
    "conflicts_mean": {
@@ -138,7 +144,7 @@
    "confidence_right_empty": {
     "value": 0.5318439903841726,
     "low": 0.5291623430141291,
-    "high": 0.5346172806580654
+    "high": 0.5346172806580652
    },
    "confidence_wrong_empty": {
     "value": 0.46960660299004414,
@@ -164,18 +170,18 @@
   "failures_minus_late": {
    "end_type_fixed": {
     "value": 0.0,
-    "low": 0.0,
-    "high": 0.0
+    "low": -0.0009796834866444481,
+    "high": 0.0009880971661339723
    },
    "end_type_cycle": {
     "value": 0.0,
-    "low": 0.0,
-    "high": 0.0
+    "low": -0.0009796834866444481,
+    "high": 0.0009880971661339723
    },
    "end_type_wander": {
     "value": 0.0,
-    "low": 0.0,
-    "high": 0.0
+    "low": -0.0009880971661280213,
+    "high": 0.000979683486431293
    },
    "correct_empty_at_end": {
     "value": -2.0379278445883457,
@@ -244,17 +250,20 @@
   "end_type_fixed": {
    "value": 0.0,
    "low": 0.0,
-   "high": 0.0
+   "high": 0.0009880971661339723,
+   "exact_margin_grids": 6401
   },
   "end_type_cycle": {
    "value": 0.0,
    "low": 0.0,
-   "high": 0.0
+   "high": 0.0009880971661339723,
+   "exact_margin_grids": 6401
   },
   "end_type_wander": {
    "value": 1.0,
-   "low": 1.0,
-   "high": 1.0
+   "low": 0.999011902833872,
+   "high": 1.0,
+   "exact_margin_grids": 6401
   },
   "correct_empty_at_end": {
    "value": 23.581560283687942,
@@ -264,7 +273,7 @@
   "moves_per_step": {
    "value": 8.178726830438208,
    "low": 8.124929393602624,
-   "high": 8.232717379932685
+   "high": 8.232717379932687
   },
   "moves_from_right_share": {
    "value": 0.32867510977790076,
@@ -279,7 +288,7 @@
   "net_gain_per_step": {
    "value": -0.0006730002104655202,
    "low": -0.003446404637759457,
-   "high": 0.002083275830922256
+   "high": 0.002083275830922255
   },
   "conflicts_mean": {
    "value": 25.126956136293554,
@@ -322,17 +331,20 @@
   "end_type_fixed": {
    "value": 0.0,
    "low": 0.0,
-   "high": 0.0
+   "high": 0.0015639345173269338,
+   "exact_margin_grids": 4043
   },
   "end_type_cycle": {
    "value": 0.0,
    "low": 0.0,
-   "high": 0.0
+   "high": 0.0015639345173269338,
+   "exact_margin_grids": 4043
   },
   "end_type_wander": {
    "value": 1.0,
-   "low": 1.0,
-   "high": 1.0
+   "low": 0.9984360654824769,
+   "high": 1.0,
+   "exact_margin_grids": 4043
   },
   "correct_empty_at_end": {
    "value": 35.56012950971323,
@@ -400,17 +412,20 @@
   "end_type_fixed": {
    "value": 0.0,
    "low": 0.0,
-   "high": 0.0
+   "high": 0.0015639345173269338,
+   "exact_margin_grids": 4043
   },
   "end_type_cycle": {
    "value": 0.0,
    "low": 0.0,
-   "high": 0.0
+   "high": 0.0015639345173269338,
+   "exact_margin_grids": 4043
   },
   "end_type_wander": {
    "value": 1.0,
-   "low": 1.0,
-   "high": 1.0
+   "low": 0.9984360654824769,
+   "high": 1.0,
+   "exact_margin_grids": 4043
   },
   "correct_empty_at_end": {
    "value": 23.13580850024426,

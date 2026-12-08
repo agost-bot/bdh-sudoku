@@ -2596,45 +2596,53 @@
      "q": 0.34514811193075684,
      "communities": 982,
      "untrained_q": 0.25296907220633397,
+     "neurons_with_edges": 1071,
+     "untrained_neurons_with_edges": 2048,
      "relabel": {
-      "mean": 0.34461607227804564,
-      "sd": 0.0037265489112627585,
+      "mean": 0.34084607380533954,
+      "sd": 0.0036887319937664855,
       "draws": 200
      },
-     "relabel_p": 0.417910447761194,
+     "relabel_p": 0.10945273631840796,
      "modular_descriptive": false
     },
     {
      "q": 0.37003789404229454,
      "communities": 522,
      "untrained_q": 0.2603938958604495,
+     "neurons_with_edges": 1533,
+     "untrained_neurons_with_edges": 2047,
      "relabel": {
-      "mean": 0.3679000049450019,
-      "sd": 0.0033255977594160617,
+      "mean": 0.36675109783604154,
+      "sd": 0.003323865181206874,
       "draws": 200
      },
-     "relabel_p": 0.2885572139303483,
+     "relabel_p": 0.18407960199004975,
      "modular_descriptive": false
     },
     {
      "q": 0.34740621511926123,
      "communities": 967,
      "untrained_q": 0.25599401198588173,
+     "neurons_with_edges": 1087,
+     "untrained_neurons_with_edges": 2048,
      "relabel": {
-      "mean": 0.3501285657067585,
-      "sd": 0.0019981857048569016,
+      "mean": 0.34962615249108575,
+      "sd": 0.0019456362684187672,
       "draws": 200
      },
-     "relabel_p": 0.8955223880597015,
+     "relabel_p": 0.8557213930348259,
      "modular_descriptive": false
     },
     {
      "q": 0.431783100173148,
      "communities": 810,
      "untrained_q": 0.2579164462552194,
+     "neurons_with_edges": 1242,
+     "untrained_neurons_with_edges": 2048,
      "relabel": {
-      "mean": 0.4161029221311827,
-      "sd": 0.004421354718972629,
+      "mean": 0.40599801338653985,
+      "sd": 0.0032242737405524954,
       "draws": 200
      },
      "relabel_p": 0.004975124378109453,
@@ -2646,21 +2654,25 @@
      "q": 0.10871377580821129,
      "communities": 1822,
      "untrained_q": 0.2569105489298815,
+     "neurons_with_edges": 229,
+     "untrained_neurons_with_edges": 2048,
      "relabel": {
-      "mean": 0.10371523087958445,
-      "sd": 0.00458301585125594,
+      "mean": 0.09199144620503948,
+      "sd": 0.0031923133975884136,
       "draws": 200
      },
-     "relabel_p": 0.14925373134328357,
+     "relabel_p": 0.004975124378109453,
      "modular_descriptive": false
     },
     {
      "q": 0.21309719702329133,
      "communities": 1625,
      "untrained_q": 0.2571056849092227,
+     "neurons_with_edges": 428,
+     "untrained_neurons_with_edges": 2047,
      "relabel": {
-      "mean": 0.17972587610014884,
-      "sd": 0.006513259476541382,
+      "mean": 0.16514634103616221,
+      "sd": 0.006310321235047365,
       "draws": 200
      },
      "relabel_p": 0.004975124378109453,
@@ -2670,9 +2682,11 @@
      "q": 0.1449631871066465,
      "communities": 1787,
      "untrained_q": 0.2583908963792185,
+     "neurons_with_edges": 265,
+     "untrained_neurons_with_edges": 2048,
      "relabel": {
-      "mean": 0.10826785017045658,
-      "sd": 0.0052023029672150604,
+      "mean": 0.0952099898527101,
+      "sd": 0.004242498601211489,
       "draws": 200
      },
      "relabel_p": 0.004975124378109453,
@@ -2682,9 +2696,11 @@
      "q": 0.17963947469117006,
      "communities": 1793,
      "untrained_q": 0.2560625559163846,
+     "neurons_with_edges": 258,
+     "untrained_neurons_with_edges": 2048,
      "relabel": {
-      "mean": 0.13373267326985602,
-      "sd": 0.004793973317146689,
+      "mean": 0.12356715726803058,
+      "sd": 0.004708318278551196,
       "draws": 200
      },
      "relabel_p": 0.004975124378109453,
@@ -2696,17 +2712,19 @@
    "gnm": {
     "mean": 0.258895750783582,
     "sd": 0.0027487927762647373,
-    "draws": 10
+    "draws": 10,
+    "neurons_with_edges_mean": 2048.0
    },
    "product": {
     "mean": 0.2565413452339397,
     "sd": 0.002866520841576261,
-    "draws": 10
+    "draws": 10,
+    "neurons_with_edges_mean": 2047.8
    }
   },
   "rules": {
    "T2_x_neuron_level_part": {
-    "partial_conjunction_p": 0.835820895522388,
+    "partial_conjunction_p": 0.3681592039800995,
     "level": 0.016666666666666666,
     "answer": false
    },
@@ -2723,8 +2741,8 @@
    "q": 0.6159171395174574,
    "communities": 265,
    "relabel": {
-    "mean": 0.5772622764581645,
-    "sd": 0.002183397706313563,
+    "mean": 0.5758424854718165,
+    "sd": 0.0023391327253825703,
     "draws": 20
    }
   },
@@ -2733,8 +2751,8 @@
    "q": 0.49627379557214946,
    "communities": 1131,
    "relabel": {
-    "mean": 0.44917731354919155,
-    "sd": 0.004068641923134327,
+    "mean": 0.44539613146172313,
+    "sd": 0.0032267765912709664,
     "draws": 20
    }
   }

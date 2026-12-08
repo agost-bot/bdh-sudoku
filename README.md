@@ -311,10 +311,12 @@ compares the official model with an untrained model of the same design. It uses 
 final training set. The files in `results/interpretability/` are the public summaries of the study.
 They have only values over sets of puzzles.
 
-The GPU jobs write private job folders in `runs/interp/`. They need the dataset, the frozen
-official model and the GPU. Each job uses the lock and the GPU monitor of the training script. The
-analysis makes the public summaries on the CPU. The last command runs the notebook and saves its
-outputs:
+The GPU jobs write private job folders in `runs/interp/`. They need the dataset, the GPU, the
+frozen official model and its training score. Steps 1 and 2 of the section [Scores](#scores) make
+the training score and the freeze. Each job uses the lock and the GPU monitor of the training
+script. The first command starts all jobs in the background, and `make monitor` shows their status.
+Start the analysis only after the message "All study jobs are complete." The analysis makes the
+public summaries on the CPU. The last command runs the notebook and saves its outputs:
 
 ```bash
 make interp-jobs
