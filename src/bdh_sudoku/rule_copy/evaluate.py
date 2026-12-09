@@ -485,16 +485,21 @@ def _paired_ratio_summary(num_a, num_b, den, grids, tests=TESTS, seed=jobs.SEEDS
     return sa, sb, sdiff
 
 
-def _window_dynamics(win_answers, win_confidences, clues, puzzle_mask):
+def _window_dynamics(win_answers, win_confidences, clues, puzzle_mask, min_puzzles=SMALLEST_GROUP):
     """Summarize wandering dynamics on a contiguous `(w, n, 81)` window for `puzzle_mask`."""
     idx = np.flatnonzero(puzzle_mask)
-    if len(idx) == 0 or len(win_answers) < 3:
+    w_len = int(len(win_answers))
+    max_revisit = max(0, w_len - 1)
+    max_full_cycle = w_len // 2
+    if len(idx) < min_puzzles or w_len < 3:
         return {
             "puzzles": int(len(idx)),
-            "window_length": int(len(win_answers)),
-            "max_observable_cycle_period": max(0, int(len(win_answers)) - 1),
+            "window_length": w_len,
+            "max_observable_revisit_period": max_revisit,
+            "max_observable_repeated_cycle_period": max_full_cycle,
             "end_type_fixed_share": None,
-            "end_type_cycle_share": None,
+            "end_type_revisit_share": None,
+            "end_type_repeated_cycle_share": None,
             "end_type_wander_share": None,
             "moves_per_step": None,
             "conflicts_mean": None,
@@ -507,7 +512,17 @@ def _window_dynamics(win_answers, win_confidences, clues, puzzle_mask):
     em = clues[idx] == 0
 
     kinds, _ = dynamics.end_types(aw)
-    mv = ((aw[1:] != aw[:-1]) & em[None]).sum(axis=(0, 2)) / float(len(aw) - 1)
+    # In a window of length w, dynamics.end_types detects any revisit with period < w;
+    # confirming a full repeated cycle (at least two full repetitions) requires period <= w // 2.
+    ids = dynamics.answer_ids(aw)
+    repeated_cycle = np.zeros(ids.shape[1], dtype=bool)
+    for period in dynamics.WINDOW_PERIODS:
+        if period <= max_full_cycle:
+            repeated_cycle |= (ids[period:] == ids[:-period]).all(axis=0)
+    is_fixed = kinds == 0
+    is_revisit = kinds == 1
+    is_repeated_cycle = is_revisit & repeated_cycle
+    mv = ((aw[1:] != aw[:-1]) & em[None]).sum(axis=(0, 2)) / float(w_len - 1)
     peer_conf = (aw[:, :, copies.PEERS] == aw[:, :, :, None]).any(axis=3)
     conf_mean = float(peer_conf.sum(axis=2).mean())
     mean_conf = float(pw.max(axis=-1)[:, em].mean())
@@ -517,7 +532,12 @@ def _window_dynamics(win_answers, win_confidences, clues, puzzle_mask):
     np.put_along_axis(no_cur, (aw[:-1] - 1)[..., None], -np.inf, axis=-1)
     sec = (no_cur.argmax(axis=-1) + 1).astype(np.uint8)
     chg = (aw[1:] != aw[:-1]) & em[None]
-    flip_second = float(((aw[1:] == sec) & chg).sum() / chg.sum()) if chg.any() else None
+    flip_active = int(chg.any(axis=(0, 2)).sum())
+    flip_second = (
+        float(((aw[1:] == sec) & chg).sum() / chg.sum())
+        if flip_active >= min_puzzles and chg.any()
+        else None
+    )
 
     dp = (pw[1:] - pw[:-1])[:, em]
     dp_ac = (
@@ -527,10 +547,12 @@ def _window_dynamics(win_answers, win_confidences, clues, puzzle_mask):
     )
     return {
         "puzzles": int(len(idx)),
-        "window_length": int(len(aw)),
-        "max_observable_cycle_period": int(len(aw) - 1),
-        "end_type_fixed_share": float((kinds == 0).mean()),
-        "end_type_cycle_share": float((kinds == 1).mean()),
+        "window_length": w_len,
+        "max_observable_revisit_period": max_revisit,
+        "max_observable_repeated_cycle_period": max_full_cycle,
+        "end_type_fixed_share": float(is_fixed.mean()),
+        "end_type_revisit_share": float(is_revisit.mean()),
+        "end_type_repeated_cycle_share": float(is_repeated_cycle.mean()),
         "end_type_wander_share": float((kinds == 2).mean()),
         "moves_per_step": float(mv.mean()),
         "conflicts_mean": conf_mean,

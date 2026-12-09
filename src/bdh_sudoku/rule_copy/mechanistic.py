@@ -78,7 +78,7 @@ def _run_causal(model, clues_t, sol_t, em_t, steps=CAUSAL_STEPS, zero_y=None, ze
         if step in (16, 32, 64, steps):
             solved_at[str(step)] = int(is_s.sum())
 
-    mc_sol = float(probs.max(dim=-1).values[is_s].mean()) if is_s.any() else 0.0
+    mc_sol = float(probs.max(dim=-1).values[is_s].mean()) if is_s.any() else None
     r0_den = max(int(em_t[:, :9].sum()), 1)
     oth_den = max(int(em_t[:, 9:].sum()), 1)
     r0_acc = float(((ans[:, :9] == sol_t[:, :9]) & em_t[:, :9]).sum()) / r0_den
@@ -158,30 +158,43 @@ def run_part_a_audit(clues, solutions, parts, sample_part=None, model=None,
     # Readout 9-dim orthonormal basis for measuring temporal variance in v_t vs v_perp.
     q_read, _ = torch.linalg.qr(net.readout)  # (D, 9)
 
-    # Geometry routing (cell_emb @ D_x).
+    # Single-unit-versus-rest selectivity R^2 of `cell_emb @ D_x` (best binary indicator over
+    # single rows, columns, or 3x3 boxes — NOT 9-level categorical R^2).
     cx = torch.einsum("cd,hdn->hcn", net.cell_emb, net.D_x).numpy()  # (4, 81, n_head)
     row_id = np.arange(81) // 9
     col_id = np.arange(81) % 9
     box_id = (row_id // 3) * 3 + (col_id // 3)
+    row_ind = (row_id[:, None] == np.arange(9)[None, :]).astype(np.float64)  # (81, 9)
+    col_ind = (col_id[:, None] == np.arange(9)[None, :]).astype(np.float64)
+    box_ind = (box_id[:, None] == np.arange(9)[None, :]).astype(np.float64)
+
+    def _one_unit_r2(cxh, indicators):
+        xc = cxh - cxh.mean(axis=0, keepdims=True)
+        ic = indicators - indicators.mean(axis=0, keepdims=True)
+        cov = ic.T @ xc  # (9, n_head)
+        x_ss = np.maximum((xc ** 2).sum(axis=0, keepdims=True), 1e-12)
+        i_ss = np.maximum((ic ** 2).sum(axis=0)[:, None], 1e-12)
+        return (cov ** 2) / (i_ss * x_ss)  # (9, n_head)
+
     geom_counts = {}
     row0_x = {}
     for h in range(HEADS):
-        cxh = cx[h]
-        tot_var = np.maximum(cxh.var(axis=0), 1e-12)
-        r_means = np.stack([cxh[row_id == r].mean(axis=0) for r in range(9)], axis=0)
-        c_means = np.stack([cxh[col_id == c].mean(axis=0) for c in range(9)], axis=0)
-        b_means = np.stack([cxh[box_id == b].mean(axis=0) for b in range(9)], axis=0)
-        r_r2 = r_means[row_id].var(axis=0) / tot_var
-        c_r2 = c_means[col_id].var(axis=0) / tot_var
-        b_r2 = b_means[box_id].var(axis=0) / tot_var
+        cxh = cx[h].astype(np.float64)
+        r_one = _one_unit_r2(cxh, row_ind)  # (9, n_head)
+        c_one = _one_unit_r2(cxh, col_ind)
+        b_one = _one_unit_r2(cxh, box_ind)
+        r_best = r_one.max(axis=0)
+        c_best = c_one.max(axis=0)
+        b_best = b_one.max(axis=0)
         geom_counts[f"H{h}"] = {
-            "row_r2_gt_0_70": int((r_r2 > 0.70).sum()),
-            "col_r2_gt_0_70": int((c_r2 > 0.70).sum()),
-            "box_r2_gt_0_70": int((b_r2 > 0.70).sum()),
-            "any_unit_r2_gt_0_70": int(((r_r2 > 0.70) | (c_r2 > 0.70) | (b_r2 > 0.70)).sum()),
+            "single_row_r2_gt_0_70": int((r_best > 0.70).sum()),
+            "single_col_r2_gt_0_70": int((c_best > 0.70).sum()),
+            "single_box_r2_gt_0_70": int((b_best > 0.70).sum()),
+            "any_single_unit_r2_gt_0_70": int(((r_best > 0.70) | (c_best > 0.70) | (b_best > 0.70)).sum()),
         }
-        top_r = np.argmax(r_means, axis=0)
-        row0_x[h] = np.flatnonzero((r_r2 > 0.70) & (top_r == 0) & (r_means[0] > 0.05)).tolist()
+        r0_mean = cxh[row_id == 0].mean(axis=0)
+        oth_mean = cxh[row_id != 0].mean(axis=0)
+        row0_x[h] = np.flatnonzero((r_one[0] > 0.70) & (r0_mean > oth_mean + 0.05)).tolist()
 
     # Profile A_disc across steps 1..32 (live neuron activity, correlations, v_perp variance, L2 H1 ratio).
     cl_d = torch.from_numpy(clues[disc_idx].astype(np.int64))

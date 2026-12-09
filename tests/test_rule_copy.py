@@ -7,6 +7,7 @@ import pytest
 import torch
 from made_up import random_clues, random_solutions
 
+from bdh_sudoku import checkpoint
 from bdh_sudoku import evaluate as score_eval
 from bdh_sudoku import propagation
 from bdh_sudoku import report as base_report
@@ -553,8 +554,16 @@ def test_summary_make_summaries_end_to_end(tmp_path, monkeypatch):
         parts=parts,
         sample_part=sample_part,
     )
+    plan_hash = checkpoint.file_sha256(jobs.PLAN_PATH)
     (c_dir / "job.json").write_text(
-        json.dumps({"steps": 2042, "recorded_steps": list(recorded), "batch_size": n, "code": {}})
+        json.dumps(
+            {
+                "steps": 2042,
+                "recorded_steps": list(recorded),
+                "batch_size": n,
+                "code": {"docs/rule_copy_plan.md": plan_hash},
+            }
+        )
     )
     (c_dir / "versions.json").write_text(
         json.dumps({"device": "cpu", "dtype": "float32", "gpu": "cpu", "pytorch": torch.__version__})
@@ -811,17 +820,41 @@ def test_small_group_suppresses_change_rate_and_early_curve():
 
 
 def test_window_dynamics_excludes_current_digit_on_probability_ties():
-    clues = np.zeros((1, 81), dtype=np.uint8)
-    # Two digits tied at 0.50; current answer is digit 2 (argsort puts digit 1 at idx 0, digit 2 at idx 1!).
-    pw = np.zeros((4, 1, 81, 9), dtype=np.float32)
+    # Undersized cohort (< SMALLEST_GROUP) must be suppressed.
+    clues_small = np.zeros((3, 81), dtype=np.uint8)
+    pw_small = np.full((4, 3, 81, 9), 1.0 / 9.0, dtype=np.float32)
+    aw_small = np.ones((4, 3, 81), dtype=np.uint8)
+    dyn_small = evaluate._window_dynamics(aw_small, pw_small, clues_small, np.ones(3, dtype=bool))
+    assert dyn_small["puzzles"] == 3
+    assert dyn_small["moves_per_step"] is None
+    assert dyn_small["flip_to_second_share"] is None
+
+    # Full cohort (>= 10): two digits tied at 0.50; current answer is digit 2 (argsort puts digit 1
+    # at idx 0, digit 2 at idx 1!). Masking current digit must yield 100% runner-up flips.
+    n = 10
+    clues = np.zeros((n, 81), dtype=np.uint8)
+    pw = np.zeros((4, n, 81, 9), dtype=np.float32)
     pw[:, :, :, 0] = 0.5
     pw[:, :, :, 1] = 0.5
-    aw = np.full((4, 1, 81), 2, dtype=np.uint8)
-    aw[1::2] = 1  # Alternates 2 -> 1 -> 2 -> 1 every step.
-    dyn = evaluate._window_dynamics(aw, pw, clues, np.array([True]))
+    aw = np.full((4, n, 81), 2, dtype=np.uint8)
+    aw[1::2] = 1  # Alternates 2 -> 1 -> 2 -> 1 every step (period 2 <= 4 // 2 -> full 2-period cycle!).
+    dyn = evaluate._window_dynamics(aw, pw, clues, np.ones(n, dtype=bool))
     assert dyn["flip_to_second_share"] == pytest.approx(1.0)
     assert dyn["window_length"] == 4
-    assert dyn["max_observable_cycle_period"] == 3
+    assert dyn["max_observable_revisit_period"] == 3
+    assert dyn["max_observable_repeated_cycle_period"] == 2
+    assert dyn["end_type_repeated_cycle_share"] == pytest.approx(1.0)
+    assert dyn["end_type_revisit_share"] == pytest.approx(1.0)
+
+    # Single period-7 revisit in an 8-step window (step 0 == step 7 only) is a revisit, NOT a 2-period cycle.
+    aw8 = np.zeros((8, n, 81), dtype=np.uint8)
+    for t in range(7):
+        aw8[t] = (t % 9) + 1
+    aw8[7] = aw8[0]
+    pw8 = np.full((8, n, 81, 9), 1.0 / 9.0, dtype=np.float32)
+    dyn8 = evaluate._window_dynamics(aw8, pw8, clues, np.ones(n, dtype=bool))
+    assert dyn8["end_type_revisit_share"] == pytest.approx(1.0)
+    assert dyn8["end_type_repeated_cycle_share"] == pytest.approx(0.0)
 
 
 def test_solve_standalone_skips_propagation_once_solved(monkeypatch):
@@ -923,7 +956,10 @@ def test_summary_rejects_plan_mismatch_and_hashes_shared_deps(tmp_path, monkeypa
     hashes = summary.analysis_code_checksums()
     assert "src/bdh_sudoku/propagation.py" in hashes
     assert "src/bdh_sudoku/interpretability/stats.py" in hashes
+    assert "src/bdh_sudoku/interpretability/samples.py" in hashes
+    assert "src/bdh_sudoku/interpretability/layers.py" in hashes
     assert "src/bdh_sudoku/rule_copy/evaluate.py" in hashes
+    assert "src/bdh_sudoku/interpretability/samples.py" in jobs.code_checksums()
 
     # Build a minimal completed trace whose recorded plan hash mismatches current PLAN_PATH.
     n = 24
@@ -996,6 +1032,18 @@ def test_summary_rejects_plan_mismatch_and_hashes_shared_deps(tmp_path, monkeypa
     assert study_d["plan_sha256"] == old_plan_hash
     assert study_d["plan_matches_trace"] is False
 
+    # Missing plan checksum in job.json must also fail closed unless overridden, and keep plan_sha256=None.
+    (c_dir / "job.json").write_text(
+        json.dumps({"steps": 122, "recorded_steps": list(recorded), "batch_size": n, "code": {}})
+    )
+    with pytest.raises(RuntimeError, match="Cannot verify docs/rule_copy_plan.md"):
+        summary.make_summaries(out_dir=tmp_path / "out3", run_mechanistic=False)
+    study_missing, _ = summary.make_summaries(
+        out_dir=tmp_path / "out4", allow_plan_mismatch=True, run_mechanistic=False
+    )
+    assert study_missing["plan_sha256"] is None
+    assert study_missing["plan_matches_trace"] is False
+
 
 @torch.no_grad()
 def test_mechanistic_part_a_audit_runs_on_tiny_bdh():
@@ -1011,6 +1059,9 @@ def test_mechanistic_part_a_audit_runs_on_tiny_bdh():
     assert out["discovery_puzzles"] == 4 and out["causal_check_puzzles"] == 4
     assert "l2_h1_solved_lock" in out["neuron_families"]
     assert "baseline" in out["causal_ablations"]
+    # Random tiny BDH solves 0 puzzles in 4 steps -> solved_mean_confidence must be None, not 0.0.
+    if out["causal_ablations"]["baseline"]["solved_end"] == 0:
+        assert out["causal_ablations"]["baseline"]["solved_mean_confidence"] is None
     json.dumps(out)
     md = report.exploratory_mechanistic_text({"study": {}, "summary": {"exploratory_mechanistic_part_a": out}})
     assert "Solved-Lock" in md

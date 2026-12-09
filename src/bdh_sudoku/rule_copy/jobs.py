@@ -176,7 +176,10 @@ def save_sample(training):
 
 def code_checksums():
     """Return checksums of the score code, locked packages, measurement plan and job code."""
-    names = [f"src/bdh_sudoku/rule_copy/{name}" for name in JOB_CODE]
+    names = [
+        *(f"src/bdh_sudoku/rule_copy/{name}" for name in JOB_CODE),
+        "src/bdh_sudoku/interpretability/samples.py",
+    ]
     own = {name: checkpoint.file_sha256(REPO_DIR / name) for name in names}
     if PLAN_PATH.exists():
         own["docs/rule_copy_plan.md"] = checkpoint.file_sha256(PLAN_PATH)

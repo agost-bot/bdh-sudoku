@@ -33,6 +33,8 @@ SHARED_ANALYSIS_CODE = (
     "src/bdh_sudoku/propagation.py",
     "src/bdh_sudoku/split.py",
     "src/bdh_sudoku/interpretability/dynamics.py",
+    "src/bdh_sudoku/interpretability/layers.py",
+    "src/bdh_sudoku/interpretability/samples.py",
     "src/bdh_sudoku/interpretability/stats.py",
     "requirements.lock",
 )
@@ -68,9 +70,15 @@ def make_summaries(out_dir=RESULTS, allow_plan_mismatch=False, run_mechanistic=T
     plan_matches_trace = (
         trace_plan_sha256 == current_plan_sha256
         if (trace_plan_sha256 is not None and current_plan_sha256 is not None)
-        else None
+        else False
     )
-    if plan_matches_trace is False and not allow_plan_mismatch:
+    if not plan_matches_trace and not allow_plan_mismatch:
+        if trace_plan_sha256 is None or current_plan_sha256 is None:
+            raise RuntimeError(
+                "Cannot verify docs/rule_copy_plan.md checksum against the trace "
+                f"(trace={trace_plan_sha256}, current={current_plan_sha256}). "
+                "Pass --allow-plan-mismatch to analyze without a verified plan checksum."
+            )
         raise RuntimeError(
             "docs/rule_copy_plan.md changed after the trace was recorded "
             f"(trace={trace_plan_sha256[:16]}..., current={current_plan_sha256[:16]}...). "
@@ -122,7 +130,7 @@ def make_summaries(out_dir=RESULTS, allow_plan_mismatch=False, run_mechanistic=T
 
     study_dict = {
         "model_sha256": jobs.OFFICIAL_SHA256,
-        "plan_sha256": trace_plan_sha256 if trace_plan_sha256 is not None else current_plan_sha256,
+        "plan_sha256": trace_plan_sha256,
         "trace_plan_sha256": trace_plan_sha256,
         "current_plan_sha256": current_plan_sha256,
         "plan_matches_trace": plan_matches_trace,

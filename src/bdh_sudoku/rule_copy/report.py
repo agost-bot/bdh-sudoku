@@ -85,7 +85,13 @@ def setup_text(data):
     lines = [
         f"Model: frozen official 2-layer BDH (`final_2`, update 125,000), SHA-256 "
         f"`{study['model_sha256'][:16]}...`.",
-        f"Measurement plan: `docs/rule_copy_plan.md`, SHA-256 `{(study.get('plan_sha256') or '')[:16]}...`.",
+        f"Measurement plan: `docs/rule_copy_plan.md`, SHA-256 "
+        + (
+            f"`{study['plan_sha256'][:16]}...`"
+            if study.get("plan_sha256")
+            else "`unverified (missing from trace)`"
+        )
+        + (" (unverified against trace)." if study.get("plan_matches_trace") is False else "."),
         f"Runtime: device `{ver['device']}` (`{ver['gpu']}`), precision `{ver['dtype']}`, "
         f"PyTorch `{ver['pytorch']}`.",
         f"Sample (final training set only): {counts['total_puzzles']:,} puzzles on "
@@ -625,7 +631,8 @@ def exploratory_dynamics_table(data):
         return "—" if val is None else pct(val)
 
     win_len = d_dr.get("window_length", 8)
-    max_per = d_dr.get("max_observable_cycle_period", win_len - 1)
+    max_rev = d_dr.get("max_observable_revisit_period", win_len - 1)
+    max_cyc = d_dr.get("max_observable_repeated_cycle_period", win_len // 2)
     dr_w = d_dr.get("window_steps")
     dr_col = (
         f"Parallel continuous DR + lock (steps {dr_w[0]}–{dr_w[1]})"
@@ -642,8 +649,9 @@ def exploratory_dynamics_table(data):
     rows = [
         ("Active unsolved puzzles in window", str(d_bdh["puzzles"]) if d_bdh else "—", str(d_dr["puzzles"])),
         ("Window length (steps)", str(d_bdh.get("window_length", "—")) if d_bdh else "—", str(win_len)),
-        ("End type: wandering (no period <= " + str(max_per) + ")", _fmt_p(d_bdh["end_type_wander_share"]) if d_bdh else "—", _fmt_p(d_dr["end_type_wander_share"])),
-        (f"End type: short cycle (period <= {max_per})", _fmt_p(d_bdh["end_type_cycle_share"]) if d_bdh else "—", _fmt_p(d_dr["end_type_cycle_share"])),
+        (f"End type: wandering (no revisit period <= {max_rev})", _fmt_p(d_bdh["end_type_wander_share"]) if d_bdh else "—", _fmt_p(d_dr["end_type_wander_share"])),
+        (f"End type: full 2-period cycle (period <= {max_cyc})", _fmt_p(d_bdh["end_type_repeated_cycle_share"]) if d_bdh else "—", _fmt_p(d_dr["end_type_repeated_cycle_share"])),
+        (f"End type: any grid revisit (period <= {max_rev})", _fmt_p(d_bdh["end_type_revisit_share"]) if d_bdh else "—", _fmt_p(d_dr["end_type_revisit_share"])),
         ("End type: fixed wrong grid", _fmt_p(d_bdh["end_type_fixed_share"]) if d_bdh else "—", _fmt_p(d_dr["end_type_fixed_share"])),
         ("Moves per step (empty cells)", _fmt_f(d_bdh["moves_per_step"]) if d_bdh else "—", _fmt_f(d_dr["moves_per_step"])),
         ("Conflicting cells (mean)", _fmt_f(d_bdh["conflicts_mean"], 1) if d_bdh else "—", _fmt_f(d_dr["conflicts_mean"], 1)),
@@ -715,10 +723,13 @@ def exploratory_mechanistic_text(data):
     r0_ab = ab["zero_row0_geometric_x"]
     sc_ab = ab["zero_pure_scratchpad_v_perp"]
 
-    gx_any = [gx_f["by_head"][f"H{h}"]["any_unit_r2_gt_0_70"] for h in (0, 2, 3)]
+    gx_any = [gx_f["by_head"][f"H{h}"]["any_single_unit_r2_gt_0_70"] for h in (0, 2, 3)]
 
     def _reg_txt(n):
         return f"**{n}** regression" if n == 1 else f"**{n}** regressions"
+
+    def _conf_txt(val):
+        return "n/a" if val is None else f"{val:.3f}"
 
     rows = [
         (
@@ -726,8 +737,8 @@ def exploratory_mechanistic_text(data):
             f"**{lock_f['count']}** ({lock_f['digits_covered']}/9 digits)",
             _ex_str(lock_f["examples"]),
             f"Early solving mostly intact (`{l_ab['solved_at_step'].get('16', 0)}` vs `{base['solved_at_step'].get('16', 0)}` at step 16), "
-            f"but **breaks lock**: {_reg_txt(l_ab['regressions'])}, solved conf `{base['solved_mean_confidence']:.3f} -> {l_ab['solved_mean_confidence']:.3f}` "
-            f"(vs matched random active L2 H1: {_reg_txt(l_ct['regressions'])}, conf `{l_ct['solved_mean_confidence']:.3f}`). "
+            f"but **breaks lock**: {_reg_txt(l_ab['regressions'])}, solved conf `{_conf_txt(base['solved_mean_confidence'])} -> {_conf_txt(l_ab['solved_mean_confidence'])}` "
+            f"(vs matched random active L2 H1: {_reg_txt(l_ct['regressions'])}, conf `{_conf_txt(l_ct['solved_mean_confidence'])}`). "
             f"Zeroing only Digit-3 lock ({lock_f['d3_count']}n) drops Digit {d3_ab['min_accuracy_digit']} to lowest acc `{d3_ab['min_digit_accuracy']:.2f}`.",
         ),
         (
@@ -766,8 +777,8 @@ def exploratory_mechanistic_text(data):
         f"(low redundancy), zeroing {pe_f['count']} random active neurons across all heads also collapses "
         f"solving (`{base['solved_end']}/{n_chk} -> {pe_ct['solved_end']}/{n_chk}`). Causal evidence for "
         f"individual roles therefore rests on **selective** effects: the L2 H1 solved-lock double dissociation "
-        f"(`{l_ab['regressions']}` regressions / `{l_ab['solved_mean_confidence']:.3f}` conf vs "
-        f"`{l_ct['regressions']}` / `{l_ct['solved_mean_confidence']:.3f}` for random active L2 H1) and "
+        f"(`{l_ab['regressions']}` regressions / `{_conf_txt(l_ab['solved_mean_confidence'])}` conf vs "
+        f"`{l_ct['regressions']}` / `{_conf_txt(l_ct['solved_mean_confidence'])}` for random active L2 H1) and "
         f"surgical single-neuron digit ablations such as `L2 H0:n42` selectively breaking Digit "
         f"{n42_ab['min_accuracy_digit']} (`{n42_ab['min_digit_accuracy']:.2f}`)."
     )
