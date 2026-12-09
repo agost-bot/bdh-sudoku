@@ -17,7 +17,8 @@ background = $(DC) bash -c \
 .PHONY: help container rebuild lock data test-data split data-notebook train train-one stop \
 	monitor gpu-limit score freeze freeze-analysis results results-notebook results-html \
 	startup-tests tests gpu-tests interpretability-jobs interpretability-analysis \
-	interpretability-notebook rule-copy-jobs rule-copy-analysis rule-copy-notebook
+	interpretability-notebook interpretability-y-off interpretability-y-off-summary \
+	rule-copy-jobs rule-copy-analysis rule-copy-notebook
 
 help: ## Show the list of the targets.
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F ':.*## ' '{printf "%-26s %s\n", $$1, $$2}'
@@ -92,6 +93,12 @@ interpretability-jobs: ## Start the GPU jobs of the interpretability study in th
 
 interpretability-analysis: ## Make the summaries of the interpretability study in results/interpretability/.
 	$(DC) python -m bdh_sudoku.interpretability.summary
+
+interpretability-y-off: ## Start the exploratory GPU jobs with the silent or rare y neurons off.
+	$(call background,python -m bdh_sudoku.interpretability.y_off run)
+
+interpretability-y-off-summary: ## Make results/interpretability/y_off.json.
+	$(DC) python -m bdh_sudoku.interpretability.y_off summary
 
 interpretability-notebook: ## Run the interpretability notebook and save its outputs.
 	$(DC) jupyter nbconvert --to notebook --execute --inplace \
