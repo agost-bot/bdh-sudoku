@@ -206,7 +206,7 @@ def test_the_c_kernel_gives_the_numbers_of_the_reference_on_random_graphs():
         # The test uses the rounds before a number becomes large: the reference is exact only
         # for small numbers, and the C kernel refuses numbers that do not fit into 64 bits.
         state = kernel.sparse_start(model, tokens)
-        outputs, stop = [], -1
+        outputs, inputs, stop = [], 0, -1
         for number in range(1, 31):
             new = kernel.sparse_step(model, state)
             largest = max(np.abs(part).max(initial=0) for part in (new.x, new.a, new.y, new.sigma))
@@ -218,6 +218,7 @@ def test_the_c_kernel_gives_the_numbers_of_the_reference_on_random_graphs():
                 activity = kernel.encode(model, tokens[number - 1], number - 1)
                 added_to_output += bool((activity * state.y).any())
             outputs.append(new.y)
+            inputs += int((new.x > 0).sum())
             state = new
             if stop > 0:
                 break
@@ -230,12 +231,102 @@ def test_the_c_kernel_gives_the_numbers_of_the_reference_on_random_graphs():
         runs = fast.run(tokens[None], rounds, watch=np.arange(model.count))
         assert runs.rounds[0] == stop
         assert np.array_equal(runs.watched[0], (outputs > 0).sum(axis=0))
-        assert runs.y_active[0] == (outputs > 0).sum()
+        assert runs.y_active[0] == (outputs > 0).sum() and runs.x_active[0] == inputs
         with_output += bool(outputs.any())
         stops += stop > 0
     # The test is not empty: many models have outputs, many runs stop by themselves, and some
     # tokens go to a neuron that has an output.
     assert with_output > 200 and stops > 150 and added_to_output > 200
+
+
+def test_a_wipe_before_a_token_gives_the_numbers_of_the_reference():
+    # A run with `wipe` sets each y to 0 after some rounds. The token of the next round can go
+    # to a neuron that the round changed and that the wipe set to 0. Then the list of changes of
+    # the C kernel has three entries for this neuron: of the round, of the wipe and of the token.
+    rng = np.random.default_rng(16)
+    wipes = wipes_in_reading = three_changes = 0
+    for _ in range(400):
+        model = random_model(rng)
+        fast = FastKernel(model)
+        tokens = rng.integers(0, 5, 16).astype(np.uint8)
+        # The neuron of the wipe is one with an output in the first rounds of the run with no
+        # wipe, if there is one.
+        state = kernel.sparse_start(model, tokens)
+        early = np.zeros(model.count, dtype=bool)
+        for _ in range(12):
+            state = kernel.sparse_step(model, state)
+            early |= state.y > 0
+            if max(state.y.max(), state.sigma.max(initial=0)) > 2**20:
+                break
+        candidates = np.flatnonzero(early) if early.any() else np.arange(model.count)
+        wipe = int(rng.choice(candidates))
+        state = kernel.sparse_start(model, tokens)
+        counts = np.zeros(model.count, dtype=np.int64)
+        rounds = inputs = stop = wiped = starts = 0
+        was_active = False
+        for number in range(1, 31):
+            new = kernel.sparse_step(model, state)
+            largest = max(np.abs(part).max(initial=0) for part in (new.x, new.a, new.y, new.sigma))
+            if largest > 2**20:
+                break
+            rounds = number
+            counts += new.y > 0
+            inputs += int((new.x > 0).sum())
+            if kernel.stopped(state, new):
+                stop, state = number, new
+                break
+            # The rule of `wipe`: each time the neuron starts to have an output, each y becomes
+            # 0 after the round, but not two times in a row.
+            is_active = bool(new.y[wipe] > 0)
+            if is_active and not was_active:
+                starts += 1
+                if starts % 2:
+                    if number < 16:
+                        wipes_in_reading += 1
+                        activity = kernel.encode(model, tokens[number], number)
+                        three_changes += bool(((activity > 0) & (new.y != state.y)).any())
+                    new.y[:] = 0
+                    wiped += 1
+                    is_active = False
+            was_active, state = is_active, new
+        everything = np.arange(model.count)
+        runs = fast.run(tokens[None], rounds, watch=everything, read=everything, wipe=wipe)
+        assert runs.rounds[0] == (stop or -1) and runs.wipes[0] == wiped
+        assert np.array_equal(runs.watched[0], counts)
+        assert runs.y_active[0] == counts.sum() and runs.x_active[0] == inputs
+        assert np.array_equal(runs.active[0], state.y > 0)
+        assert runs.max_sigma[0] == state.sigma.max(initial=0)
+        wipes += wiped
+    # The test is not empty.
+    assert wipes > 200 and wipes_in_reading > 200 and three_changes > 80
+
+
+def test_the_three_rounds_agree_on_tables_of_narrow_numbers():
+    # The tables of this model have 8-bit numbers. The sum of the two embeddings of the token is
+    # 100 + 100. With 8 bits it would wrap to -56, and the encoder would give no activity.
+    model = tiny_model()
+    narrow = dataclasses.replace(
+        model,
+        digit_emb=np.array([[0], [100]], dtype=np.int8),
+        cell_emb=np.array([[100]], dtype=np.int8),
+        encoder=model.encoder.astype(np.int8),
+    )
+    start = int(model.groups["start"])
+    assert kernel.encode(narrow, 1, 0)[start] == 200 and kernel.encode(narrow, 0, 0)[start] == 100
+    fast = FastKernel(narrow)
+    tokens = TINY_TOKENS[0]
+    assert np.array_equal(fast.checksums(tokens, 4), reference_checksums(fast, tokens, 4))
+    y, _ = fast.record(tokens, 4, np.arange(model.count))
+    matrices = kernel.dense_matrices(narrow)
+    state = kernel.sparse_start(narrow, tokens)
+    dense_y = torch.as_tensor(state.y)
+    sigma = torch.zeros(model.count, model.count, dtype=torch.float64)
+    for number in range(4):
+        state = kernel.sparse_step(narrow, state)
+        token = None if number else (1, 0)
+        _, dense_y, sigma = kernel.dense_step(matrices, dense_y, sigma, token)
+        assert np.array_equal(y[number], state.y) and np.array_equal(dense_y.numpy(), state.y)
+    assert state.sigma.max() == 200 and state.y.max() > 200
 
 
 def test_builder_adds_the_weights_of_equal_edges():
@@ -291,6 +382,47 @@ def test_builder_adds_the_weights_of_equal_edges():
         wrong.encode(wrong.neurons("a"), position)
         with pytest.raises(ValueError, match="position"):
             wrong.model(0)
+    # A neuron that the model has not is an error, for the encoder and for the three graphs. It
+    # does not become an other entry.
+    wrong = Builder(2)
+    wrong.neurons("a", 2)
+    wrong.embed(np.zeros((5, 2), dtype=int), np.zeros((16, 2), dtype=int))
+    wrong.encode(2, 0)
+    with pytest.raises(ValueError, match="position or a neuron"):
+        wrong.model(0)
+    for add in (Builder.excite, Builder.gate, Builder.synapses):
+        for pair in ((2, 0), (0, 2), (-1, 0), (0, -1)):
+            wrong = Builder(2)
+            wrong.neurons("a", 2)
+            add(wrong, *pair)
+            with pytest.raises(ValueError, match="neuron that the model has not"):
+                wrong.model(0)
+    # A weight with a fraction and a number that does not fit into 64 bits are errors. They do
+    # not become other numbers.
+    wrong = Builder(2)
+    wrong.neurons("a", 2)
+    for add in (wrong.encode, wrong.excite, wrong.gate):
+        with pytest.raises(ValueError, match="whole number"):
+            add(0, 0, 0.5)
+        with pytest.raises(ValueError, match="64 bits"):
+            add(0, 0, np.uint64(2**63))
+    large = np.zeros((5, 2), dtype=np.uint64)
+    large[1, 0] = 2**64 - 1
+    with pytest.raises(ValueError, match="64 bits"):
+        wrong.embed(large, np.zeros((16, 2), dtype=int))
+    # The sum of the weights of equal entries must fit into 64 bits too.
+    for add in (Builder.encode, Builder.excite):
+        wrong = Builder(2)
+        wrong.neurons("a", 2)
+        add(wrong, 0, 0, 2**63 - 1)
+        add(wrong, 0, 0, 2**63 - 1)
+        with pytest.raises(ValueError, match="sum of the weights"):
+            wrong.model(0)
+    fine = Builder(2)
+    fine.neurons("a", 2)
+    for weight in (2**63 - 1, 5, -(2**63) + 1):
+        fine.excite(0, 1, weight)
+    assert fine.model(0).gx_weight.tolist() == [5]
 
 
 @pytest.mark.parametrize("puzzle", [SMALL_EMPTY, SMALL_EASY, SMALL_NO_SOLUTION])
@@ -301,10 +433,16 @@ def test_the_round_with_matrices_and_the_round_on_edges_agree(small, puzzle):
     state = kernel.sparse_start(model, tokens)
     y = torch.as_tensor(state.y)
     sigma = torch.zeros(model.count, model.count, dtype=torch.float64)
+    # The token of the round with matrices is a pair of tensors here: a digit of 8 bits and a
+    # cell. Other tests give it whole numbers of Python.
+    digits = torch.as_tensor(tokens)
+    assert digits.dtype == torch.uint8
     for rounds in range(1, 2001):
         new = kernel.sparse_step(model, state)
         # The round k reads the token of the cell k - 1.
-        token = (int(tokens[rounds - 1]), rounds - 1) if rounds <= model.cells else None
+        token = None
+        if rounds <= model.cells:
+            token = (digits[rounds - 1], torch.tensor(rounds - 1))
         x, y, sigma = kernel.dense_step(matrices, y, sigma, token)
         assert np.array_equal(x.numpy(), new.x)
         assert np.array_equal(y.numpy(), new.y)
@@ -367,6 +505,14 @@ def test_the_numbers_of_a_run_count_each_round(small):
     assert runs.y_active[0] == counts[:, 0].sum()
     assert runs.y_peak[0] == counts[:, 0].max()
     assert runs.x_peak[0] >= runs.y_peak[0] and runs.wipes[0] == 0
+
+
+def test_the_c_kernel_gets_its_own_copy_of_the_tokens(small):
+    # C uses a token as an index. The caller must not be able to change a token after the check.
+    for tokens in (grid(SMALL_EASY)[None], grid(SMALL_EASY)[None].astype(np.int64)):
+        checked = small._tokens(tokens, 2)
+        assert checked.dtype == np.uint8 and checked.flags.c_contiguous
+        assert np.array_equal(checked, tokens) and not np.shares_memory(checked, tokens)
 
 
 def test_the_c_kernel_refuses_wrong_inputs(small, normal):
@@ -465,15 +611,26 @@ def test_the_c_kernel_refuses_a_model_that_it_cannot_run():
     ):
         with pytest.raises(ValueError, match="embeddings|encoder"):
             FastKernel(dataclasses.replace(model, **{name: table}))
-    # The activity of a token must fit into 32 bits.
+    # The activity of a token must fit into 32 bits, and the numbers of the tables must be so
+    # small that their sums and products fit into 64 bits.
     for name, table in (
         ("encoder", np.array([[0, 2**31, 0]])),
         ("encoder", np.array([[0, -(2**63), 0]])),
         ("digit_emb", np.array([[0], [2**31]])),
     ):
-        with pytest.raises(ValueError, match="32 bits"):
+        with pytest.raises(ValueError, match="32 bits|smaller numbers"):
             FastKernel(dataclasses.replace(model, **{name: table}))
     FastKernel(dataclasses.replace(model, encoder=np.array([[0, 2**31 - 1, 0]])))
+    # The limit is for the real activities, not for a bound of them: here the largest activity
+    # is 2**30, and the product of the largest numbers and of the size of the vector is 2**31.
+    wide = dataclasses.replace(
+        model,
+        digit_emb=np.array([[0, 0], [1, 0]]),
+        cell_emb=np.array([[0, 0]]),
+        encoder=np.array([[0, 2**30, 0], [0, 0, 0]]),
+    )
+    y, _ = FastKernel(wide).record(TINY_TOKENS[0], 2, model.groups["bias"].ravel())
+    assert y[:, 0].tolist() == [0, 2**30]
 
 
 def test_the_c_kernel_reports_an_overflow():
@@ -643,9 +800,9 @@ def test_the_model_has_the_properties_of_the_family(normal):
     assert result.y_active.max() < result.y_peak.max() < 0.15
 
 
-def test_the_summary_and_the_report_of_a_run(normal):
+def test_the_summary_and_the_report_of_a_run(small, normal, tmp_path):
     from bdh_sudoku.backtracking import report
-    from bdh_sudoku.backtracking.evaluate import evaluate, summarize
+    from bdh_sudoku.backtracking.evaluate import evaluate, load_run, save_run, summarize
 
     clues = random_clues(random_solutions(6, seed=10), seed=11, smallest=30, largest=40)
     clues[0] = grid(HARD)
@@ -676,6 +833,30 @@ def test_the_summary_and_the_report_of_a_run(normal):
     # The shares of the rounds after the reading are larger than the shares of all rounds: in
     # the 81 rounds of the reading, only the bias neuron has an input.
     assert "In the rounds after the reading" in report.activity_text(summary)
+    assert summary["reading_rounds"] == 81
+    assert "have the 81 rounds of the reading" in report.activity_text(summary)
+    # The run file has the arrays and three facts about the run. The name of the file stays as
+    # it is, also with no ".npz" at its end. The summary of the loaded run is the same.
+    facts = {"rounds_limit": 4000, "seconds": 60, "reading_rounds": 81}
+    for name in ("run.npz", "folder/run"):
+        save_run(tmp_path / name, arrays, facts)
+        loaded, loaded_facts = load_run(tmp_path / name)
+        assert loaded_facts == facts and set(loaded) == set(arrays)
+        again = summarize(normal.model, loaded, sources, ["a", "b"], loaded_facts["rounds_limit"])
+        assert again | {"seconds": 60} == summary
+    assert sorted(path.name for path in tmp_path.iterdir()) == ["folder", "run.npz"]
+    # A run file with no facts is from before the token input: its runs have no rounds of
+    # reading. The summary of such a file would be wrong, thus it is an error.
+    np.savez_compressed(tmp_path / "old.npz", **arrays)
+    with pytest.raises(ValueError, match="Run the model again"):
+        load_run(tmp_path / "old.npz")
+    # The summary of the small model names its own number of rounds of reading.
+    puzzles = small_puzzles(4, seed=12)
+    answers = solve(small, puzzles).digits
+    small_arrays = evaluate(small, puzzles, answers, rounds=LIMIT, report=messages.append)
+    small_summary = summarize(small.model, small_arrays, np.zeros(4, dtype=int), ["a"], LIMIT)
+    assert small_summary["reading_rounds"] == 16 and small_summary["all"]["no_stop"] == 0
+    assert "have the 16 rounds of the reading" in report.activity_text(small_summary)
     for name in ("x_active", "y_active"):
         assert summary[name + "_search"]["mean"] > summary[name]["mean"]
     stopped = arrays["rounds"] > 0
@@ -730,6 +911,10 @@ def test_the_texts_of_the_notebook(small, normal):
     assert by_round["81"] == ["81", "9, 9", "0", "`start`", "21", "1", "0", "0"]
     assert by_round["82"] == ["82", "-", "-", "-", "21", "1", "1", "1"]
     assert report.stop_text(normal, run, easy).endswith("**yes**.")
+    # A puzzle can be a line of 81 digits, a grid of 9 by 9 digits or a batch with one line.
+    for form in (easy.reshape(9, 9), easy[None]):
+        assert report.trace(normal, form)["rounds"] == run["rounds"]
+        assert report.stop_text(normal, run, form) == report.stop_text(normal, run, easy)
     hard = report.trace(normal, grid(HARD))
     assert "`push[2]`" in report.push_table(hard) and "`pop[3]`" in report.pop_table(hard)
     assert report.search_figure(hard)[0].get_label() == "backtracking_search"

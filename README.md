@@ -405,7 +405,7 @@ The model reads a token in the way of the trained model of this project, with so
 | Size and numbers | 256 learned numbers, then a LayerNorm | 28 whole numbers that a program wrote, no LayerNorm |
 | From the vector to the neurons | A matrix and a ReLU, in each layer, on the current vector of each cell | A matrix (the encoder) and a ReLU, one time for each token |
 | Time | All 81 tokens at the same time, one set of neuron activity for each cell | One token in each round, one set of neurons for the whole grid |
-| How the cells meet | Attention between the cells in each layer | Each token writes a synapse, and the search reads the synapses |
+| How the cells meet | Attention between the cells in each layer | Each token with a digit writes a synapse, and the search reads the synapses |
 | Later input | The vectors of the tokens are added again after each step | No input after the last token |
 
 The activity of a token is added to the output y of the neurons and not to their input x. With

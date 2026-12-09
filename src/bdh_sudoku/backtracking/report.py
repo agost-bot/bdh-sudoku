@@ -303,6 +303,7 @@ def pop_table(run):
 def stop_text(fast, run, clues):
     """Return the text about the end of the run."""
     rounds = run["rounds"]
+    clues = kernel.checked_clues(fast.model, clues)[0]
     sums = fast.checksums(clues, rounds + 1000)
     same = bool((sums[rounds - 1 :] == sums[rounds - 1]).all())
     lines = []
@@ -384,6 +385,7 @@ def checks_text(small, normal, puzzles, rounds=1500):
     """
     import torch
 
+    puzzles = kernel.checked_clues(normal.model, puzzles)
     model = small.model
     matrices = kernel.dense_matrices(model)
     state = kernel.sparse_start(model, np.zeros(model.cells, dtype=np.uint8))
@@ -518,7 +520,8 @@ def activity_text(summary):
     x, y = summary["x_active_search"], summary["y_active_search"]
     if x:
         text += (
-            f"- These means have the 81 rounds of the reading in them. In these rounds only the "
+            f"- These means have the {summary['reading_rounds']} rounds of the reading in them. "
+            f"In these rounds only the "
             f"bias neuron has an input, and no neuron has an output of its own. In the rounds "
             f"after the reading, the means are {100 * x['mean']:.1f}% for x and "
             f"{100 * y['mean']:.1f}% for y. The largest means of one puzzle are "

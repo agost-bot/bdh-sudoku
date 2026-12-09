@@ -195,15 +195,18 @@ class FastKernel:
             raise ValueError("The C kernel needs tokens that fit into 8 bits.")
         if cells * vocab >= 2**31:
             raise ValueError("The C kernel needs less than 2**31 pairs of a cell and a digit.")
-        # The largest size of an activity must fit into 32 bits. The check uses Python numbers,
-        # which have no overflow.
+        # The sums and the products below use 64-bit numbers. This bound shows that they do not
+        # wrap. It uses Python numbers, which have no overflow.
         largest = [max(int(t.max(initial=0)), -int(t.min(initial=0))) for t in tables]
-        if (largest[0] + largest[1]) * largest[2] * size >= 2**31:
-            raise ValueError("The C kernel needs activities of the tokens that fit into 32 bits.")
+        if (largest[0] + largest[1]) * largest[2] * size >= 2**63:
+            raise ValueError("The embeddings and the encoder must have smaller numbers.")
         digit_emb, cell_emb, encoder = (table.astype(np.int64) for table in tables)
         starts, neurons, values = [0], [], []
         for cell in range(cells):
             activity = np.maximum((digit_emb + cell_emb[cell]) @ encoder, 0)
+            if activity.max(initial=0) >= 2**31:
+                message = "The C kernel needs activities of the tokens that fit into 32 bits."
+                raise ValueError(message)
             for line in activity:
                 active = np.flatnonzero(line)
                 neurons.append(active)
@@ -222,9 +225,13 @@ class FastKernel:
         return np.ascontiguousarray(numbers, dtype=np.int32)
 
     def _tokens(self, tokens, ndim):
-        """Return the tokens of some runs in the form of C, after a check."""
+        """Return the tokens of some runs in the form of C, after a check.
+
+        The result is a copy. C uses a token as an index with no check of its own, thus the
+        caller must not be able to change the tokens after this check.
+        """
         model = self.model
-        tokens = np.asarray(tokens)
+        tokens = np.array(tokens)
         if tokens.ndim != ndim or tokens.shape[-1] != model.cells:
             raise ValueError(f"A run needs {model.cells} tokens, one for each cell.")
         if not np.issubdtype(tokens.dtype, np.integer):

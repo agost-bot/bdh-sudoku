@@ -11,15 +11,20 @@ script gives each run a limit, `--rounds`, so that the script ends in a known ti
 counts as solved only if its run stopped before the limit, the neuron `done` is active and the
 answer is the solution of the file.
 
-The script writes two files. `runs/backtracking/train.npz` has one entry for each puzzle.
-`results/backtracking/summary.json` has only values over sets of puzzles. With `--summary-only`,
-the script does not run the model. It makes the second file again from the first one.
+The script writes two files. `runs/backtracking/train.npz` has one entry for each puzzle, and
+three facts about the run: its limit of rounds, its time and the number of rounds in which the
+model reads a token. `results/backtracking/summary.json` has only values over sets of puzzles.
+
+With `--summary-only`, the script does not run the model. It makes the summary again from the run
+file. It reads `train.csv` only for the source of each puzzle. The run file must be of the first
+puzzles of the same `train.csv`.
 """
 
 import argparse
 import dataclasses
 import json
 import time
+from pathlib import Path
 
 import numpy as np
 
@@ -36,6 +41,11 @@ RUN_FILE = REPO_DIR / "runs" / "backtracking" / "train.npz"
 SUMMARY_FILE = REPO_DIR / "results" / "backtracking" / "summary.json"
 
 QUANTILES = (0.5, 0.9, 0.99, 0.999, 1.0)
+
+# The facts about a run that the run file has next to the arrays. `reading_rounds` is the number
+# of rounds in which the model reads a token. A run file from before the token input has no
+# facts: its runs have no rounds of reading, and `load_run` refuses it.
+FACTS = ("rounds_limit", "seconds", "reading_rounds")
 
 
 def evaluate(fast, clues, solutions, rounds=ROUNDS, part=65536, report=print):
@@ -56,6 +66,30 @@ def evaluate(fast, clues, solutions, rounds=ROUNDS, part=65536, report=print):
         empty = solve(fast, clues[:0], rounds)
         return {name: getattr(empty, name) for name in names} | {"correct": np.zeros(0, bool)}
     return {name: np.concatenate([arrays[name] for arrays in parts]) for name in parts[0]}
+
+
+def save_run(file, arrays, facts):
+    """Write the arrays of a run and the facts about it to the file."""
+    file = Path(file)
+    file.parent.mkdir(parents=True, exist_ok=True)
+    numbers = {name: np.int64(facts[name]) for name in FACTS}
+    # With an open file, numpy writes to this name. With a name, it can add ".npz" to it.
+    with open(file, "wb") as handle:
+        np.savez_compressed(handle, **arrays, **numbers)
+
+
+def load_run(file):
+    """Return the arrays of a saved run and the facts about it."""
+    with np.load(file) as archive:
+        missing = [name for name in FACTS if name not in archive.files]
+        if missing:
+            raise ValueError(
+                f"The run file {file} has no {missing[0]}. It is not from this form of the "
+                "model. Run the model again."
+            )
+        facts = {name: int(archive[name]) for name in FACTS}
+        arrays = {name: archive[name] for name in archive.files if name not in FACTS}
+    return arrays, facts
 
 
 def _spread(values):
@@ -91,10 +125,10 @@ def _after_reading(model, arrays, rounds_limit):
 
     The result has one number for each puzzle whose run has a round after the reading. The
     arrays have the means of all rounds of a run. In each of the `cells` rounds of the reading,
-    only the bias neuron has an input and no neuron has an output of its own: the gates are
-    closed, and no edge of gx starts at a `clue` neuron or at the `start` neuron. Thus the sum of
-    the rounds after the reading is the sum of all rounds minus `cells` for x, and the sum of all
-    rounds for y.
+    only the bias neuron has an input, because no edge of gx starts at a `clue` neuron or at the
+    `start` neuron. The gate of the bias neuron is closed in these rounds, thus no neuron has an
+    output of its own. Thus the sum of the rounds after the reading is the sum of all rounds
+    minus `cells` for x, and the sum of all rounds for y.
     """
     rounds = np.where(arrays["rounds"] < 0, rounds_limit, arrays["rounds"])
     later = rounds - model.cells
@@ -118,6 +152,7 @@ def summarize(model, arrays, sources, source_names, rounds_limit):
     edges = 10.0 ** np.arange(0, top + 0.01, 0.25)
     return {
         "rounds_limit": int(rounds_limit),
+        "reading_rounds": int(model.cells),
         "model": {
             "neurons": int(model.count),
             "gx_edges": len(model.gx_weight),
@@ -147,7 +182,7 @@ def summarize(model, arrays, sources, source_names, rounds_limit):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    parser.add_argument("--rounds", type=int, default=ROUNDS, help="The limit for one puzzle.")
+    parser.add_argument("--rounds", type=int, help=f"The limit for one puzzle ({ROUNDS}).")
     parser.add_argument("--puzzles", type=int, help="Use only the first puzzles of the file.")
     parser.add_argument("--run-file", default=RUN_FILE)
     parser.add_argument("--summary-file", default=SUMMARY_FILE)
@@ -158,36 +193,42 @@ def main():
     )
     arguments = parser.parse_args()
     puzzles = load_train(REPO_DIR / "data" / "train.csv")
-    count = len(puzzles.clues) if arguments.puzzles is None else arguments.puzzles
-    if not 1 <= count <= len(puzzles.clues):
+    if arguments.puzzles is not None and not 1 <= arguments.puzzles <= len(puzzles.clues):
         parser.error(f"--puzzles must be from 1 to {len(puzzles.clues)}.")
-    if arguments.rounds < 1:
+    if arguments.rounds is not None and arguments.rounds < 1:
         parser.error("--rounds must be 1 or more.")
     run_file, summary_file = REPO_DIR / arguments.run_file, REPO_DIR / arguments.summary_file
     model = build()
     if arguments.summary_only:
-        # The time of the run and its limit of rounds are in the old summary.
-        old = json.loads(summary_file.read_text())
-        with np.load(run_file) as file:
-            arrays = {name: file[name] for name in file.files}
-        if len(arrays["rounds"]) != count:
-            parser.error(f"The run file has {len(arrays['rounds'])} puzzles, not {count}.")
-        seconds, rounds_limit = old["seconds"], old["rounds_limit"]
+        # The run file has all facts about the run. The summary file is only an output.
+        try:
+            arrays, facts = load_run(run_file)
+        except (OSError, ValueError) as error:
+            parser.error(str(error))
+        count = len(arrays["rounds"])
+        if facts["reading_rounds"] != model.cells:
+            parser.error(f"The run file is of a model that reads {facts['reading_rounds']} tokens.")
+        if count > len(puzzles.clues) or arguments.puzzles not in (None, count):
+            parser.error(f"The run file has {count} puzzles.")
+        if arguments.rounds not in (None, facts["rounds_limit"]):
+            parser.error(f"The run file has the limit of {facts['rounds_limit']} rounds.")
     else:
+        count = len(puzzles.clues) if arguments.puzzles is None else arguments.puzzles
+        rounds = ROUNDS if arguments.rounds is None else arguments.rounds
         fast = FastKernel(model)
         start_time = time.monotonic()
-        arrays = evaluate(fast, puzzles.clues[:count], puzzles.solutions[:count], arguments.rounds)
-        seconds, rounds_limit = time.monotonic() - start_time, arguments.rounds
-    summary = summarize(model, arrays, puzzles.sources[:count], puzzles.source_names, rounds_limit)
-    summary["seconds"] = round(seconds)
-    for file in (run_file, summary_file):
-        file.parent.mkdir(parents=True, exist_ok=True)
-    if not arguments.summary_only:
-        np.savez_compressed(run_file, **arrays)
+        arrays = evaluate(fast, puzzles.clues[:count], puzzles.solutions[:count], rounds)
+        seconds = round(time.monotonic() - start_time)
+        facts = {"rounds_limit": rounds, "seconds": seconds, "reading_rounds": model.cells}
+        save_run(run_file, arrays, facts)
+    sources, limit = puzzles.sources[:count], facts["rounds_limit"]
+    summary = summarize(model, arrays, sources, puzzles.source_names, limit)
+    summary["seconds"] = facts["seconds"]
+    summary_file.parent.mkdir(parents=True, exist_ok=True)
     summary_file.write_text(json.dumps(summary, indent=2) + "\n")
     everything = summary["all"]
     print(f"Solved {everything['solved']} of {everything['puzzles']} puzzles.")
-    print(f"{everything['no_stop']} runs did not stop in {rounds_limit} rounds.")
+    print(f"{everything['no_stop']} runs did not stop in {limit} rounds.")
     if everything["rounds"]:
         print(f"The longest run has {everything['rounds']['quantiles']['1.0']:.0f} rounds.")
 

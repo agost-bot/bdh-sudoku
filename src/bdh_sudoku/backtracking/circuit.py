@@ -9,8 +9,9 @@ stops changing.
 The model reads the puzzle as a sequence of tokens, one token in each round: the digit of each
 cell, 0 for an empty cell. Two embedding tables and an encoder make neuron activity from a token
 (see `reading`). A token with a digit makes one `clue` neuron active, and the Hebbian rule writes
-it to a synapse. The last token also makes the `start` neuron active. Its synapse opens the gates,
-and the search starts. Before that, all gates are closed and no neuron has an output of its own.
+it to a synapse. The token of the last cell also makes the `start` neuron active. Its synapse
+opens the gate of the bias neuron, and the search starts. Before that, only the bias neuron has an
+input and its gate is closed. Thus no neuron has an output of its own while the model reads.
 
 The memory of the search is in the synapses. No neuron keeps itself active. Between two rounds,
 the neurons pass only signals: the y of a round is the input of the next round, as from layer to

@@ -1,5 +1,6 @@
 {
   "rounds_limit": 4000000,
+  "reading_rounds": 81,
   "model": {
     "neurons": 12178,
     "gx_edges": 243700,

@@ -60,17 +60,44 @@ class Model:
         return names
 
 
-def _coalesce(first, second, weight, count):
-    """Add the weights of equal edges and remove the edges with the weight 0."""
+def _whole(values, name):
+    """Return the values as 64-bit whole numbers. A value that would change is an error."""
+    values = np.asarray(values)
+    if not values.size:
+        return values.astype(np.int64)
+    if not np.issubdtype(values.dtype, np.integer):
+        raise ValueError(f"{name} must be a whole number.")
+    if values.dtype == np.uint64 and int(values.max()) >= 2**63:
+        raise ValueError(f"{name} must fit into 64 bits.")
+    return values.astype(np.int64)
+
+
+def _coalesce(first, second, weight, rows, columns, error):
+    """Add the weights of equal edges and remove the edges with the weight 0.
+
+    An edge is a pair (first, second). `first` must be from 0 to `rows` - 1 and `second` from 0
+    to `columns` - 1. If not, the function raises a ValueError with the text `error`.
+    """
+    empty = np.zeros(0, dtype=np.int64)
     if not first:
-        empty = np.zeros(0, dtype=np.int64)
         return empty, empty, empty
     first, second, weight = (np.concatenate(parts) for parts in (first, second, weight))
-    keys, inverse = np.unique(first * count + second, return_inverse=True)
+    if not len(first):
+        return empty, empty, empty
+    if first.min() < 0 or first.max() >= rows or second.min() < 0 or second.max() >= columns:
+        raise ValueError(error)
+    keys, inverse = np.unique(first * columns + second, return_inverse=True)
     total = np.zeros(len(keys), dtype=np.int64)
     np.add.at(total, inverse, weight)
+    # A sum of 64-bit numbers can wrap. Where the sizes of the weights of one edge add up to a
+    # large number, the sum is calculated again with Python numbers, which have no overflow.
+    sizes = np.bincount(inverse, np.abs(weight.astype(np.float64)))
+    for place in np.flatnonzero(sizes >= 2**62):
+        exact = sum(int(part) for part in weight[inverse == place])
+        if not -(2**63) <= exact < 2**63:
+            raise ValueError("The sum of the weights of an edge does not fit into 64 bits.")
     keep = total != 0
-    return keys[keep] // count, keys[keep] % count, total[keep]
+    return keys[keep] // columns, keys[keep] % columns, total[keep]
 
 
 class Builder:
@@ -102,9 +129,10 @@ class Builder:
 
     @staticmethod
     def _add(lists, first, second, weight):
-        first, second, weight = np.broadcast_arrays(first, second, weight)
+        first, second = _whole(first, "An index of an edge"), _whole(second, "An index of an edge")
+        first, second, weight = np.broadcast_arrays(first, second, _whole(weight, "A weight"))
         for parts, array in zip(lists, (first, second, weight), strict=True):
-            parts.append(np.asarray(array, dtype=np.int64).ravel())
+            parts.append(array.ravel())
 
     def excite(self, targets, sources, weight=1):
         """Add `weight` to gx[target, source]. The three arguments broadcast together."""
@@ -142,8 +170,8 @@ class Builder:
             raise ValueError("The tables need one line for each digit and one for each cell.")
         if digit_emb.shape[1] != cell_emb.shape[1] or not digit_emb.shape[1]:
             raise ValueError("The lines of the two tables must have the same size.")
-        self._digit_emb = digit_emb.astype(np.int64)
-        self._cell_emb = cell_emb.astype(np.int64)
+        self._digit_emb = _whole(digit_emb, "A number of an embedding")
+        self._cell_emb = _whole(cell_emb, "A number of an embedding")
 
     def encode(self, targets, positions, weight=1):
         """Add `weight` to encoder[position, target]. The three arguments broadcast together.
@@ -156,13 +184,14 @@ class Builder:
         """Return the finished model. `bias` is the neuron that gets the constant input 1."""
         drive = np.zeros(self.count, dtype=np.int64)
         drive[bias] = 1
-        gx = _coalesce(*self._gx, self.count)
-        gy = _coalesce(*self._gy, self.count)
-        gs_value, gs_key, _ = _coalesce(*self._gs, self.count)
+        count = self.count
+        error = "An edge names a neuron that the model has not."
+        gx = _coalesce(*self._gx, count, count, error)
+        gy = _coalesce(*self._gy, count, count, error)
+        gs_value, gs_key, _ = _coalesce(*self._gs, count, count, error)
         size = self._digit_emb.shape[1]
-        positions, targets, weights = _coalesce(*self._encoder, self.count)
-        if len(positions) and not 0 <= positions.min() <= positions.max() < size:
-            raise ValueError("The encoder reads a position that the vector of a token has not.")
+        error = "The encoder names a position or a neuron that the model has not."
+        positions, targets, weights = _coalesce(*self._encoder, size, count, error)
         encoder = np.zeros((size, self.count), dtype=np.int64)
         encoder[positions, targets] = weights
         tables = (self._digit_emb, self._cell_emb, encoder)

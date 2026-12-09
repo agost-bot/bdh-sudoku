@@ -22,8 +22,9 @@ lines. `relu` makes negative numbers 0.
 
 The token is added to y and not to x. With all synapses at 0, the attention is 0 and each gate is
 closed. An input to x could then never give an output. In the trained model of this repository,
-the vector of a token has two roles: x reads it, and the attention stores it as a value. Here y
-has these two roles, thus the token goes there.
+the vector of a token has two roles: x reads it, and the attention uses it as a value. Here y has
+the two roles: the next x reads it, and the Hebbian rule stores it as the value of a synapse. Thus
+the token goes there.
 
 A run ends when a round with no token changes nothing: not y and not sigma.
 
@@ -57,8 +58,11 @@ def checked_clues(model, clues):
 
 def encode(model, digit, cell):
     """Return the neuron activity (n,) that the encoder gives for the token of one cell."""
-    vector = model.digit_emb[digit] + model.cell_emb[cell]
-    return np.maximum(vector @ model.encoder, 0).astype(np.float64)
+    # The tables can have a narrow kind of whole number. The sum and the product use 64 bits.
+    digit_line = np.asarray(model.digit_emb[int(digit)], dtype=np.int64)
+    cell_line = np.asarray(model.cell_emb[int(cell)], dtype=np.int64)
+    activity = (digit_line + cell_line) @ np.asarray(model.encoder, dtype=np.int64)
+    return np.maximum(activity, 0).astype(np.float64)
 
 
 def decode(model, y):
@@ -147,7 +151,8 @@ def dense_step(matrices, y, sigma, token=None):
 
     gx, gy, gs, drive, digit_emb, cell_emb, encoder = matrices
     if token is not None:
-        digit, cell = token
+        # A whole number of Python names a line of a table. A tensor of bytes would be a mask.
+        digit, cell = int(token[0]), int(token[1])
         y = y + torch.relu((digit_emb[digit] + cell_emb[cell]) @ encoder)
     x = drive + torch.relu(gx @ y)
     a = sigma @ x
