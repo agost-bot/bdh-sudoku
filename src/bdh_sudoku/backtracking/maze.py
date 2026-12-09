@@ -159,12 +159,12 @@ def build(rows, columns):
     g.excite(option[cell, direction], here[cell])
     g.excite(option[cell, direction], free[target])
     g.excite(option[cell, direction], bias, -1)
-    # The first option of the four directions wins. A direction inhibits each later one.
+    # The first option of the four directions wins: `parts.first_of` gives the weights, the
+    # same ones for each cell. A direction inhibits each later one.
     move = plain("move", cells, 4)
-    g.excite(move, option)
-    for later in range(4):
-        for earlier in range(later):
-            g.excite(move[:, later], option[:, earlier], -1)
+    first = parts.first_of(4)
+    winner, source = np.nonzero(first)
+    g.excite(move[:, winner], option[:, source], first[winner, source])
     can_move = plain("can_move")
     g.excite(can_move, move)
 
@@ -184,6 +184,10 @@ def build(rows, columns):
     search = Search(c, levels, begin, WINDOW)
     search.writes(visit)
     search.writes(unstep)
+    # `depart` fires 3 rounds after the first pulse of `begin`, and the start cell is in the
+    # memory one round later. `depart` counts as activity: without it, the window would end in
+    # between, and the search would be at rest before it has a place.
+    search.writes(depart)
     search.guess_if(yes=[can_move], no=[arrived])
     search.back_if(no=[can_move, arrived])
     search.done_if(yes=[arrived])
@@ -222,14 +226,32 @@ def build(rows, columns):
     return c.model()
 
 
-def checked_mazes(mazes, cells):
-    """Return some mazes as token sequences (mazes, cells) after a check of the tokens."""
+def shape(model):
+    """Return the rows and the columns of the grid of a model of `build`.
+
+    The table `place_emb` has them: its first number after the kinds of tokens is 1 for each
+    cell of the first row (see `parts.read_grid`).
+    """
+    columns = int(model.place_emb[:, model.vocab - 1].sum())
+    return model.places // columns, columns
+
+
+def checked_mazes(mazes, rows, columns):
+    """Return some mazes as token sequences (mazes, cells) after a check.
+
+    `mazes` is one grid (rows, columns) or some grids (mazes, rows, columns). A maze can also
+    be the sequence of its cells, line by line: (cells,) or (mazes, cells). A grid with other
+    numbers of rows and columns is an error, also if it has the same number of cells.
+    """
     mazes = np.asarray(mazes)
-    if mazes.size % cells:
-        raise ValueError(f"A maze must have {cells} cells.")
-    mazes = mazes.reshape(-1, cells)
+    cells = rows * columns
     if not mazes.size:
         return np.zeros((0, cells), dtype=np.uint8)
+    grids = mazes.ndim in (2, 3) and mazes.shape[-2:] == (rows, columns)
+    sequences = mazes.ndim in (1, 2) and mazes.shape[-1] == cells
+    if not grids and not sequences:
+        raise ValueError(f"A maze must be a grid of {rows} rows and {columns} columns.")
+    mazes = mazes.reshape(-1, cells)
     if not np.issubdtype(mazes.dtype, np.integer):
         raise ValueError("A cell of a maze must be a whole number.")
     if not 0 <= mazes.min() <= mazes.max() <= GOAL:
@@ -247,6 +269,9 @@ def fit(maze, rows, columns):
     maze = np.asarray(maze)
     if maze.ndim != 2 or maze.shape[0] > rows or maze.shape[1] > columns:
         raise ValueError("The maze must be a grid that is not larger than the rows and columns.")
+    # The check is here, before the cells become 8-bit numbers: a number such as 256 must not
+    # become a free cell on the way.
+    checked_mazes(maze, *maze.shape)
     large = np.full((rows, columns), WALL, dtype=np.uint8)
     large[: maze.shape[0], : maze.shape[1]] = maze
     return large
@@ -274,6 +299,8 @@ def corridor_mazes(count, rows, columns, seed):
     """
     if rows < 3 or columns < 3 or rows % 2 == 0 or columns % 2 == 0:
         raise ValueError("A maze of corridors needs odd numbers of rows and columns, 3 or more.")
+    if rows == 3 and columns == 3:
+        raise ValueError("A maze of corridors needs 2 or more rooms: 3 by 5 cells or more.")
     rng = np.random.default_rng(seed)
     mazes = np.full((count, rows, columns), WALL, dtype=np.uint8)
     for maze in mazes:
@@ -316,12 +343,20 @@ def parse(drawing):
 
 
 def draw(maze, path=None):
-    """Return the drawing of a maze. With `path`, each free cell of the path is an `o`."""
+    """Return the drawing of a maze. With `path`, each free cell of the path is an `o`.
+
+    `path` is a list of cell numbers, as `escape` gives it, or one True or False for each
+    cell, as `walk` gives it.
+    """
     maze = np.asarray(maze)
     symbols = np.array(list(SYMBOLS))[maze]
     if path is not None:
-        on_path = np.zeros(maze.size, dtype=bool)
-        on_path[np.asarray(path, dtype=np.int64)] = True
+        path = np.asarray(path)
+        if path.dtype == bool:
+            on_path = path.reshape(maze.size)
+        else:
+            on_path = np.zeros(maze.size, dtype=bool)
+            on_path[path.astype(np.int64)] = True
         symbols[on_path.reshape(maze.shape) & (maze == FREE)] = "o"
     return "\n".join("".join(line) for line in symbols)
 
@@ -333,20 +368,26 @@ def escape(maze, events=None):
     tokens. If `events` is a list, the search adds each move to it as ("move", cell) and each
     step back as ("back", cell), in their order. The cell of a step back is the cell that the
     search leaves.
+
+    The program finds the neighbors of a cell from its row and its column. It does not use the
+    table `neighbors` of the model.
     """
     maze = np.asarray(maze)
     if maze.ndim != 2:
         raise ValueError("The maze must be a grid of rows and columns.")
-    tokens = checked_mazes(maze, maze.size)[0]
-    near = neighbors(*maze.shape)
+    rows, columns = maze.shape
+    tokens = checked_mazes(maze, rows, columns)[0]
     if events is None:
         events = []
     way = [int(np.flatnonzero(tokens == START)[0])]
     entered = {way[0]}
     while tokens[way[-1]] != GOAL:
-        for other in near[way[-1]]:
-            other = int(other)
-            if other >= 0 and tokens[other] != WALL and other not in entered:
+        row, column = divmod(way[-1], columns)
+        for down, right in DIRECTIONS:
+            if not (0 <= row + down < rows and 0 <= column + right < columns):
+                continue
+            other = (row + down) * columns + column + right
+            if tokens[other] != WALL and other not in entered:
                 entered.add(other)
                 way.append(other)
                 events.append(("move", other))
@@ -387,7 +428,7 @@ def walk(fast, mazes, max_rounds=None, threads=None, wipe=False):
     """
     model = fast.model
     groups = model.groups
-    mazes = checked_mazes(mazes, model.places)
+    mazes = checked_mazes(mazes, *shape(model))
     watch = [groups["push"][0], groups["pop"][0]]
     read = np.concatenate([groups["path"], [groups["done"], groups["failed"]]])
     wipe = groups["quiet"] if wipe else None
@@ -410,21 +451,41 @@ def walk(fast, mazes, max_rounds=None, threads=None, wipe=False):
     )
 
 
-def model_events(fast, maze, rounds):
+def model_events(fast, maze, rounds, wipe=False):
     """Return the moves of the model and the moves that it takes back, in their order.
 
     The form is the form of the list `events` of `escape`. A move is a round in which a `step`
     neuron fires. The model takes a move back when an `unstep` neuron fires. The first `step` of
     a run is not a move: it puts the start cell on the level 0.
+
+    An event is one neuron with the output 1 in a round. A round with two of these neurons, or
+    with another output, gives the event ("error", round). So does a run whose first `step` is
+    not the start cell. Such a list is not equal to a list of `escape`.
+
+    With `wipe`, the run sets the y of all neurons to 0 at each rest of the search, as in
+    `walk`.
     """
     model = fast.model
-    tokens = checked_mazes(maze, model.places)[0]
+    tokens = checked_mazes(maze, *shape(model))[0]
     numbers = [model.groups[name] for name in ("step", "unstep")]
-    y, _ = fast.record(tokens, rounds, np.concatenate(numbers))
+    wipe = model.groups["quiet"] if wipe else None
+    y, _ = fast.record(tokens, rounds, np.concatenate(numbers), wipe=wipe)
+    return read_events(model, tokens, y)
+
+
+def read_events(model, tokens, y):
+    """Return the events of `model_events` from the outputs y (rounds, 2 * cells) of the
+    `step` neurons and the `unstep` neurons in each round of a run."""
     events = []
-    for _, neuron in zip(*np.nonzero(y), strict=True):
-        kind = "move" if neuron < model.places else "back"
-        events.append((kind, int(neuron) % model.places))
+    for number in np.flatnonzero(y.any(axis=1)):
+        neurons = np.flatnonzero(y[number])
+        if len(neurons) != 1 or y[number, neurons[0]] != 1:
+            events.append(("error", int(number) + 1))
+            continue
+        kind = "move" if neurons[0] < model.places else "back"
+        events.append((kind, int(neurons[0]) % model.places))
+    if events[:1] != [("move", int(np.flatnonzero(tokens == START)[0]))]:
+        return [("error", 0), *events]
     return events[1:]
 
 
@@ -440,10 +501,13 @@ def compare(fast, mazes, max_rounds=None, threads=None):
     - `same_moves`: the mazes where the model makes the moves of the program and takes back
       the same moves, in the same order.
     - numbers of the runs of the model: the rounds, the moves, the steps back, the largest
-      synapse and the mean parts of the neurons with x > 0 and with y > 0.
+      synapse and the parts of the neurons with x > 0 and with y > 0. A run that the limit
+      ended counts with the rounds of the limit. A part is the mean of the mazes, and the part
+      of a maze is the mean of its rounds.
     """
     mazes = np.asarray(mazes)
     result = walk(fast, mazes, max_rounds, threads)
+    rounds = np.where(result.rounds < 0, max_rounds or 0, result.rounds)
     way_out = same_answer = same_moves = 0
     for number, maze in enumerate(mazes):
         events = []
@@ -467,8 +531,8 @@ def compare(fast, mazes, max_rounds=None, threads=None):
         "stopped": int((result.rounds > 0).sum()),
         "same_answer": int(same_answer),
         "same_moves": int(same_moves),
-        "rounds_mean": float(result.rounds.mean()),
-        "rounds_max": int(result.rounds.max()),
+        "rounds_mean": float(rounds.mean()),
+        "rounds_max": int(rounds.max()),
         "moves_max": int(result.moves.max()),
         "backs_max": int(result.backs.max()),
         "max_sigma": int(result.max_sigma.max()),

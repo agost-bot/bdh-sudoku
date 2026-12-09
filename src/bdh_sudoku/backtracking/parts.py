@@ -112,12 +112,14 @@ class Circuit:
     def all_of(self, target, yes, no=()):
         """Give `target` the input 1 if each neuron of `yes` is 1 and each neuron of `no` is 0.
 
-        The neurons of `yes` must have the output 0 or 1.
+        The neurons of `yes` must have the output 0 or 1. With no neuron in `yes`, the bias
+        neuron gives the input 1.
         """
-        self.g.excite(target, list(yes))
+        if len(yes):
+            self.g.excite(target, list(yes))
         if len(no):
             self.g.excite(target, list(no), -1)
-        if len(yes) > 1:
+        if len(yes) != 1:
             self.g.excite(target, self.bias, 1 - len(yes))
 
     def model(self):

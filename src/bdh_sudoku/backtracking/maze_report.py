@@ -272,26 +272,40 @@ def _close_up(run, first, last, pulses):
 
 def push_table(run):
     """Return the table of the rounds of the first move."""
+    if not run["push"].any():
+        return "The run has no move."
     start = int(np.flatnonzero(run["push"][:, 0])[0]) + 1
-    return _close_up(run, start - 2, start + 8, "push")
+    return _close_up(run, start - 2, min(start + 8, run["rounds"]), "push")
 
 
 def pop_table(run):
     """Return the table of the rounds in which the model takes a move back for the first time."""
+    if not run["pop"].any():
+        return "The run takes no move back."
     start = int(np.flatnonzero(run["pop"][:, 0])[0]) + 1
-    return _close_up(run, start - 2, start + 8, "pop")
+    return _close_up(run, start - 2, min(start + 8, run["rounds"]), "pop")
 
 
 def stop_text(fast, run, grid):
     """Return the text about the end of the run of one maze."""
     grid = np.asarray(grid)
     rounds = run["rounds"]
-    done = int(np.flatnonzero(run["done"][:, 0])[0]) + 1
-    path = int(np.flatnonzero(run["path"].any(axis=1))[0]) + 1
     early = maze.walk(fast, grid, rounds - 1)
+    if run["done"].any():
+        done = int(np.flatnonzero(run["done"][:, 0])[0]) + 1
+        path = int(np.flatnonzero(run["path"].any(axis=1))[0]) + 1
+        first = (
+            f"- The neuron `done` has its first output in the round {done}, and the `path` "
+            f"neurons in the round {path}. Before that, no `path` neuron has an output.\n"
+        )
+    else:
+        failed = int(np.flatnonzero(run["failed"][:, 0])[0]) + 1
+        first = (
+            f"- The neuron `failed` has its first output in the round {failed}. The neuron "
+            "`done` and the `path` neurons have no output in the run.\n"
+        )
     return (
-        f"- The neuron `done` has its first output in the round {done}, and the `path` neurons "
-        f"in the round {path}. Before that, no `path` neuron has an output.\n"
+        f"{first}"
         f"- The round {rounds} changes nothing: not an output and not a synapse. The run ends "
         "there. No program tells the model to stop.\n"
         f"- With a limit of {rounds - 1} rounds, the run does not end by itself: the result has "
@@ -345,6 +359,11 @@ def memory_text(fast, grids):
     names = ("path", "done", "failed", "moves", "backs")
     same = all(np.array_equal(getattr(plain, name), getattr(wiped, name)) for name in names)
     rests = bool(np.array_equal(wiped.wipes, plain.moves + plain.backs + 1))
+    order = all(
+        maze.model_events(fast, grid, int(wiped.rounds[number]), wipe=True)
+        == maze.model_events(fast, grid, int(plain.rounds[number]))
+        for number, grid in enumerate(grids)
+    )
     return (
         f"- The test has {len(plain.rounds):,} mazes. {int(plain.done.sum()):,} have a way out.\n"
         f"- The runs set all outputs to 0 for {int(wiped.wipes.sum()):,} times in sum. This is "
@@ -352,6 +371,8 @@ def memory_text(fast, grids):
         f"{'yes' if rests else 'NO'}.\n"
         f"- Each run gives the same way, the same end and the same numbers of moves as the "
         f"run with no change: {'yes' if same else 'NO'}.\n"
+        f"- Each run makes the same moves and takes the same moves back, in the same order: "
+        f"{'yes' if order else 'NO'}.\n"
         f"- A run needs more rounds: {plain.rounds.mean():,.0f} rounds as the mean with no "
         f"change, and {wiped.rounds.mean():,.0f} rounds with the outputs set to 0."
     )
@@ -476,8 +497,11 @@ def activity_text(summary):
     lines = [
         f"- {part['rows']} by {part['columns']}, {part['kind']}: x > 0 for "
         f"{100 * part['x_active']:.1f}% of the neurons and y > 0 for "
-        f"{100 * part['y_active']:.1f}%, as the mean of all rounds. The largest synapse is "
-        f"{part['max_sigma']}."
+        f"{100 * part['y_active']:.1f}%. The largest synapse is {part['max_sigma']}."
         for part in summary["sets"]
     ]
+    lines.append(
+        "- A part is the mean of the mazes of a set. The part of one maze is the mean of the "
+        "rounds of its run."
+    )
     return "\n".join(lines)

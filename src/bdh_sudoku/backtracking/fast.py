@@ -58,7 +58,7 @@ def _library():
     library.bdh_run.argtypes += [array(np.uint8, 2), table]
     library.bdh_trace.argtypes = [graph, tokens, count, count, array(np.uint64, 2)]
     library.bdh_record.argtypes = [graph, tokens, count, count, size, int32, size, int64, int32]
-    library.bdh_record.argtypes += [table, table]
+    library.bdh_record.argtypes += [size, table, table]
     for function in (library.bdh_run, library.bdh_trace, library.bdh_record):
         function.restype = ctypes.c_int
     return library
@@ -137,7 +137,12 @@ class FastKernel:
             if len(weights) and not -(2**31) <= weights.min() <= weights.max() < 2**31:
                 raise ValueError("The C kernel needs weights that fit into 32 bits.")
         self.model = model
+        # The sizes that C gets. The checks of the tokens use these numbers and not the tables
+        # of the model: C reads a token as an index of the lists that are made here.
+        self._count, self._places, self._vocab = n, model.places, model.vocab
         reading = self._reading(model)
+        if len(reading[0]) != self._places * self._vocab + 1:
+            raise ValueError("The embeddings need one line for each token and for each place.")
         by_source, xs_ptr = _grouped(model.gx_source, n)
         by_value, ys_ptr = _grouped(model.gy_value, n)
         # The order of sigma in C: by key neuron, then by value neuron.
@@ -169,8 +174,8 @@ class FastKernel:
             n,
             int(np.flatnonzero(model.drive)[0]),
             *(self._arrays[name].ctypes.data_as(pointer) for name in _POINTERS),
-            model.places,
-            model.vocab,
+            self._places,
+            self._vocab,
             *(self._arrays[name].ctypes.data_as(pointer) for name in _READ_POINTERS),
         )
 
@@ -224,7 +229,7 @@ class FastKernel:
     def _neurons(self, numbers):
         """Return the numbers of some neurons in the form of C. An unknown number is an error."""
         numbers = np.asarray(numbers, dtype=np.int64).ravel()
-        if len(numbers) and not 0 <= numbers.min() <= numbers.max() < self.model.count:
+        if len(numbers) and not 0 <= numbers.min() <= numbers.max() < self._count:
             raise ValueError("A neuron number is not in the model.")
         return np.ascontiguousarray(numbers, dtype=np.int32)
 
@@ -234,14 +239,14 @@ class FastKernel:
         The result is a copy. C uses a token as an index with no check of its own, thus the
         caller must not be able to change the tokens after this check.
         """
-        model = self.model
+        places, vocab = self._places, self._vocab
         tokens = np.array(tokens)
-        if tokens.ndim != ndim or (model.places > 1 and tokens.shape[-1] != model.places):
-            raise ValueError(f"A run needs {model.places} tokens, one for each place.")
+        if tokens.ndim != ndim or (places > 1 and tokens.shape[-1] != places):
+            raise ValueError(f"A run needs {places} tokens, one for each place.")
         if tokens.size and not np.issubdtype(tokens.dtype, np.integer):
             raise ValueError("A token must be a whole number.")
-        if tokens.size and not 0 <= tokens.min() <= tokens.max() < model.vocab:
-            raise ValueError(f"A token must be a number from 0 to {model.vocab - 1}.")
+        if tokens.size and not 0 <= tokens.min() <= tokens.max() < vocab:
+            raise ValueError(f"A token must be a number from 0 to {vocab - 1}.")
         return np.ascontiguousarray(tokens, dtype=np.uint8)
 
     def _lengths(self, lengths, tokens):
@@ -254,8 +259,8 @@ class FastKernel:
             raise ValueError("The lengths must be one whole number for each run.")
         if runs and not 0 <= lengths.min() <= lengths.max() <= width:
             raise ValueError("A length must be from 0 to the number of tokens of a line.")
-        if runs and self.model.places > 1 and lengths.min() != width:
-            raise ValueError(f"A run needs {self.model.places} tokens, one for each place.")
+        if runs and self._places > 1 and lengths.min() != width:
+            raise ValueError(f"A run needs {self._places} tokens, one for each place.")
         return np.ascontiguousarray(lengths, dtype=np.int64)
 
     def run(
@@ -318,14 +323,17 @@ class FastKernel:
         _check(_library().bdh_trace(ctypes.byref(self._graph), *inputs, sums))
         return sums
 
-    def record(self, tokens, rounds, neurons=(), sets=()):
+    def record(self, tokens, rounds, neurons=(), sets=(), wipe=None):
         """Return what some neurons do after each round, for the tokens of one run.
 
         The result is the y of each neuron of `neurons` (rounds, neurons) and, for each group of
-        neurons of `sets`, the number of its neurons with y > 0 (rounds, sets).
+        neurons of `sets`, the number of its neurons with y > 0 (rounds, sets). `wipe` is the
+        neuron of the test of the memory, as in `run`. The numbers of a round are from before
+        its wipe.
         """
         tokens = self._tokens(tokens, 1)
         neurons = self._neurons(neurons)
+        wipe = -1 if wipe is None else int(self._neurons(wipe)[0])
         sets = [self._neurons(members) for members in sets]
         starts = np.zeros(len(sets) + 1, dtype=np.int64)
         np.cumsum([len(members) for members in sets], out=starts[1:])
@@ -333,7 +341,7 @@ class FastKernel:
         y = np.empty((rounds, len(neurons)), dtype=np.int64)
         counts = np.empty((rounds, len(sets)), dtype=np.int64)
         inputs = (tokens, len(tokens), rounds, len(neurons), neurons, len(sets), starts, members)
-        _check(_library().bdh_record(ctypes.byref(self._graph), *inputs, y, counts))
+        _check(_library().bdh_record(ctypes.byref(self._graph), *inputs, wipe, y, counts))
         return y, counts
 
 

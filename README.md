@@ -453,8 +453,8 @@ task?
   to 24,046 neurons.
 - A model for a large grid also walks each smaller maze: the smaller maze goes into a corner of
   the grid, with walls around it.
-- The way of the model is not the shortest way. It is the way of a depth-first search that
-  tries the directions in the order up, right, down, left.
+- The way of the model is not always the shortest way. It is the way of a depth-first search
+  that tries the directions in the order up, right, down, left.
 
 This command compares the model with the program on the 222,000 mazes. It uses only the CPU and
 writes the counts to `results/maze/summary.json`:

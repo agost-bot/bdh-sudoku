@@ -42,6 +42,13 @@ CLOSED_START = """
     S#..
     #..G
 """
+# The goal is 2 moves below the start. The search goes right first and comes to the goal the
+# long way around the walls.
+DETOUR = """
+    S...
+    .##.
+    G...
+"""
 
 
 @pytest.fixture(scope="module")
@@ -54,19 +61,18 @@ def large():
     return FastKernel(maze.build(9, 9))
 
 
-def has_way(grid):
-    """Return True if the goal is a free cell that a walk from the start can come to.
+def distances(grid):
+    """Return the number of moves of the shortest walk from the start to each cell, -1 for none.
 
     This is a search in the order of the distance from the start. It does not use the code of
     the model or of `maze.escape`.
     """
     rows, columns = grid.shape
-    seen = grid == START
-    queue = deque(zip(*np.nonzero(seen), strict=True))
+    moves = np.full(grid.shape, -1)
+    moves[grid == START] = 0
+    queue = deque(zip(*np.nonzero(grid == START), strict=True))
     while queue:
         row, column = queue.popleft()
-        if grid[row, column] == GOAL:
-            return True
         for other_row, other_column in (
             (row - 1, column),
             (row + 1, column),
@@ -75,10 +81,15 @@ def has_way(grid):
         ):
             if not (0 <= other_row < rows and 0 <= other_column < columns):
                 continue
-            if grid[other_row, other_column] != WALL and not seen[other_row, other_column]:
-                seen[other_row, other_column] = True
+            if grid[other_row, other_column] != WALL and moves[other_row, other_column] < 0:
+                moves[other_row, other_column] = moves[row, column] + 1
                 queue.append((other_row, other_column))
-    return False
+    return moves
+
+
+def has_way(grid):
+    """Return True if the goal is a free cell that a walk from the start can come to."""
+    return bool(distances(grid)[grid == GOAL][0] >= 0)
 
 
 def way_of(grid, events):
@@ -112,7 +123,8 @@ def synapse_places(model):
 def test_the_model_makes_the_moves_of_the_program():
     ways = no_ways = 0
     most_backs = 0
-    for rows, columns, count in ((1, 2, 4), (2, 2, 40), (3, 3, 300), (4, 5, 300), (7, 7, 200)):
+    sizes = ((1, 2, 4), (2, 2, 40), (6, 1, 60), (1, 7, 60), (3, 3, 300), (4, 5, 300), (7, 7, 200))
+    for rows, columns, count in sizes:
         fast = FastKernel(maze.build(rows, columns))
         grids = maze.random_mazes(count, rows, columns, seed=rows * columns)
         result = maze.walk(fast, grids, LIMIT)
@@ -148,7 +160,10 @@ def test_the_way_of_the_model_is_a_walk_from_the_start_to_the_goal(large):
     for grid in closed:
         free = np.flatnonzero(grid.ravel() == FREE)
         grid.ravel()[rng.choice(free)] = WALL
-    grids = np.concatenate([random, corridors, closed])
+    # Mazes of one column and of one row, in the corner of the grid.
+    narrow = [maze.fit(grid, 9, 9) for grid in maze.random_mazes(50, 9, 1, seed=18)]
+    narrow += [maze.fit(grid, 9, 9) for grid in maze.random_mazes(50, 1, 9, seed=19)]
+    grids = np.concatenate([random, corridors, closed, narrow])
     result = maze.walk(large, grids, LIMIT)
     assert (result.rounds > 0).all()
     assert (result.done != result.failed).all()
@@ -163,11 +178,12 @@ def test_the_way_of_the_model_is_a_walk_from_the_start_to_the_goal(large):
             # The search came back to the start cell, and the model gives no way.
             assert len(way) == 1 and not result.path[number].any()
     assert result.done[300:400].all()
-    assert 20 < result.failed[400:].sum() < 100 and 30 < result.failed[:300].sum() < 270
+    assert 20 < result.failed[400:500].sum() < 100 and 30 < result.failed[:300].sum() < 270
+    assert 10 < result.failed[500:].sum() < 90
 
 
 def test_the_search_of_some_drawn_mazes(small):
-    # An open room: the search goes up and right first. Its way is not the shortest way.
+    # An open room: the search goes right first, then down.
     grid = maze.fit(maze.parse(OPEN_ROOM), 4, 5)
     result = maze.walk(small, grid, LIMIT)
     assert result.done[0] and result.backs[0] == 0
@@ -177,6 +193,14 @@ def test_the_search_of_some_drawn_mazes(small):
         "...o#",
         "...G#",
     ]
+    # The drawing takes the way as a list of cells or as one True or False for each cell.
+    assert maze.draw(grid, result.path[0]) == maze.draw(grid, np.flatnonzero(result.path[0]))
+    # A detour: the way of the search is not the shortest way. The shortest way has 2 moves,
+    # and the search makes 8 moves and takes none back.
+    drawn = maze.parse(DETOUR)
+    result = maze.walk(small, maze.fit(drawn, 4, 5), LIMIT)
+    assert result.done[0] and (result.moves[0], result.backs[0]) == (8, 0)
+    assert distances(drawn)[drawn == GOAL][0] == 2 and len(maze.escape(drawn)) == 9
     # Two dead ends: the search steps back from each cell of them.
     grid = maze.parse(DEAD_ENDS)
     events = maze.model_events(small, grid, int(maze.walk(small, grid, LIMIT).rounds[0]))
@@ -236,6 +260,25 @@ def test_the_synapses_alone_hold_the_state_of_the_search(small, large):
         assert (wiped.rounds > 0).all() and (plain.wipes == 0).all()
         for name in ("path", "done", "failed", "moves", "backs"):
             assert np.array_equal(getattr(plain, name), getattr(wiped, name))
+        # The moves are the same ones in the same order, not only the same number of them.
+        for number, grid in enumerate(grids):
+            events = []
+            maze.escape(grid, events)
+            rounds = int(wiped.rounds[number])
+            assert maze.model_events(fast, grid, rounds, wipe=True) == events
+        # The record of a run sets the outputs to 0 as the run does: `quiet` starts to have
+        # an output two times for each rest, one time before the wipe and one time after it.
+        quiet = fast.model.groups["quiet"]
+
+        def starts(wipe):
+            y, _ = fast.record(tokens, rounds, [quiet], wipe=wipe)
+            active = y[:, 0] > 0
+            return int((active[1:] & ~active[:-1]).sum())
+
+        for number in range(5):
+            tokens, rounds = grids[number].ravel(), int(wiped.rounds[number])
+            assert starts(quiet) == 2 * wiped.wipes[number]
+            assert starts(None) == wiped.wipes[number]
         # There is one rest before each move, before each step back and at the end.
         assert np.array_equal(wiped.wipes, plain.moves + plain.backs + 1)
         assert (wiped.rounds > plain.rounds).all()
@@ -270,19 +313,36 @@ def test_the_stack_in_the_synapses_is_the_way(small):
             state = new
         else:
             raise AssertionError("The run did not stop.")
-        entered = {int(np.flatnonzero(grid.ravel() == START)[0])}
-        entered |= {cell for kind, cell in events if kind == "move"}
+        start = int(np.flatnonzero(grid.ravel() == START)[0])
+        entered = {start} | {cell for kind, cell in events if kind == "move"}
         backs = [cell for kind, cell in events if kind == "back"]
         visited = np.zeros(20)
         visited[sorted(entered)] = 1
         assert np.array_equal(state.sigma[on_bias("visit")], visited)
         assert np.array_equal(state.sigma[on_bias("left")], np.bincount(backs, minlength=20))
-        # stack[c, k] is 1 if the cell c is the entry of the level k.
-        stack = state.sigma[on_levels("step")] - state.sigma[on_levels("unstep")]
+        # The entries of each level, from the moves of the program. `step` writes the cell
+        # that a move enters on the new level, and the start cell on the level 0. `unstep`
+        # writes the cell that a step back leaves on the level of this cell. The two tables are
+        # compared one by one: a write on a wrong level that is cancelled later is an error too.
+        written = np.zeros((20, 20))
+        cancelled = np.zeros((20, 20))
+        written[start, 0] = 1
+        cells = [start]
+        for kind, cell in events:
+            if kind == "move":
+                cells.append(cell)
+                written[cell, len(cells) - 1] += 1
+            else:
+                cancelled[cell, len(cells) - 1] += 1
+                assert cells.pop() == cell
+        assert np.array_equal(state.sigma[on_levels("step")], written)
+        assert np.array_equal(state.sigma[on_levels("unstep")], cancelled)
+        # The difference of the two is the way: stack[c, k] is 1 if the cell c is the entry
+        # of the level k.
         expected = np.zeros((20, 20))
-        cells = way if way is not None else way_of(grid, events)
         expected[cells, np.arange(len(cells))] = 1
-        assert np.array_equal(stack, expected)
+        assert np.array_equal(written - cancelled, expected)
+        assert cells == (way if way is not None else [start])
         checked += len(backs) > 0
     assert checked > 3
 
@@ -406,6 +466,73 @@ def test_the_model_has_the_properties_of_the_family(large):
     assert result.y_peak.max() < 0.05 and result.x_peak.max() < 0.25
 
 
+def test_the_table_of_neighbors():
+    # The table of the model, against the row and the column of each cell. The grids have
+    # also one row or one column.
+    for rows, columns in ((1, 2), (2, 1), (1, 5), (5, 1), (3, 4), (4, 3)):
+        near = maze.neighbors(rows, columns)
+        assert near.shape == (rows * columns, 4)
+        for cell in range(rows * columns):
+            row, column = divmod(cell, columns)
+            up = cell - columns if row > 0 else -1
+            right = cell + 1 if column < columns - 1 else -1
+            down = cell + columns if row < rows - 1 else -1
+            left = cell - 1 if column > 0 else -1
+            assert near[cell].tolist() == [up, right, down, left]
+
+
+def test_the_end_neurons_are_silent_before_the_end(small):
+    # `done` and `failed` have an output only at the end of a run: not in a round before, also
+    # not for one round, and never the two of them in one run.
+    model = small.model
+    ends = np.array([model.groups["done"], model.groups["failed"]])
+    drawings = ("SG", "S.G", OPEN_ROOM, DETOUR, DEAD_ENDS, CLOSED_GOAL, CLOSED_START)
+    grids = [maze.fit(maze.parse(drawing), 4, 5) for drawing in drawings]
+    grids += list(maze.random_mazes(80, 4, 5, seed=17))
+    failures = 0
+    for grid in grids:
+        rounds = int(maze.walk(small, grid, LIMIT).rounds[0])
+        y, _ = small.record(grid.ravel(), rounds, ends)
+        end = 0 if maze.escape(grid) is not None else 1
+        failures += end
+        assert not y[:, 1 - end].any()
+        # `done` fires 2 rounds before the round that changes nothing: the round between is
+        # for the `path` neurons. `failed` fires 1 round before it.
+        assert np.flatnonzero(y[:, end]).tolist() == list(range(rounds - 3 + end, rounds))
+    assert 10 < failures < 60
+
+
+def test_an_event_is_one_neuron_in_one_round():
+    # The list of the moves of the model has an error if two neurons fire in one round, if an
+    # output is not 1, or if the first entry is not the start cell. Without this check, two
+    # moves in one round would look like two moves in their order.
+    fast = FastKernel(maze.build(1, 3))
+    model = fast.model
+    grid = maze.parse("S.G")
+    rounds = int(maze.walk(fast, grid, LIMIT).rounds[0])
+    expected = [("move", 1), ("move", 2)]
+    assert maze.model_events(fast, grid, rounds) == expected
+    watched = np.concatenate([model.groups["step"], model.groups["unstep"]])
+    y, _ = fast.record(grid.ravel(), rounds, watched)
+    assert maze.read_events(model, grid.ravel(), y) == expected
+    first, second, third = np.flatnonzero(y.any(axis=1))
+    # The two moves in one round.
+    merged = y.copy()
+    merged[second] += merged[third]
+    merged[third] = 0
+    assert maze.read_events(model, grid.ravel(), merged) == [("error", int(second) + 1)]
+    # An output of 2.
+    doubled = y.copy()
+    doubled[third] *= 2
+    events = maze.read_events(model, grid.ravel(), doubled)
+    assert events == [("move", 1), ("error", int(third) + 1)]
+    # A run that does not put the start cell on the level 0 first.
+    late = y.copy()
+    late[first] = 0
+    assert maze.read_events(model, grid.ravel(), late) == [("error", 0), *expected]
+    assert maze.read_events(model, grid.ravel(), np.zeros_like(y)) == [("error", 0)]
+
+
 def test_wrong_mazes_are_refused(small):
     grid = maze.parse(DEAD_ENDS)
     for bad, message in (
@@ -415,10 +542,30 @@ def test_wrong_mazes_are_refused(small):
         (np.where(grid == WALL, 4, grid), "from 0 to 3"),
         (grid.astype(np.int64) - 1, "from 0 to 3"),
         (grid.astype(np.float64), "whole number"),
-        (grid[:3], "20 cells"),
+        (grid[:3], "4 rows and 5 columns"),
+        (grid.ravel()[:19], "4 rows and 5 columns"),
+        # A grid of 5 by 4 cells has the number of cells of the model, but other neighbors.
+        (grid.T, "4 rows and 5 columns"),
+        (grid.reshape(2, 2, 5), "4 rows and 5 columns"),
     ):
         with pytest.raises(ValueError, match=message):
             maze.walk(small, bad, LIMIT)
+    # The cells of a maze can also be a sequence, line by line.
+    assert np.array_equal(maze.walk(small, grid.ravel(), LIMIT).path, maze.walk(small, grid).path)
+    for rows, columns in ((1, 2), (2, 1), (1, 5), (5, 1), (3, 4), (4, 3)):
+        assert maze.shape(maze.build(rows, columns)) == (rows, columns)
+    # A cell that is no token is an error before the maze goes into a larger grid. The number
+    # 256 would be a free cell as an 8-bit number.
+    wide = grid.astype(np.uint16)
+    wide[0, 0] = 256
+    with pytest.raises(ValueError, match="from 0 to 3"):
+        maze.fit(wide, 9, 9)
+    # A maze of corridors with one room would have its goal in its start.
+    with pytest.raises(ValueError, match="2 or more rooms"):
+        maze.corridor_mazes(1, 3, 3, seed=0)
+    for rows, columns in ((3, 5), (5, 3)):
+        two_rooms = maze.corridor_mazes(3, rows, columns, seed=0)
+        assert maze.walk(FastKernel(maze.build(rows, columns)), two_rooms, LIMIT).done.all()
     with pytest.raises(ValueError, match="one start and one goal"):
         maze.escape(np.zeros((2, 2), dtype=np.uint8))
     with pytest.raises(ValueError, match="rows and columns"):
@@ -448,7 +595,11 @@ def test_a_maze_of_corridors_has_one_way_between_two_rooms():
         assert not free[:, 0].any() and not free[:, -1].any()
         # A tree with all rooms: one cell less than two times the number of rooms.
         assert free[1::2, 1::2].all() and free.sum() == 2 * 4 * 6 - 1
-        assert has_way(grid)
+        # The free cells make a tree: a walk from the start comes to each of them, and there
+        # is one pair of free cells side by side less than free cells.
+        assert (distances(grid)[free] >= 0).all()
+        pairs = (free[1:] & free[:-1]).sum() + (free[:, 1:] & free[:, :-1]).sum()
+        assert pairs == free.sum() - 1
 
 
 def test_the_comparison_with_the_program_counts_the_mazes(small, tmp_path, monkeypatch):
@@ -460,6 +611,9 @@ def test_the_comparison_with_the_program_counts_the_mazes(small, tmp_path, monke
     short = maze.compare(small, grids, 60)
     assert 0 < short["stopped"] < 60
     assert short["same_answer"] == short["same_moves"] == short["stopped"]
+    # A run that the limit ended counts with the rounds of the limit.
+    assert short["rounds_max"] == 60 and 21 < short["rounds_mean"] < 60
+    assert maze.compare(small, grids, 1)["rounds_mean"] == 1
     # The script writes the counts of its sets of mazes.
     monkeypatch.setattr(maze, "SETS", (("random walls", 3, 4, 50), ("corridors", 5, 7, 50)))
     file = tmp_path / "folder" / "summary.json"
@@ -522,6 +676,16 @@ def test_the_texts_of_the_notebook(small, large, tmp_path, monkeypatch):
     assert "The round 142 changes nothing" in stop and "the round -1" in stop
     closed = maze.fit(maze.parse(CLOSED_GOAL), 4, 5)
     assert "the maze has no way out" in report.walk_text(small, closed)
+    # The texts of a run with no way out, and of a run with no move.
+    run = report.trace(small, closed)
+    stop = report.stop_text(small, run, closed)
+    assert f"`failed` has its first output in the round {run['rounds'] - 1}" in stop
+    assert "have no output in the run" in stop and f"The round {run['rounds']} changes" in stop
+    blocked = maze.fit(maze.parse(CLOSED_START), 4, 5)
+    run = report.trace(small, blocked)
+    assert report.push_table(run) == "The run has no move."
+    assert report.pop_table(run) == "The run takes no move back."
+    assert "`failed` has its first output" in report.stop_text(small, run, blocked)
     # The figures.
     corridors = maze.corridor_mazes(1, 9, 9, seed=3)[0]
     figure, caption = report.maze_figure(large, corridors)
@@ -533,7 +697,8 @@ def test_the_texts_of_the_notebook(small, large, tmp_path, monkeypatch):
     assert "| 1 | (2, 1) (3, 2) | (2, 1) | (3, 2) |" in stack
     assert "`visit` has an entry for 11 cells and `left` has an entry for 2 of them" in stack
     memory = report.memory_text(small, maze.random_mazes(50, 4, 5, seed=15))
-    assert memory.count("yes") == 2 and "NO" not in memory
+    assert memory.count("yes") == 3 and "NO" not in memory
+    assert "the same moves and takes the same moves back, in the same order: yes" in memory
     checks = report.checks_text(small, [example, closed])
     assert checks.count("yes") == 2 and "NO" not in checks
     smaller = report.smaller_text(large, 9, 9, ((3, 3), (4, 7)), count=30, seed=16)
@@ -548,4 +713,5 @@ def test_the_texts_of_the_notebook(small, large, tmp_path, monkeypatch):
     assert "**60 random mazes**" in text and text.count("**60**") == 2
     assert "stops by itself on 60 mazes" in text
     assert report.results_table(summary).count("\n") == 3
-    assert report.activity_text(summary).count("\n") == 1
+    activity = report.activity_text(summary)
+    assert activity.count("\n") == 2 and "the mean of the mazes of a set" in activity

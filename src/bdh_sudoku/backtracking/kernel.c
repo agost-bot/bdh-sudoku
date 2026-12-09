@@ -429,13 +429,16 @@ int bdh_trace(const graph_t *g, const uint8_t *tokens, int64_t length, int64_t n
 
 // Run one puzzle of `length` tokens for `n_rounds` rounds. After each round, write the y of
 // each neuron of `read` and, for each set of neurons, the number of its neurons with y > 0. The
-// set k has the neurons `members[set_ptr[k]]` to `members[set_ptr[k + 1] - 1]`.
+// set k has the neurons `members[set_ptr[k]]` to `members[set_ptr[k + 1] - 1]`. `wipe` is a
+// neuron, or -1, with the rule of `bdh_run`. The numbers of a round are from before its wipe.
 int bdh_record(const graph_t *g, const uint8_t *tokens, int64_t length, int64_t n_rounds,
                int32_t n_read, const int32_t *read, int32_t n_sets, const int64_t *set_ptr,
-               const int32_t *members, int64_t *y, int64_t *counts) {
+               const int32_t *members, int32_t wipe, int64_t *y, int64_t *counts) {
     state_t *s = state_new(g);
     if (!s) return NO_MEMORY;
     state_start(g, s);
+    int64_t starts = 0;
+    int was_active = 0;
     for (int64_t round = 0; round < n_rounds && !s->overflow; round++) {
         if (round < length) state_read(g, s, round, tokens[round]);
         state_round(g, s);
@@ -444,6 +447,14 @@ int bdh_record(const graph_t *g, const uint8_t *tokens, int64_t length, int64_t 
             int64_t active = 0;
             for (int64_t m = set_ptr[k]; m < set_ptr[k + 1]; m++) active += s->y[members[m]] > 0;
             counts[round * n_sets + k] = active;
+        }
+        if (wipe >= 0) {
+            int is_active = s->y[wipe] > 0;
+            if (is_active && !was_active && (++starts & 1)) {
+                state_wipe(g, s);
+                is_active = 0;
+            }
+            was_active = is_active;
         }
     }
     int status = s->overflow ? OVERFLOW : 0;

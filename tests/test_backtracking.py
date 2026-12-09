@@ -246,7 +246,7 @@ def test_a_model_with_one_place_reads_sequences_of_any_length():
     # The table `place_emb` of such a model has one line. Each token gets this line, and the
     # runs of one call can have different numbers of tokens.
     rng = np.random.default_rng(18)
-    with_output = stops = batches = 0
+    with_output = stops = batches = mixed = 0
     seen = set()
     for number in range(300):
         model = random_model(rng, places=1)
@@ -296,12 +296,18 @@ def test_a_model_with_one_place_reads_sequences_of_any_length():
                     _, dense_y, sigma = kernel.dense_step(matrices, dense_y, sigma, token)
                     assert np.array_equal(dense_y.numpy(), outputs[count])
         if min(ends) > 0:
-            # All four runs stop by themselves: one call runs them with their lengths.
-            runs = fast.run(table, 100, lengths=lengths)
-            assert runs.rounds.tolist() == ends
+            # All four runs stop by themselves: one call runs them with their lengths. The
+            # call gives the runs to its workers in parts of `batch` runs. Each part must get
+            # its own lengths, also a part that is not the first one.
+            for batch in (64, 3, 1):
+                runs = fast.run(table, 100, lengths=lengths, batch=batch)
+                assert runs.rounds.tolist() == ends
             batches += 1
-    # The test is not empty: it has runs of each length from 0 to 24, with outputs and stops.
+            mixed += len(set(ends)) > 1 and len(set(lengths.tolist())) == 4
+    # The test is not empty: it has runs of each length from 0 to 24, with outputs and stops,
+    # and calls whose runs have different lengths and different ends.
     assert seen == set(range(25)) and with_output > 300 and stops > 300 and batches > 20
+    assert mixed > 10
 
 
 def test_the_lengths_of_the_runs_are_checked():
@@ -590,6 +596,50 @@ def test_the_numbers_of_a_run_count_each_round(small):
     assert runs.y_active[0] == counts[:, 0].sum()
     assert runs.y_peak[0] == counts[:, 0].max()
     assert runs.x_peak[0] >= runs.y_peak[0] and runs.wipes[0] == 0
+
+
+def test_the_c_kernel_checks_the_tokens_against_its_own_sizes():
+    # The kernel makes the lists of the reading one time, from the tables of the model at that
+    # time. C reads a token as an index of these lists. Thus the check of a token uses the
+    # sizes of these lists, also if a table of the model is a different one later.
+    rng = np.random.default_rng(23)
+    model = random_model(rng, places=1)
+    fast = FastKernel(model)
+    width = model.token_emb.shape[1]
+    object.__setattr__(model, "token_emb", np.zeros((300, width), dtype=np.int64))
+    object.__setattr__(model, "place_emb", np.zeros((7, width), dtype=np.int64))
+    assert (model.vocab, model.places) == (300, 7)
+    for bad in (5, 299):
+        with pytest.raises(ValueError, match="from 0 to 4"):
+            fast.run(np.full((1, 3), bad), 5)
+        with pytest.raises(ValueError, match="from 0 to 4"):
+            fast.checksums(np.full(3, bad), 2)
+        with pytest.raises(ValueError, match="from 0 to 4"):
+            fast.record(np.full(3, bad), 2)
+    # The kernel still reads a sequence of any length: it was made with one place.
+    assert fast.run(np.zeros((2, 3), dtype=np.uint8), 5, lengths=[3, 1]).rounds.shape == (2,)
+
+
+def test_an_and_with_no_positive_input_gets_its_1_from_the_bias():
+    from bdh_sudoku.backtracking.parts import Circuit
+
+    # `all_of` with an empty list `yes`: the target is 1 if no neuron of `no` is 1.
+    circuit = Circuit(3, 1)
+    block = circuit.g.neurons("block")
+    target = circuit.plain("target")
+    circuit.all_of(target, [], [block])
+    circuit.g.embed(np.eye(3, dtype=np.int64), np.zeros((1, 3), dtype=np.int64))
+    circuit.g.encode(circuit.start, 1)
+    circuit.g.encode(block, 2)
+    model = circuit.model()
+    # The token 1 opens the gates in the round 1. The bias has its first output in the round
+    # 2, thus the target has its first input in the round 3. The token 2 blocks it there.
+    state = kernel.sparse_start(model, [1, 0, 2, 0, 0, 2])
+    outputs = []
+    for _ in range(8):
+        state = kernel.sparse_step(model, state)
+        outputs.append(int(state.y[target]))
+    assert outputs == [0, 0, 0, 1, 1, 0, 1, 1]
 
 
 def test_the_c_kernel_gets_its_own_copy_of_the_tokens(small):
