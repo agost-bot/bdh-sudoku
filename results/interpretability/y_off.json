@@ -1,0 +1,130 @@
+{
+ "added": "2026-12-09, after the results of the study (exploratory)",
+ "new_seed": 72311,
+ "neurons_per_layer": 8192,
+ "silent": [
+  5290,
+  6527
+ ],
+ "rare": [
+  6671,
+  7071
+ ],
+ "silent_in_both_layers": 5024,
+ "sets": {
+  "main": {
+   "rows_sha256": "11d3ec6f117a4f1faa706b1e65129f4272da584e024c9f35d5b4c436de767c65",
+   "base": {
+    "puzzles": 3000,
+    "solved": 2940,
+    "solved_at_step": {
+     "16": 2190,
+     "64": 2732,
+     "256": 2864,
+     "1024": 2925,
+     "2048": 2940
+    },
+    "lost": 0,
+    "gained": 0,
+    "puzzles_with_other_answers": 0,
+    "cells_with_other_answers": 0,
+    "first_solve_earlier": 0,
+    "first_solve_later": 0,
+    "code_sha256": "d16b15863f4ead1aa15018cecb602b58238abe8ed68aef6de553b7710f446458"
+   },
+   "silent_off": {
+    "puzzles": 3000,
+    "solved": 2940,
+    "solved_at_step": {
+     "16": 2190,
+     "64": 2732,
+     "256": 2864,
+     "1024": 2925,
+     "2048": 2940
+    },
+    "lost": 0,
+    "gained": 0,
+    "puzzles_with_other_answers": 1,
+    "cells_with_other_answers": 21,
+    "first_solve_earlier": 0,
+    "first_solve_later": 0,
+    "code_sha256": "d16b15863f4ead1aa15018cecb602b58238abe8ed68aef6de553b7710f446458"
+   },
+   "rare_off": {
+    "puzzles": 3000,
+    "solved": 2940,
+    "solved_at_step": {
+     "16": 2193,
+     "64": 2735,
+     "256": 2869,
+     "1024": 2929,
+     "2048": 2940
+    },
+    "lost": 10,
+    "gained": 10,
+    "puzzles_with_other_answers": 70,
+    "cells_with_other_answers": 1350,
+    "first_solve_earlier": 191,
+    "first_solve_later": 188,
+    "code_sha256": "d16b15863f4ead1aa15018cecb602b58238abe8ed68aef6de553b7710f446458"
+   }
+  },
+  "new": {
+   "rows_sha256": "6f2569da717e985504fe5a15354eb3fc53af5baec4bb51a21ffb32278e5fe5e2",
+   "base": {
+    "puzzles": 3000,
+    "solved": 2942,
+    "solved_at_step": {
+     "16": 2112,
+     "64": 2703,
+     "256": 2859,
+     "1024": 2925,
+     "2048": 2942
+    },
+    "lost": 0,
+    "gained": 0,
+    "puzzles_with_other_answers": 0,
+    "cells_with_other_answers": 0,
+    "first_solve_earlier": 0,
+    "first_solve_later": 0,
+    "code_sha256": "d16b15863f4ead1aa15018cecb602b58238abe8ed68aef6de553b7710f446458"
+   },
+   "silent_off": {
+    "puzzles": 3000,
+    "solved": 2942,
+    "solved_at_step": {
+     "16": 2112,
+     "64": 2703,
+     "256": 2859,
+     "1024": 2925,
+     "2048": 2942
+    },
+    "lost": 0,
+    "gained": 0,
+    "puzzles_with_other_answers": 1,
+    "cells_with_other_answers": 12,
+    "first_solve_earlier": 0,
+    "first_solve_later": 0,
+    "code_sha256": "d16b15863f4ead1aa15018cecb602b58238abe8ed68aef6de553b7710f446458"
+   },
+   "rare_off": {
+    "puzzles": 3000,
+    "solved": 2944,
+    "solved_at_step": {
+     "16": 2110,
+     "64": 2693,
+     "256": 2858,
+     "1024": 2930,
+     "2048": 2944
+    },
+    "lost": 8,
+    "gained": 10,
+    "puzzles_with_other_answers": 63,
+    "cells_with_other_answers": 1207,
+    "first_solve_earlier": 206,
+    "first_solve_later": 217,
+    "code_sha256": "d16b15863f4ead1aa15018cecb602b58238abe8ed68aef6de553b7710f446458"
+   }
+  }
+ }
+}

@@ -38,13 +38,18 @@ SEQUENTIAL = LinearSegmentedColormap.from_list(
 
 
 def load(folder):
-    """Return the summaries in a folder. A question with no file has no key."""
+    """Return the summaries in a folder. A question with no file has no key.
+
+    The key "y_off" has the summary of the exploratory test `y_off`, if it exists.
+    """
     folder = Path(folder)
     summaries = {"study": json.loads((folder / "study.json").read_text())}
     for number in TESTS:
         path = folder / f"question_{number}.json"
         if path.exists():
             summaries[number] = json.loads(path.read_text())
+    if (folder / "y_off.json").exists():
+        summaries["y_off"] = json.loads((folder / "y_off.json").read_text())
     return summaries
 
 
@@ -607,6 +612,46 @@ def q5_neuron_table(summaries):
     header = ("Set", "Neurons", "Count", "Silent", "Rare", "Activity of the top 1%",
               "Activity of the top 10%")
     return table(header, rows)
+
+
+Y_OFF_SETS = {"main": "CM (the first 3,000 of S1)", "new": "3,000 new puzzles"}
+Y_OFF_CONDITIONS = {"base": "none", "silent_off": "silent", "rare_off": "silent and rare"}
+
+
+def q5_y_off_text(summaries):
+    """Return the exploratory test with the silent or rare y neurons off (module `y_off`)."""
+    if "y_off" not in summaries:
+        return "There is no file `y_off.json`. Make it with `make interpretability-y-off-summary`."
+    found = summaries["y_off"]
+    rows = []
+    for name, values in found["sets"].items():
+        for condition, label in Y_OFF_CONDITIONS.items():
+            c = values[condition]
+            changes = ("", "", "", "", "") if condition == "base" else (
+                f"{c['lost']:,}", f"{c['gained']:,}", f"{c['puzzles_with_other_answers']:,}",
+                f"{c['first_solve_earlier']:,}", f"{c['first_solve_later']:,}")
+            rows.append((Y_OFF_SETS[name], label, f"{c['solved']:,} of {c['puzzles']:,}",
+                         *changes))
+    header = ("Set", "y neurons off", "Solved at step 2,048", "Lost", "Gained",
+              "Puzzles with other answers", "First solve earlier", "First solve later")
+    count, silent, rare = found["neurons_per_layer"], found["silent"], found["rare"]
+    used = [count - r for r in rare]
+    shares = summaries[5]["sparse_activity"]["shares"]["official_main"]
+    used_share = {
+        step: [number(shares["active_share"]["value"][shares["steps"].index(step)][layer][0][1]
+                      * count / used[layer], percent=True) for layer in range(2)]
+        for step in (8, jobs.MAIN_STEP)
+    }
+    lines = [
+        f"Silent y neurons: {silent[0]:,} in layer 1 and {silent[1]:,} in layer 2. Silent or "
+        f"rare: {rare[0]:,} and {rare[1]:,}. Silent in both layers: "
+        f"{found['silent_in_both_layers']:,} of {count:,}.",
+        f"Neurons in use (not rare): {used[0]:,} in layer 1 and {used[1]:,} in layer 2. On an "
+        f"empty cell, the share of them with y > 0 is {used_share[8][0]} and {used_share[8][1]} "
+        f"at step 8, and {used_share[jobs.MAIN_STEP][0]} and {used_share[jobs.MAIN_STEP][1]} at "
+        f"step 2,048. This share is the y share of all neurons times {count:,} / (neurons in use).",
+    ]
+    return table(header, rows) + "\n\n" + bullets(lines)
 
 
 def q5_graph_text(summaries):
