@@ -39,11 +39,28 @@ neural network weights, zero recursion, and zero backtracking stack:
    picking, directly reproducing BDH's continuous wandering dynamics on unsolved puzzles.
 """
 
+import argparse
+import csv
+from pathlib import Path
+
 import numpy as np
 
 from bdh_sudoku import propagation
 from bdh_sudoku.grid import UNITS, UNITS_OF_CELL
-from bdh_sudoku.interpretability.layers import PEER_MASK, PEERS
+
+
+def _peer_tables():
+    """Return `(PEER_MASK (81, 81) bool, PEERS (81, 20) int64)` using pure NumPy."""
+    mask = np.zeros((81, 81), dtype=bool)
+    for cell in range(81):
+        for unit in UNITS_OF_CELL[cell]:
+            mask[cell, UNITS[unit]] = True
+        mask[cell, cell] = False
+    peers = np.stack([np.flatnonzero(mask[cell]) for cell in range(81)], axis=0)
+    return mask, peers
+
+
+PEER_MASK, PEERS = _peer_tables()
 
 DIGITS = 9
 PROB_FLOOR = 1e-7
@@ -561,3 +578,153 @@ def solve_parallel_dr(clues, steps=2_048, seed=72409, params=DR_PARAMS, record_w
         out["window_answers"] = np.stack(win_ans, axis=0)
         out["window_confidences"] = np.stack(win_conf, axis=0)
     return out
+
+
+# ---- Standalone CLI (pure Python + NumPy, zero PyTorch / model weights) ----
+
+
+def parse_puzzle(text):
+    """Parse an 81-character Sudoku string (`0` or `.` for empty, `1`..`9` for clues) into `(81,)` uint8."""
+    cleaned = "".join(ch for ch in text.strip() if not ch.isspace())
+    if len(cleaned) != 81 or any(ch not in ".0123456789" for ch in cleaned):
+        raise ValueError(f"Expected 81 characters in '.0123456789', got length {len(cleaned)}.")
+    return np.fromiter((0 if ch in ".0" else int(ch) for ch in cleaned), dtype=np.uint8, count=81)
+
+
+def format_grid(grid):
+    """Format an `(81,)` digit array as a human-readable 9x9 Sudoku grid."""
+    rows = []
+    for r in range(9):
+        if r in (3, 6):
+            rows.append("------+-------+------")
+        vals = ["." if int(grid[9 * r + c]) == 0 else str(int(grid[9 * r + c])) for c in range(9)]
+        rows.append(f"{' '.join(vals[0:3])} | {' '.join(vals[3:6])} | {' '.join(vals[6:9])}")
+    return "\n".join(rows)
+
+
+def _load_puzzles_from_file(path, limit=None):
+    """Load puzzles from a plain-text (one per line) or CSV (`question` or first 81-char column) file."""
+    path = Path(path)
+    puzzles = []
+    with path.open(newline="") as handle:
+        if path.suffix.lower() == ".csv":
+            reader = csv.reader(handle)
+            header = next(reader, None)
+            if header is None:
+                return np.zeros((0, 81), dtype=np.uint8)
+            col_idx = None
+            for i, name in enumerate(header):
+                if name.strip().lower() in ("question", "puzzle", "clues"):
+                    col_idx = i
+                    break
+            if col_idx is None:
+                # Header might actually be a data row; check for an 81-char column.
+                for i, val in enumerate(header):
+                    if len(val.strip()) == 81:
+                        col_idx = i
+                        puzzles.append(parse_puzzle(val))
+                        break
+                if col_idx is None:
+                    col_idx = 0
+            for row in reader:
+                if limit is not None and len(puzzles) >= limit:
+                    break
+                if row and col_idx < len(row):
+                    puzzles.append(parse_puzzle(row[col_idx]))
+        else:
+            for line in handle:
+                if limit is not None and len(puzzles) >= limit:
+                    break
+                stripped = line.strip()
+                if stripped and not stripped.startswith("#"):
+                    puzzles.append(parse_puzzle(stripped))
+    if not puzzles:
+        return np.zeros((0, 81), dtype=np.uint8)
+    return np.stack(puzzles, axis=0)
+
+
+def main(argv=None):
+    """CLI entry point: `python -m bdh_sudoku.rule_copy.probabilistic [PUZZLES...] [--file PATH]`."""
+    parser = argparse.ArgumentParser(
+        description=(
+            "Run the independent, human-readable probabilistic Sudoku rule solver "
+            "(pure Python + NumPy, zero neural weights, zero PyTorch)."
+        )
+    )
+    parser.add_argument(
+        "puzzles",
+        nargs="*",
+        help="One or more 81-character Sudoku strings ('0' or '.' for empty cells).",
+    )
+    parser.add_argument(
+        "--file",
+        type=Path,
+        default=None,
+        help="Path to a text file (one 81-char puzzle per line) or CSV with a 'question' column.",
+    )
+    parser.add_argument(
+        "--limit",
+        type=int,
+        default=None,
+        help="Maximum number of puzzles to read from --file.",
+    )
+    parser.add_argument(
+        "--mode",
+        choices=("standalone", "parallel_dr"),
+        default="standalone",
+        help="Solver mode: 'standalone' (dual-memory BP solver, default) or 'parallel_dr' (pure parallel DR).",
+    )
+    parser.add_argument("--steps", type=int, default=2_048, help="Maximum steps (default: 2048).")
+    parser.add_argument("--seed", type=int, default=72409, help="Random seed (default: 72409).")
+    parser.add_argument(
+        "--format",
+        choices=("auto", "grid", "line"),
+        default="auto",
+        help="Output format: 'grid' (9x9), 'line' (81-char string), or 'auto' (grid for 1 puzzle, line for many).",
+    )
+    args = parser.parse_args(argv)
+
+    if not args.puzzles and args.file is None:
+        parser.error("Provide at least one 81-character puzzle string or --file PATH.")
+
+    arrays = []
+    if args.puzzles:
+        arrays.append(np.stack([parse_puzzle(p) for p in args.puzzles], axis=0))
+    if args.file is not None:
+        file_puzzles = _load_puzzles_from_file(args.file, limit=args.limit)
+        if len(file_puzzles) > 0:
+            arrays.append(file_puzzles)
+    if not arrays:
+        parser.error("No puzzles loaded.")
+    clues = np.concatenate(arrays, axis=0)
+
+    solver = solve_standalone if args.mode == "standalone" else solve_parallel_dr
+    result = solver(clues, steps=args.steps, seed=args.seed)
+    final_answers = result["final_answers"]
+    first_solved = result["first_solved"]
+
+    fmt = ("grid" if len(clues) == 1 else "line") if args.format == "auto" else args.format
+    for idx in range(len(clues)):
+        step = int(first_solved[idx])
+        ans = final_answers[idx]
+        line_str = "".join(str(int(d)) for d in ans)
+        if fmt == "grid":
+            status = f"solved at step {step}" if step > 0 else f"unsolved after {args.steps} steps"
+            print(f"# Puzzle {idx + 1} ({args.mode}, {status})")
+            print(format_grid(ans))
+        else:
+            status = f"step={step}" if step > 0 else "unsolved"
+            print(f"{line_str}\t{status}")
+
+    if len(clues) > 1:
+        solved_steps = first_solved[first_solved > 0]
+        med = float(np.median(solved_steps)) if len(solved_steps) > 0 else 0.0
+        print(
+            f"# Summary ({args.mode}): solved {len(solved_steps)}/{len(clues)} "
+            f"({100.0 * len(solved_steps) / len(clues):.1f}%) within {args.steps} steps"
+            + (f", median solve step {med:.1f}" if len(solved_steps) > 0 else "")
+        )
+
+
+if __name__ == "__main__":
+    main()

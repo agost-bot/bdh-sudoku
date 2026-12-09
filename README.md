@@ -355,7 +355,12 @@ The module `bdh_sudoku.rule_copy.jobs` describes the trace job. The module
 `bdh_sudoku.rule_copy.summary` describes the public summaries. The exploratory module
 `bdh_sudoku.rule_copy.probabilistic` has the independent, human-readable probabilistic Sudoku rule
 copy (2-layer BDH-inspired step transition rules, dual-memory standalone solver, and purely parallel
-continuous reflection model).
+continuous reflection model). You can run the standalone solver directly without PyTorch or model
+weights:
+
+```bash
+python -m bdh_sudoku.rule_copy.probabilistic --file data/train.csv --limit 10
+```
 
 ## Tests
 

@@ -715,3 +715,42 @@ def test_exploratory_probabilistic_evaluation_and_report(tmp_path):
     assert "<svg" in base_report.svg(fig) and len(caption) > 10
 
 
+def test_probabilistic_cli_single_and_file(tmp_path, capsys):
+    from bdh_sudoku.interpretability import layers as interp_layers
+
+    # Pure-NumPy peer tables match the reference tables in interpretability.layers.
+    assert np.array_equal(probabilistic.PEER_MASK, interp_layers.PEER_MASK)
+    assert np.array_equal(probabilistic.PEERS, interp_layers.PEERS)
+
+    solutions = random_solutions(2, seed=981)
+    rng = np.random.default_rng(982)
+    clues = np.zeros_like(solutions)
+    for i in range(2):
+        keep = rng.choice(81, size=36, replace=False)
+        clues[i, keep] = solutions[i, keep]
+    p0 = "".join("." if d == 0 else str(int(d)) for d in clues[0])
+    p1 = "".join(str(int(d)) for d in clues[1])
+
+    # Single puzzle -> pretty 9x9 grid.
+    probabilistic.main([p0, "--steps", "64", "--seed", "72409"])
+    out_single = capsys.readouterr().out
+    assert "# Puzzle 1 (standalone," in out_single
+    assert "------+-------+------" in out_single
+
+    # CSV file input -> line format + summary.
+    csv_path = tmp_path / "puzzles.csv"
+    csv_path.write_text(f"source,question,answer\nsrc,{p0},unused\nsrc,{p1},unused\n")
+    probabilistic.main(["--file", str(csv_path), "--steps", "64", "--seed", "72409"])
+    out_csv = capsys.readouterr().out
+    assert "# Summary (standalone): solved 2/2 (100.0%)" in out_csv
+
+    # Plain-text file with parallel_dr mode.
+    txt_path = tmp_path / "puzzles.txt"
+    txt_path.write_text(f"# comment\n{p0}\n")
+    probabilistic.main(
+        ["--file", str(txt_path), "--mode", "parallel_dr", "--steps", "16", "--format", "line"]
+    )
+    out_dr = capsys.readouterr().out.strip()
+    assert len(out_dr.split("\t")[0]) == 81
+
+
