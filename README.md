@@ -329,8 +329,9 @@ The module `bdh_sudoku.interpretability.jobs` describes the jobs. The module
 
 After the study, an exploratory test set y = 0 for the y neurons that are silent or rare. The
 module `bdh_sudoku.interpretability.y_off` describes it. It needs the job folders of the study.
-Its GPU jobs write private job folders in `runs/interp_extra/y_off/`. The second command writes
-the summary `results/interpretability/y_off.json`:
+Its GPU jobs write private job folders in `runs/interp_extra/y_off/`. The first command starts them
+in the background. Start the second command only after the message "All conditions are complete."
+The second command writes the summary `results/interpretability/y_off.json`:
 
 ```bash
 make interpretability-y-off

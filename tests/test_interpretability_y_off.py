@@ -7,7 +7,7 @@ from made_up import random_clues, random_solutions
 
 from bdh_sudoku.interpretability import y_off
 from bdh_sudoku.interpretability.reads import RARE
-from bdh_sudoku.model import BDH, HEADS, NEURONS
+from bdh_sudoku.model import BDH, HEADS, NEURONS, layer_norm
 
 PER_HEAD = NEURONS // HEADS
 
@@ -61,6 +61,25 @@ def test_off_neurons_with_no_activity_change_nothing(first_state):
         assert torch.equal(y_off.step(model, keep, first_state, first_state), expected)
         keep[0, 2, :, :, :10] = 0  # Neurons that fire: the step changes.
         assert not torch.allclose(y_off.step(model, keep, first_state, first_state), expected)
+
+
+def test_each_layer_uses_its_own_mask(model, first_state):
+    """y = 0 for a neuron is the same as a zero row of E for this neuron, only in this layer."""
+    keep = torch.ones(2, HEADS, 1, 1, PER_HEAD)
+    keep[0, 0, :, :, :300] = 0
+    keep[1, 2, :, :, 100:500] = 0
+    reference = []
+    for position in range(2):
+        copy = BDH(2, torch.Generator().manual_seed(11)).requires_grad_(False)
+        with torch.no_grad():
+            copy.E.view(HEADS, PER_HEAD, -1)[keep[position, :, 0, 0, :] == 0] = 0
+        reference.append(copy)
+    with torch.no_grad():
+        expected = layer_norm(reference[1].layer(reference[0].layer(first_state)) + first_state)
+        assert torch.allclose(y_off.step(model, keep, first_state, first_state), expected,
+                              atol=1e-6)
+        swapped = y_off.step(model, keep.flip(0), first_state, first_state)
+        assert not torch.allclose(swapped, expected, atol=1e-6)
 
 
 class FakeTraining:

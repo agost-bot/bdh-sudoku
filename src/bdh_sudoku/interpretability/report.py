@@ -646,10 +646,13 @@ def q5_y_off_text(summaries):
         f"Silent y neurons: {silent[0]:,} in layer 1 and {silent[1]:,} in layer 2. Silent or "
         f"rare: {rare[0]:,} and {rare[1]:,}. Silent in both layers: "
         f"{found['silent_in_both_layers']:,} of {count:,}.",
-        f"Neurons in use (not rare): {used[0]:,} in layer 1 and {used[1]:,} in layer 2. On an "
-        f"empty cell, the share of them with y > 0 is {used_share[8][0]} and {used_share[8][1]} "
-        f"at step 8, and {used_share[jobs.MAIN_STEP][0]} and {used_share[jobs.MAIN_STEP][1]} at "
-        f"step 2,048. This share is the y share of all neurons times {count:,} / (neurons in use).",
+        f"Neurons in use (not rare): {used[0]:,} in layer 1 and {used[1]:,} in layer 2. On the "
+        f"empty cells of S1, the mean share of them with y > 0 is {used_share[8][0]} and "
+        f"{used_share[8][1]} at step 8, and {used_share[jobs.MAIN_STEP][0]} and "
+        f"{used_share[jobs.MAIN_STEP][1]} at step 2,048.",
+        f"This share is the y share of all neurons times {count:,} / (neurons in use). It also "
+        "counts the few activations of the rare neurons. Thus it can be slightly too high.",
+        "The columns on the first solve count only the puzzles that both runs solve at some step.",
     ]
     return table(header, rows) + "\n\n" + bullets(lines)
 
