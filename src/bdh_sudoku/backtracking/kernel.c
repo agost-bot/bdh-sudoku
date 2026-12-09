@@ -69,9 +69,12 @@ typedef struct {
     int overflow;
 } state_t;
 
-// These two lines calculate a product and a sum of 64-bit numbers and keep a sign of overflow.
+// These lines calculate a product, a sum and a difference of 64-bit numbers and keep a sign of
+// overflow. After an overflow, a result can be a wrong number. A round goes on to its end with
+// such a number, thus each later operation on it must be one of these three too.
 #define MUL(a, b, r) (s->overflow |= __builtin_mul_overflow((int64_t)(a), (int64_t)(b), (r)))
 #define ADD(a, b, r) (s->overflow |= __builtin_add_overflow((int64_t)(a), (int64_t)(b), (r)))
+#define SUB(a, b, r) (s->overflow |= __builtin_sub_overflow((int64_t)(a), (int64_t)(b), (r)))
 
 // The multiplier of a position in a checksum. `fast.py` has the same function.
 static inline uint64_t mix(int64_t index) {
@@ -215,8 +218,9 @@ static int state_round(const graph_t *g, state_t *s) {
         s->xmark[i] = 0;
         int64_t x;
         ADD(i == g->bias, s->acc[i] > 0 ? s->acc[i] : 0, &x);
-        // The two numbers are not negative. Thus the difference fits.
-        int64_t dx = x - s->x[i];
+        // The two numbers are not negative, but after an overflow x can be a wrong number.
+        int64_t dx;
+        SUB(x, s->x[i], &dx);
         if (!dx) continue;
         s->x_active += (s->x[i] == 0) - (x == 0);
         s->x[i] = x;
@@ -268,9 +272,12 @@ static int state_round(const graph_t *g, state_t *s) {
     for (int32_t c = 0; c < n_pending; c++) {
         int32_t i = s->pending[c];
         int64_t y = s->pending_y[c];
+        // After an overflow, y can be a wrong number. Thus the difference is checked too.
+        int64_t dy;
+        SUB(y, s->y[i], &dy);
         s->changed[s->n_changed] = i;
-        s->delta[s->n_changed++] = y - s->y[i];
-        s->hash_y += (uint64_t)(y - s->y[i]) * mix(i);
+        s->delta[s->n_changed++] = dy;
+        s->hash_y += (uint64_t)dy * mix(i);
         s->y_active += (s->y[i] == 0) - (y == 0);
         if (g->sv_ptr[i + 1] > g->sv_ptr[i]) {
             if (s->y[i] == 0) {

@@ -170,6 +170,10 @@ def test_the_c_kernel_gives_the_numbers_of_the_reference(small, normal):
         assert (sums[rounds - 3, 1:] != sums[rounds - 2, 1:]).any()
     line = first_states(normal.model, grid(HARD))[0]
     assert np.array_equal(normal.checksums(line, 400), reference_checksums(normal, line, 400))
+    # A first y that is not 0 counts as 1, in C and in the reference.
+    sums = normal.checksums(line * 2, 30)
+    assert np.array_equal(sums, reference_checksums(normal, line * 2, 30))
+    assert np.array_equal(sums, normal.checksums(line, 30))
     # A checksum can miss a difference. Thus one small run compares each y of each round.
     model = small.model
     state = kernel.sparse_start(model, grid(SMALL_EMPTY))
@@ -259,6 +263,20 @@ def test_the_c_kernel_refuses_a_model_that_it_cannot_run():
         wrong = dataclasses.replace(model, drive=np.array(drive))
         with pytest.raises(ValueError, match="one number for each neuron"):
             FastKernel(wrong)
+    # The weights must be whole numbers that fit into 32 bits. A weight with a fraction would
+    # lose it in C, and the most negative 64-bit number would become 0.
+    edges = len(model.gx_weight)
+    for weight in (2.5, -(2**63), -(2**31) - 1, 2**31):
+        wrong = dataclasses.replace(model, gx_weight=np.full(edges, weight))
+        with pytest.raises(ValueError, match="whole numbers|32 bits"):
+            FastKernel(wrong)
+    for weight in (-(2**31), 2**31 - 1):
+        FastKernel(dataclasses.replace(model, gx_weight=np.full(edges, weight)))
+    with pytest.raises(ValueError, match="whole numbers"):
+        FastKernel(dataclasses.replace(model, gx_source=model.gx_source.astype(float)))
+    # The lists of the C kernel have counters with 32 bits.
+    with pytest.raises(ValueError, match="neurons"):
+        FastKernel(dataclasses.replace(model, count=2**30))
 
 
 def test_the_c_kernel_reports_an_overflow():

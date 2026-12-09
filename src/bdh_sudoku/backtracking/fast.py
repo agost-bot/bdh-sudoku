@@ -104,8 +104,10 @@ class FastKernel:
 
     def __init__(self, model):
         n = model.count
-        if not 1 <= n < 2**31:
-            raise ValueError("The C kernel needs a model with 1 to 2**31 - 1 neurons.")
+        # A list of the C kernel can hold two entries for each neuron, and its counter has 32
+        # bits.
+        if not 1 <= n < 2**30:
+            raise ValueError("The C kernel needs a model with 1 to 2**30 - 1 neurons.")
         # The place of the 1 in `drive` becomes the number of the bias neuron in C. Thus `drive`
         # must have exactly one number for each neuron.
         if np.shape(model.drive) != (n,):
@@ -118,8 +120,14 @@ class FastKernel:
                 raise ValueError("The C kernel needs less than 2**31 edges in a graph.")
             if len(numbers) and not 0 <= numbers.min() <= numbers.max() < n:
                 raise ValueError("An edge of the model has a neuron that is not in the model.")
+        for numbers in (*ends, model.gs_value, model.gs_key, model.gx_weight, model.gy_weight):
+            # C gets whole numbers. A weight such as 2.5 would lose its fraction on the way.
+            if not np.issubdtype(np.asarray(numbers).dtype, np.integer):
+                raise ValueError("The C kernel needs whole numbers for the edges and the weights.")
         for weights in (model.gx_weight, model.gy_weight):
-            if len(weights) and np.abs(weights).max() >= 2**31:
+            # The check is on the smallest and the largest weight, not on absolute values: the
+            # absolute value of the most negative 64-bit number does not fit into 64 bits.
+            if len(weights) and not -(2**31) <= weights.min() <= weights.max() < 2**31:
                 raise ValueError("The C kernel needs weights that fit into 32 bits.")
         self.model = model
         by_source, xs_ptr = _grouped(model.gx_source, n)
@@ -241,7 +249,9 @@ def reference_checksums(fast, first, rounds):
     """Return the same checksums as `FastKernel.checksums`, from the reference kernel."""
     model = fast.model
     neuron_mix, synapse_mix = _mix(model.count), _mix(len(model.gs_value))
-    state = kernel.SparseState(np.asarray(first, dtype=np.float64), np.zeros(len(model.gs_value)))
+    # As in C, each first y that is not 0 counts as 1.
+    first = (np.asarray(first) != 0).astype(np.float64)
+    state = kernel.SparseState(first, np.zeros(len(model.gs_value)))
     sums = np.empty((rounds, 3), dtype=np.uint64)
     for number in range(rounds):
         state = kernel.sparse_step(model, state)
