@@ -301,7 +301,7 @@ def test_the_model_does_the_search_of_the_program(small, normal):
 
 def test_the_synapses_alone_hold_the_state_of_the_search(small, normal):
     # With `wipe`, the run sets the y of all neurons to 0 at each rest of the search. Then only
-    # the synapses are left. The model goes on and does the same search.
+    # the synapses are left. The model goes on and gives the same result.
     hard = grid(HARD)
     no_solution = hard.copy()
     no_solution[1] = 2

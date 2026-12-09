@@ -302,8 +302,8 @@ def resume_text(fast, clues):
         f"- The second run sets the y of all neurons to 0 at each rest: "
         f"{int(wiped.wipes[0]):,} times. It has {int(wiped.rounds[0]):,} rounds, because the "
         f"model finds the rest again after each time.\n"
-        f"- The two runs make the same guesses, take the same guesses back and give the same "
-        f"answer: **{'yes' if same else 'no'}**."
+        f"- The two runs have the same number of guesses, the same number of guesses taken back "
+        f"and the same answer: **{'yes' if same else 'no'}**."
     )
 
 
@@ -470,8 +470,7 @@ def activity_text(summary):
         f"of the puzzles). The largest means of one puzzle are "
         f"{100 * x['quantiles']['1.0']:.1f}% and {100 * y['quantiles']['1.0']:.1f}%.\n"
         f"- The largest shares in one round are {100 * summary['x_peak']:.1f}% for x and "
-        f"{100 * summary['y_peak']:.1f}% for y. Such a round is the round in which the model "
-        f"reads the trail of a level to take a guess back.\n"
+        f"{100 * summary['y_peak']:.1f}% for y.\n"
         f"- The largest synapse of all runs is {summary['largest_synapse']:,}. The C program "
         f"checks each sum and each product for overflow of its 64-bit numbers. No run had one."
     )

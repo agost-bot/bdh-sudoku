@@ -9,8 +9,9 @@ stops changing.
 The memory of the search is in the synapses. No neuron keeps itself active. Between two rounds,
 the neurons pass only signals: the y of a round is the input of the next round, as from layer to
 layer. At each rest of the search, the synapses alone hold the state of the search. A test shows
-this: it sets the y of all neurons to 0 at each rest, and the model goes on and makes the same
-guesses. A candidate is a pair (cell, digit).
+this: it sets the y of all neurons to 0 at each rest, and the model goes on. It gives the same
+answer, with the same number of guesses and of guesses taken back. A candidate is a pair
+(cell, digit).
 
 - `clue` writes the clues on the key `bias`, in the first round.
 - `elim` and `unelim` write on the key `bias`. The difference of the two synapses of a candidate
