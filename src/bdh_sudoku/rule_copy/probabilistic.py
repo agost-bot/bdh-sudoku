@@ -357,17 +357,27 @@ def solve_standalone(clues, steps=2_048, seed=72409, params=STANDALONE_PARAMS):
     bp_temp = params["bp_temp"]
 
     for step in range(1, steps + 1):
+        if (first_solved > 0).all():
+            solved_at_step[step - 1 :] = True
+            break
+
         for _ in range(layers):
-            filled, cands, contra, conf_cells = propagate_partial(state)
-            is_solved = (~contra) & (filled > 0).all(axis=1)
-            newly = is_solved & (first_solved == 0)
-            first_solved[newly] = step
-            state[is_solved] = filled[is_solved]
+            u_idx = np.flatnonzero(first_solved == 0)
+            if len(u_idx) == 0:
+                break
 
-            dual_u *= dual_gamma
+            filled_u, cands_u, contra_u, conf_cells_u = propagate_partial(state[u_idx])
+            is_solved_u = (~contra_u) & (filled_u > 0).all(axis=1)
+            if is_solved_u.any():
+                newly_u = u_idx[is_solved_u]
+                first_solved[newly_u] = step
+                state[newly_u] = filled_u[is_solved_u]
 
-            if contra.any():
-                c_idx = np.flatnonzero(contra)
+            dual_u[u_idx] *= dual_gamma
+
+            if contra_u.any():
+                c_local = np.flatnonzero(contra_u)
+                c_idx = u_idx[c_local]
                 can_flip = (~last_was_flip[c_idx]) & (last_cell[c_idx] >= 0) & (last_alt[c_idx] > 0)
                 if can_flip.any():
                     fi = c_idx[can_flip]
@@ -384,8 +394,10 @@ def solve_standalone(clues, steps=2_048, seed=72409, params=STANDALONE_PARAMS):
                     last_was_flip[fi] = True
 
                 if (~can_flip).any():
-                    ri = c_idx[~can_flip]
-                    near = conf_cells[ri] | conf_cells[ri][:, PEERS].any(axis=2)
+                    r_local = c_local[~can_flip]
+                    ri = u_idx[r_local]
+                    cf_r = conf_cells_u[r_local]
+                    near = cf_r | cf_r[:, PEERS].any(axis=2)
                     g_c = guessed[ri]
                     g_oh = ((g_c > 0)[..., None] & (g_c[..., None] == _DIGIT_VALUES)).astype(
                         np.float32
@@ -403,10 +415,11 @@ def solve_standalone(clues, steps=2_048, seed=72409, params=STANDALONE_PARAMS):
                     last_alt[ri] = 0
                     last_was_flip[ri] = False
 
-            work = (~is_solved) & (~contra)
-            if work.any():
-                w_idx = np.flatnonzero(work)
-                gw, cw = filled[w_idx], cands[w_idx]
+            work_u = (~is_solved_u) & (~contra_u)
+            if work_u.any():
+                w_local = np.flatnonzero(work_u)
+                w_idx = u_idx[w_local]
+                gw, cw = filled_u[w_local], cands_u[w_local]
                 pw = _candidate_bp_probs(gw, cw, dual_u[w_idx], temp=bp_temp, bp_layers=bp_layers)
                 icw = gw > 0
                 cnt = np.where(icw, 99.0, _POPCOUNT[cw].astype(np.float32))
@@ -487,13 +500,18 @@ def _dr_project_all(z, is_clue, clue_oh, allowed):
     return np.stack([a0, a1, a2, a3], axis=0)
 
 
-def solve_parallel_dr(clues, steps=2_048, seed=72409, params=DR_PARAMS, record_window=None):
+def solve_parallel_dr(clues, steps=2_048, seed=72409, params=DR_PARAMS, record_window=None,
+                      init_noise=None):
     """Run purely parallel continuous 4-constraint Douglas-Rachford + global conflict lock.
 
     Maintains 4 continuous `(n, 81, 9)` constraint views (cell, row, col, box = 36 dims/cell)
     updated simultaneously across all 81 cells with zero discrete propagation and zero cell
     picking. Once a board reaches 0 peer conflicts, a global locking gate (analogous to BDH's
     Layer 2 Head 1) snaps and freezes the solution with 0 regressions.
+
+    If `init_noise` `(4, n, 81, 9)` is supplied, uses that exact initial perturbation array
+    instead of drawing fresh noise (allowing paired intervention controls such as 1-hint release
+    with identical per-puzzle initialization).
 
     If `record_window=(start_step, end_step)` (1-indexed inclusive) is given, also returns
     `window_answers` `(w, n, 81)` and `window_confidences` `(w, n, 81, 9)` for analyzing
@@ -514,8 +532,15 @@ def solve_parallel_dr(clues, steps=2_048, seed=72409, params=DR_PARAMS, record_w
         np.where(allowed, 1.0 / np.maximum(allowed.sum(axis=-1, keepdims=True), 1.0), 0.0),
     ).astype(np.float32)
     z = np.repeat(base[None], 4, axis=0)
-    if params["init_noise"] > 0.0:
-        z = z + rng.normal(0.0, params["init_noise"], size=z.shape).astype(np.float32) * allowed[None]
+    if init_noise is not None:
+        noise = np.asarray(init_noise, dtype=np.float32)
+        if noise.shape != z.shape:
+            raise ValueError(f"init_noise must have shape {z.shape}, got {noise.shape}.")
+    elif params["init_noise"] > 0.0:
+        noise = rng.normal(0.0, params["init_noise"], size=z.shape).astype(np.float32)
+    else:
+        noise = np.zeros_like(z)
+    z = z + noise * allowed[None]
 
     solved_at_step = np.zeros((steps, n), dtype=bool)
     first_solved = np.zeros(n, dtype=np.int32)
@@ -573,6 +598,7 @@ def solve_parallel_dr(clues, steps=2_048, seed=72409, params=DR_PARAMS, record_w
         "final_answers": final_answers,
         "first_solved": first_solved,
         "solved_at_step": solved_at_step,
+        "init_noise": noise,
     }
     if record_window is not None:
         out["window_answers"] = np.stack(win_ans, axis=0)

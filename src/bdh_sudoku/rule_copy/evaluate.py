@@ -186,10 +186,15 @@ def summarize_slice(eval_data, trans_mask, puzzle_mask, grids, tests=TESTS,
 
     empty_den = totals["all_empty"][1]
     changed_den = totals["changed_empty"][1]
+    active_empty = int((empty_den > 0).sum())
     out["cell_steps"] = {
         "all_empty": int(empty_den.sum()),
         "changed_empty": int(changed_den.sum()),
-        "change_rate": float(changed_den.sum() / empty_den.sum()) if empty_den.sum() > 0 else None,
+        "change_rate": (
+            float(changed_den.sum() / empty_den.sum())
+            if active_empty >= SMALLEST_GROUP and empty_den.sum() > 0
+            else None
+        ),
     }
 
     for metric in METRICS:
@@ -337,10 +342,15 @@ def early_step_curve(eval_data, puzzle_mask):
     early_idx = np.flatnonzero(regimes == "early")
     names = list(eval_data["all_num"].keys())
     steps = [int(eval_data["steps"][i]) for i in early_idx]
-    all_den = eval_data["empty_den"][early_idx][:, puzzle_mask].sum(axis=1)
-    chg_den = eval_data["changed_den"][early_idx][:, puzzle_mask].sum(axis=1)
+    all_sub = eval_data["empty_den"][early_idx][:, puzzle_mask]
+    chg_sub = eval_data["changed_den"][early_idx][:, puzzle_mask]
+    all_den = all_sub.sum(axis=1)
+    chg_den = chg_sub.sum(axis=1)
+    all_active = (all_sub > 0).sum(axis=1)
+    chg_active = (chg_sub > 0).sum(axis=1)
     change_rate = [
-        float(c / a) if a > 0 else None for c, a in zip(chg_den, all_den, strict=True)
+        float(c / a) if (act >= SMALLEST_GROUP and a > 0) else None
+        for c, a, act in zip(chg_den, all_den, all_active, strict=True)
     ]
     all_empty = {}
     changed_empty = {}
@@ -348,10 +358,12 @@ def early_step_curve(eval_data, puzzle_mask):
         a_num = eval_data["all_num"][name][early_idx][:, puzzle_mask].sum(axis=1)
         c_num = eval_data["changed_num"][name][early_idx][:, puzzle_mask].sum(axis=1)
         all_empty[name] = [
-            float(n / d) if d > 0 else None for n, d in zip(a_num, all_den, strict=True)
+            float(n / d) if (act >= SMALLEST_GROUP and d > 0) else None
+            for n, d, act in zip(a_num, all_den, all_active, strict=True)
         ]
         changed_empty[name] = [
-            float(n / d) if d > 0 else None for n, d in zip(c_num, chg_den, strict=True)
+            float(n / d) if (act >= SMALLEST_GROUP and d > 0) else None
+            for n, d, act in zip(c_num, chg_den, chg_active, strict=True)
         ]
     return {
         "steps": steps,
@@ -479,6 +491,8 @@ def _window_dynamics(win_answers, win_confidences, clues, puzzle_mask):
     if len(idx) == 0 or len(win_answers) < 3:
         return {
             "puzzles": int(len(idx)),
+            "window_length": int(len(win_answers)),
+            "max_observable_cycle_period": max(0, int(len(win_answers)) - 1),
             "end_type_fixed_share": None,
             "end_type_cycle_share": None,
             "end_type_wander_share": None,
@@ -498,7 +512,10 @@ def _window_dynamics(win_answers, win_confidences, clues, puzzle_mask):
     conf_mean = float(peer_conf.sum(axis=2).mean())
     mean_conf = float(pw.max(axis=-1)[:, em].mean())
 
-    sec = np.argsort(-pw[:-1], axis=-1)[..., 1] + 1
+    # Runner-up definition matching copies.second_choice_digits: mask current digit before argmax.
+    no_cur = pw[:-1].copy()
+    np.put_along_axis(no_cur, (aw[:-1] - 1)[..., None], -np.inf, axis=-1)
+    sec = (no_cur.argmax(axis=-1) + 1).astype(np.uint8)
     chg = (aw[1:] != aw[:-1]) & em[None]
     flip_second = float(((aw[1:] == sec) & chg).sum() / chg.sum()) if chg.any() else None
 
@@ -510,6 +527,8 @@ def _window_dynamics(win_answers, win_confidences, clues, puzzle_mask):
     )
     return {
         "puzzles": int(len(idx)),
+        "window_length": int(len(aw)),
+        "max_observable_cycle_period": int(len(aw) - 1),
         "end_type_fixed_share": float((kinds == 0).mean()),
         "end_type_cycle_share": float((kinds == 1).mean()),
         "end_type_wander_share": float((kinds == 2).mean()),
@@ -607,6 +626,10 @@ def evaluate_probabilistic_copy(clues, solutions, answers, confidences, correct,
     t_count = len(pairs)
     steps_arr = np.array([p[2] for p in pairs], dtype=np.int64)
     regimes_arr = np.array([regime_of(p[2])[0] for p in pairs])
+    uns_at_t = np.zeros((t_count, n_b), dtype=bool)
+    for pos, (_, _, step_t) in enumerate(pairs):
+        if 0 <= step_t - 1 < len(correct):
+            uns_at_t[pos] = correct[step_t - 1, part_b] < 81
 
     def _run_transition_eval(use_history):
         empty_den = np.zeros((t_count, n_b), dtype=np.int64)
@@ -623,9 +646,9 @@ def evaluate_probabilistic_copy(clues, solutions, answers, confidences, correct,
         ce_bp = np.zeros((t_count, n_b), dtype=np.float64)
         ce_keep = np.zeros((t_count, n_b), dtype=np.float64)
 
-        chg_scores_bp = {}
-        chg_scores_keep = {}
-        chg_labels = {}
+        chg_scores_bp = np.zeros((t_count, n_b, 81), dtype=np.float32)
+        chg_scores_keep = np.zeros((t_count, n_b, 81), dtype=np.float32)
+        chg_labels = np.zeros((t_count, n_b, 81), dtype=bool)
 
         rows = np.arange(n_b)[:, None]
         cells = np.arange(81)[None, :]
@@ -668,94 +691,91 @@ def evaluate_probabilistic_copy(clues, solutions, answers, confidences, correct,
             brier_bp[pos] = (((p_hat - cf_n) ** 2).sum(axis=-1) * em_b).sum(axis=1)
             brier_keep[pos] = (((cf - cf_n) ** 2).sum(axis=-1) * em_b).sum(axis=1)
 
-            reg = regimes_arr[pos]
-            if reg in ("early", "late"):
-                s_bp = (1.0 - p_hat[rows, cells, cur - 1])
-                s_kp = (1.0 - cf[rows, cells, cur - 1])
-                lbl = nxt != cur
-                chg_scores_bp.setdefault(reg, []).append(s_bp[em_b])
-                chg_scores_keep.setdefault(reg, []).append(s_kp[em_b])
-                chg_labels.setdefault(reg, []).append(lbl[em_b])
-                if hard_b.any():
-                    h_key = f"{reg}_hard"
-                    em_h = em_b[hard_b]
-                    chg_scores_bp.setdefault(h_key, []).append(s_bp[hard_b][em_h])
-                    chg_scores_keep.setdefault(h_key, []).append(s_kp[hard_b][em_h])
-                    chg_labels.setdefault(h_key, []).append(lbl[hard_b][em_h])
+            chg_scores_bp[pos] = 1.0 - p_hat[rows, cells, cur - 1]
+            chg_scores_keep[pos] = 1.0 - cf[rows, cells, cur - 1]
+            chg_labels[pos] = nxt != cur
 
+        late_mask = regimes_arr == "late"
         slice_specs = [
-            ("step_1_to_2", steps_arr == 1, all_b),
-            ("steps_2_to_8", (steps_arr >= 2) & (steps_arr <= 8), all_b),
-            ("steps_9_to_31", (steps_arr >= 9) & (steps_arr <= 31), all_b),
-            ("early", regimes_arr == "early", all_b),
-            ("late", regimes_arr == "late", all_b),
+            ("step_1_to_2", (steps_arr == 1)[:, None] & all_b[None, :]),
+            ("steps_2_to_8", ((steps_arr >= 2) & (steps_arr <= 8))[:, None] & all_b[None, :]),
+            ("steps_9_to_31", ((steps_arr >= 9) & (steps_arr <= 31))[:, None] & all_b[None, :]),
+            ("early", (regimes_arr == "early")[:, None] & all_b[None, :]),
+            ("late", late_mask[:, None] & all_b[None, :]),
+            ("late_unsolved", late_mask[:, None] & uns_at_t),
         ]
         if hard_b.sum() >= SMALLEST_GROUP:
             slice_specs.extend(
                 [
-                    ("early_hard", regimes_arr == "early", hard_b),
-                    ("late_hard", regimes_arr == "late", hard_b),
+                    ("early_hard", (regimes_arr == "early")[:, None] & hard_b[None, :]),
+                    ("late_hard", late_mask[:, None] & hard_b[None, :]),
+                    ("late_unsolved_hard", late_mask[:, None] & uns_at_t & hard_b[None, :]),
                 ]
             )
 
         out = {}
-        for name, t_mask, p_mask in slice_specs:
-            if not t_mask.any():
+        for name, cell_mask in slice_specs:
+            if not cell_mask.any():
                 continue
-            g_sub = grids_b[p_mask]
-            e_den = empty_den[t_mask][:, p_mask].sum(axis=0)
-            c_den = changed_den[t_mask][:, p_mask].sum(axis=0)
+            p_active = cell_mask.any(axis=0)
+            t_active = cell_mask.any(axis=1)
+            g_sub = grids_b[p_active]
+            cm_sub = cell_mask[:, p_active]
+            e_den = np.where(cm_sub, empty_den[:, p_active], 0).sum(axis=0)
+            c_den = np.where(cm_sub, changed_den[:, p_active], 0).sum(axis=0)
             bp_all, kc_all, all_diff = _paired_ratio_summary(
-                bp_all_num[t_mask][:, p_mask].sum(axis=0),
-                kc_all_num[t_mask][:, p_mask].sum(axis=0),
+                np.where(cm_sub, bp_all_num[:, p_active], 0).sum(axis=0),
+                np.where(cm_sub, kc_all_num[:, p_active], 0).sum(axis=0),
                 e_den,
                 g_sub,
                 resamples=resamples,
             )
             bp_cond, sec_s, cond_diff = _paired_ratio_summary(
-                bp_cond_num[t_mask][:, p_mask].sum(axis=0),
-                sec_chg_num[t_mask][:, p_mask].sum(axis=0),
+                np.where(cm_sub, bp_cond_num[:, p_active], 0).sum(axis=0),
+                np.where(cm_sub, sec_chg_num[:, p_active], 0).sum(axis=0),
                 c_den,
                 g_sub,
                 resamples=resamples,
             )
             bp_chg_s, _, _ = _paired_ratio_summary(
-                bp_chg_num[t_mask][:, p_mask].sum(axis=0),
+                np.where(cm_sub, bp_chg_num[:, p_active], 0).sum(axis=0),
                 np.zeros_like(c_den),
                 c_den,
                 g_sub,
                 resamples=resamples,
             )
             kl_b, kl_k, kl_diff = _paired_ratio_summary(
-                kl_bp[t_mask][:, p_mask].sum(axis=0),
-                kl_keep[t_mask][:, p_mask].sum(axis=0),
+                np.where(cm_sub, kl_bp[:, p_active], 0.0).sum(axis=0),
+                np.where(cm_sub, kl_keep[:, p_active], 0.0).sum(axis=0),
                 e_den,
                 g_sub,
                 resamples=resamples,
             )
             br_b, br_k, br_diff = _paired_ratio_summary(
-                brier_bp[t_mask][:, p_mask].sum(axis=0),
-                brier_keep[t_mask][:, p_mask].sum(axis=0),
+                np.where(cm_sub, brier_bp[:, p_active], 0.0).sum(axis=0),
+                np.where(cm_sub, brier_keep[:, p_active], 0.0).sum(axis=0),
                 e_den,
                 g_sub,
                 resamples=resamples,
             )
             ce_b, ce_k, ce_diff = _paired_ratio_summary(
-                ce_bp[t_mask][:, p_mask].sum(axis=0),
-                ce_keep[t_mask][:, p_mask].sum(axis=0),
+                np.where(cm_sub, ce_bp[:, p_active], 0.0).sum(axis=0),
+                np.where(cm_sub, ce_keep[:, p_active], 0.0).sum(axis=0),
                 e_den,
                 g_sub,
                 resamples=resamples,
             )
             auc_bp = auc_keep = None
-            if name in chg_labels:
-                y_lbl = np.concatenate(chg_labels[name])
+            if int((e_den > 0).sum()) >= SMALLEST_GROUP:
+                em_sel = cell_mask[:, :, None] & em_b[None, :, :]
+                y_lbl = chg_labels[em_sel]
                 if y_lbl.any() and (~y_lbl).any():
-                    auc_bp = float(stats.auc(np.concatenate(chg_scores_bp[name]), y_lbl))
-                    auc_keep = float(stats.auc(np.concatenate(chg_scores_keep[name]), y_lbl))
+                    auc_bp = float(stats.auc(chg_scores_bp[em_sel], y_lbl))
+                    auc_keep = float(stats.auc(chg_scores_keep[em_sel], y_lbl))
             out[name] = {
-                "puzzles": int(p_mask.sum()),
-                "transitions": int(t_mask.sum()),
+                "puzzles": int(p_active.sum()),
+                "active_puzzles": int((e_den > 0).sum()),
+                "transitions": int(t_active.sum()),
                 "all_empty_cell_steps": int(e_den.sum()),
                 "changed_empty_cell_steps": int(c_den.sum()),
                 "all_empty": {
@@ -823,8 +843,10 @@ def evaluate_probabilistic_copy(clues, solutions, answers, confidences, correct,
         }
 
         # 2. Purely parallel continuous 4-constraint Douglas-Rachford + global lock.
-        dyn_end = min(total_steps, 263)
-        dyn_start = max(1, dyn_end - 63)
+        # Record an 8-step window matching BDH's window_128 (steps 121..128) for equal-length
+        # cycle/wandering comparisons.
+        dyn_end = min(total_steps, 128)
+        dyn_start = max(1, dyn_end - 7)
         dr_roll = probabilistic.solve_parallel_dr(
             cl_b,
             steps=total_steps,
@@ -842,7 +864,7 @@ def evaluate_probabilistic_copy(clues, solutions, answers, confidences, correct,
             else None
         )
 
-        # Dynamical signatures on unsolved puzzles (DR vs BDH on Part B).
+        # Dynamical signatures on unsolved puzzles (DR vs BDH on equal 8-step window).
         dr_uns_dyn = None
         bdh_uns_dyn = None
         if "window_answers" in dr_roll:
@@ -850,6 +872,7 @@ def evaluate_probabilistic_copy(clues, solutions, answers, confidences, correct,
             dr_uns_dyn = _window_dynamics(
                 dr_roll["window_answers"], dr_roll["window_confidences"], cl_b, dr_uns_mask
             )
+            dr_uns_dyn["window_steps"] = [int(dyn_start), int(dyn_end)]
             # Match BDH's late-window dynamics on Part B puzzles still unsolved at step 128.
             win_128 = [i for i, s in enumerate(recorded_steps) if s in jobs.LATE_WINDOWS["window_128"]]
             if len(win_128) >= 3 and total_steps >= 128:
@@ -860,11 +883,23 @@ def evaluate_probabilistic_copy(clues, solutions, answers, confidences, correct,
                     cl_b,
                     bdh_uns_128,
                 )
+                bdh_uns_dyn["window_steps"] = [
+                    int(jobs.LATE_WINDOWS["window_128"][0]),
+                    int(jobs.LATE_WINDOWS["window_128"][-1]),
+                ]
 
-        # 1-hint release test on DR unsolved puzzles (matching BDH's interpretability Q2 test).
+        # 1-hint release test on DR unsolved puzzles holding per-puzzle init_noise fixed,
+        # verified with a paired no-hint control using the exact same initialization.
         dr_uns_end = np.flatnonzero(dr_roll["first_solved"] == 0)
         hint_release = None
         if len(dr_uns_end) >= SMALLEST_GROUP:
+            noise_sub = dr_roll["init_noise"][:, dr_uns_end]
+            ctrl_roll = probabilistic.solve_parallel_dr(
+                cl_b[dr_uns_end], steps=total_steps, seed=standalone_seed, init_noise=noise_sub
+            )
+            ctrl_valid = (ctrl_roll["final_answers"] == sol_b[dr_uns_end]).all(axis=1)
+            ctrl_solved = int((ctrl_roll["solved_at_step"][-1] & ctrl_valid).sum())
+
             rng_h = np.random.Generator(np.random.PCG64(standalone_seed + 1))
             cl_hint = cl_b[dr_uns_end].copy()
             for row_i, p_idx in enumerate(dr_uns_end):
@@ -873,12 +908,14 @@ def evaluate_probabilistic_copy(clues, solutions, answers, confidences, correct,
                     hc = int(rng_h.choice(empty_cells))
                     cl_hint[row_i, hc] = sol_b[p_idx, hc]
             hint_roll = probabilistic.solve_parallel_dr(
-                cl_hint, steps=total_steps, seed=standalone_seed
+                cl_hint, steps=total_steps, seed=standalone_seed, init_noise=noise_sub
             )
             hint_valid = (hint_roll["final_answers"] == sol_b[dr_uns_end]).all(axis=1)
             released = int((hint_roll["solved_at_step"][-1] & hint_valid).sum())
             hint_release = {
                 "tested_unsolved_puzzles": int(len(dr_uns_end)),
+                "init_noise_held_fixed": True,
+                "paired_no_hint_control_solved": ctrl_solved,
                 "solved_with_one_hint": released,
                 "release_share": float(released / len(dr_uns_end)),
             }
@@ -898,8 +935,11 @@ def evaluate_probabilistic_copy(clues, solutions, answers, confidences, correct,
         "exploratory": True,
         "note": (
             "Added after docs/rule_copy_plan.md was finalized. All mechanistic findings, "
-            "design choices and hyperparameters were selected strictly on Part A grids; "
-            "all metrics here are evaluated on held-out Part B."
+            "design choices and hyperparameters were selected strictly on Part A grids "
+            "(grid-disjoint from Part B). Disclosure: an earlier exploratory prototype "
+            "(commit b145419) was previously evaluated on these same 398 Part B grids before "
+            "this revised prototype was evaluated on them, so this is a repeated-look exploratory "
+            "evaluation rather than a single unseen validation."
         ),
         "bp_params": probabilistic.BP_PARAMS,
         "one_step_part_b": one_step_stateful,

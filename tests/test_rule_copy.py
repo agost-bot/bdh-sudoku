@@ -15,7 +15,7 @@ from bdh_sudoku.grid import UNITS, UNITS_OF_CELL
 from bdh_sudoku.interpretability import samples
 from bdh_sudoku.interpretability.layers import PEERS
 from bdh_sudoku.model import BDH
-from bdh_sudoku.rule_copy import copies, evaluate, jobs, probabilistic, report, summary, trace
+from bdh_sudoku.rule_copy import copies, evaluate, jobs, mechanistic, probabilistic, report, summary, trace
 from bdh_sudoku.rule_copy.tree import DecisionTree
 from bdh_sudoku.symmetry import apply_symmetries, random_symmetries
 
@@ -751,6 +751,269 @@ def test_probabilistic_cli_single_and_file(tmp_path, capsys):
         ["--file", str(txt_path), "--mode", "parallel_dr", "--steps", "16", "--format", "line"]
     )
     out_dr = capsys.readouterr().out.strip()
+    assert out_dr
     assert len(out_dr.split("\t")[0]) == 81
+
+
+# ---- Regression tests for Codex PR review findings ----
+
+
+def test_decision_tree_consistent_threshold_equality_with_repeated_values():
+    # Quantile cuts can equal observed values; binning must use x <= threshold just like build/predict.
+    x = np.array([[0.0], [1.0], [2.0], [3.0], [4.0]], dtype=np.float32)
+    y_a = np.array([0, 0, 1, 1, 1], dtype=np.int8)
+    y_b = np.array([0, 0, 0, 1, 1], dtype=np.int8)
+    for y in (y_a, y_b):
+        tree = DecisionTree(max_depth=1, min_samples_leaf=2, max_bins=1).fit(x, y)
+        root = tree.root
+        assert not root.is_leaf()
+        go_left = x[:, 0] <= root.threshold
+        assert root.left.samples == int(go_left.sum())
+        assert root.right.samples == int((~go_left).sum())
+        assert root.left.positive == int(y[go_left].sum())
+        assert root.right.positive == int(y[~go_left].sum())
+        preds = tree.predict_proba(x)
+        assert np.allclose(preds[go_left], root.left.prob)
+        assert np.allclose(preds[~go_left], root.right.prob)
+
+    # Repeated ties right on the median cut must yield pure leaves under x <= threshold.
+    x_tie = np.array([[1.0], [1.0], [1.0], [2.0], [2.0], [2.0]], dtype=np.float32)
+    y_tie = np.array([0, 0, 0, 1, 1, 1], dtype=np.int8)
+    t_tie = DecisionTree(max_depth=1, min_samples_leaf=2, max_bins=1).fit(x_tie, y_tie)
+    assert not t_tie.root.is_leaf()
+    assert np.allclose(t_tie.predict_proba(x_tie), y_tie.astype(np.float32))
+
+
+def test_small_group_suppresses_change_rate_and_early_curve():
+    # Fewer than SMALLEST_GROUP (10) puzzles in a slice must suppress change_rate too.
+    n = 9
+    solutions = random_solutions(n, seed=1001)
+    clues = random_clues(solutions, seed=1002)
+    recorded = (1, 2, 3)
+    a0, c0 = _random_confidences(n, seed=1003)
+    a1, c1 = _random_confidences(n, seed=1004)
+    a2, c2 = _random_confidences(n, seed=1005)
+    answers = np.stack([a0, a1, a2], axis=0)
+    confs = np.stack([c0, c1, c2], axis=0)
+    eval_data = evaluate.evaluate_transitions(clues, answers, confs, recorded)
+    grids = np.arange(n, dtype=np.int64)
+    res = evaluate.summarize_slice(
+        eval_data, np.array([True, True]), np.ones(n, dtype=bool), grids, resamples=100
+    )
+    assert res["cell_steps"]["change_rate"] is None
+    assert all(v is None for v in res["all_empty"]["shares"].values())
+
+    # early_step_curve must also suppress steps with fewer than SMALLEST_GROUP active puzzles.
+    curve = evaluate.early_step_curve(eval_data, np.ones(n, dtype=bool))
+    assert all(v is None for v in curve["change_rate"])
+    assert all(v is None for v in curve["all_empty"]["keep_current"])
+    assert all(v is None for v in curve["changed_empty"]["second_choice"])
+
+
+def test_window_dynamics_excludes_current_digit_on_probability_ties():
+    clues = np.zeros((1, 81), dtype=np.uint8)
+    # Two digits tied at 0.50; current answer is digit 2 (argsort puts digit 1 at idx 0, digit 2 at idx 1!).
+    pw = np.zeros((4, 1, 81, 9), dtype=np.float32)
+    pw[:, :, :, 0] = 0.5
+    pw[:, :, :, 1] = 0.5
+    aw = np.full((4, 1, 81), 2, dtype=np.uint8)
+    aw[1::2] = 1  # Alternates 2 -> 1 -> 2 -> 1 every step.
+    dyn = evaluate._window_dynamics(aw, pw, clues, np.array([True]))
+    assert dyn["flip_to_second_share"] == pytest.approx(1.0)
+    assert dyn["window_length"] == 4
+    assert dyn["max_observable_cycle_period"] == 3
+
+
+def test_solve_standalone_skips_propagation_once_solved(monkeypatch):
+    solutions = random_solutions(1, seed=1011)
+    # 75 clues: solved immediately on step 1.
+    clues = solutions.copy()
+    clues[0, :6] = 0
+    calls = {"n": 0}
+    orig = probabilistic.propagate_partial
+
+    def counted(grids):
+        calls["n"] += 1
+        return orig(grids)
+
+    monkeypatch.setattr(probabilistic, "propagate_partial", counted)
+    out = probabilistic.solve_standalone(clues, steps=64, seed=72409)
+    assert out["first_solved"][0] == 1
+    assert out["solved_at_step"].all()
+    assert calls["n"] <= 3
+
+
+def test_parallel_dr_fixed_init_noise_paired_control_and_subwindow_auc():
+    n = 24
+    solutions = random_solutions(n, seed=1021)
+    clues = random_clues(solutions, seed=1022)
+    # Ensure subset with fixed init_noise reproduces base run bit-for-bit.
+    base = probabilistic.solve_parallel_dr(clues[:6], steps=12, seed=72409)
+    sub_idx = np.array([1, 3, 5])
+    paired = probabilistic.solve_parallel_dr(
+        clues[sub_idx], steps=12, seed=72409, init_noise=base["init_noise"][:, sub_idx]
+    )
+    assert np.array_equal(paired["final_answers"], base["final_answers"][sub_idx])
+    assert np.array_equal(paired["first_solved"], base["first_solved"][sub_idx])
+
+    # Verify early subwindow AUCs and late_unsolved slice are populated in evaluate_probabilistic_copy.
+    recorded = (1, 2, 3, 4, 121, 122, 123)
+    answers = np.empty((len(recorded), n, 81), dtype=np.uint8)
+    confs = np.empty((len(recorded), n, 81, 9), dtype=np.float32)
+    for idx in range(len(recorded)):
+        a, c = _random_confidences(n, seed=1030 + idx)
+        answers[idx] = np.where(clues > 0, clues, a)
+        confs[idx] = c
+    correct = np.zeros((128, n), dtype=np.uint8)
+    correct[119:, :12] = 81  # Part A solved; Part B (12 puzzles) stays unsolved through step 128.
+    grids = np.arange(n, dtype=np.int64)
+    parts = np.array([0] * 12 + [1] * 12, dtype=np.int8)
+    exp = evaluate.evaluate_probabilistic_copy(
+        clues, solutions, answers, confs, correct, recorded, grids, parts,
+        resamples=100, run_standalone=False,
+    )
+    one = exp["one_step_part_b"]
+    assert one["step_1_to_2"]["change_detection_auc"]["prob_bp"] is not None
+    assert one["steps_2_to_8"]["change_detection_auc"]["prob_bp"] is not None
+    assert "late_unsolved" in one
+    assert one["late_unsolved"]["change_detection_auc"]["prob_bp"] is not None
+
+
+def test_jobs_resumable_partial_sample_and_lock_before_prepare(tmp_path, monkeypatch):
+    import fcntl
+    import types
+
+    solutions = random_solutions(12, seed=1041)
+    clues = random_clues(solutions, seed=1042)
+    for i in range(6, 12):
+        keep = np.zeros(81, dtype=bool)
+        keep[:20] = True
+        clues[i] = np.where(keep, solutions[i], 0)
+    grids = np.arange(12, dtype=np.int64)
+    parts = np.array([0, 1] * 6, dtype=np.int8)
+    training = TinyTraining(clues, solutions, grids, parts)
+
+    monkeypatch.setattr(run_training, "RUNS", tmp_path)
+    monkeypatch.setattr(samples, "MAIN_COUNTS", (("forum_hardest", 6),))
+    monkeypatch.setattr(jobs, "MAIN_COUNT", 6)
+    monkeypatch.setattr(jobs, "HARD_COUNT", 4)
+
+    # Simulate an interrupted save_sample leaving only rule_copy.npy behind (no samples.json / sample_part.npy).
+    s_dir = jobs.samples_folder()
+    s_dir.mkdir(parents=True)
+    np.save(s_dir / "rule_copy.npy", np.array([0, 1], dtype=np.int64))
+    rows, sample_part = jobs.save_sample(training)
+    assert len(rows) == 10 and len(sample_part) == 10
+    assert (s_dir / "samples.json").exists() and (s_dir / "sample_part.npy").exists()
+
+    # Hold the monitor lock and verify run_job_command refuses before preparing shared files.
+    tmp_runs2 = tmp_path / "runs2"
+    monkeypatch.setattr(run_training, "RUNS", tmp_runs2)
+    mon = tmp_runs2 / "monitor"
+    mon.mkdir(parents=True)
+    args = types.SimpleNamespace(device="cpu", train=tmp_path / "missing.csv", split=tmp_path / "missing")
+    with open(mon / "lock", "w") as held:
+        fcntl.flock(held, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        with pytest.raises(RuntimeError, match="holds the lock"):
+            jobs.run_job_command(args)
+    assert not jobs.samples_folder().exists()
+
+
+def test_summary_rejects_plan_mismatch_and_hashes_shared_deps(tmp_path, monkeypatch):
+    hashes = summary.analysis_code_checksums()
+    assert "src/bdh_sudoku/propagation.py" in hashes
+    assert "src/bdh_sudoku/interpretability/stats.py" in hashes
+    assert "src/bdh_sudoku/rule_copy/evaluate.py" in hashes
+
+    # Build a minimal completed trace whose recorded plan hash mismatches current PLAN_PATH.
+    n = 24
+    solutions = random_solutions(n, seed=1051)
+    clues = random_clues(solutions, seed=1052)
+    recorded = (1, 2, 121, 122)
+    answers = np.empty((len(recorded), n, 81), dtype=np.uint8)
+    confs = np.empty((len(recorded), n, 81, 9), dtype=np.float32)
+    for idx in range(len(recorded)):
+        a, c = _random_confidences(n, seed=1060 + idx)
+        answers[idx] = np.where(clues > 0, clues, a)
+        confs[idx] = c
+    correct = np.zeros((122, n), dtype=np.uint8)
+    correct[-1, :12] = 81
+    grids = np.arange(n, dtype=np.int64)
+    parts = np.array([0] * 12 + [1] * 12, dtype=np.int8)
+
+    monkeypatch.setattr(run_training, "RUNS", tmp_path)
+    monkeypatch.setattr(summary.evaluate.stats, "RESAMPLES", 100)
+    monkeypatch.setattr(evaluate, "MAX_TREE_CELLS", 2_000)
+    monkeypatch.setattr(
+        evaluate,
+        "evaluate_probabilistic_copy",
+        lambda *a, _orig=evaluate.evaluate_probabilistic_copy, **kw: _orig(
+            *a, **(kw | {"resamples": 100, "run_standalone": False})
+        ),
+    )
+
+    s_dir = jobs.samples_folder()
+    s_dir.mkdir(parents=True)
+    (s_dir / "samples.json").write_text(json.dumps({"rule_copy": {"rows": n, "sha256": "0" * 64}}))
+    c_dir = jobs.condition_folder()
+    (c_dir / "batches").mkdir(parents=True)
+    np.savez(
+        c_dir / "puzzles.npz",
+        rows=np.arange(n, dtype=np.int64),
+        clues=clues,
+        solutions=solutions,
+        groups=np.zeros(n, dtype=np.int8),
+        grids=grids,
+        parts=parts,
+        sample_part=np.zeros(n, dtype=np.int8),
+    )
+    old_plan_hash = "a" * 64
+    (c_dir / "job.json").write_text(
+        json.dumps(
+            {
+                "steps": 122,
+                "recorded_steps": list(recorded),
+                "batch_size": n,
+                "code": {"docs/rule_copy_plan.md": old_plan_hash},
+            }
+        )
+    )
+    (c_dir / "versions.json").write_text(
+        json.dumps({"device": "cpu", "dtype": "float32", "gpu": "cpu", "pytorch": torch.__version__})
+    )
+    (c_dir / "complete.json").write_text(json.dumps({"puzzles": n, "steps": 122, "solved_at_end": 12}))
+    trace.save_batch(
+        c_dir / "batches" / "0000000.npz",
+        {"correct": correct, "answers": answers, "confidences": confs},
+    )
+
+    with pytest.raises(RuntimeError, match="rule_copy_plan.md changed"):
+        summary.make_summaries(out_dir=tmp_path / "out1", run_mechanistic=False)
+
+    study_d, _ = summary.make_summaries(
+        out_dir=tmp_path / "out2", allow_plan_mismatch=True, run_mechanistic=False
+    )
+    assert study_d["plan_sha256"] == old_plan_hash
+    assert study_d["plan_matches_trace"] is False
+
+
+@torch.no_grad()
+def test_mechanistic_part_a_audit_runs_on_tiny_bdh():
+    n = 12
+    solutions = random_solutions(n, seed=1071)
+    clues = random_clues(solutions, seed=1072)
+    parts = np.array([0] * 8 + [1] * 4, dtype=np.int8)
+    model = BDH(2, torch.Generator().manual_seed(1073)).requires_grad_(False)
+    out = mechanistic.run_part_a_audit(
+        clues, solutions, parts, model=model, disc_per_group=2, check_per_group=2, causal_steps=4
+    )
+    assert out["part_a_only"] is True
+    assert out["discovery_puzzles"] == 4 and out["causal_check_puzzles"] == 4
+    assert "l2_h1_solved_lock" in out["neuron_families"]
+    assert "baseline" in out["causal_ablations"]
+    json.dumps(out)
+    md = report.exploratory_mechanistic_text({"study": {}, "summary": {"exploratory_mechanistic_part_a": out}})
+    assert "Solved-Lock" in md
+
 
 

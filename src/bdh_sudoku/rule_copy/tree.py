@@ -126,7 +126,7 @@ class DecisionTree:
         binned = np.empty((len(x), num_features), dtype=np.int16)
         for j, cuts in enumerate(thresholds):
             if len(cuts):
-                binned[:, j] = np.searchsorted(cuts, x[:, j], side="right")
+                binned[:, j] = np.searchsorted(cuts, x[:, j], side="left")
             else:
                 binned[:, j] = 0
 
@@ -142,12 +142,12 @@ class DecisionTree:
             if split is None:
                 return Node(samples=n, positive=pos, prob=prob)
             gain, feat, thresh = split
-            importances[feat] += n * gain
             go_left = x[indices, feat] <= thresh
             left_idx = indices[go_left]
             right_idx = indices[~go_left]
             if len(left_idx) < self.min_samples_leaf or len(right_idx) < self.min_samples_leaf:
                 return Node(samples=n, positive=pos, prob=prob)
+            importances[feat] += n * gain
             return Node(
                 samples=n,
                 positive=pos,

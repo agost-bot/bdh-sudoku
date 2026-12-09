@@ -103,27 +103,74 @@ def draw_sample(training, main_count=None, hard_count=None):
     return rows, sample_part
 
 
+def _atomic_save_npy(path, array):
+    """Write a NumPy `.npy` file via a sibling temporary file and atomic replace."""
+    tmp = path.with_name(f".{path.name}.tmp")
+    with open(tmp, "wb") as handle:
+        np.save(handle, array)
+    tmp.replace(path)
+
+
+def _atomic_save_npz(path, **arrays):
+    """Write a NumPy `.npz` archive via a sibling temporary file and atomic replace."""
+    tmp = path.with_name(f".{path.name}.tmp")
+    with open(tmp, "wb") as handle:
+        np.savez(handle, **arrays)
+    tmp.replace(path)
+
+
 def save_sample(training):
-    """Draw and save the fixed sample under `runs/rule_copy/samples/`, if not already saved."""
+    """Draw and save the fixed sample under `runs/rule_copy/samples/`, resumable if interrupted."""
     out = samples_folder()
-    if (out / "rule_copy.npy").exists():
-        rows = samples.load(out, "rule_copy")
-        sample_part = np.load(out / "sample_part.npy")
-        training.check(rows)
-        return rows, sample_part
+    rows_path = out / "rule_copy.npy"
+    part_path = out / "sample_part.npy"
+    meta_path = out / "samples.json"
+
+    have_all = rows_path.exists() and part_path.exists() and meta_path.exists()
+    if have_all:
+        try:
+            meta = json.loads(meta_path.read_text())
+        except (OSError, json.JSONDecodeError):
+            meta = {}
+        if "rule_copy" in meta:
+            rows = samples.load(out, "rule_copy")
+            sample_part = np.load(part_path)
+            if len(sample_part) != len(rows):
+                raise ValueError(
+                    f"sample_part.npy length ({len(sample_part)}) != rule_copy.npy ({len(rows)})."
+                )
+            training.check(rows)
+            return rows, sample_part
+
+    # Detect and cleanly rebuild an incomplete sample only if no trace job has started yet.
+    if rows_path.exists() or part_path.exists() or meta_path.exists():
+        if (condition_folder() / "job.json").exists():
+            raise RuntimeError(
+                f"Sample files in {out} are incomplete after {condition_folder() / 'job.json'} was prepared."
+            )
+        for partial in (rows_path, part_path):
+            if partial.exists():
+                partial.unlink()
+
     rows, sample_part = draw_sample(training)
-    samples.save(
-        out,
-        "rule_copy",
-        rows,
-        training,
-        extra={
-            "main_count": int((sample_part == 0).sum()),
-            "hard_count": int((sample_part == 1).sum()),
-            "distinct_grids": int(len(np.unique(training.grids[rows]))),
-        },
-    )
-    np.save(out / "sample_part.npy", sample_part)
+    out.mkdir(parents=True, exist_ok=True)
+    _atomic_save_npy(rows_path, np.asarray(rows, dtype=np.int64))
+    _atomic_save_npy(part_path, np.asarray(sample_part, dtype=np.int8))
+    record = {}
+    if meta_path.exists():
+        try:
+            record = json.loads(meta_path.read_text())
+        except (OSError, json.JSONDecodeError):
+            record = {}
+    record["rule_copy"] = {
+        "rows": int(len(rows)),
+        "sha256": samples.checksum(rows),
+        "main_count": int((sample_part == 0).sum()),
+        "hard_count": int((sample_part == 1).sum()),
+        "distinct_grids": int(len(np.unique(training.grids[rows]))),
+    }
+    # Commit samples.json last via atomic write_json so partial writes remain resumable.
+    write_json(meta_path, record)
     return rows, sample_part
 
 
@@ -206,7 +253,7 @@ def prepare(training, steps=MAIN_STEP, recorded_steps=RECORDED_STEPS, batch_size
             raise RuntimeError(f"{path} has different settings. Use a new folder.")
         return path
     path.mkdir(parents=True, exist_ok=True)
-    np.savez(
+    _atomic_save_npz(
         path / "puzzles.npz",
         rows=rows,
         clues=clues,
@@ -269,13 +316,8 @@ def work(path, device):
 
 
 def run_job_command(args):
-    """Prepare the trace folder and run the worker under the project lock."""
+    """Acquire the project lock, prepare the trace folder and run the worker."""
     device = resolve_device(args.device)
-    training = samples.Training(args.train, args.split)
-    path = prepare(training)
-    if (path / "complete.json").exists():
-        print("rule_copy_official: The trace is complete. Skipping.", flush=True)
-        return 0
 
     if device.type == "cuda":
         stops = []
@@ -283,6 +325,11 @@ def run_job_command(args):
             signal.signal(sig, lambda num, _: stops.append(signal.Signals(num).name))
         parser = argparse.ArgumentParser()
         with run_training.open_report(parser) as (report, lock):
+            training = samples.Training(args.train, args.split)
+            path = prepare(training)
+            if (path / "complete.json").exists():
+                print("rule_copy_official: The trace is complete. Skipping.", flush=True)
+                return 0
             reason = run_training.early_stop(report.status["hours"], stops)
             code, killed = None, False
             if reason is None:
@@ -300,13 +347,18 @@ def run_job_command(args):
             report.message("Rule-copy trace job is complete.", state="complete")
         return 0
 
-    # CPU fallback: acquire the same lock file so no other job runs concurrently.
+    # CPU fallback: acquire the same lock file before preparing shared sample/trace files.
     (run_training.RUNS / "monitor").mkdir(parents=True, exist_ok=True)
     with open(run_training.RUNS / "monitor" / "lock", "w") as lock:
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
             raise RuntimeError("Another training, evaluation or study job holds the lock.") from None
+        training = samples.Training(args.train, args.split)
+        path = prepare(training)
+        if (path / "complete.json").exists():
+            print("rule_copy_official: The trace is complete. Skipping.", flush=True)
+            return 0
         work(path, device)
     print("rule_copy_official: Complete on CPU.", flush=True)
     return 0

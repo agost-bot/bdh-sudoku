@@ -17,21 +17,42 @@ from pathlib import Path
 
 import numpy as np
 
-from bdh_sudoku import checkpoint
+from bdh_sudoku import checkpoint, evaluate as score_eval, run_training
 from bdh_sudoku.interpretability.summary import plain
 from bdh_sudoku.paths import REPO_DIR
 from bdh_sudoku.records import write_json
-from bdh_sudoku.rule_copy import evaluate, jobs, trace
+from bdh_sudoku.rule_copy import evaluate, jobs, mechanistic, trace
 
 RESULTS = REPO_DIR / "results" / "rule_copy"
 
 
+SHARED_ANALYSIS_CODE = (
+    "src/bdh_sudoku/canonical.py",
+    "src/bdh_sudoku/grid.py",
+    "src/bdh_sudoku/model.py",
+    "src/bdh_sudoku/propagation.py",
+    "src/bdh_sudoku/split.py",
+    "src/bdh_sudoku/interpretability/dynamics.py",
+    "src/bdh_sudoku/interpretability/stats.py",
+    "requirements.lock",
+)
+
+
 def analysis_code_checksums():
+    """Return SHA-256 checksums for all `rule_copy/*.py` files and shared measurement dependencies."""
     module = REPO_DIR / "src" / "bdh_sudoku" / "rule_copy"
-    return {p.name: checkpoint.file_sha256(p) for p in sorted(module.glob("*.py"))}
+    hashes = {
+        f"src/bdh_sudoku/rule_copy/{p.name}": checkpoint.file_sha256(p)
+        for p in sorted(module.glob("*.py"))
+    }
+    for rel in SHARED_ANALYSIS_CODE:
+        full = REPO_DIR / rel
+        if full.exists():
+            hashes[rel] = checkpoint.file_sha256(full)
+    return hashes
 
 
-def make_summaries(out_dir=RESULTS):
+def make_summaries(out_dir=RESULTS, allow_plan_mismatch=False, run_mechanistic=True):
     """Compute and write `study.json` and `summary.json` into `out_dir`."""
     path = jobs.condition_folder()
     if not (path / "complete.json").exists():
@@ -41,6 +62,20 @@ def make_summaries(out_dir=RESULTS):
     ver_record = json.loads((path / "versions.json").read_text())
     complete_record = json.loads((path / "complete.json").read_text())
     sample_record = json.loads((jobs.samples_folder() / "samples.json").read_text())
+
+    trace_plan_sha256 = job_record.get("code", {}).get("docs/rule_copy_plan.md")
+    current_plan_sha256 = checkpoint.file_sha256(jobs.PLAN_PATH) if jobs.PLAN_PATH.exists() else None
+    plan_matches_trace = (
+        trace_plan_sha256 == current_plan_sha256
+        if (trace_plan_sha256 is not None and current_plan_sha256 is not None)
+        else None
+    )
+    if plan_matches_trace is False and not allow_plan_mismatch:
+        raise RuntimeError(
+            "docs/rule_copy_plan.md changed after the trace was recorded "
+            f"(trace={trace_plan_sha256[:16]}..., current={current_plan_sha256[:16]}...). "
+            "Pass --allow-plan-mismatch to analyze under a modified plan."
+        )
 
     with np.load(path / "puzzles.npz") as puzzles:
         clues = puzzles["clues"]
@@ -76,10 +111,21 @@ def make_summaries(out_dir=RESULTS):
         parts=parts,
         sample_part=sample_part,
     )
+    weights_path = run_training.RUNS / score_eval.FROZEN_WEIGHTS
+    if run_mechanistic and weights_path.exists():
+        summary_dict["exploratory_mechanistic_part_a"] = mechanistic.run_part_a_audit(
+            clues=clues,
+            solutions=solutions,
+            parts=parts,
+            sample_part=sample_part,
+        )
 
     study_dict = {
         "model_sha256": jobs.OFFICIAL_SHA256,
-        "plan_sha256": checkpoint.file_sha256(jobs.PLAN_PATH) if jobs.PLAN_PATH.exists() else None,
+        "plan_sha256": trace_plan_sha256 if trace_plan_sha256 is not None else current_plan_sha256,
+        "trace_plan_sha256": trace_plan_sha256,
+        "current_plan_sha256": current_plan_sha256,
+        "plan_matches_trace": plan_matches_trace,
         "seeds": jobs.SEEDS,
         "samples": sample_record,
         "steps": job_record["steps"],
@@ -105,8 +151,22 @@ def make_summaries(out_dir=RESULTS):
 def main():
     parser = argparse.ArgumentParser(description="Write public summaries for the rule-copy study.")
     parser.add_argument("--out", type=Path, default=RESULTS)
+    parser.add_argument(
+        "--allow-plan-mismatch",
+        action="store_true",
+        help="Allow summarizing a trace even if docs/rule_copy_plan.md changed after trace creation.",
+    )
+    parser.add_argument(
+        "--skip-mechanistic",
+        action="store_true",
+        help="Skip the exploratory Part A mechanistic neuron/head audit.",
+    )
     args = parser.parse_args()
-    make_summaries(args.out)
+    make_summaries(
+        args.out,
+        allow_plan_mismatch=args.allow_plan_mismatch,
+        run_mechanistic=not args.skip_mechanistic,
+    )
 
 
 if __name__ == "__main__":

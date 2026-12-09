@@ -428,7 +428,7 @@
     "cell_steps": {
      "all_empty": 16740,
      "changed_empty": 2654,
-     "change_rate": 0.15854241338112307
+     "change_rate": null
     },
     "all_empty": {
      "active_puzzles": 9,
@@ -768,7 +768,7 @@
     "cell_steps": {
      "all_empty": 11340,
      "changed_empty": 1622,
-     "change_rate": 0.14303350970017636
+     "change_rate": null
     },
     "all_empty": {
      "active_puzzles": 9,
@@ -1108,7 +1108,7 @@
     "cell_steps": {
      "all_empty": 28080,
      "changed_empty": 4276,
-     "change_rate": 0.15227920227920227
+     "change_rate": null
     },
     "all_empty": {
      "active_puzzles": 9,
@@ -1448,7 +1448,7 @@
     "cell_steps": {
      "all_empty": 3780,
      "changed_empty": 562,
-     "change_rate": 0.14867724867724869
+     "change_rate": null
     },
     "all_empty": {
      "active_puzzles": 9,
@@ -1788,7 +1788,7 @@
     "cell_steps": {
      "all_empty": 3780,
      "changed_empty": 544,
-     "change_rate": 0.1439153439153439
+     "change_rate": null
     },
     "all_empty": {
      "active_puzzles": 9,
@@ -2017,7 +2017,7 @@
     "cell_steps": {
      "all_empty": 3780,
      "changed_empty": 516,
-     "change_rate": 0.1365079365079365
+     "change_rate": null
     },
     "all_empty": {
      "active_puzzles": 9,
@@ -4870,7 +4870,7 @@
  },
  "exploratory_probabilistic_copy": {
   "exploratory": true,
-  "note": "Added after docs/rule_copy_plan.md was finalized. All mechanistic findings, design choices and hyperparameters were selected strictly on Part A grids; all metrics here are evaluated on held-out Part B.",
+  "note": "Added after docs/rule_copy_plan.md was finalized. All mechanistic findings, design choices and hyperparameters were selected strictly on Part A grids (grid-disjoint from Part B). Disclosure: an earlier exploratory prototype (commit b145419) was previously evaluated on these same 398 Part B grids before this revised prototype was evaluated on them, so this is a repeated-look exploratory evaluation rather than a single unseen validation.",
   "bp_params": {
    "layers": 2,
    "w_pmax": 0.0,
@@ -4888,6 +4888,7 @@
   "one_step_part_b": {
    "step_1_to_2": {
     "puzzles": 398,
+    "active_puzzles": 398,
     "transitions": 1,
     "all_empty_cell_steps": 23042,
     "changed_empty_cell_steps": 8063,
@@ -4984,12 +4985,13 @@
      }
     },
     "change_detection_auc": {
-     "prob_bp": null,
-     "keep_probs": null
+     "prob_bp": 0.8094072244364235,
+     "keep_probs": 0.6977864632462379
     }
    },
    "steps_2_to_8": {
     "puzzles": 398,
+    "active_puzzles": 398,
     "transitions": 7,
     "all_empty_cell_steps": 161294,
     "changed_empty_cell_steps": 27976,
@@ -5086,12 +5088,13 @@
      }
     },
     "change_detection_auc": {
-     "prob_bp": null,
-     "keep_probs": null
+     "prob_bp": 0.8258380218890314,
+     "keep_probs": 0.7689439137874319
     }
    },
    "steps_9_to_31": {
     "puzzles": 398,
+    "active_puzzles": 398,
     "transitions": 23,
     "all_empty_cell_steps": 529966,
     "changed_empty_cell_steps": 39415,
@@ -5166,7 +5169,7 @@
      },
      "prob_bp_minus_keep_probs": {
       "value": -0.0012148407097292025,
-      "low": -0.0014017744801132401,
+      "low": -0.0014017744801132406,
       "high": -0.0010383436562341507
      }
     },
@@ -5188,12 +5191,13 @@
      }
     },
     "change_detection_auc": {
-     "prob_bp": null,
-     "keep_probs": null
+     "prob_bp": 0.9013656736018462,
+     "keep_probs": 0.8886958827718175
     }
    },
    "early": {
     "puzzles": 398,
+    "active_puzzles": 398,
     "transitions": 31,
     "all_empty_cell_steps": 714302,
     "changed_empty_cell_steps": 75454,
@@ -5264,12 +5268,12 @@
      "keep_probs": {
       "value": 0.01589845853964452,
       "low": 0.014795475416026554,
-      "high": 0.017056087469792543
+      "high": 0.017056087469792546
      },
      "prob_bp_minus_keep_probs": {
       "value": -0.0034354446377486258,
-      "low": -0.003707205336238297,
-      "high": -0.0031773469332227505
+      "low": -0.0037072053362383005,
+      "high": -0.0031773469332227492
      }
     },
     "cross_entropy": {
@@ -5296,6 +5300,7 @@
    },
    "late": {
     "puzzles": 398,
+    "active_puzzles": 398,
     "transitions": 21,
     "all_empty_cell_steps": 483882,
     "changed_empty_cell_steps": 5721,
@@ -5359,9 +5364,9 @@
     },
     "brier_score": {
      "prob_bp": {
-      "value": 0.0008935043130493891,
-      "low": 0.00042623319229043426,
-      "high": 0.00159022930109125
+      "value": 0.000893504313049389,
+      "low": 0.0004262331922904343,
+      "high": 0.0015902293010912499
      },
      "keep_probs": {
       "value": 0.000986001283463437,
@@ -5369,9 +5374,9 @@
       "high": 0.001698998234460376
      },
      "prob_bp_minus_keep_probs": {
-      "value": -9.249697041404791e-05,
+      "value": -9.249697041404802e-05,
       "low": -0.0001457558249926813,
-      "high": -5.059564962851824e-05
+      "high": -5.0595649628518316e-05
      }
     },
     "cross_entropy": {
@@ -5396,8 +5401,112 @@
      "keep_probs": 0.9832946192544689
     }
    },
+   "late_unsolved": {
+    "puzzles": 65,
+    "active_puzzles": 65,
+    "transitions": 21,
+    "all_empty_cell_steps": 39235,
+    "changed_empty_cell_steps": 5721,
+    "all_empty": {
+     "prob_bp": {
+      "value": 0.8671594239836881,
+      "low": 0.8544461203678919,
+      "high": 0.8796955729575693
+     },
+     "keep_current": {
+      "value": 0.8541863132407289,
+      "low": 0.8423259957853299,
+      "high": 0.8661184841753088
+     },
+     "prob_bp_minus_keep_current": {
+      "value": 0.012973110742959149,
+      "low": 0.009111188427277126,
+      "high": 0.016602439484671414
+     }
+    },
+    "changed_empty_unconditional": {
+     "prob_bp": {
+      "value": 0.2676105575948261,
+      "low": 0.24525081295931575,
+      "high": 0.28945957065575206
+     }
+    },
+    "changed_empty_conditional": {
+     "prob_bp_excluding_current": {
+      "value": 0.8851599370739381,
+      "low": 0.8662424323642556,
+      "high": 0.9027247706741572
+     },
+     "second_choice": {
+      "value": 0.866107323894424,
+      "low": 0.8486255994707186,
+      "high": 0.8844446432408368
+     },
+     "prob_bp_minus_second_choice": {
+      "value": 0.019052613179514122,
+      "low": 0.007780922038827103,
+      "high": 0.02961434582416937
+     }
+    },
+    "kl_divergence": {
+     "prob_bp": {
+      "value": 0.019917608458205546,
+      "low": 0.010785289409966245,
+      "high": 0.03441126974071777
+     },
+     "keep_probs": {
+      "value": 0.021763660504557577,
+      "low": 0.012459901534094174,
+      "high": 0.03620863807710288
+     },
+     "prob_bp_minus_keep_probs": {
+      "value": -0.0018460520463520307,
+      "low": -0.002571202440751328,
+      "high": -0.0012277931943138849
+     }
+    },
+    "brier_score": {
+     "prob_bp": {
+      "value": 0.010989143419595407,
+      "low": 0.006221574859204214,
+      "high": 0.018537494267171172
+     },
+     "keep_probs": {
+      "value": 0.012120835286531536,
+      "low": 0.007232614241280137,
+      "high": 0.019657490512479937
+     },
+     "prob_bp_minus_keep_probs": {
+      "value": -0.0011316918669361294,
+      "low": -0.0015807995500918554,
+      "high": -0.0007641710040102169
+     }
+    },
+    "cross_entropy": {
+     "prob_bp": {
+      "value": 0.8014634328905117,
+      "low": 0.7716398699028209,
+      "high": 0.8270986032486369
+     },
+     "keep_probs": {
+      "value": 0.7869384602769949,
+      "low": 0.7580569160978421,
+      "high": 0.8118037269367416
+     },
+     "prob_bp_minus_keep_probs": {
+      "value": 0.014524972613516818,
+      "low": 0.01227107078760794,
+      "high": 0.016901038856509763
+     }
+    },
+    "change_detection_auc": {
+     "prob_bp": 0.7829207645270552,
+     "keep_probs": 0.7616624398121906
+    }
+   },
    "early_hard": {
     "puzzles": 195,
+    "active_puzzles": 195,
     "transitions": 31,
     "all_empty_cell_steps": 362731,
     "changed_empty_cell_steps": 49423,
@@ -5462,18 +5571,18 @@
     "brier_score": {
      "prob_bp": {
       "value": 0.011165676069536435,
-      "low": 0.009834013101559312,
+      "low": 0.009834013101559314,
       "high": 0.012610813160409766
      },
      "keep_probs": {
-      "value": 0.013526817425922953,
+      "value": 0.01352681742592295,
       "low": 0.012086790535442437,
       "high": 0.015080538753553155
      },
      "prob_bp_minus_keep_probs": {
-      "value": -0.002361141356386518,
-      "low": -0.0025775525431088646,
-      "high": -0.002165209492660662
+      "value": -0.0023611413563865147,
+      "low": -0.0025775525431088633,
+      "high": -0.002165209492660663
      }
     },
     "cross_entropy": {
@@ -5500,6 +5609,7 @@
    },
    "late_hard": {
     "puzzles": 195,
+    "active_puzzles": 195,
     "transitions": 21,
     "all_empty_cell_steps": 245721,
     "changed_empty_cell_steps": 4895,
@@ -5563,9 +5673,9 @@
     },
     "brier_score": {
      "prob_bp": {
-      "value": 0.0016001186214906714,
+      "value": 0.0016001186214906712,
       "low": 0.0007033323388227599,
-      "high": 0.0029124099960529263
+      "high": 0.0029124099960529254
      },
      "keep_probs": {
       "value": 0.0017477906155061904,
@@ -5573,8 +5683,8 @@
       "high": 0.0030864607081222436
      },
      "prob_bp_minus_keep_probs": {
-      "value": -0.00014767199401551903,
-      "low": -0.00024406374870039878,
+      "value": -0.00014767199401551924,
+      "low": -0.00024406374870039873,
       "high": -7.638595858078968e-05
      }
     },
@@ -5599,11 +5709,115 @@
      "prob_bp": 0.9742832068761779,
      "keep_probs": 0.9718615465311178
     }
+   },
+   "late_unsolved_hard": {
+    "puzzles": 53,
+    "active_puzzles": 53,
+    "transitions": 21,
+    "all_empty_cell_steps": 33187,
+    "changed_empty_cell_steps": 4895,
+    "all_empty": {
+     "prob_bp": {
+      "value": 0.8655497634615964,
+      "low": 0.8507832766553618,
+      "high": 0.8797380247568474
+     },
+     "keep_current": {
+      "value": 0.8525024859131588,
+      "low": 0.8390667522018607,
+      "high": 0.8658660446281565
+     },
+     "prob_bp_minus_keep_current": {
+      "value": 0.013047277548437597,
+      "low": 0.008619712574278095,
+      "high": 0.01724069079836214
+     }
+    },
+    "changed_empty_unconditional": {
+     "prob_bp": {
+      "value": 0.26598569969356484,
+      "low": 0.240345161646095,
+      "high": 0.29094253973778855
+     }
+    },
+    "changed_empty_conditional": {
+     "prob_bp_excluding_current": {
+      "value": 0.8813074565883555,
+      "low": 0.8601483949297763,
+      "high": 0.9004452907718665
+     },
+     "second_choice": {
+      "value": 0.861899897854954,
+      "low": 0.8431460042553562,
+      "high": 0.8811927190576863
+     },
+     "prob_bp_minus_second_choice": {
+      "value": 0.019407558733401498,
+      "low": 0.00697880486524995,
+      "high": 0.030670807291929104
+     }
+    },
+    "kl_divergence": {
+     "prob_bp": {
+      "value": 0.021554241320204462,
+      "low": 0.010906779606463994,
+      "high": 0.03866596817583014
+     },
+     "keep_probs": {
+      "value": 0.023308600576068966,
+      "low": 0.01250734454468436,
+      "high": 0.04033217357956086
+     },
+     "prob_bp_minus_keep_probs": {
+      "value": -0.0017543592558645037,
+      "low": -0.002504101127487432,
+      "high": -0.0011067414275951724
+     }
+    },
+    "brier_score": {
+     "prob_bp": {
+      "value": 0.011811586945784736,
+      "low": 0.006258905536697129,
+      "high": 0.02075620051154493
+     },
+     "keep_probs": {
+      "value": 0.01289425248606651,
+      "low": 0.0072518640838817455,
+      "high": 0.02174852049017253
+     },
+     "prob_bp_minus_keep_probs": {
+      "value": -0.0010826655402817742,
+      "low": -0.0015559203475244614,
+      "high": -0.0006993999378308331
+     }
+    },
+    "cross_entropy": {
+     "prob_bp": {
+      "value": 0.8059687637861069,
+      "low": 0.7728728818982595,
+      "high": 0.8334749346560935
+     },
+     "keep_probs": {
+      "value": 0.7912294690296542,
+      "low": 0.7593366157854771,
+      "high": 0.8181021177403528
+     },
+     "prob_bp_minus_keep_probs": {
+      "value": 0.014739294756452748,
+      "low": 0.012193013660557918,
+      "high": 0.01744821921879534
+     }
+    },
+    "change_detection_auc": {
+     "prob_bp": 0.7811007006026601,
+     "keep_probs": 0.7604895835304002
+    }
    }
   },
   "one_step_markov_part_b": {
    "step_1_to_2": {
     "puzzles": 398,
+    "active_puzzles": 398,
     "transitions": 1,
     "all_empty_cell_steps": 23042,
     "changed_empty_cell_steps": 8063,
@@ -5700,12 +5914,13 @@
      }
     },
     "change_detection_auc": {
-     "prob_bp": null,
-     "keep_probs": null
+     "prob_bp": 0.8094072244364235,
+     "keep_probs": 0.6977864632462379
     }
    },
    "steps_2_to_8": {
     "puzzles": 398,
+    "active_puzzles": 398,
     "transitions": 7,
     "all_empty_cell_steps": 161294,
     "changed_empty_cell_steps": 27976,
@@ -5802,12 +6017,13 @@
      }
     },
     "change_detection_auc": {
-     "prob_bp": null,
-     "keep_probs": null
+     "prob_bp": 0.8233592228776884,
+     "keep_probs": 0.7689439137874319
     }
    },
    "steps_9_to_31": {
     "puzzles": 398,
+    "active_puzzles": 398,
     "transitions": 23,
     "all_empty_cell_steps": 529966,
     "changed_empty_cell_steps": 39415,
@@ -5882,8 +6098,8 @@
      },
      "prob_bp_minus_keep_probs": {
       "value": -0.0010996155019478426,
-      "low": -0.0012715284274536327,
-      "high": -0.0009398482386179833
+      "low": -0.001271528427453632,
+      "high": -0.000939848238617985
      }
     },
     "cross_entropy": {
@@ -5904,12 +6120,13 @@
      }
     },
     "change_detection_auc": {
-     "prob_bp": null,
-     "keep_probs": null
+     "prob_bp": 0.9013135676812746,
+     "keep_probs": 0.8886958827718175
     }
    },
    "early": {
     "puzzles": 398,
+    "active_puzzles": 398,
     "transitions": 31,
     "all_empty_cell_steps": 714302,
     "changed_empty_cell_steps": 75454,
@@ -5973,19 +6190,19 @@
     },
     "brier_score": {
      "prob_bp": {
-      "value": 0.012730040237959667,
+      "value": 0.012730040237959669,
       "low": 0.011748732834483275,
-      "high": 0.01375287075662309
+      "high": 0.013752870756623091
      },
      "keep_probs": {
       "value": 0.01589845853964452,
       "low": 0.014795475416026554,
-      "high": 0.017056087469792543
+      "high": 0.017056087469792546
      },
      "prob_bp_minus_keep_probs": {
-      "value": -0.0031684183016848534,
-      "low": -0.0034276802548238263,
-      "high": -0.0029210931858084993
+      "value": -0.0031684183016848517,
+      "low": -0.0034276802548238194,
+      "high": -0.0029210931858084984
      }
     },
     "cross_entropy": {
@@ -6012,6 +6229,7 @@
    },
    "late": {
     "puzzles": 398,
+    "active_puzzles": 398,
     "transitions": 21,
     "all_empty_cell_steps": 483882,
     "changed_empty_cell_steps": 5721,
@@ -6076,7 +6294,7 @@
     "brier_score": {
      "prob_bp": {
       "value": 0.0008893778428222226,
-      "low": 0.00042562601377736767,
+      "low": 0.0004256260137773676,
       "high": 0.0015796091553113144
      },
      "keep_probs": {
@@ -6087,7 +6305,7 @@
      "prob_bp_minus_keep_probs": {
       "value": -9.662344064121438e-05,
       "low": -0.00014470747842753798,
-      "high": -5.727570730018508e-05
+      "high": -5.727570730018515e-05
      }
     },
     "cross_entropy": {
@@ -6112,8 +6330,112 @@
      "keep_probs": 0.9832946192544689
     }
    },
+   "late_unsolved": {
+    "puzzles": 65,
+    "active_puzzles": 65,
+    "transitions": 21,
+    "all_empty_cell_steps": 39235,
+    "changed_empty_cell_steps": 5721,
+    "all_empty": {
+     "prob_bp": {
+      "value": 0.8670829616413916,
+      "low": 0.8550096031421355,
+      "high": 0.879325484408021
+     },
+     "keep_current": {
+      "value": 0.8541863132407289,
+      "low": 0.8423259957853299,
+      "high": 0.8661184841753088
+     },
+     "prob_bp_minus_keep_current": {
+      "value": 0.012896648400662736,
+      "low": 0.009226204110867877,
+      "high": 0.016246142647627748
+     }
+    },
+    "changed_empty_unconditional": {
+     "prob_bp": {
+      "value": 0.2732039853172522,
+      "low": 0.2518942846174989,
+      "high": 0.29439560858775904
+     }
+    },
+    "changed_empty_conditional": {
+     "prob_bp_excluding_current": {
+      "value": 0.8895298024820836,
+      "low": 0.8724837982980228,
+      "high": 0.9054938498620962
+     },
+     "second_choice": {
+      "value": 0.866107323894424,
+      "low": 0.8486255994707186,
+      "high": 0.8844446432408368
+     },
+     "prob_bp_minus_second_choice": {
+      "value": 0.023422478587659556,
+      "low": 0.013273758678111378,
+      "high": 0.03297486852242655
+     }
+    },
+    "kl_divergence": {
+     "prob_bp": {
+      "value": 0.01982220136064989,
+      "low": 0.010783043366820434,
+      "high": 0.03416248172248358
+     },
+     "keep_probs": {
+      "value": 0.021763660504557577,
+      "low": 0.012459901534094174,
+      "high": 0.03620863807710288
+     },
+     "prob_bp_minus_keep_probs": {
+      "value": -0.0019414591439076874,
+      "low": -0.002503761717251435,
+      "high": -0.0014388188698146597
+     }
+    },
+    "brier_score": {
+     "prob_bp": {
+      "value": 0.010937973676714393,
+      "low": 0.00622084282908992,
+      "high": 0.018403568977564858
+     },
+     "keep_probs": {
+      "value": 0.012120835286531536,
+      "low": 0.007232614241280137,
+      "high": 0.019657490512479937
+     },
+     "prob_bp_minus_keep_probs": {
+      "value": -0.0011828616098171433,
+      "low": -0.0015156643559935507,
+      "high": -0.0008832265718822083
+     }
+    },
+    "cross_entropy": {
+     "prob_bp": {
+      "value": 0.801912805322205,
+      "low": 0.7722032407981592,
+      "high": 0.8273802215001961
+     },
+     "keep_probs": {
+      "value": 0.7869384602769949,
+      "low": 0.7580569160978421,
+      "high": 0.8118037269367416
+     },
+     "prob_bp_minus_keep_probs": {
+      "value": 0.014974345045210113,
+      "low": 0.012904363683477662,
+      "high": 0.0172015885788748
+     }
+    },
+    "change_detection_auc": {
+     "prob_bp": 0.7836428758540874,
+     "keep_probs": 0.7616624398121906
+    }
+   },
    "early_hard": {
     "puzzles": 195,
+    "active_puzzles": 195,
     "transitions": 31,
     "all_empty_cell_steps": 362731,
     "changed_empty_cell_steps": 49423,
@@ -6182,14 +6504,14 @@
       "high": 0.012823006545335785
      },
      "keep_probs": {
-      "value": 0.013526817425922953,
+      "value": 0.01352681742592295,
       "low": 0.012086790535442437,
       "high": 0.015080538753553155
      },
      "prob_bp_minus_keep_probs": {
-      "value": -0.0021608316030216485,
-      "low": -0.0023550661173418063,
-      "high": -0.0019862793649932323
+      "value": -0.002160831603021645,
+      "low": -0.0023550661173418076,
+      "high": -0.0019862793649932315
      }
     },
     "cross_entropy": {
@@ -6216,6 +6538,7 @@
    },
    "late_hard": {
     "puzzles": 195,
+    "active_puzzles": 195,
     "transitions": 21,
     "all_empty_cell_steps": 245721,
     "changed_empty_cell_steps": 4895,
@@ -6281,7 +6604,7 @@
      "prob_bp": {
       "value": 0.0015893787624804137,
       "low": 0.0007008975665364861,
-      "high": 0.0028837497907480106
+      "high": 0.00288374979074801
      },
      "keep_probs": {
       "value": 0.0017477906155061904,
@@ -6290,7 +6613,7 @@
      },
      "prob_bp_minus_keep_probs": {
       "value": -0.00015841185302577676,
-      "low": -0.00024196427251814922,
+      "low": -0.00024196427251814892,
       "high": -9.047262969250159e-05
      }
     },
@@ -6314,6 +6637,109 @@
     "change_detection_auc": {
      "prob_bp": 0.9744135893484805,
      "keep_probs": 0.9718615465311178
+    }
+   },
+   "late_unsolved_hard": {
+    "puzzles": 53,
+    "active_puzzles": 53,
+    "transitions": 21,
+    "all_empty_cell_steps": 33187,
+    "changed_empty_cell_steps": 4895,
+    "all_empty": {
+     "prob_bp": {
+      "value": 0.8656401603037334,
+      "low": 0.8518049002421079,
+      "high": 0.8794313740694789
+     },
+     "keep_current": {
+      "value": 0.8525024859131588,
+      "low": 0.8390667522018607,
+      "high": 0.8658660446281565
+     },
+     "prob_bp_minus_keep_current": {
+      "value": 0.01313767439057456,
+      "low": 0.009052654931889155,
+      "high": 0.01688505107758563
+     }
+    },
+    "changed_empty_unconditional": {
+     "prob_bp": {
+      "value": 0.2723186925434116,
+      "low": 0.2479684665828715,
+      "high": 0.29631601883503494
+     }
+    },
+    "changed_empty_conditional": {
+     "prob_bp_excluding_current": {
+      "value": 0.886006128702758,
+      "low": 0.8670133261405969,
+      "high": 0.903244574161887
+     },
+     "second_choice": {
+      "value": 0.861899897854954,
+      "low": 0.8431460042553562,
+      "high": 0.8811927190576863
+     },
+     "prob_bp_minus_second_choice": {
+      "value": 0.024106230847803944,
+      "low": 0.013648645912065886,
+      "high": 0.03412056954079349
+     }
+    },
+    "kl_divergence": {
+     "prob_bp": {
+      "value": 0.02141306790045236,
+      "low": 0.010852984203360207,
+      "high": 0.03835598750227482
+     },
+     "keep_probs": {
+      "value": 0.023308600576068966,
+      "low": 0.01250734454468436,
+      "high": 0.04033217357956086
+     },
+     "prob_bp_minus_keep_probs": {
+      "value": -0.0018955326756166062,
+      "low": -0.0024315078598919214,
+      "high": -0.0013963102521757924
+     }
+    },
+    "brier_score": {
+     "prob_bp": {
+      "value": 0.011731738538536887,
+      "low": 0.006243699963496474,
+      "high": 0.020548572145471476
+     },
+     "keep_probs": {
+      "value": 0.01289425248606651,
+      "low": 0.0072518640838817455,
+      "high": 0.02174852049017253
+     },
+     "prob_bp_minus_keep_probs": {
+      "value": -0.001162513947529623,
+      "low": -0.001486731026643813,
+      "high": -0.0008625575923358173
+     }
+    },
+    "cross_entropy": {
+     "prob_bp": {
+      "value": 0.8062750464640633,
+      "low": 0.7732143849963121,
+      "high": 0.8338203348830169
+     },
+     "keep_probs": {
+      "value": 0.7912294690296542,
+      "low": 0.7593366157854771,
+      "high": 0.8181021177403528
+     },
+     "prob_bp_minus_keep_probs": {
+      "value": 0.015045577434409152,
+      "low": 0.012693446987188512,
+      "high": 0.017606657797181898
+     }
+    },
+    "change_detection_auc": {
+     "prob_bp": 0.7822103347448981,
+     "keep_probs": 0.7604895835304002
     }
    }
   },
@@ -7378,18 +7804,26 @@
     ]
    },
    "unsolved_dynamics_dr": {
-    "puzzles": 292,
+    "puzzles": 326,
+    "window_length": 8,
+    "max_observable_cycle_period": 7,
     "end_type_fixed_share": 0.0,
-    "end_type_cycle_share": 0.0,
-    "end_type_wander_share": 1.0,
-    "moves_per_step": 8.074037834311808,
-    "conflicts_mean": 18.38778895547945,
-    "mean_confidence_empty": 0.6004466414451599,
-    "flip_to_second_share": 0.7105029287012725,
-    "dp_autocorr": -0.055400912255121865
+    "end_type_cycle_share": 0.003067484662576687,
+    "end_type_wander_share": 0.9969325153374233,
+    "moves_per_step": 8.281332164767747,
+    "conflicts_mean": 18.995015337423315,
+    "mean_confidence_empty": 0.5957385897636414,
+    "flip_to_second_share": 0.710128055878929,
+    "dp_autocorr": -0.05227912121281545,
+    "window_steps": [
+     121,
+     128
+    ]
    },
    "unsolved_dynamics_bdh_window128": {
     "puzzles": 62,
+    "window_length": 8,
+    "max_observable_cycle_period": 7,
     "end_type_fixed_share": 0.0,
     "end_type_cycle_share": 0.0,
     "end_type_wander_share": 1.0,
@@ -7397,12 +7831,476 @@
     "conflicts_mean": 37.76411290322581,
     "mean_confidence_empty": 0.48863545060157776,
     "flip_to_second_share": 0.864406779661017,
-    "dp_autocorr": -0.30007337897199166
+    "dp_autocorr": -0.30007337897199166,
+    "window_steps": [
+     121,
+     128
+    ]
    },
    "one_hint_release": {
     "tested_unsolved_puzzles": 179,
-    "solved_with_one_hint": 105,
-    "release_share": 0.5865921787709497
+    "init_noise_held_fixed": true,
+    "paired_no_hint_control_solved": 0,
+    "solved_with_one_hint": 95,
+    "release_share": 0.5307262569832403
+   }
+  }
+ },
+ "exploratory_mechanistic_part_a": {
+  "exploratory": true,
+  "part_a_only": true,
+  "audit_seed": 2026,
+  "control_seed": 101,
+  "discovery_puzzles": 32,
+  "causal_check_puzzles": 24,
+  "causal_steps": 128,
+  "total_neurons": 8192,
+  "active_unsolved_neurons": {
+   "total": 416,
+   "by_head": {
+    "H0": 77,
+    "H1": 109,
+    "H2": 90,
+    "H3": 140
+   }
+  },
+  "head_and_state_probes": {
+   "readout_subspace_temporal_var_share": 0.033192939873548315,
+   "v_perp_temporal_var_share": 0.9668070601264517,
+   "l2_h1_solved_to_unsolved_logit_norm_ratio": 3.4485223857706573
+  },
+  "neuron_families": {
+   "l2_h1_solved_lock": {
+    "count": 23,
+    "digits_covered": 9,
+    "d3_count": 1,
+    "examples": {
+     "d1": {
+      "neuron": "H1:n785",
+      "write_weight": 1.4201161861419678,
+      "mean_solved": 0.4666551649570465,
+      "mean_unsolved": 0.0
+     },
+     "d2": {
+      "neuron": "H1:n736",
+      "write_weight": 1.2143486738204956,
+      "mean_solved": 0.5813295245170593,
+      "mean_unsolved": 0.0
+     },
+     "d3": {
+      "neuron": "H1:n596",
+      "write_weight": 1.1774729490280151,
+      "mean_solved": 0.7949901819229126,
+      "mean_unsolved": 0.0
+     },
+     "d4": {
+      "neuron": "H1:n1747",
+      "write_weight": 0.5149381756782532,
+      "mean_solved": 0.6501757502555847,
+      "mean_unsolved": 0.0014243107289075851
+     },
+     "d5": {
+      "neuron": "H1:n1206",
+      "write_weight": 0.7106407284736633,
+      "mean_solved": 0.7658448219299316,
+      "mean_unsolved": 0.00023880369553808123
+     },
+     "d6": {
+      "neuron": "H1:n774",
+      "write_weight": 0.6516682505607605,
+      "mean_solved": 0.6421700716018677,
+      "mean_unsolved": 0.0
+     },
+     "d7": {
+      "neuron": "H1:n1937",
+      "write_weight": 1.2010918855667114,
+      "mean_solved": 0.636191725730896,
+      "mean_unsolved": 0.0
+     },
+     "d8": {
+      "neuron": "H1:n755",
+      "write_weight": 1.1546422243118286,
+      "mean_solved": 0.6421610713005066,
+      "mean_unsolved": 0.0
+     },
+     "d9": {
+      "neuron": "H1:n906",
+      "write_weight": 1.1191524267196655,
+      "mean_solved": 0.7288858890533447,
+      "mean_unsolved": 0.0
+     }
+    }
+   },
+   "peer_exclusion": {
+    "count": 34,
+    "by_head": {
+     "H0": 7,
+     "H1": 19,
+     "H2": 4,
+     "H3": 4
+    },
+    "r_pmax_min": 0.25662386806491383,
+    "r_pmax_max": 0.8106427169428518,
+    "examples": {
+     "d1": {
+      "neuron": "H1:n1724",
+      "write_weight": -1.1471891403198242,
+      "r_pmax": 0.7586660162792698
+     },
+     "d2": {
+      "neuron": "H1:n1358",
+      "write_weight": -1.1208359003067017,
+      "r_pmax": 0.7481632550085665
+     },
+     "d3": {
+      "neuron": "H1:n866",
+      "write_weight": -1.095360279083252,
+      "r_pmax": 0.7763248757844773
+     },
+     "d4": {
+      "neuron": "H1:n355",
+      "write_weight": -1.1497199535369873,
+      "r_pmax": 0.72188173240678
+     },
+     "d5": {
+      "neuron": "H2:n849",
+      "write_weight": -0.9882335662841797,
+      "r_pmax": 0.7681724755367875
+     },
+     "d6": {
+      "neuron": "H1:n1680",
+      "write_weight": -1.0846986770629883,
+      "r_pmax": 0.7693066409257866
+     },
+     "d7": {
+      "neuron": "H1:n1590",
+      "write_weight": -1.10184907913208,
+      "r_pmax": 0.8059518971431487
+     },
+     "d8": {
+      "neuron": "H0:n42",
+      "write_weight": -1.1076518297195435,
+      "r_pmax": 0.8106427169428518
+     },
+     "d9": {
+      "neuron": "H1:n510",
+      "write_weight": -1.1305869817733765,
+      "r_pmax": 0.7875373851167393
+     }
+    }
+   },
+   "candidate_boost": {
+    "count": 26,
+    "by_head": {
+     "H0": 9,
+     "H1": 8,
+     "H2": 6,
+     "H3": 3
+    },
+    "r_pmax_min": -0.7936865316634247,
+    "r_pmax_max": -0.4864364377981982,
+    "examples": {
+     "d1": {
+      "neuron": "H2:n487",
+      "write_weight": 0.41160622239112854,
+      "r_pmax": -0.7396564781395917
+     },
+     "d2": {
+      "neuron": "H0:n151",
+      "write_weight": 0.28779539465904236,
+      "r_pmax": -0.7171155998569657
+     },
+     "d3": {
+      "neuron": "H2:n1222",
+      "write_weight": 0.3998314142227173,
+      "r_pmax": -0.7244870441286888
+     },
+     "d4": {
+      "neuron": "H0:n2021",
+      "write_weight": 0.2906726002693176,
+      "r_pmax": -0.7301661715933623
+     },
+     "d5": {
+      "neuron": "H0:n522",
+      "write_weight": 0.36894655227661133,
+      "r_pmax": -0.7652734599481195
+     },
+     "d6": {
+      "neuron": "H0:n1512",
+      "write_weight": 0.2316102683544159,
+      "r_pmax": -0.7803238936393112
+     },
+     "d7": {
+      "neuron": "H2:n1116",
+      "write_weight": 0.4587661921977997,
+      "r_pmax": -0.7467753835654599
+     },
+     "d8": {
+      "neuron": "H0:n187",
+      "write_weight": 0.45468634366989136,
+      "r_pmax": -0.7936865316634247
+     },
+     "d9": {
+      "neuron": "H2:n1817",
+      "write_weight": 0.46352410316467285,
+      "r_pmax": -0.7323557183010041
+     }
+    }
+   },
+   "geometry_x_routing": {
+    "by_head": {
+     "H0": {
+      "row_r2_gt_0_70": 133,
+      "col_r2_gt_0_70": 106,
+      "box_r2_gt_0_70": 101,
+      "any_unit_r2_gt_0_70": 338
+     },
+     "H1": {
+      "row_r2_gt_0_70": 39,
+      "col_r2_gt_0_70": 42,
+      "box_r2_gt_0_70": 121,
+      "any_unit_r2_gt_0_70": 191
+     },
+     "H2": {
+      "row_r2_gt_0_70": 164,
+      "col_r2_gt_0_70": 163,
+      "box_r2_gt_0_70": 126,
+      "any_unit_r2_gt_0_70": 450
+     },
+     "H3": {
+      "row_r2_gt_0_70": 169,
+      "col_r2_gt_0_70": 171,
+      "box_r2_gt_0_70": 179,
+      "any_unit_r2_gt_0_70": 515
+     }
+    },
+    "row0_count": 51,
+    "row0_by_head": {
+     "H0": 12,
+     "H1": 4,
+     "H2": 17,
+     "H3": 18
+    }
+   },
+   "pure_scratchpad_v_perp": {
+    "count": 154,
+    "by_head": {
+     "H0": 32,
+     "H1": 33,
+     "H2": 35,
+     "H3": 54
+    }
+   }
+  },
+  "causal_ablations": {
+   "baseline": {
+    "puzzles": 24,
+    "steps": 128,
+    "solved_at_step": {
+     "16": 11,
+     "32": 15,
+     "64": 18,
+     "128": 21
+    },
+    "solved_end": 21,
+    "ever_solved": 21,
+    "regressions": 0,
+    "solved_mean_confidence": 1.0,
+    "row0_empty_accuracy": 0.9367088607594937,
+    "other_rows_empty_accuracy": 0.9380530973451328,
+    "min_digit_accuracy": 0.89937106918239,
+    "min_accuracy_digit": 4,
+    "max_digit_accuracy": 0.968944099378882
+   },
+   "zero_l2_h0_nonpeer": {
+    "puzzles": 24,
+    "steps": 128,
+    "solved_at_step": {
+     "16": 10,
+     "32": 12,
+     "64": 14,
+     "128": 16
+    },
+    "solved_end": 16,
+    "ever_solved": 16,
+    "regressions": 0,
+    "solved_mean_confidence": 0.9999749660491943,
+    "row0_empty_accuracy": 0.8227848101265823,
+    "other_rows_empty_accuracy": 0.8085277554304103,
+    "min_digit_accuracy": 0.7911392405063291,
+    "min_accuracy_digit": 3,
+    "max_digit_accuracy": 0.8301886792452831
+   },
+   "zero_l2_h1_solved_lock": {
+    "puzzles": 24,
+    "steps": 128,
+    "solved_at_step": {
+     "16": 10,
+     "32": 14,
+     "64": 16,
+     "128": 17
+    },
+    "solved_end": 17,
+    "ever_solved": 18,
+    "regressions": 3,
+    "solved_mean_confidence": 0.9453414678573608,
+    "row0_empty_accuracy": 0.8860759493670886,
+    "other_rows_empty_accuracy": 0.8736926790024135,
+    "min_digit_accuracy": 0.8481012658227848,
+    "min_accuracy_digit": 3,
+    "max_digit_accuracy": 0.9090909090909091
+   },
+   "control_random_active_l2_h1": {
+    "puzzles": 24,
+    "steps": 128,
+    "solved_at_step": {
+     "16": 12,
+     "32": 14,
+     "64": 19,
+     "128": 21
+    },
+    "solved_end": 21,
+    "ever_solved": 21,
+    "regressions": 1,
+    "solved_mean_confidence": 0.9999999403953552,
+    "row0_empty_accuracy": 0.9493670886075949,
+    "other_rows_empty_accuracy": 0.9372485921158488,
+    "min_digit_accuracy": 0.9166666666666666,
+    "min_accuracy_digit": 5,
+    "max_digit_accuracy": 0.9675324675324676
+   },
+   "surgical_d3_solved_lock": {
+    "puzzles": 24,
+    "steps": 128,
+    "solved_at_step": {
+     "16": 11,
+     "32": 15,
+     "64": 18,
+     "128": 20
+    },
+    "solved_end": 20,
+    "ever_solved": 20,
+    "regressions": 0,
+    "solved_mean_confidence": 0.9999992251396179,
+    "row0_empty_accuracy": 0.9113924050632911,
+    "other_rows_empty_accuracy": 0.913917940466613,
+    "min_digit_accuracy": 0.8924050632911392,
+    "min_accuracy_digit": 3,
+    "max_digit_accuracy": 0.948051948051948
+   },
+   "surgical_single_neuron_l2_h0_n42": {
+    "puzzles": 24,
+    "steps": 128,
+    "solved_at_step": {
+     "16": 11,
+     "32": 13,
+     "64": 14,
+     "128": 16
+    },
+    "solved_end": 16,
+    "ever_solved": 16,
+    "regressions": 1,
+    "solved_mean_confidence": 1.0,
+    "row0_empty_accuracy": 0.8227848101265823,
+    "other_rows_empty_accuracy": 0.8189863234111022,
+    "min_digit_accuracy": 0.7465753424657534,
+    "min_accuracy_digit": 8,
+    "max_digit_accuracy": 0.8506493506493507
+   },
+   "zero_all_peer_exclusion": {
+    "puzzles": 24,
+    "steps": 128,
+    "solved_at_step": {
+     "16": 0,
+     "32": 2,
+     "64": 2,
+     "128": 3
+    },
+    "solved_end": 3,
+    "ever_solved": 3,
+    "regressions": 0,
+    "solved_mean_confidence": 0.9999997615814209,
+    "row0_empty_accuracy": 0.5126582278481012,
+    "other_rows_empty_accuracy": 0.4658085277554304,
+    "min_digit_accuracy": 0.3836477987421384,
+    "min_accuracy_digit": 4,
+    "max_digit_accuracy": 0.5632911392405063
+   },
+   "control_random_active_peer_excl_size": {
+    "puzzles": 24,
+    "steps": 128,
+    "solved_at_step": {
+     "16": 1,
+     "32": 1,
+     "64": 2,
+     "128": 2
+    },
+    "solved_end": 2,
+    "ever_solved": 2,
+    "regressions": 0,
+    "solved_mean_confidence": 0.9999996423721313,
+    "row0_empty_accuracy": 0.46835443037974683,
+    "other_rows_empty_accuracy": 0.44006436041834274,
+    "min_digit_accuracy": 0.3698630136986301,
+    "min_accuracy_digit": 8,
+    "max_digit_accuracy": 0.6233766233766234
+   },
+   "zero_all_candidate_boost": {
+    "puzzles": 24,
+    "steps": 128,
+    "solved_at_step": {
+     "16": 0,
+     "32": 0,
+     "64": 0,
+     "128": 0
+    },
+    "solved_end": 0,
+    "ever_solved": 0,
+    "regressions": 0,
+    "solved_mean_confidence": 0.0,
+    "row0_empty_accuracy": 0.23417721518987342,
+    "other_rows_empty_accuracy": 0.24376508447304907,
+    "min_digit_accuracy": 0.1232876712328767,
+    "min_accuracy_digit": 8,
+    "max_digit_accuracy": 0.461038961038961
+   },
+   "zero_row0_geometric_x": {
+    "puzzles": 24,
+    "steps": 128,
+    "solved_at_step": {
+     "16": 6,
+     "32": 9,
+     "64": 11,
+     "128": 13
+    },
+    "solved_end": 13,
+    "ever_solved": 13,
+    "regressions": 0,
+    "solved_mean_confidence": 0.9999998807907104,
+    "row0_empty_accuracy": 0.7341772151898734,
+    "other_rows_empty_accuracy": 0.7312952534191473,
+    "min_digit_accuracy": 0.689873417721519,
+    "min_accuracy_digit": 3,
+    "max_digit_accuracy": 0.7672955974842768
+   },
+   "zero_pure_scratchpad_v_perp": {
+    "puzzles": 24,
+    "steps": 128,
+    "solved_at_step": {
+     "16": 0,
+     "32": 0,
+     "64": 0,
+     "128": 0
+    },
+    "solved_end": 0,
+    "ever_solved": 0,
+    "regressions": 0,
+    "solved_mean_confidence": 0.0,
+    "row0_empty_accuracy": 0.4050632911392405,
+    "other_rows_empty_accuracy": 0.45293644408688655,
+    "min_digit_accuracy": 0.3246753246753247,
+    "min_accuracy_digit": 7,
+    "max_digit_accuracy": 0.5641025641025641
    }
   }
  }

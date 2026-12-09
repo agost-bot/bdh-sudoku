@@ -381,8 +381,10 @@ def exploratory_prob_one_step_table(data):
         ("steps_9_to_31", "Steps 9 to 31"),
         ("early", "All early (1 to 31)"),
         ("early_hard", "Early — hard (18–21 clues)"),
-        ("late", "Late windows"),
-        ("late_hard", "Late — hard (18–21 clues)"),
+        ("late", "Late windows (pooled all)"),
+        ("late_hard", "Late — hard (pooled)"),
+        ("late_unsolved", "Late — unsolved at step t"),
+        ("late_unsolved_hard", "Late hard — unsolved at t"),
     )
     rows = []
     for key, label in labels:
@@ -590,9 +592,12 @@ def exploratory_standalone_text(data):
             )
         hr = dr.get("one_hint_release")
         if hr is not None:
+            ctrl = hr.get("paired_no_hint_control_solved")
+            ctrl_txt = f" (paired no-hint control with identical initial noise: {ctrl} / {hr['tested_unsolved_puzzles']:,})" if ctrl is not None else ""
             dr_line += (
-                f"; adding 1 solution hint releases **{hr['solved_with_one_hint']:,} / "
-                f"{hr['tested_unsolved_puzzles']:,}** ({pct(hr['release_share'])}) of its unsolved puzzles."
+                f"; holding each puzzle's initial noise fixed, adding 1 solution hint releases "
+                f"**{hr['solved_with_one_hint']:,} / {hr['tested_unsolved_puzzles']:,}** "
+                f"({pct(hr['release_share'])}) of its unsolved puzzles{ctrl_txt}."
             )
         else:
             dr_line += "."
@@ -619,19 +624,160 @@ def exploratory_dynamics_table(data):
     def _fmt_p(val):
         return "—" if val is None else pct(val)
 
+    win_len = d_dr.get("window_length", 8)
+    max_per = d_dr.get("max_observable_cycle_period", win_len - 1)
+    dr_w = d_dr.get("window_steps")
+    dr_col = (
+        f"Parallel continuous DR + lock (steps {dr_w[0]}–{dr_w[1]})"
+        if dr_w
+        else "Parallel continuous DR + lock"
+    )
+    bdh_w = d_bdh.get("window_steps") if d_bdh else None
+    bdh_col = (
+        f"Official BDH (steps {bdh_w[0]}–{bdh_w[1]})"
+        if bdh_w
+        else "Official BDH (window 121–128)"
+    )
+
     rows = [
         ("Active unsolved puzzles in window", str(d_bdh["puzzles"]) if d_bdh else "—", str(d_dr["puzzles"])),
-        ("End type: wandering", _fmt_p(d_bdh["end_type_wander_share"]) if d_bdh else "—", _fmt_p(d_dr["end_type_wander_share"])),
-        ("End type: short cycle", _fmt_p(d_bdh["end_type_cycle_share"]) if d_bdh else "—", _fmt_p(d_dr["end_type_cycle_share"])),
+        ("Window length (steps)", str(d_bdh.get("window_length", "—")) if d_bdh else "—", str(win_len)),
+        ("End type: wandering (no period <= " + str(max_per) + ")", _fmt_p(d_bdh["end_type_wander_share"]) if d_bdh else "—", _fmt_p(d_dr["end_type_wander_share"])),
+        (f"End type: short cycle (period <= {max_per})", _fmt_p(d_bdh["end_type_cycle_share"]) if d_bdh else "—", _fmt_p(d_dr["end_type_cycle_share"])),
         ("End type: fixed wrong grid", _fmt_p(d_bdh["end_type_fixed_share"]) if d_bdh else "—", _fmt_p(d_dr["end_type_fixed_share"])),
         ("Moves per step (empty cells)", _fmt_f(d_bdh["moves_per_step"]) if d_bdh else "—", _fmt_f(d_dr["moves_per_step"])),
         ("Conflicting cells (mean)", _fmt_f(d_bdh["conflicts_mean"], 1) if d_bdh else "—", _fmt_f(d_dr["conflicts_mean"], 1)),
         ("Mean confidence (empty cells)", _fmt_f(d_bdh["mean_confidence_empty"], 3) if d_bdh else "—", _fmt_f(d_dr["mean_confidence_empty"], 3)),
-        ("Flips to runner-up digit", _fmt_p(d_bdh["flip_to_second_share"]) if d_bdh else "—", _fmt_p(d_dr["flip_to_second_share"])),
+        ("Flips to runner-up digit (excl. current)", _fmt_p(d_bdh["flip_to_second_share"]) if d_bdh else "—", _fmt_p(d_dr["flip_to_second_share"])),
         ("Update autocorrelation `corr(dP_{t-1}, dP_t)`", _fmt_f(d_bdh["dp_autocorr"], 3, sign=True) if d_bdh else "—", _fmt_f(d_dr["dp_autocorr"], 3, sign=True)),
         ("Regressions after first solve", str(dr["bdh_regressions"]), str(dr["prob_copy_regressions"])),
     ]
     return table(
-        ("Dynamical signature (Part B unsolved, exploratory)", "Official BDH (window 121–128)", "Parallel continuous DR + lock (steps 200–263)"),
+        ("Dynamical signature (Part B unsolved, equal-length window)", bdh_col, dr_col),
         rows,
+    )
+
+
+def exploratory_mechanistic_text(data):
+    """Return reproducible Part A mechanistic & neuron-attribution summary and table."""
+    mech = data["summary"].get("exploratory_mechanistic_part_a")
+    if not mech:
+        return "No exploratory Part A mechanistic audit results available."
+
+    act = mech["active_unsolved_neurons"]
+    probes = mech["head_and_state_probes"]
+    fams = mech["neuron_families"]
+    ab = mech["causal_ablations"]
+    base = ab["baseline"]
+    n_chk = mech["causal_check_puzzles"]
+    steps = mech["causal_steps"]
+
+    def _ex_str(ex_dict, limit=9):
+        items = []
+        for k in sorted(ex_dict.keys(), key=lambda s: int(s[1:]))[:limit]:
+            e = ex_dict[k]
+            items.append(f"{k} `{e['neuron']} ({e['write_weight']:+.2f})`")
+        return ", ".join(items) if items else "—"
+
+    lock_f = fams["l2_h1_solved_lock"]
+    pe_f = fams["peer_exclusion"]
+    cb_f = fams["candidate_boost"]
+    gx_f = fams["geometry_x_routing"]
+    sc_f = fams["pure_scratchpad_v_perp"]
+
+    head_str = ", ".join(f"{h}: {c}" for h, c in act["by_head"].items())
+    ratio = probes["l2_h1_solved_to_unsolved_logit_norm_ratio"]
+    ratio_txt = f"{ratio:.2f}x" if ratio is not None else "unavailable"
+
+    intro = bullets(
+        [
+            f"**Strictly Part A only (`parts == 0`):** profiled all {mech['total_neurons']:,} neurons on "
+            f"{mech['discovery_puzzles']} Part A puzzles (`seed={mech['audit_seed']}`) and ran "
+            f"{steps}-step causal ablations on {n_chk} disjoint Part A puzzles.",
+            f"**Sparsity:** only **{act['total']:,} / {mech['total_neurons']:,}** neurons are active "
+            f"(mean > 0.02) on unsolved puzzles ({head_str}).",
+            f"**Latent-state & head probes:** only **{100 * probes['readout_subspace_temporal_var_share']:.1f}%** "
+            f"of step-to-step variance in `v_t` lies in the 9-dim readout subspace "
+            f"(**{100 * probes['v_perp_temporal_var_share']:.1f}%** in orthogonal scratchpad `v_perp`); "
+            f"Layer 2 Head 1's logit-write norm is **{ratio_txt}** larger on solved vs unsolved boards; "
+            f"zeroing Layer 2 Head 0 non-peer attention drops solving from "
+            f"**{base['solved_end']}/{n_chk}** to **{ab['zero_l2_h0_nonpeer']['solved_end']}/{n_chk}**.",
+        ]
+    )
+
+    l_ab = ab["zero_l2_h1_solved_lock"]
+    l_ct = ab["control_random_active_l2_h1"]
+    d3_ab = ab["surgical_d3_solved_lock"]
+    n42_ab = ab["surgical_single_neuron_l2_h0_n42"]
+    pe_ab = ab["zero_all_peer_exclusion"]
+    pe_ct = ab["control_random_active_peer_excl_size"]
+    cb_ab = ab["zero_all_candidate_boost"]
+    r0_ab = ab["zero_row0_geometric_x"]
+    sc_ab = ab["zero_pure_scratchpad_v_perp"]
+
+    gx_any = [gx_f["by_head"][f"H{h}"]["any_unit_r2_gt_0_70"] for h in (0, 2, 3)]
+
+    def _reg_txt(n):
+        return f"**{n}** regression" if n == 1 else f"**{n}** regressions"
+
+    rows = [
+        (
+            '**Global "Solved-Lock"** (L2 H1)',
+            f"**{lock_f['count']}** ({lock_f['digits_covered']}/9 digits)",
+            _ex_str(lock_f["examples"]),
+            f"Early solving mostly intact (`{l_ab['solved_at_step'].get('16', 0)}` vs `{base['solved_at_step'].get('16', 0)}` at step 16), "
+            f"but **breaks lock**: {_reg_txt(l_ab['regressions'])}, solved conf `{base['solved_mean_confidence']:.3f} -> {l_ab['solved_mean_confidence']:.3f}` "
+            f"(vs matched random active L2 H1: {_reg_txt(l_ct['regressions'])}, conf `{l_ct['solved_mean_confidence']:.3f}`). "
+            f"Zeroing only Digit-3 lock ({lock_f['d3_count']}n) drops Digit {d3_ab['min_accuracy_digit']} to lowest acc `{d3_ab['min_digit_accuracy']:.2f}`.",
+        ),
+        (
+            "**Peer-Exclusion / Suppressors** (all heads)",
+            f"**{pe_f['count']}** (`r={pe_f['r_pmax_min']:+.2f}..{pe_f['r_pmax_max']:+.2f}`)" if pe_f["r_pmax_min"] is not None else f"**{pe_f['count']}**",
+            _ex_str(pe_f["examples"]),
+            f"Zeroing **1 neuron** (`L2 H0:n42`) drops solving `{base['solved_end']}/{n_chk} -> {n42_ab['solved_end']}/{n_chk}` "
+            f"({n42_ab['regressions']} regression) and selectively drops Digit {n42_ab['min_accuracy_digit']} to lowest acc "
+            f"`{n42_ab['min_digit_accuracy']:.2f}` (baseline min `{base['min_digit_accuracy']:.2f}`). "
+            f"Zeroing all {pe_f['count']} drops solving to `{pe_ab['solved_end']}/{n_chk}` *(random control: `{pe_ct['solved_end']}/{n_chk}`)*.",
+        ),
+        (
+            "**Candidate-Boost / Peer-Absence** (all heads)",
+            f"**{cb_f['count']}** (`r={cb_f['r_pmax_min']:+.2f}..{cb_f['r_pmax_max']:+.2f}`)" if cb_f["r_pmax_min"] is not None else f"**{cb_f['count']}**",
+            _ex_str(cb_f["examples"]),
+            f"Zeroing all {cb_f['count']} drops solving `{base['solved_end']}/{n_chk} -> {cb_ab['solved_end']}/{n_chk}` *(see random-control caveat below)*.",
+        ),
+        (
+            "**Row / Col / Box routing** (`x`-neurons)",
+            f"{min(gx_any)}–{max(gx_any)} per head (`H0, H2, H3`); Row-0: **{gx_f['row0_count']}**",
+            "`cell_emb @ D_x` has `R² > 0.70` with a single row, col, or 3×3 box",
+            f"Zeroing {gx_f['row0_count']} Row-0 `x`-neurons drops solving `{base['solved_end']}/{n_chk} -> {r0_ab['solved_end']}/{n_chk}` "
+            f"(Row-0 empty acc `{r0_ab['row0_empty_accuracy']:.2f}` vs other rows `{r0_ab['other_rows_empty_accuracy']:.2f}`).",
+        ),
+        (
+            "**Pure Scratchpad** (`v_perp`)",
+            f"**{sc_f['count']}** active (`\\|\\|E\\|\\| > 0.5`, `\\|\\|E @ R\\|\\| < 0.05`)",
+            "Over a third of active neurons write to the 256-dim residual stream with ~0 direct logit write",
+            f"Zeroing all {sc_f['count']} drops solving `{base['solved_end']}/{n_chk} -> {sc_ab['solved_end']}/{n_chk}`, "
+            "but individual scratchpad neuron functions remain opaque.",
+        ),
+    ]
+
+    caveat = (
+        f"\n\n**Random-control caveat:** Because BDH uses only ~{act['total']:,} active neurons total "
+        f"(low redundancy), zeroing {pe_f['count']} random active neurons across all heads also collapses "
+        f"solving (`{base['solved_end']}/{n_chk} -> {pe_ct['solved_end']}/{n_chk}`). Causal evidence for "
+        f"individual roles therefore rests on **selective** effects: the L2 H1 solved-lock double dissociation "
+        f"(`{l_ab['regressions']}` regressions / `{l_ab['solved_mean_confidence']:.3f}` conf vs "
+        f"`{l_ct['regressions']}` / `{l_ct['solved_mean_confidence']:.3f}` for random active L2 H1) and "
+        f"surgical single-neuron digit ablations such as `L2 H0:n42` selectively breaking Digit "
+        f"{n42_ab['min_accuracy_digit']} (`{n42_ab['min_digit_accuracy']:.2f}`)."
+    )
+
+    return (
+        intro
+        + "\n\n"
+        + table(
+            ("Role", f"Count (of {mech['total_neurons']:,})", "Example named neurons (write to peak digit)", f"Causal test on disjoint Part A (n = {n_chk})"),
+            rows,
+        )
+        + caveat
     )
