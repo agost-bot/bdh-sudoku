@@ -6,6 +6,7 @@ to the goal, and a maze where the model fails has no such walk. The model gets a
 tokens: one token for each cell, one token in each round.
 """
 
+import json
 from collections import deque
 
 import numpy as np
@@ -72,8 +73,9 @@ def has_way(grid):
             (row, column - 1),
             (row, column + 1),
         ):
-            inside = 0 <= other_row < rows and 0 <= other_column < columns
-            if inside and grid[other_row, other_column] != WALL and not seen[other_row, other_column]:
+            if not (0 <= other_row < rows and 0 <= other_column < columns):
+                continue
+            if grid[other_row, other_column] != WALL and not seen[other_row, other_column]:
                 seen[other_row, other_column] = True
                 queue.append((other_row, other_column))
     return False
@@ -447,3 +449,103 @@ def test_a_maze_of_corridors_has_one_way_between_two_rooms():
         # A tree with all rooms: one cell less than two times the number of rooms.
         assert free[1::2, 1::2].all() and free.sum() == 2 * 4 * 6 - 1
         assert has_way(grid)
+
+
+def test_the_comparison_with_the_program_counts_the_mazes(small, tmp_path, monkeypatch):
+    grids = maze.random_mazes(60, 4, 5, seed=14)
+    counts = maze.compare(small, grids, LIMIT)
+    assert counts["mazes"] == 60 and 0 < counts["way_out"] < 60
+    assert counts["stopped"] == counts["same_answer"] == counts["same_moves"] == 60
+    # With a small limit of rounds, some runs do not stop. They do not count as the same.
+    short = maze.compare(small, grids, 60)
+    assert 0 < short["stopped"] < 60
+    assert short["same_answer"] == short["same_moves"] == short["stopped"]
+    # The script writes the counts of its sets of mazes.
+    monkeypatch.setattr(maze, "SETS", (("random walls", 3, 4, 50), ("corridors", 5, 7, 50)))
+    file = tmp_path / "folder" / "summary.json"
+    monkeypatch.setattr("sys.argv", ["maze", "--mazes", "20", "--summary-file", str(file)])
+    maze.main()
+    summary = json.loads(file.read_text())
+    assert summary["seed"] == maze.SEED and len(summary["sets"]) == 2
+    first, second = summary["sets"]
+    assert (first["kind"], first["rows"], first["columns"]) == ("random walls", 3, 4)
+    assert first["mazes"] == 20
+    assert first["neurons"] == maze.build(3, 4).count
+    assert second["kind"] == "corridors" and second["way_out"] == 20
+    for part in summary["sets"]:
+        assert part["stopped"] == part["same_answer"] == part["same_moves"] == 20
+    for bad in ("0", "-3"):
+        monkeypatch.setattr("sys.argv", ["maze", "--mazes", bad])
+        with pytest.raises(SystemExit):
+            maze.main()
+
+
+def test_the_texts_of_the_notebook(small, large, tmp_path, monkeypatch):
+    from bdh_sudoku.backtracking import maze_report as report
+    from bdh_sudoku.backtracking.circuit import build as build_sudoku
+
+    example = maze.parse(report.EXAMPLE)
+    model = small.model
+    assert f"**{model.count} neurons**" in report.size_text(model)
+    # Each group of the model has a role. A group of the parts has the name of a part.
+    table = report.groups_table(model)
+    assert table.count("\n") == len(model.groups) + 1
+    assert "| `depth` | 20 | the parts |" in table and "| `here` | 20 | the maze |" in table
+    shared = report.shared_text(model, build_sudoku(2))
+    assert "The maze model has 31 groups of neurons. 15 groups with 119 neurons" in shared
+    assert "`bias`, `start`, `running`, `begin`, `activity`, `quiet`, `push`, `pop`" in shared
+    reading = report.reading_table(model, example)
+    assert "| 2 | (1, 2) | 1 (#) | `wall[1]` | 1 | 0 | 0 | 0 | 0 | 0 |" in reading
+    assert "| 20 | (4, 5) | 0 (.) | `start` | 6 | 1 | 1 | 1 | 0 | 0 |" in reading
+    assert "| 21 | - | - | - | 6 | 1 | 1 | 1 | 1 | 1 |" in reading
+    # One search.
+    run = report.trace(small, example)
+    assert run["rounds"] == 142 and run["here"].shape == (142, 20)
+    assert set(report.trace(small, example, names=("quiet",))) == {
+        "rounds", "columns", "quiet", "at", "level",
+    }
+    text = report.walk_text(small, example)
+    assert "stops after 142 rounds. It makes 10 moves and takes 2 of them back" in text
+    assert ".#ooo\n.#o#o\nSoo#G\n.#.#." in text
+    events = report.events_text(small, example)
+    assert "to (2, 1), to (1, 1), back from (1, 1), back from (2, 1), to (3, 2)" in events
+    assert "the same list" in events
+    # A move and a step back take 9 rounds each.
+    pulses = np.sort(np.concatenate([np.flatnonzero(run[name][:, 0]) for name in ("push", "pop")]))
+    assert (np.diff(pulses) == 9).all() and len(pulses) == 12
+    push, pop = report.push_table(run), report.pop_table(run)
+    assert push.count("\n") == pop.count("\n") == 12
+    assert "| 35 | 0 | 1 | 0 | 0 | 0 | 0 | 1 | 0 | (2, 1) | (2, 1) | (3, 1) | 13 | 3 |" in push
+    assert "| 53 | 0 | 0 | 0 | 0 | 0 | 0 | 1 | 2 | 2 | (1, 1) | (1, 1) | (1, 1) | 11 | 0 |" in pop
+    stop = report.stop_text(small, run, example)
+    assert "first output in the round 140" in stop and "in the round 141" in stop
+    assert "The round 142 changes nothing" in stop and "the round -1" in stop
+    closed = maze.fit(maze.parse(CLOSED_GOAL), 4, 5)
+    assert "the maze has no way out" in report.walk_text(small, closed)
+    # The figures.
+    corridors = maze.corridor_mazes(1, 9, 9, seed=3)[0]
+    figure, caption = report.maze_figure(large, corridors)
+    assert figure.get_label() == "maze_search" and "a maze of 9 by 9 cells" in caption
+    figure, caption = report.level_figure(report.trace(large, corridors, names=()))
+    assert figure.get_label() == "maze_level" and "The level" in caption
+    # The memory.
+    stack = report.stack_table(model, example)
+    assert "| 1 | (2, 1) (3, 2) | (2, 1) | (3, 2) |" in stack
+    assert "`visit` has an entry for 11 cells and `left` has an entry for 2 of them" in stack
+    memory = report.memory_text(small, maze.random_mazes(50, 4, 5, seed=15))
+    assert memory.count("yes") == 2 and "NO" not in memory
+    checks = report.checks_text(small, [example, closed])
+    assert checks.count("yes") == 2 and "NO" not in checks
+    smaller = report.smaller_text(large, 9, 9, ((3, 3), (4, 7)), count=30, seed=16)
+    assert smaller.count("| 30 |") == 4 and "| 3 by 3 |" in smaller
+    # The results of the script.
+    monkeypatch.setattr(maze, "SETS", (("random walls", 3, 4, 30), ("corridors", 5, 7, 30)))
+    file = tmp_path / "summary.json"
+    monkeypatch.setattr("sys.argv", ["maze", "--summary-file", str(file)])
+    maze.main()
+    summary = json.loads(file.read_text())
+    text = report.results_text(summary)
+    assert "**60 random mazes**" in text and text.count("**60**") == 2
+    assert "stops by itself on 60 mazes" in text
+    assert report.results_table(summary).count("\n") == 3
+    assert report.activity_text(summary).count("\n") == 1

@@ -379,7 +379,8 @@ The [backtracking notebook](notebooks/backtracking.ipynb) shows a second model. 
 the BDH family that solves a Sudoku with a backtracking search inside the model. Nobody trained
 it: the module `bdh_sudoku.backtracking.circuit` writes each weight. This part of the project does
 not use the split, the trained models or the rules of the official test. It never reads
-`test.csv`.
+`test.csv`. The parts of the search that know nothing about Sudoku are in
+`bdh_sudoku.backtracking.parts` (see "Maze model" below).
 
 - The state is the output of each neuron and one matrix of synapses. One round has four lines:
   the input over a graph of neurons, linear attention on the synapses, the gated output and the
@@ -429,6 +430,45 @@ make backtracking-notebook
 
 The module `bdh_sudoku.backtracking.search` has the same search as a normal program. The tests
 use it to check each guess of the model.
+
+## Maze model
+
+The [maze notebook](notebooks/maze.ipynb) shows a third model. It is a model of the BDH family
+that finds the way out of a maze with a depth-first search inside the model. Nobody trained it.
+It answers one question: do the parts of the search of the backtracking model work on a second
+task?
+
+- The module `bdh_sudoku.backtracking.parts` has the parts that know nothing about a task: the
+  start of a run, the facts in the synapses, the stack of levels, the detector of a rest and the
+  stop. The backtracking model and the maze model call the same code.
+- The module `bdh_sudoku.backtracking.maze` adds the maze. The four neighbor relations of the
+  grid are edges of the graph, and the walls close them. A move is a guess that opens a level,
+  and a dead end takes the move back.
+- The model reads the maze as a sequence of tokens, one token in each round: free, wall, start
+  or goal for each cell. The same code runs the rounds of the two models (`kernel.py` and
+  `kernel.c`).
+- The function `maze.escape` is the same search as a normal program. The model makes the same
+  moves in the same order on all 222,000 random mazes of the comparison. 40,421 of these mazes
+  have no way out. The grids have from 8 by 8 to 31 by 31 cells, and the models have from 1,621
+  to 24,046 neurons.
+- A model for a large grid also walks each smaller maze: the smaller maze goes into a corner of
+  the grid, with walls around it.
+- The way of the model is not the shortest way. It is the way of a depth-first search that
+  tries the directions in the order up, right, down, left.
+
+This command compares the model with the program on the 222,000 mazes. It uses only the CPU and
+writes the counts to `results/maze/summary.json`:
+
+```bash
+make maze
+```
+
+This command runs the notebook. The notebook reads the counts. It also runs the model on some
+mazes and compares the forms of the round:
+
+```bash
+make maze-notebook
+```
 
 ## Tests
 

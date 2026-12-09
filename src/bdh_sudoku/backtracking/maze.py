@@ -21,14 +21,34 @@ the graph, and the walls, which close them.
 The model reads the maze as a sequence of tokens, one token in each round: one token for each
 cell, line by line. `escape` is a normal program with the same search. The tests compare the
 two: the model makes the same moves in the same order.
+
+As a script, the module compares the model with the program on many random mazes and writes the
+counts to `results/maze/summary.json`.
 """
 
+import argparse
 import dataclasses
+import json
+import time
 
 import numpy as np
 
 from bdh_sudoku.backtracking import parts
+from bdh_sudoku.backtracking.fast import FastKernel
 from bdh_sudoku.backtracking.parts import Circuit, Search
+from bdh_sudoku.paths import REPO_DIR
+
+SUMMARY_FILE = "results/maze/summary.json"
+
+# The seed of the random mazes of the script, and its sets of mazes: the kind, the rows, the
+# columns and the number of mazes.
+SEED = 20261209
+SETS = (
+    ("random walls", 8, 8, 100_000),
+    ("random walls", 16, 16, 100_000),
+    ("corridors", 15, 15, 20_000),
+    ("corridors", 31, 31, 2_000),
+)
 
 # The tokens.
 FREE, WALL, START, GOAL = 0, 1, 2, 3
@@ -63,6 +83,7 @@ ROLES = parts.ROLES | {
     "arrived": "1 if the search is in the goal.",
     "push": "Pulses that make a move and go down one level.",
     "pop": "Pulses that take the last move back and go up one level.",
+    "rise": "Writes that a move opened a level (key: bias).",
     "done": "1 if the search is at rest in the goal.",
     "failed": "1 if the search is at rest in the start cell with no move: no way out.",
     "path": "1 for each cell of the way from the start to the goal, only when `done` is 1.",
@@ -454,3 +475,35 @@ def compare(fast, mazes, max_rounds=None, threads=None):
         "x_active": float(result.x_active.mean()),
         "y_active": float(result.y_active.mean()),
     }
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    parser.add_argument("--mazes", type=int, help="Use at most this number of mazes in a set.")
+    parser.add_argument("--summary-file", default=SUMMARY_FILE)
+    arguments = parser.parse_args()
+    if arguments.mazes is not None and arguments.mazes < 1:
+        parser.error("--mazes must be 1 or more.")
+    sets = []
+    for kind, rows, columns, count in SETS:
+        count = count if arguments.mazes is None else min(count, arguments.mazes)
+        start_time = time.monotonic()
+        model = build(rows, columns)
+        make = corridor_mazes if kind == "corridors" else random_mazes
+        counts = compare(FastKernel(model), make(count, rows, columns, SEED))
+        sizes = {"kind": kind, "rows": rows, "columns": columns, "neurons": model.count}
+        sizes |= {"gx_edges": len(model.gx_weight), "gy_edges": len(model.gy_weight)}
+        sizes |= {"gs_synapses": len(model.gs_value)}
+        sets.append(sizes | counts | {"seconds": round(time.monotonic() - start_time)})
+        print(
+            f"{rows} by {columns}, {kind}: the same moves on {counts['same_moves']} of "
+            f"{counts['mazes']} mazes.",
+            flush=True,
+        )
+    summary_file = REPO_DIR / arguments.summary_file
+    summary_file.parent.mkdir(parents=True, exist_ok=True)
+    summary_file.write_text(json.dumps({"seed": SEED, "sets": sets}, indent=2) + "\n")
+
+
+if __name__ == "__main__":
+    main()

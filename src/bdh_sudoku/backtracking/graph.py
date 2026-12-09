@@ -14,7 +14,9 @@ A model also has the weights that read the input. The input is a sequence of tok
 a number below the size of the vocabulary. For a Sudoku, it is the digit of a cell, 0 for an empty
 cell. The vector of a token is the sum of two lines: the line of the token in `token_emb` and the
 line of its place in `place_emb`. The matrix `encoder` and a ReLU make neuron activity from the
-vector. `Builder.embed` sets the two tables and `Builder.encode` adds weights to the encoder.
+vector. `Builder.embed` sets the two tables and `Builder.encode` adds weights to the encoder. The
+trained model of this project has the same two tables for a Sudoku, with the names `digit_emb`
+and `cell_emb`.
 
 `place_emb` decides the length of a sequence:
 
