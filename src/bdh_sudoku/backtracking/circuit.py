@@ -6,6 +6,12 @@ of three things. If a cell or a unit has no place for a digit, it goes back one 
 is open, it guesses a digit and goes down one level. If not, the grid is solved and the model
 stops changing.
 
+The model reads the puzzle as a sequence of tokens, one token in each round: the digit of each
+cell, 0 for an empty cell. Two embedding tables and an encoder make neuron activity from a token
+(see `reading`). A token with a digit makes one `clue` neuron active, and the Hebbian rule writes
+it to a synapse. The last token also makes the `start` neuron active. Its synapse opens the gates,
+and the search starts. Before that, all gates are closed and no neuron has an output of its own.
+
 The memory of the search is in the synapses. No neuron keeps itself active. Between two rounds,
 the neurons pass only signals: the y of a round is the input of the next round, as from layer to
 layer. At each rest of the search, the synapses alone hold the state of the search. A test shows
@@ -13,7 +19,7 @@ this: it sets the y of all neurons to 0 at each rest, and the model goes on. It 
 answer, with the same number of guesses and of guesses taken back. A candidate is a pair
 (cell, digit).
 
-- `clue` writes the clues on the key `bias`, in the first round.
+- `clue` writes the clues on the key `bias`, each one in the round that reads its token.
 - `elim` and `unelim` write on the key `bias`. The difference of the two synapses of a candidate
   is positive if the candidate is removed now.
 - `trail` and `untrail` write on the key of the current level, `depth[k]`. They hold the
@@ -37,10 +43,10 @@ from bdh_sudoku.backtracking.graph import Builder
 # The role of each group of neurons, in the order of `build`.
 ROLES = {
     "bias": "Gets the constant input 1. An edge from it is a threshold.",
-    "start": "Active in the first y only. Its synapse opens the gates of the plain neurons.",
+    "start": "The token of the last cell makes it active. Its synapse opens the plain gates.",
     "running": "The bias, one round later.",
-    "begin": "Three pulses, one after the other, when the run starts.",
-    "clue": "Active in the first y only: one neuron for each given digit.",
+    "begin": "Three pulses, one after the other, when the search starts.",
+    "clue": "A token with a digit makes the neuron of its cell and its digit active.",
     "recall": "Reads the clues from the synapses, one time.",
     "elim": "Writes that a candidate is removed (key: bias).",
     "unelim": "Cancels entries of `elim` when the search goes back.",
@@ -93,6 +99,43 @@ def units(order):
     return np.concatenate([cells, cells.T, boxes])
 
 
+def reading(g, clue, start):
+    """Give the builder `g` the weights that read the puzzle.
+
+    The vector of a token has 3 * side + 1 numbers:
+
+    - one for each digit from 1 to side. `digit_emb` puts a 1 at the digit of the token. The
+      digit 0 (an empty cell) has the vector 0.
+    - one for each row and one for each column. `cell_emb` puts a 1 at the row and a 1 at the
+      column of the cell.
+    - one that `cell_emb` makes 1 for each cell. A negative weight from it is a threshold.
+
+    The encoder gives a `clue` neuron the weight 1 from its digit, from its row and from its
+    column, and the weight -2 from the last number. With the ReLU, the neuron is 1 only for the
+    token of its cell with its digit. In the same way, `start` is 1 only for the token of the
+    last cell.
+    """
+    side = clue.shape[1]
+    rows, columns = np.divmod(np.arange(side * side), side)
+    digit_place = np.arange(side)
+    row_place = side + np.arange(side)
+    column_place = 2 * side + np.arange(side)
+    one_place = 3 * side
+    digit_emb = np.zeros((side + 1, 3 * side + 1), dtype=np.int64)
+    digit_emb[1 + np.arange(side), digit_place] = 1
+    cell_emb = np.zeros((side * side, 3 * side + 1), dtype=np.int64)
+    cell_emb[np.arange(side * side), row_place[rows]] = 1
+    cell_emb[np.arange(side * side), column_place[columns]] = 1
+    cell_emb[:, one_place] = 1
+    g.embed(digit_emb, cell_emb)
+    g.encode(clue, digit_place[None, :])
+    g.encode(clue, row_place[rows][:, None])
+    g.encode(clue, column_place[columns][:, None])
+    g.encode(clue, one_place, -2)
+    g.encode(start, [row_place[-1], column_place[-1]])
+    g.encode(start, one_place, -1)
+
+
 def build(order=3):
     """Return the model for a Sudoku whose boxes have the side `order`."""
     side = order * order
@@ -120,9 +163,9 @@ def build(order=3):
         g.gate(numbers, start)
         return numbers
 
-    # The start neuron is active only in the first y. With the bias as the key, it writes one
-    # synapse that stays 1. Its attention value is then 1 in each round. It opens the plain
-    # gates.
+    # The start neuron is active only in the round that reads the token of the last cell. With
+    # the bias as the key, it writes one synapse that stays 1. Its attention value is then 1 in
+    # each round. It opens the plain gates. Before that, no neuron has an output of its own.
     g.synapses(start, bias)
     g.gate(bias, start)
 
@@ -136,10 +179,12 @@ def build(order=3):
     g.excite(begin[0], running, -1)
     g.excite(begin[1:], begin[:-1])
 
-    # The clue neurons are active only in the first y. Each clue becomes a synapse on the bias
-    # key. `recall` reads the clues one time, when the level 0 is ready.
+    # A clue neuron is active only in the round that reads the token of its cell, if the token
+    # has its digit. Each clue becomes a synapse on the bias key. `recall` reads the clues one
+    # time, when the level 0 is ready.
     clue = g.neurons("clue", cells, side)
     recall = g.neurons("recall", cells, side)
+    reading(g, clue, start)
     g.synapses(clue, bias)
     g.excite(recall, begin[2])
     g.gate(recall, clue)

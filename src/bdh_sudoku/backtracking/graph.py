@@ -9,6 +9,12 @@ A `Builder` makes the three graphs of the model from names. `Builder.model` give
   neuron and neuron k is its key neuron.
 
 A weight can be positive (excitatory) or negative (inhibitory). All weights are whole numbers.
+
+A model also has the weights that read the puzzle. The puzzle is a sequence of tokens: the digit
+of each cell, 0 for an empty cell. The vector of a token is the sum of two lines: the line of its
+digit in `digit_emb` and the line of its cell in `cell_emb`. The matrix `encoder` and a ReLU make
+neuron activity from the vector. `Builder.embed` sets the two tables and `Builder.encode` adds
+weights to the encoder.
 """
 
 import dataclasses
@@ -32,6 +38,9 @@ class Model:
     gs_value: np.ndarray
     gs_key: np.ndarray
     order: int  # The side of a box. A normal Sudoku has the order 3.
+    digit_emb: np.ndarray  # The vector of each digit (side + 1, D). The digit 0 is an empty cell.
+    cell_emb: np.ndarray  # The vector of each cell (cells, D).
+    encoder: np.ndarray  # The weights from the vector of a token to the neurons (D, n).
 
     @property
     def side(self):
@@ -74,6 +83,12 @@ class Builder:
         self._gx = ([], [], [])
         self._gy = ([], [], [])
         self._gs = ([], [], [])
+        self._encoder = ([], [], [])
+        # Without `embed`, each token has the vector 0: the model reads its tokens and nothing
+        # becomes active.
+        side = order * order
+        self._digit_emb = np.zeros((side + 1, 1), dtype=np.int64)
+        self._cell_emb = np.zeros((side * side, 1), dtype=np.int64)
 
     def neurons(self, name, *shape):
         """Make a group of new neurons with the shape and return their numbers."""
@@ -112,6 +127,31 @@ class Builder:
         """Put the synapses (value, key) into gs. The two arguments broadcast together."""
         self._add(self._gs, values, keys, 1)
 
+    def embed(self, digit_emb, cell_emb):
+        """Set the two tables that give the vector of a token.
+
+        `digit_emb` has one line for each digit from 0 to the side of the grid. `cell_emb` has
+        one line for each cell. The lines of the two tables have the same size.
+        """
+        digit_emb, cell_emb = np.asarray(digit_emb), np.asarray(cell_emb)
+        side = self.order * self.order
+        for table in (digit_emb, cell_emb):
+            if table.ndim != 2 or not np.issubdtype(table.dtype, np.integer):
+                raise ValueError("An embedding is a table of whole numbers.")
+        if len(digit_emb) != side + 1 or len(cell_emb) != side * side:
+            raise ValueError("The tables need one line for each digit and one for each cell.")
+        if digit_emb.shape[1] != cell_emb.shape[1] or not digit_emb.shape[1]:
+            raise ValueError("The lines of the two tables must have the same size.")
+        self._digit_emb = digit_emb.astype(np.int64)
+        self._cell_emb = cell_emb.astype(np.int64)
+
+    def encode(self, targets, positions, weight=1):
+        """Add `weight` to encoder[position, target]. The three arguments broadcast together.
+
+        A position is a place in the vector of a token.
+        """
+        self._add(self._encoder, positions, targets, weight)
+
     def model(self, bias):
         """Return the finished model. `bias` is the neuron that gets the constant input 1."""
         drive = np.zeros(self.count, dtype=np.int64)
@@ -119,4 +159,12 @@ class Builder:
         gx = _coalesce(*self._gx, self.count)
         gy = _coalesce(*self._gy, self.count)
         gs_value, gs_key, _ = _coalesce(*self._gs, self.count)
-        return Model(self.count, dict(self.groups), drive, *gx, *gy, gs_value, gs_key, self.order)
+        size = self._digit_emb.shape[1]
+        positions, targets, weights = _coalesce(*self._encoder, self.count)
+        if len(positions) and not 0 <= positions.min() <= positions.max() < size:
+            raise ValueError("The encoder reads a position that the vector of a token has not.")
+        encoder = np.zeros((size, self.count), dtype=np.int64)
+        encoder[positions, targets] = weights
+        tables = (self._digit_emb, self._cell_emb, encoder)
+        graphs = (*gx, *gy, gs_value, gs_key)
+        return Model(self.count, dict(self.groups), drive, *graphs, self.order, *tables)

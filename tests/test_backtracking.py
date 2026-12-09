@@ -1,7 +1,8 @@
 """Tests of the backtracking model.
 
 The tests compare three forms of the round: with matrices, on lists of edges and in C. They also
-compare the model with a normal program that does the same search.
+compare the model with a normal program that does the same search. The model gets a puzzle only
+as tokens: the digit of each cell, one token in each round.
 """
 
 import dataclasses
@@ -14,12 +15,7 @@ from made_up import random_clues, random_solutions
 
 from bdh_sudoku.backtracking import kernel
 from bdh_sudoku.backtracking.circuit import build
-from bdh_sudoku.backtracking.fast import (
-    FastKernel,
-    first_states,
-    reference_checksums,
-    solve,
-)
+from bdh_sudoku.backtracking.fast import FastKernel, reference_checksums, solve
 from bdh_sudoku.backtracking.graph import Builder
 from bdh_sudoku.backtracking.search import search
 from bdh_sudoku.grid import clues_agree, is_valid_solution
@@ -70,7 +66,7 @@ def model_events(fast, clues, rounds):
     """
     model = fast.model
     numbers = [model.groups[name].ravel() for name in ("decide", "undecide")]
-    y, _ = fast.record(first_states(model, clues)[0], rounds, np.concatenate(numbers))
+    y, _ = fast.record(clues, rounds, np.concatenate(numbers))
     events = []
     for _, neuron in zip(*np.nonzero(y), strict=True):
         kind = "guess" if neuron < len(numbers[0]) else "back"
@@ -89,7 +85,7 @@ def reference_wiped(model, clues):
     was_active, starts = False, 0
     for rounds in range(1, 20000):
         new = kernel.sparse_step(model, state)
-        if np.array_equal(new.y, state.y) and np.array_equal(new.sigma, state.sigma):
+        if kernel.stopped(state, new):
             return rounds, new.y
         is_active = bool(new.y[quiet] > 0)
         if is_active and not was_active:
@@ -99,6 +95,147 @@ def reference_wiped(model, clues):
                 is_active = False
         was_active, state = is_active, new
     raise AssertionError("The run did not stop.")
+
+
+def test_the_encoder_gives_the_clue_neuron_of_a_token(small, normal):
+    for fast in (small, normal):
+        model = fast.model
+        start, clue = model.groups["start"], model.groups["clue"]
+        for cell in range(model.cells):
+            for digit in range(model.side + 1):
+                # A token with a digit gives the clue neuron of its cell and its digit. The
+                # token of the last cell also gives the start neuron. Nothing else is active.
+                expected = np.zeros(model.count)
+                if digit:
+                    expected[clue[cell, digit - 1]] = 1
+                if cell == model.cells - 1:
+                    expected[start] = 1
+                assert np.array_equal(kernel.encode(model, digit, cell), expected)
+
+
+def synapse_places(model):
+    """Return the place in sigma of each synapse (value neuron, key neuron)."""
+    pairs = zip(model.gs_value.tolist(), model.gs_key.tolist(), strict=True)
+    return {pair: place for place, pair in enumerate(pairs)}
+
+
+def test_the_model_reads_one_token_in_each_round(small, normal):
+    for fast, puzzle in ((small, grid(SMALL_EASY)), (normal, grid(HARD))):
+        model = fast.model
+        bias, start = int(model.groups["bias"]), int(model.groups["start"])
+        place = synapse_places(model)
+        clue_synapses = [place[(neuron, bias)] for neuron in model.groups["clue"].ravel().tolist()]
+        state = kernel.sparse_start(model, puzzle)
+        assert not state.y.any() and not state.sigma.any()
+        for cell in range(model.cells):
+            state = kernel.sparse_step(model, state)
+            # The gates are closed: no neuron has an output, and only the bias has an input.
+            assert not state.y.any()
+            assert np.flatnonzero(state.x).tolist() == [bias]
+            # The synapses hold the clues of the cells so far, and nothing more. The token of
+            # the last cell also writes the synapse of the start neuron.
+            expected = np.zeros((model.cells, model.side))
+            given = np.flatnonzero(puzzle[: cell + 1])
+            expected[given, puzzle[given] - 1] = 1
+            assert np.array_equal(state.sigma[clue_synapses], expected.ravel())
+            assert state.sigma.sum() == len(given) + (cell == model.cells - 1)
+        assert state.sigma[place[(start, bias)]] == 1
+        # The search starts by itself: the bias has an output in the next round.
+        state = kernel.sparse_step(model, state)
+        assert np.flatnonzero(state.y).tolist() == [bias]
+        # The C kernel: no output during the reading, then the bias.
+        y, _ = fast.record(puzzle, model.cells + 1, np.arange(model.count))
+        assert not y[: model.cells].any() and np.flatnonzero(y[-1]).tolist() == [bias]
+    # The tokens of the empty grid change nothing before the last one. The run does not end
+    # there: a round with a token never ends a run.
+    empty = np.zeros((1, 16), dtype=np.uint8)
+    assert small.run(empty, LIMIT).rounds[0] > 17
+    assert small.run(empty, 17).rounds[0] == -1
+
+
+def test_the_reading_gives_the_state_of_all_clues_at_once(small):
+    # An earlier form of the model got the puzzle as a first y: the start neuron and all clue
+    # neurons at the same time. One round wrote them to the synapses. The reading of the tokens
+    # gives the same state, `cells` - 1 rounds later. Thus the search is the same.
+    model = small.model
+    for puzzle in small_puzzles(6, seed=14):
+        first = np.zeros(model.count)
+        first[model.groups["start"]] = 1
+        given = np.flatnonzero(puzzle)
+        first[model.groups["clue"][given, puzzle[given] - 1]] = 1
+        old = kernel.SparseState(first, np.zeros(len(model.gs_value)))
+        old = kernel.sparse_step(model, old)
+        new = kernel.sparse_start(model, puzzle)
+        for _ in range(model.cells):
+            new = kernel.sparse_step(model, new)
+        assert np.array_equal(old.y, new.y) and np.array_equal(old.sigma, new.sigma)
+        assert np.array_equal(old.x, new.x)
+
+
+def random_model(rng):
+    """Return a small random model that reads 16 tokens. It is not a model for Sudoku."""
+    builder = Builder(2)
+    count = int(rng.integers(4, 12))
+    neurons = builder.neurons("all", count)
+
+    def pairs(share):
+        return np.nonzero(rng.random((count, count)) < share)
+
+    targets, sources = pairs(0.3)
+    builder.excite(neurons[targets], neurons[sources], rng.integers(-2, 3, len(targets)))
+    targets, values = pairs(0.3)
+    builder.gate(neurons[targets], neurons[values], rng.integers(-1, 3, len(targets)))
+    values, keys = pairs(0.4)
+    builder.synapses(neurons[values], neurons[keys])
+    builder.embed(rng.integers(0, 3, (5, 3)), rng.integers(-1, 2, (16, 3)))
+    positions, targets = np.nonzero(rng.random((3, count)) < 0.3)
+    builder.encode(neurons[targets], positions, rng.integers(-1, 3, len(targets)))
+    return builder.model(neurons[0])
+
+
+def test_the_c_kernel_gives_the_numbers_of_the_reference_on_random_graphs():
+    # In the model for Sudoku, a token gives an activity only to neurons that are silent at
+    # that time. A random model has no such order: a token can go to a neuron with an output,
+    # with an activity larger than 1, and each neuron can be a key and a value.
+    rng = np.random.default_rng(15)
+    with_output = added_to_output = stops = 0
+    for _ in range(400):
+        model = random_model(rng)
+        fast = FastKernel(model)
+        tokens = rng.integers(0, 5, 16).astype(np.uint8)
+        # The test uses the rounds before a number becomes large: the reference is exact only
+        # for small numbers, and the C kernel refuses numbers that do not fit into 64 bits.
+        state = kernel.sparse_start(model, tokens)
+        outputs, stop = [], -1
+        for number in range(1, 31):
+            new = kernel.sparse_step(model, state)
+            largest = max(np.abs(part).max(initial=0) for part in (new.x, new.a, new.y, new.sigma))
+            if largest > 2**20:
+                break
+            if kernel.stopped(state, new):
+                stop = number
+            if number <= 16:
+                activity = kernel.encode(model, tokens[number - 1], number - 1)
+                added_to_output += bool((activity * state.y).any())
+            outputs.append(new.y)
+            state = new
+            if stop > 0:
+                break
+        rounds = len(outputs)
+        outputs = np.array(outputs)
+        sums = fast.checksums(tokens, rounds)
+        assert np.array_equal(sums, reference_checksums(fast, tokens, rounds))
+        y, _ = fast.record(tokens, rounds, np.arange(model.count))
+        assert np.array_equal(y, outputs)
+        runs = fast.run(tokens[None], rounds, watch=np.arange(model.count))
+        assert runs.rounds[0] == stop
+        assert np.array_equal(runs.watched[0], (outputs > 0).sum(axis=0))
+        assert runs.y_active[0] == (outputs > 0).sum()
+        with_output += bool(outputs.any())
+        stops += stop > 0
+    # The test is not empty: many models have outputs, many runs stop by themselves, and some
+    # tokens go to a neuron that has an output.
+    assert with_output > 200 and stops > 150 and added_to_output > 200
 
 
 def test_builder_adds_the_weights_of_equal_edges():
@@ -132,35 +269,59 @@ def test_builder_adds_the_weights_of_equal_edges():
     ]
     with pytest.raises(ValueError, match="matrix"):
         builder.excite_matrix(a, b, np.ones((3, 2)))
+    # Without `embed`, each token has the vector 0 and the encoder has no weight.
+    assert model.digit_emb.shape == (5, 1) and model.cell_emb.shape == (16, 1)
+    assert model.encoder.shape == (1, 5) and not model.encoder.any()
+    # The encoder adds the weights of equal entries too.
+    builder.embed(np.eye(5, 2, dtype=int), np.ones((16, 2), dtype=int))
+    builder.encode(a, [[0], [1]])
+    builder.encode(a[0], 0, 2)
+    assert builder.model(a[0]).encoder.tolist() == [[3, 1, 0, 0, 0], [1, 1, 0, 0, 0]]
+    for digit_emb, cell_emb in (
+        (np.zeros((4, 2), dtype=int), np.zeros((16, 2), dtype=int)),
+        (np.zeros((5, 2), dtype=int), np.zeros((15, 2), dtype=int)),
+        (np.zeros((5, 2), dtype=int), np.zeros((16, 3), dtype=int)),
+        (np.zeros((5, 2)), np.zeros((16, 2))),
+        (np.zeros((5, 0), dtype=int), np.zeros((16, 0), dtype=int)),
+    ):
+        with pytest.raises(ValueError, match="embedding|tables"):
+            builder.embed(digit_emb, cell_emb)
+    for position in (2, -1):
+        wrong = Builder(2)
+        wrong.encode(wrong.neurons("a"), position)
+        with pytest.raises(ValueError, match="position"):
+            wrong.model(0)
 
 
 @pytest.mark.parametrize("puzzle", [SMALL_EMPTY, SMALL_EASY, SMALL_NO_SOLUTION])
 def test_the_round_with_matrices_and_the_round_on_edges_agree(small, puzzle):
     model = small.model
+    tokens = grid(puzzle)
     matrices = kernel.dense_matrices(model)
-    state = kernel.sparse_start(model, grid(puzzle))
+    state = kernel.sparse_start(model, tokens)
     y = torch.as_tensor(state.y)
     sigma = torch.zeros(model.count, model.count, dtype=torch.float64)
     for rounds in range(1, 2001):
         new = kernel.sparse_step(model, state)
-        x, y, sigma = kernel.dense_step(matrices, y, sigma)
+        # The round k reads the token of the cell k - 1.
+        token = (int(tokens[rounds - 1]), rounds - 1) if rounds <= model.cells else None
+        x, y, sigma = kernel.dense_step(matrices, y, sigma, token)
         assert np.array_equal(x.numpy(), new.x)
         assert np.array_equal(y.numpy(), new.y)
         assert np.array_equal(sigma[model.gs_value, model.gs_key].numpy(), new.sigma)
         # The Hebbian rule changes only the synapses of the graph gs.
         assert sigma.sum() == new.sigma.sum()
-        if np.array_equal(new.y, state.y) and np.array_equal(new.sigma, state.sigma):
+        if kernel.stopped(state, new):
             break
         state = new
     else:
         raise AssertionError("The run did not stop.")
-    assert rounds == small.run(first_states(model, grid(puzzle)), LIMIT).rounds[0]
+    assert rounds == small.run(tokens[None], LIMIT).rounds[0]
 
 
 def test_the_c_kernel_gives_the_numbers_of_the_reference(small, normal):
     puzzles = np.concatenate([small_puzzles(6, seed=1), [grid(SMALL_EMPTY)]])
-    first = first_states(small.model, puzzles)
-    for line, rounds in zip(first, small.run(first, LIMIT).rounds, strict=True):
+    for line, rounds in zip(puzzles, small.run(puzzles, LIMIT).rounds, strict=True):
         # The 5 more rounds test that the state does not change after the stop.
         sums = small.checksums(line, rounds + 5)
         assert np.array_equal(sums, reference_checksums(small, line, rounds + 5))
@@ -168,17 +329,13 @@ def test_the_c_kernel_gives_the_numbers_of_the_reference(small, normal):
         # The columns 1 and 2 are y and sigma. The round `rounds` is the first with no change.
         assert (sums[rounds - 2, 1:] == sums[rounds - 1, 1:]).all()
         assert (sums[rounds - 3, 1:] != sums[rounds - 2, 1:]).any()
-    line = first_states(normal.model, grid(HARD))[0]
-    assert np.array_equal(normal.checksums(line, 400), reference_checksums(normal, line, 400))
-    # A first y that is not 0 counts as 1, in C and in the reference.
-    sums = normal.checksums(line * 2, 30)
-    assert np.array_equal(sums, reference_checksums(normal, line * 2, 30))
-    assert np.array_equal(sums, normal.checksums(line, 30))
+    line = grid(HARD)
+    assert np.array_equal(normal.checksums(line, 500), reference_checksums(normal, line, 500))
     # A checksum can miss a difference. Thus one small run compares each y of each round.
     model = small.model
-    state = kernel.sparse_start(model, grid(SMALL_EMPTY))
-    rounds = int(small.run(first_states(model, grid(SMALL_EMPTY)), LIMIT).rounds[0])
-    y, counts = small.record(state.y, rounds, np.arange(model.count), [model.groups["cand"]])
+    state = kernel.sparse_start(model, grid(SMALL_EASY))
+    rounds = int(small.run(grid(SMALL_EASY)[None], LIMIT).rounds[0])
+    y, counts = small.record(state.tokens, rounds, np.arange(model.count), [model.groups["cand"]])
     for number in range(rounds):
         state = kernel.sparse_step(model, state)
         assert np.array_equal(y[number], state.y)
@@ -201,7 +358,7 @@ def test_the_checksum_sees_two_outputs_that_change_places(small):
 def test_the_numbers_of_a_run_count_each_round(small):
     # The run of this puzzle stops in the round `rounds`. This round counts too.
     model = small.model
-    first = first_states(model, grid(SMALL_EASY))
+    first = grid(SMALL_EASY)[None]
     done = model.groups["done"]
     runs = small.run(first, LIMIT, watch=[done])
     rounds = int(runs.rounds[0])
@@ -213,11 +370,21 @@ def test_the_numbers_of_a_run_count_each_round(small):
 
 
 def test_the_c_kernel_refuses_wrong_inputs(small, normal):
-    first = first_states(small.model, grid(SMALL_EASY))
-    with pytest.raises(ValueError, match="first y"):
-        small.run(first_states(normal.model, grid(HARD)), LIMIT)
-    with pytest.raises(ValueError, match="first y"):
+    first = grid(SMALL_EASY)[None]
+    # A run needs one token for each cell, and a token is a digit of the grid.
+    with pytest.raises(ValueError, match="16 tokens"):
+        small.run(grid(HARD)[None], LIMIT)
+    with pytest.raises(ValueError, match="16 tokens"):
         small.checksums(first, 5)
+    with pytest.raises(ValueError, match="16 tokens"):
+        small.run(first[0], LIMIT)
+    for bad in (np.full(16, 5), np.full(16, -1), np.full(16, 300)):
+        with pytest.raises(ValueError, match="digit from 0 to 4"):
+            small.run(bad[None], LIMIT)
+        with pytest.raises(ValueError, match="digit from 0 to 4"):
+            small.record(bad, 5)
+    with pytest.raises(ValueError, match="whole number"):
+        small.checksums(np.zeros(16), 5)
     for bad in ([small.model.count], [-1]):
         with pytest.raises(ValueError, match="neuron number"):
             small.run(first, LIMIT, watch=bad)
@@ -225,11 +392,11 @@ def test_the_c_kernel_refuses_wrong_inputs(small, normal):
             small.record(first[0], 5, bad)
     with pytest.raises(ValueError, match="limit"):
         small.run(first, 0)
-    for bad in (np.full(16, 5), np.full(16, -1), np.zeros(15, dtype=int)):
+    for bad in (np.full(16, 5), np.full(16, -1), np.zeros(15, dtype=int), np.zeros(16)):
         with pytest.raises(ValueError, match="clue|cells"):
             solve(small, bad, LIMIT)
     with pytest.raises(ValueError, match="clue"):
-        kernel.encode(small.model, np.full(16, -1))
+        kernel.sparse_start(small.model, np.full(16, -1))
     with pytest.raises(ValueError, match="clue"):
         search(np.full(16, -1), 2)
     # A run with no puzzle gives arrays with no line.
@@ -237,14 +404,23 @@ def test_the_c_kernel_refuses_wrong_inputs(small, normal):
     assert result.digits.shape == (0, 16) and result.rounds.shape == (0,)
 
 
+# The tokens of a run of `tiny_model`: one cell with the digit 1.
+TINY_TOKENS = np.ones((1, 1), dtype=np.uint8)
+
+
 def tiny_model(weight=1, drive=None):
-    """Return a model with a bias, a start neuron and one neuron that excites itself."""
+    """Return a model with a bias, a start neuron and one neuron that excites itself.
+
+    The model reads one token. The digit 1 makes the start neuron active.
+    """
     builder = Builder(1)
     bias, start, loop = (builder.neurons(name) for name in ("bias", "start", "loop"))
     builder.synapses(start, bias)
     builder.gate([bias, loop], start)
     builder.excite(loop, bias)
     builder.excite(loop, loop, weight)
+    builder.embed([[0], [1]], [[0]])
+    builder.encode(start, 0)
     model = builder.model(bias)
     if drive is not None:
         model.drive[:] = drive
@@ -276,7 +452,28 @@ def test_the_c_kernel_refuses_a_model_that_it_cannot_run():
         FastKernel(dataclasses.replace(model, gx_source=model.gx_source.astype(float)))
     # The lists of the C kernel have counters with 32 bits.
     with pytest.raises(ValueError, match="neurons"):
-        FastKernel(dataclasses.replace(model, count=2**30))
+        FastKernel(dataclasses.replace(model, count=2**29))
+    # The weights that read the tokens: tables of whole numbers with the sizes of the model.
+    for name, table in (
+        ("digit_emb", np.array([[0.0], [1.0]])),
+        ("digit_emb", np.array([[0], [1], [1]])),
+        ("cell_emb", np.array([[0], [0]])),
+        ("cell_emb", np.array([[0, 0]])),
+        ("encoder", np.array([[0, 1]])),
+        ("encoder", np.array([[0, 1, 0]]) * 0.5),
+        ("encoder", np.array([0, 1, 0])),
+    ):
+        with pytest.raises(ValueError, match="embeddings|encoder"):
+            FastKernel(dataclasses.replace(model, **{name: table}))
+    # The activity of a token must fit into 32 bits.
+    for name, table in (
+        ("encoder", np.array([[0, 2**31, 0]])),
+        ("encoder", np.array([[0, -(2**63), 0]])),
+        ("digit_emb", np.array([[0], [2**31]])),
+    ):
+        with pytest.raises(ValueError, match="32 bits"):
+            FastKernel(dataclasses.replace(model, **{name: table}))
+    FastKernel(dataclasses.replace(model, encoder=np.array([[0, 2**31 - 1, 0]])))
 
 
 def test_the_c_kernel_reports_an_overflow():
@@ -284,15 +481,17 @@ def test_the_c_kernel_reports_an_overflow():
     # does not fit into 64 bits.
     model = tiny_model(weight=2)
     fast = FastKernel(model)
-    first = np.zeros((1, model.count), dtype=np.uint8)
-    first[0, model.groups["start"]] = 1
     loop = model.groups["loop"]
-    y, _ = fast.record(first[0], 20, [loop])
+    y, _ = fast.record(TINY_TOKENS[0], 20, [loop])
     assert y[-1, 0] == 2**18 - 1
     with pytest.raises(OverflowError):
-        fast.run(first, 200)
+        fast.run(TINY_TOKENS, 200)
     with pytest.raises(OverflowError):
-        fast.checksums(first[0], 200)
+        fast.checksums(TINY_TOKENS[0], 200)
+    # With the digit 0, the start neuron stays silent. Each gate stays closed and the run ends
+    # in the first round after the token.
+    runs = fast.run(np.zeros((1, 1), dtype=np.uint8))
+    assert runs.rounds[0] == 2 and runs.y_active[0] == 0 and runs.max_sigma[0] == 0
 
 
 def test_the_model_does_the_search_of_the_program(small, normal):
@@ -375,7 +574,7 @@ def test_the_answer_neurons_are_silent_until_the_model_stops(small):
     answers = []
     for _ in range(2000):
         new = kernel.sparse_step(model, state)
-        same = np.array_equal(new.y, state.y) and np.array_equal(new.sigma, state.sigma)
+        same = kernel.stopped(state, new)
         state = new
         if same:
             break
@@ -417,11 +616,23 @@ def test_a_run_that_the_limit_ends_is_not_solved(normal):
 
 def test_the_model_has_the_properties_of_the_family(normal):
     model = normal.model
-    # The weights are whole numbers on edges between two neurons. There is no other parameter.
+    # The weights of the round are whole numbers on edges between two neurons.
     for weights in (model.gx_weight, model.gy_weight):
         assert weights.dtype == np.int64 and (weights != 0).all()
     assert len(np.unique(model.gs_value * model.count + model.gs_key)) == len(model.gs_value)
     assert model.drive.sum() == 1
+    # The weights that read the puzzle are whole numbers too.
+    for table in (model.digit_emb, model.cell_emb, model.encoder):
+        assert table.dtype == np.int64
+    assert model.digit_emb.shape == (10, 28) and model.cell_emb.shape == (81, 28)
+    assert model.encoder.shape == (28, model.count)
+    # The encoder writes only to the clue neurons and to the start neuron.
+    targets = np.flatnonzero(model.encoder.any(axis=0))
+    readers = np.concatenate([[model.groups["start"]], model.groups["clue"].ravel()])
+    assert np.array_equal(targets, np.sort(readers))
+    # No edge of gx starts at one of them. Thus a token gives no input x to a neuron: while the
+    # model reads, only the bias neuron has an input.
+    assert not np.isin(model.gx_source, readers).any()
     # The activations are sparse.
     clues = random_clues(random_solutions(8, seed=8), seed=9, smallest=20, largest=30)
     result = solve(normal, clues, LIMIT)
@@ -462,6 +673,15 @@ def test_the_summary_and_the_report_of_a_run(normal):
     assert "`cand`" in report.groups_table(normal.model)
     assert report.rounds_figure(summary)[0].get_label() == "backtracking_rounds"
     assert "% of the neurons have x > 0" in report.activity_text(summary)
+    # The shares of the rounds after the reading are larger than the shares of all rounds: in
+    # the 81 rounds of the reading, only the bias neuron has an input.
+    assert "In the rounds after the reading" in report.activity_text(summary)
+    for name in ("x_active", "y_active"):
+        assert summary[name + "_search"]["mean"] > summary[name]["mean"]
+    stopped = arrays["rounds"] > 0
+    y_sum = arrays["y_active"][stopped] * arrays["rounds"][stopped]
+    expected = (y_sum / (arrays["rounds"][stopped] - 81)).max()
+    assert summary["y_active_search"]["quantiles"]["1.0"] >= expected > 0
     # A source with no puzzle is not in the summary.
     summary = summarize(normal.model, arrays, sources, ["a", "b", "c"], 4000)
     assert list(summary["sources"]) == ["a", "b"]
@@ -499,6 +719,16 @@ def test_the_texts_of_the_notebook(small, normal):
     assert run["rounds"] == len(run["level"]) and (run["push"] == 0).all()
     assert run["answer"][-1] == 81 and run["cand"][-1] == 81
     assert "It makes 0 guesses" in report.search_text(normal, easy)
+    assert "The vector of a token has 28 numbers" in report.size_text(normal.model)
+    # The table of the reading: the first token of the hard puzzle is the digit 8 in the cell
+    # (1, 1). The start neuron comes with the token of the last cell, and the bias follows.
+    lines = report.reading_table(normal.model, grid(HARD)).splitlines()[2:]
+    rows = [[cell.strip() for cell in line.strip("|").split("|")] for line in lines]
+    assert rows[0] == ["1", "1, 1", "8", "`clue[0,7]`", "1", "0", "0", "0"]
+    assert rows[1][2:5] == ["0", "-", "1"] and rows[14][0] == "..."
+    by_round = {row[0]: row for row in rows}
+    assert by_round["81"] == ["81", "9, 9", "0", "`start`", "21", "1", "0", "0"]
+    assert by_round["82"] == ["82", "-", "-", "-", "21", "1", "1", "1"]
     assert report.stop_text(normal, run, easy).endswith("**yes**.")
     hard = report.trace(normal, grid(HARD))
     assert "`push[2]`" in report.push_table(hard) and "`pop[3]`" in report.pop_table(hard)

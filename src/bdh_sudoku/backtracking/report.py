@@ -9,7 +9,7 @@ from matplotlib.figure import Figure
 
 from bdh_sudoku.backtracking import kernel
 from bdh_sudoku.backtracking.circuit import ROLES
-from bdh_sudoku.backtracking.fast import first_states, reference_checksums, solve
+from bdh_sudoku.backtracking.fast import reference_checksums, solve
 from bdh_sudoku.backtracking.graph import Builder
 from bdh_sudoku.backtracking.search import search
 
@@ -67,8 +67,49 @@ def size_text(model):
         f"edges, the graph gy has {len(model.gy_weight):,} edges and the graph gs has "
         f"{len(model.gs_value):,} synapses. A full graph would have {pairs:,} edges. "
         f"All weights are whole numbers from {int(model.gx_weight.min())} to "
-        f"{int(model.gx_weight.max())}."
+        f"{int(model.gx_weight.max())}.\n\n"
+        f"The weights that read the puzzle are apart from these graphs. The vector of a token "
+        f"has {model.encoder.shape[0]} numbers. The table `digit_emb` has {len(model.digit_emb)} "
+        f"lines and the table `cell_emb` has {len(model.cell_emb)} lines. The encoder has "
+        f"{int((model.encoder != 0).sum()):,} weights that are not 0, from "
+        f"{int(model.encoder.min())} to {int(model.encoder.max())}."
     )
+
+
+# ---- The reading of the puzzle ----
+
+
+def reading_table(model, clues, first=14, last=4):
+    """Return the table of the rounds in which the model reads the tokens of a puzzle.
+
+    The table has the first rounds, and the last rounds of the reading with the rounds after it.
+    """
+    names = model.names()
+    bias, start, clue = (model.groups[name] for name in ("bias", "start", "clue"))
+    place = {(value, key): i for i, (value, key) in enumerate(zip(model.gs_value, model.gs_key))}
+    clue_synapses = [place[(neuron, int(bias))] for neuron in clue.ravel()]
+    state = kernel.sparse_start(model, clues)
+    shown = [*range(1, first + 1), None, *range(model.cells - last + 1, model.cells + 4)]
+    rows = []
+    for number in range(1, model.cells + 4):
+        cell = number - 1
+        if cell < model.cells:
+            digit = int(state.tokens[cell])
+            active = np.flatnonzero(kernel.encode(model, digit, cell))
+            token = [f"{cell // model.side + 1}, {cell % model.side + 1}", digit]
+            token.append(" ".join(f"`{names[neuron]}`" for neuron in active) or "-")
+        else:
+            token = ["-", "-", "-"]
+        state = kernel.sparse_step(model, state)
+        counts = [int((state.sigma[clue_synapses] > 0).sum())]
+        counts += [int(state.sigma[place[(int(start), int(bias))]]), int(state.y[bias])]
+        counts.append(int((state.y > 0).sum()))
+        if number in shown:
+            rows.append((number, *token, *counts))
+    rows.insert(first, ("...",) * 8)
+    header = ("Round", "Cell (row, column)", "Token", "Active from the encoder")
+    header += ("Clue synapses", "Synapse (`start`, `bias`)", "y of `bias`", "Neurons with y > 0")
+    return _table(header, rows)
 
 
 def groups_table(model):
@@ -105,14 +146,16 @@ def memory_demo():
     for reader in (read, cancel):
         g.gate(reader, write)
         g.gate(reader, cancel, -1)
+    # This small model reads one token. The token 1 makes the start neuron active.
+    g.embed([[0], [1]], [[0]])
+    g.encode(start, 0)
     model = g.model(bias)
     matrices = kernel.dense_matrices(model)
     y = torch.zeros(model.count, dtype=torch.float64)
-    y[start] = 1
     sigma = torch.zeros(model.count, model.count, dtype=torch.float64)
     rows = []
     for number in range(1, 13):
-        _, y, sigma = kernel.dense_step(matrices, y, sigma)
+        _, y, sigma = kernel.dense_step(matrices, y, sigma, (1, 0) if number == 1 else None)
         cells = [int(y[neuron]) for neuron in (write, cancel, read)]
         cells += [int(sigma[write, bias]), int(sigma[cancel, bias])]
         rows.append((number, *cells))
@@ -175,14 +218,14 @@ def trace(fast, clues):
     rounds is an error.
     """
     model = fast.model
-    first = first_states(model, clues)[0]
-    rounds = int(fast.run(first[None], TRACE_LIMIT).rounds[0])
+    clues = kernel.checked_clues(model, clues)[0]
+    rounds = int(fast.run(clues[None], TRACE_LIMIT).rounds[0])
     if rounds < 0:
         raise ValueError(f"A trace is only for a run with at most {TRACE_LIMIT:,} rounds.")
     small = ("at", "depth", "quiet", "sound", "can_branch", "push", "pop", "done", "failed")
     large = ("cand", "elim", "unelim", "decide", "undecide", "answer")
     groups = [model.groups[name].ravel() for name in small]
-    y, counts = fast.record(first, rounds, np.concatenate(groups), [model.groups[n] for n in large])
+    y, counts = fast.record(clues, rounds, np.concatenate(groups), [model.groups[n] for n in large])
     result = {"rounds": rounds}
     ends = np.cumsum([len(group) for group in groups])
     for name, part in zip(small, np.split(y, ends[:-1], axis=1), strict=True):
@@ -259,10 +302,8 @@ def pop_table(run):
 
 def stop_text(fast, run, clues):
     """Return the text about the end of the run."""
-    model = fast.model
-    first = first_states(model, clues)[0]
     rounds = run["rounds"]
-    sums = fast.checksums(first, rounds + 1000)
+    sums = fast.checksums(clues, rounds + 1000)
     same = bool((sums[rounds - 1 :] == sums[rounds - 1]).all())
     lines = []
     for name, meaning in (("done", "the grid is full"), ("failed", "there is no solution")):
@@ -280,7 +321,10 @@ def stop_text(fast, run, clues):
         )
     else:
         lines.append("- The answer neurons are silent in each round.")
-    lines.append(f"- The round {rounds:,} is the first round that does not change the state.")
+    lines.append(
+        f"- The model reads the last token in the round {fast.model.cells}. The round "
+        f"{rounds:,} is the first round after it that does not change the state."
+    )
     lines.append(
         "- The next 1,000 rounds give the same x, the same y and the same synapses: "
         f"**{'yes' if same else 'no'}**."
@@ -314,7 +358,7 @@ def long_text(fast, limit):
         "A grid with 15 clues and many solutions:\n\n"
         + grid_text(grid(LONG))
         + f"\n\nThe model stops after **{int(result.rounds[0]):,} rounds**, more than the limit "
-        f"of {limit:,} rounds of the test in Question 6. It makes {int(result.pushes[0]):,} "
+        f"of {limit:,} rounds of the test in Question 7. It makes {int(result.pushes[0]):,} "
         f"guesses and takes {int(result.pops[0]):,} of them back. The largest synapse is "
         f"{int(result.max_sigma[0]):,}. The answer is a valid solution: "
         f"**{'yes' if _is_solution(grid(LONG), result.digits[0]) else 'no'}**.\n\n"
@@ -349,16 +393,17 @@ def checks_text(small, normal, puzzles, rounds=1500):
     # The run of the empty grid stops long before this number of rounds.
     for count in range(1, 10_001):
         new = kernel.sparse_step(model, state)
-        x, y, sigma = kernel.dense_step(matrices, y, sigma)
+        # Each token of the empty grid is the digit 0.
+        token = (0, count - 1) if count <= model.cells else None
+        x, y, sigma = kernel.dense_step(matrices, y, sigma, token)
         equal &= np.array_equal(x.numpy(), new.x) and np.array_equal(y.numpy(), new.y)
         equal &= np.array_equal(sigma[model.gs_value, model.gs_key].numpy(), new.sigma)
         equal &= bool(sigma.sum() == new.sigma.sum())
-        if np.array_equal(new.y, state.y) and np.array_equal(new.sigma, state.sigma):
+        if kernel.stopped(state, new):
             break
         state = new
-    first = first_states(normal.model, puzzles[0])[0]
     same_sums = np.array_equal(
-        normal.checksums(first, rounds), reference_checksums(normal, first, rounds)
+        normal.checksums(puzzles[0], rounds), reference_checksums(normal, puzzles[0], rounds)
     )
     result = solve(normal, puzzles)
     same_search = True
@@ -464,11 +509,22 @@ def rounds_figure(summary):
 def activity_text(summary):
     """Return the text about the sparse activations and the size of the synapses."""
     x, y = summary["x_active"], summary["y_active"]
-    return (
+    text = (
         f"- In a round, {100 * x['mean']:.1f}% of the neurons have x > 0 and "
         f"{100 * y['mean']:.1f}% have y > 0 (the mean of the rounds of a puzzle, then the mean "
         f"of the puzzles). The largest means of one puzzle are "
         f"{100 * x['quantiles']['1.0']:.1f}% and {100 * y['quantiles']['1.0']:.1f}%.\n"
+    )
+    x, y = summary["x_active_search"], summary["y_active_search"]
+    if x:
+        text += (
+            f"- These means have the 81 rounds of the reading in them. In these rounds only the "
+            f"bias neuron has an input, and no neuron has an output of its own. In the rounds "
+            f"after the reading, the means are {100 * x['mean']:.1f}% for x and "
+            f"{100 * y['mean']:.1f}% for y. The largest means of one puzzle are "
+            f"{100 * x['quantiles']['1.0']:.1f}% and {100 * y['quantiles']['1.0']:.1f}%.\n"
+        )
+    return text + (
         f"- The largest shares in one round are {100 * summary['x_peak']:.1f}% for x and "
         f"{100 * summary['y_peak']:.1f}% for y.\n"
         f"- The largest synapse of all runs is {summary['largest_synapse']:,}. The C program "

@@ -1,17 +1,19 @@
 """Run the backtracking model on the puzzles of `train.csv` and save the results.
 
-    python -m bdh_sudoku.backtracking.evaluate [--rounds N] [--puzzles N]
+    python -m bdh_sudoku.backtracking.evaluate [--rounds N] [--puzzles N] [--summary-only]
 
 The model has no learned weights and it saw no puzzle. Thus all puzzles of `train.csv` are a test.
 The script does not read `test.csv`.
 
-The model has no limit of rounds: a run goes on until a round changes nothing. This script gives
-each run a limit, `--rounds`, so that the script ends in a known time. A puzzle counts as solved
-only if its run stopped before the limit, the neuron `done` is active and the answer is the
-solution of the file.
+The model gets each puzzle as a sequence of tokens: the digit of each cell, one token in each
+round. It has no limit of rounds: a run goes on until a round with no token changes nothing. This
+script gives each run a limit, `--rounds`, so that the script ends in a known time. A puzzle
+counts as solved only if its run stopped before the limit, the neuron `done` is active and the
+answer is the solution of the file.
 
 The script writes two files. `runs/backtracking/train.npz` has one entry for each puzzle.
-`results/backtracking/summary.json` has only values over sets of puzzles.
+`results/backtracking/summary.json` has only values over sets of puzzles. With `--summary-only`,
+the script does not run the model. It makes the second file again from the first one.
 """
 
 import argparse
@@ -84,12 +86,31 @@ def _set_summary(arrays, chosen):
     }
 
 
+def _after_reading(model, arrays, rounds_limit):
+    """Return the mean shares of x > 0 and of y > 0 in the rounds after the reading.
+
+    The result has one number for each puzzle whose run has a round after the reading. The
+    arrays have the means of all rounds of a run. In each of the `cells` rounds of the reading,
+    only the bias neuron has an input and no neuron has an output of its own: the gates are
+    closed, and no edge of gx starts at a `clue` neuron or at the `start` neuron. Thus the sum of
+    the rounds after the reading is the sum of all rounds minus `cells` for x, and the sum of all
+    rounds for y.
+    """
+    rounds = np.where(arrays["rounds"] < 0, rounds_limit, arrays["rounds"])
+    later = rounds - model.cells
+    chosen = later > 0
+    rounds, later = rounds[chosen], later[chosen]
+    x_sum = arrays["x_active"][chosen] * rounds * model.count - model.cells
+    return x_sum / later / model.count, arrays["y_active"][chosen] * rounds / later
+
+
 def summarize(model, arrays, sources, source_names, rounds_limit):
     """Return the public summary of a run: values over sets of puzzles only.
 
     A source with no puzzle in the run is not in the summary.
     """
     everything = np.ones(len(sources), dtype=bool)
+    x_search, y_search = _after_reading(model, arrays, rounds_limit)
     stopped = arrays["rounds"][arrays["rounds"] > 0]
     # Each step of the histogram is a quarter of a factor of 10. The last edge is not below the
     # longest run.
@@ -116,6 +137,8 @@ def summarize(model, arrays, sources, source_names, rounds_limit):
         },
         "x_active": _spread(arrays["x_active"]),
         "y_active": _spread(arrays["y_active"]),
+        "x_active_search": _spread(x_search),
+        "y_active_search": _spread(y_search),
         "x_peak": float(arrays["x_peak"].max(initial=0.0)),
         "y_peak": float(arrays["y_peak"].max(initial=0.0)),
         "largest_synapse": int(arrays["max_sigma"].max(initial=0)),
@@ -128,6 +151,11 @@ def main():
     parser.add_argument("--puzzles", type=int, help="Use only the first puzzles of the file.")
     parser.add_argument("--run-file", default=RUN_FILE)
     parser.add_argument("--summary-file", default=SUMMARY_FILE)
+    parser.add_argument(
+        "--summary-only",
+        action="store_true",
+        help="Do not run the model: make the summary again from the run file.",
+    )
     arguments = parser.parse_args()
     puzzles = load_train(REPO_DIR / "data" / "train.csv")
     count = len(puzzles.clues) if arguments.puzzles is None else arguments.puzzles
@@ -135,21 +163,31 @@ def main():
         parser.error(f"--puzzles must be from 1 to {len(puzzles.clues)}.")
     if arguments.rounds < 1:
         parser.error("--rounds must be 1 or more.")
-    fast = FastKernel(build())
-    start_time = time.monotonic()
-    arrays = evaluate(fast, puzzles.clues[:count], puzzles.solutions[:count], arguments.rounds)
-    seconds = time.monotonic() - start_time
-    summary = summarize(
-        fast.model, arrays, puzzles.sources[:count], puzzles.source_names, arguments.rounds
-    )
+    run_file, summary_file = REPO_DIR / arguments.run_file, REPO_DIR / arguments.summary_file
+    model = build()
+    if arguments.summary_only:
+        # The time of the run and its limit of rounds are in the old summary.
+        old = json.loads(summary_file.read_text())
+        with np.load(run_file) as file:
+            arrays = {name: file[name] for name in file.files}
+        if len(arrays["rounds"]) != count:
+            parser.error(f"The run file has {len(arrays['rounds'])} puzzles, not {count}.")
+        seconds, rounds_limit = old["seconds"], old["rounds_limit"]
+    else:
+        fast = FastKernel(model)
+        start_time = time.monotonic()
+        arrays = evaluate(fast, puzzles.clues[:count], puzzles.solutions[:count], arguments.rounds)
+        seconds, rounds_limit = time.monotonic() - start_time, arguments.rounds
+    summary = summarize(model, arrays, puzzles.sources[:count], puzzles.source_names, rounds_limit)
     summary["seconds"] = round(seconds)
-    for file in (REPO_DIR / arguments.run_file, REPO_DIR / arguments.summary_file):
+    for file in (run_file, summary_file):
         file.parent.mkdir(parents=True, exist_ok=True)
-    np.savez_compressed(REPO_DIR / arguments.run_file, **arrays)
-    (REPO_DIR / arguments.summary_file).write_text(json.dumps(summary, indent=2) + "\n")
+    if not arguments.summary_only:
+        np.savez_compressed(run_file, **arrays)
+    summary_file.write_text(json.dumps(summary, indent=2) + "\n")
     everything = summary["all"]
     print(f"Solved {everything['solved']} of {everything['puzzles']} puzzles.")
-    print(f"{everything['no_stop']} runs did not stop in {arguments.rounds} rounds.")
+    print(f"{everything['no_stop']} runs did not stop in {rounds_limit} rounds.")
     if everything["rounds"]:
         print(f"The longest run has {everything['rounds']['quantiles']['1.0']:.0f} rounds.")
 
