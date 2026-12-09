@@ -4,7 +4,7 @@ The C code is in `kernel.c`. The module compiles it with `gcc` when a process fi
 C code does the same round as `kernel.py` and gives the same numbers. `FastKernel.checksums` and
 `reference_checksums` let a test compare the two, round by round.
 
-A run gets the tokens of a puzzle, one token in each round. It has no limit of rounds if the
+A run gets a sequence of tokens, one token in each round. It has no limit of rounds if the
 caller gives none. It ends when a round with no token changes nothing.
 """
 
@@ -33,7 +33,7 @@ class _Graph(ctypes.Structure):
     _fields_ = (
         [("n", ctypes.c_int32), ("bias", ctypes.c_int32)]
         + [(name, ctypes.POINTER(ctypes.c_int32)) for name in _POINTERS]
-        + [("length", ctypes.c_int32), ("vocab", ctypes.c_int32)]
+        + [("places", ctypes.c_int32), ("vocab", ctypes.c_int32)]
         + [(name, ctypes.POINTER(ctypes.c_int32)) for name in _READ_POINTERS]
     )
 
@@ -53,10 +53,11 @@ def _library():
     count, size = ctypes.c_int64, ctypes.c_int32
     table = array(np.int64, 2)
     tokens = array(np.uint8)
-    library.bdh_run.argtypes = [graph, count, array(np.uint8, 2), count, size, int32, size, int32]
-    library.bdh_run.argtypes += [size, int64, table, array(np.uint8, 2), table]
-    library.bdh_trace.argtypes = [graph, tokens, count, array(np.uint64, 2)]
-    library.bdh_record.argtypes = [graph, tokens, count, size, int32, size, int64, int32]
+    library.bdh_run.argtypes = [graph, count, array(np.uint8, 2), count, int64, count]
+    library.bdh_run.argtypes += [size, int32, size, int32, size, int64, table]
+    library.bdh_run.argtypes += [array(np.uint8, 2), table]
+    library.bdh_trace.argtypes = [graph, tokens, count, count, array(np.uint64, 2)]
+    library.bdh_record.argtypes = [graph, tokens, count, count, size, int32, size, int64, int32]
     library.bdh_record.argtypes += [table, table]
     for function in (library.bdh_run, library.bdh_trace, library.bdh_record):
         function.restype = ctypes.c_int
@@ -168,8 +169,8 @@ class FastKernel:
             n,
             int(np.flatnonzero(model.drive)[0]),
             *(self._arrays[name].ctypes.data_as(pointer) for name in _POINTERS),
-            model.cells,
-            model.side + 1,
+            model.places,
+            model.vocab,
             *(self._arrays[name].ctypes.data_as(pointer) for name in _READ_POINTERS),
         )
 
@@ -177,33 +178,36 @@ class FastKernel:
     def _reading(model):
         """Return the activity that the encoder gives for each token, as lists for C.
 
-        The entry `cell * (side + 1) + digit` of the first array is the start of the list of
-        that token. The other two arrays have the neurons and the sizes of their activity:
-        relu((digit_emb[digit] + cell_emb[cell]) @ encoder), without the neurons at 0.
+        The entry `place * vocab + token` of the first array is the start of the list of that
+        token at that place. The other two arrays have the neurons and the sizes of their
+        activity: relu((token_emb[token] + place_emb[place]) @ encoder), without the neurons at
+        0.
         """
-        n, cells, vocab = model.count, model.cells, model.side + 1
-        tables = tuple(np.asarray(t) for t in (model.digit_emb, model.cell_emb, model.encoder))
+        n, places, vocab = model.count, model.places, model.vocab
+        tables = tuple(np.asarray(t) for t in (model.token_emb, model.place_emb, model.encoder))
         for table in tables:
             if table.ndim != 2 or not np.issubdtype(table.dtype, np.integer):
                 raise ValueError("The embeddings and the encoder must be tables of whole numbers.")
         size = tables[2].shape[0]
-        if tables[0].shape != (vocab, size) or tables[1].shape != (cells, size):
-            raise ValueError("The embeddings need one line for each digit and for each cell.")
+        if tables[0].shape != (vocab, size) or tables[1].shape != (places, size):
+            raise ValueError("The embeddings need one line for each token and for each place.")
+        if not vocab or not places:
+            raise ValueError("The embeddings need one or more tokens and one or more places.")
         if tables[2].shape != (size, n) or not size:
             raise ValueError("The encoder needs one column for each neuron.")
         if vocab > 256:
             raise ValueError("The C kernel needs tokens that fit into 8 bits.")
-        if cells * vocab >= 2**31:
-            raise ValueError("The C kernel needs less than 2**31 pairs of a cell and a digit.")
+        if places * vocab >= 2**31:
+            raise ValueError("The C kernel needs less than 2**31 pairs of a place and a token.")
         # The sums and the products below use 64-bit numbers. This bound shows that they do not
         # wrap. It uses Python numbers, which have no overflow.
         largest = [max(int(t.max(initial=0)), -int(t.min(initial=0))) for t in tables]
         if (largest[0] + largest[1]) * largest[2] * size >= 2**63:
             raise ValueError("The embeddings and the encoder must have smaller numbers.")
-        digit_emb, cell_emb, encoder = (table.astype(np.int64) for table in tables)
+        token_emb, place_emb, encoder = (table.astype(np.int64) for table in tables)
         starts, neurons, values = [0], [], []
-        for cell in range(cells):
-            activity = np.maximum((digit_emb + cell_emb[cell]) @ encoder, 0)
+        for place in range(places):
+            activity = np.maximum((token_emb + place_emb[place]) @ encoder, 0)
             if activity.max(initial=0) >= 2**31:
                 message = "The C kernel needs activities of the tokens that fit into 32 bits."
                 raise ValueError(message)
@@ -232,23 +236,50 @@ class FastKernel:
         """
         model = self.model
         tokens = np.array(tokens)
-        if tokens.ndim != ndim or tokens.shape[-1] != model.cells:
-            raise ValueError(f"A run needs {model.cells} tokens, one for each cell.")
-        if not np.issubdtype(tokens.dtype, np.integer):
+        if tokens.ndim != ndim or (model.places > 1 and tokens.shape[-1] != model.places):
+            raise ValueError(f"A run needs {model.places} tokens, one for each place.")
+        if tokens.size and not np.issubdtype(tokens.dtype, np.integer):
             raise ValueError("A token must be a whole number.")
-        if tokens.size and not 0 <= tokens.min() <= tokens.max() <= model.side:
-            raise ValueError(f"A token must be a digit from 0 to {model.side}.")
+        if tokens.size and not 0 <= tokens.min() <= tokens.max() < model.vocab:
+            raise ValueError(f"A token must be a number from 0 to {model.vocab - 1}.")
         return np.ascontiguousarray(tokens, dtype=np.uint8)
 
-    def run(self, tokens, max_rounds=None, watch=(), read=(), threads=None, batch=64, wipe=None):
+    def _lengths(self, lengths, tokens):
+        """Return the number of tokens of each run in the form of C, after a check."""
+        runs, width = tokens.shape
+        if lengths is None:
+            return np.full(runs, width, dtype=np.int64)
+        lengths = np.array(lengths)
+        if lengths.shape != (runs,) or (runs and not np.issubdtype(lengths.dtype, np.integer)):
+            raise ValueError("The lengths must be one whole number for each run.")
+        if runs and not 0 <= lengths.min() <= lengths.max() <= width:
+            raise ValueError("A length must be from 0 to the number of tokens of a line.")
+        if runs and self.model.places > 1 and lengths.min() != width:
+            raise ValueError(f"A run needs {self.model.places} tokens, one for each place.")
+        return np.ascontiguousarray(lengths, dtype=np.int64)
+
+    def run(
+        self,
+        tokens,
+        max_rounds=None,
+        watch=(),
+        read=(),
+        threads=None,
+        batch=64,
+        wipe=None,
+        lengths=None,
+    ):
         """Run each token sequence until a round with no token changes nothing.
 
-        `tokens` (runs, cells) has the digit of each cell of each puzzle. `max_rounds` is a
-        limit of rounds for each run. With None, there is no limit. `wipe` is a neuron for a
-        test of the memory. Each time it starts to have an output, the run sets each y to 0, but
-        not two times in a row.
+        `tokens` (runs, width) has one line of tokens for each run. `lengths` is for a model
+        that reads sequences of any length: the run k reads the first `lengths[k]` tokens of its
+        line. With None, each run reads its full line. `max_rounds` is a limit of rounds for
+        each run. With None, there is no limit. `wipe` is a neuron for a test of the memory.
+        Each time it starts to have an output, the run sets each y to 0, but not two times in a
+        row.
         """
         tokens = self._tokens(tokens, 2)
+        lengths = self._lengths(lengths, tokens)
         if max_rounds is not None and max_rounds < 1:
             raise ValueError("The limit of rounds must be 1 or more.")
         watch, read = self._neurons(watch), self._neurons(read)
@@ -261,7 +292,8 @@ class FastKernel:
             watched = np.empty((len(part), len(watch)), dtype=np.int64)
             active = np.empty((len(part), len(read)), dtype=np.uint8)
             totals = np.empty((len(part), 6), dtype=np.int64)
-            inputs = (len(part), part, max_rounds or 0)
+            inputs = (len(part), part, part.shape[1], lengths[start : start + batch])
+            inputs += (max_rounds or 0,)
             sizes = (len(watch), watch, len(read), read, wipe)
             outputs = (rounds, watched, active, totals)
             _check(library.bdh_run(ctypes.byref(self._graph), *inputs, *sizes, *outputs))
@@ -279,14 +311,15 @@ class FastKernel:
         return Runs(rounds, watched, active, *totals.T)
 
     def checksums(self, tokens, rounds):
-        """Return the checksums of x, y and sigma after each round (rounds, 3) for one puzzle."""
+        """Return the checksums of x, y and sigma after each round (rounds, 3) for one run."""
         tokens = self._tokens(tokens, 1)
         sums = np.empty((rounds, 3), dtype=np.uint64)
-        _check(_library().bdh_trace(ctypes.byref(self._graph), tokens, rounds, sums))
+        inputs = (tokens, len(tokens), rounds)
+        _check(_library().bdh_trace(ctypes.byref(self._graph), *inputs, sums))
         return sums
 
     def record(self, tokens, rounds, neurons=(), sets=()):
-        """Return what some neurons do after each round, for the tokens of one puzzle.
+        """Return what some neurons do after each round, for the tokens of one run.
 
         The result is the y of each neuron of `neurons` (rounds, neurons) and, for each group of
         neurons of `sets`, the number of its neurons with y > 0 (rounds, sets).
@@ -299,7 +332,7 @@ class FastKernel:
         members = np.concatenate([*sets, np.zeros(0, dtype=np.int32)])
         y = np.empty((rounds, len(neurons)), dtype=np.int64)
         counts = np.empty((rounds, len(sets)), dtype=np.int64)
-        inputs = (tokens, rounds, len(neurons), neurons, len(sets), starts, members)
+        inputs = (tokens, len(tokens), rounds, len(neurons), neurons, len(sets), starts, members)
         _check(_library().bdh_record(ctypes.byref(self._graph), *inputs, y, counts))
         return y, counts
 
@@ -353,7 +386,7 @@ def solve(fast, clues, max_rounds=None, threads=None, wipe=False):
     read = np.concatenate([groups["answer"].ravel(), [groups["done"], groups["failed"]]])
     wipe = groups["quiet"] if wipe else None
     runs = fast.run(clues, max_rounds, watch, read, threads, wipe=wipe)
-    answer = runs.active[:, :-2].reshape(len(clues), model.cells, model.side)
+    answer = runs.active[:, :-2].reshape(len(clues), model.places, model.vocab - 1)
     digits = np.where(answer.sum(axis=2) == 1, answer.argmax(axis=2) + 1, 0).astype(np.uint8)
     # A run that the limit ended has no round without a change. It did `max_rounds` rounds.
     rounds = np.where(runs.rounds < 0, max_rounds or 0, runs.rounds)

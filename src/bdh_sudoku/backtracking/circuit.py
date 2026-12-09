@@ -105,11 +105,11 @@ def reading(g, clue, start):
 
     The vector of a token has 3 * side + 1 numbers:
 
-    - one for each digit from 1 to side. `digit_emb` puts a 1 at the digit of the token. The
+    - one for each digit from 1 to side. `token_emb` puts a 1 at the digit of the token. The
       digit 0 (an empty cell) has the vector 0.
-    - one for each row and one for each column. `cell_emb` puts a 1 at the row and a 1 at the
+    - one for each row and one for each column. `place_emb` puts a 1 at the row and a 1 at the
       column of the cell.
-    - one that `cell_emb` makes 1 for each cell. A negative weight from it is a threshold.
+    - one that `place_emb` makes 1 for each cell. A negative weight from it is a threshold.
 
     The encoder gives a `clue` neuron the weight 1 from its digit, from its row and from its
     column, and the weight -2 from the last number. With the ReLU, the neuron is 1 only for the
@@ -122,13 +122,13 @@ def reading(g, clue, start):
     row_place = side + np.arange(side)
     column_place = 2 * side + np.arange(side)
     one_place = 3 * side
-    digit_emb = np.zeros((side + 1, 3 * side + 1), dtype=np.int64)
-    digit_emb[1 + np.arange(side), digit_place] = 1
-    cell_emb = np.zeros((side * side, 3 * side + 1), dtype=np.int64)
-    cell_emb[np.arange(side * side), row_place[rows]] = 1
-    cell_emb[np.arange(side * side), column_place[columns]] = 1
-    cell_emb[:, one_place] = 1
-    g.embed(digit_emb, cell_emb)
+    token_emb = np.zeros((side + 1, 3 * side + 1), dtype=np.int64)
+    token_emb[1 + np.arange(side), digit_place] = 1
+    place_emb = np.zeros((side * side, 3 * side + 1), dtype=np.int64)
+    place_emb[np.arange(side * side), row_place[rows]] = 1
+    place_emb[np.arange(side * side), column_place[columns]] = 1
+    place_emb[:, one_place] = 1
+    g.embed(token_emb, place_emb)
     g.encode(clue, digit_place[None, :])
     g.encode(clue, row_place[rows][:, None])
     g.encode(clue, column_place[columns][:, None])
@@ -154,7 +154,7 @@ def build(order=3):
     same_digit = np.eye(side, dtype=np.int64)
     other_digit = 1 - same_digit
 
-    g = Builder(order)
+    g = Builder(side + 1, cells)
     bias = g.neurons("bias")
     start = g.neurons("start")
 
