@@ -470,6 +470,49 @@ mazes and compares the forms of the round:
 make maze-notebook
 ```
 
+## SAT model
+
+The [SAT notebook](notebooks/sat.ipynb) shows a fourth model. It is a model of the BDH family
+that solves a SAT problem with a backtracking search inside the model. Nobody trained it. The
+models for Sudoku and for the maze read a grid: each token has a fixed place, and the relations
+between the cells are weights of the graph. The SAT model answers one question: does the same
+search work with none of the two?
+
+- The model reads a formula as a stream of tokens, one token in each round: the literals of
+  each clause, a token that closes the clause, and a token for the end. A token has no place.
+  The model counts the clauses by itself, and a stream can have any length.
+- The weights are the same for each formula. No edge joins one literal with one clause. While
+  the model reads, the Hebbian rule writes the formula to the synapses: a synapse for each pair
+  of a clause and a literal, in two directions.
+- The rule of the search is "a clause with one literal that is not false makes this literal
+  true". The model reads it from the synapses by attention. One direction gives each clause the
+  number of its literals that are not false. The other direction gives each literal the clauses
+  in which it is the last one.
+- The search is made of the parts of `bdh_sudoku.backtracking.parts`, with no change to them:
+  the stack of levels, the entries of a level, the detector of a rest and the stop.
+- The function `sat.dpll` is the same search as a normal program. The model makes the same
+  guesses in the same order on all 262,000 random formulas of the comparison. 81,078 of these
+  formulas have no solution. The formulas have from 10 to 50 variables and up to 240 clauses,
+  and the models have from 577 to 2,679 neurons.
+- One model solves each formula up to its numbers of variables and clauses.
+- The search is the simplest backtracking search, with a fixed order of the guesses. It is slow
+  on hard formulas. About 4% of the neurons have an output in a round, and from 12% to 18% have
+  an input: this is more than in the BDH paper.
+
+This command compares the model with the program on the 262,000 formulas. It uses only the CPU
+and writes the counts to `results/sat/summary.json`:
+
+```bash
+make sat
+```
+
+This command runs the notebook. The notebook reads the counts. It also runs the model on some
+formulas and compares the forms of the round:
+
+```bash
+make sat-notebook
+```
+
 ## Tests
 
 Most tests use made-up data. Two tests read real files. One test reads the real results in
