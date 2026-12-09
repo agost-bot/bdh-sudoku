@@ -97,8 +97,12 @@ class Builder:
 
     def excite_matrix(self, targets, sources, weights):
         """Add the matrix `weights` (targets, sources) to gx. The groups are flattened."""
-        targets, sources = np.ravel(targets), np.ravel(sources)
-        self.excite(targets[:, None], sources[None, :], np.asarray(weights))
+        targets, sources, weights = np.ravel(targets), np.ravel(sources), np.asarray(weights)
+        if weights.shape != (len(targets), len(sources)):
+            raise ValueError("The matrix must have one line for each target neuron.")
+        # Only the entries that are not 0 become edges.
+        rows, columns = np.nonzero(weights)
+        self.excite(targets[rows], sources[columns], weights[rows, columns])
 
     def gate(self, targets, values, weight=1):
         """Add `weight` to gy[target, value]. The three arguments broadcast together."""

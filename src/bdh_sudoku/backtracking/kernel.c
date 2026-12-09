@@ -14,9 +14,17 @@
 //     a    = sigma @ x      It changes when the x of a key changes or when a synapse changes.
 //     gate = gy @ a         It changes when a changes.
 //
-// All numbers are 64-bit whole numbers. The code knows nothing about Sudoku. It gets the graphs,
-// the first y of each run and a limit of rounds. A run stops at the first round that does not
-// change the state (y and sigma). All later rounds would give the same state.
+// All numbers are 64-bit whole numbers. Each sum and each product is checked for overflow. The
+// code knows nothing about Sudoku. It gets the graphs and the first y of each run.
+//
+// The code works on lists of changes. A run ends when a round changes nothing (not y and not
+// sigma): the lists are then empty and each later round would give the same state. The code does
+// not read a neuron to decide this. A caller can give a limit of rounds. The model has none.
+//
+// Each function returns 0, or one of the errors below.
+
+#define NO_MEMORY 1
+#define OVERFLOW 2
 
 #include <stdint.h>
 #include <stdlib.h>
@@ -57,24 +65,46 @@ typedef struct {
     int32_t n_values;
     int64_t x_active, y_active, max_sigma;
     uint64_t hash_x, hash_y, hash_sigma;
+    // Not 0 if a sum or a product did not fit into 64 bits.
+    int overflow;
 } state_t;
 
+// These two lines calculate a product and a sum of 64-bit numbers and keep a sign of overflow.
+#define MUL(a, b, r) (s->overflow |= __builtin_mul_overflow((int64_t)(a), (int64_t)(b), (r)))
+#define ADD(a, b, r) (s->overflow |= __builtin_add_overflow((int64_t)(a), (int64_t)(b), (r)))
+
+// The multiplier of a position in a checksum. `fast.py` has the same function.
 static inline uint64_t mix(int64_t index) {
-    return (uint64_t)(index + 1) * 0x9E3779B97F4A7C15ULL;
+    uint64_t z = (uint64_t)index + 0x9E3779B97F4A7C15ULL;
+    z = (z ^ (z >> 30)) * 0xBF58476D1CE4E5B9ULL;
+    z = (z ^ (z >> 27)) * 0x94D049BB133111EBULL;
+    return z ^ (z >> 31);
 }
 
+static void state_free(state_t *s) {
+    if (!s) return;
+    free(s->acc); free(s->x); free(s->a); free(s->gate); free(s->y); free(s->sigma);
+    free(s->changed); free(s->delta); free(s->xdirty); free(s->xmark);
+    free(s->ydirty); free(s->ynext); free(s->ymark); free(s->nmark);
+    free(s->pending); free(s->pending_y); free(s->values); free(s->place);
+    free(s);
+}
+
+// Return a new state, or NULL if there is no memory for it.
 static state_t *state_new(const graph_t *g) {
-    int32_t n = g->n;
-    int64_t synapses = g->sk_ptr[n];
+    size_t n = (size_t)g->n;
+    size_t synapses = (size_t)g->sk_ptr[n];
     state_t *s = calloc(1, sizeof(state_t));
+    if (!s) return NULL;
     s->acc = malloc(sizeof(int64_t) * n);
     s->x = malloc(sizeof(int64_t) * n);
     s->a = malloc(sizeof(int64_t) * n);
     s->gate = malloc(sizeof(int64_t) * n);
     s->y = malloc(sizeof(int64_t) * n);
     s->sigma = malloc(sizeof(int64_t) * (synapses > 0 ? synapses : 1));
-    s->changed = malloc(sizeof(int32_t) * n);
-    s->delta = malloc(sizeof(int64_t) * n);
+    // `state_wipe` can add each neuron one more time to the list of changes.
+    s->changed = malloc(sizeof(int32_t) * 2 * n);
+    s->delta = malloc(sizeof(int64_t) * 2 * n);
     s->xdirty = malloc(sizeof(int32_t) * n);
     s->xmark = malloc(n);
     s->ydirty = malloc(sizeof(int32_t) * n);
@@ -85,15 +115,13 @@ static state_t *state_new(const graph_t *g) {
     s->pending_y = malloc(sizeof(int64_t) * n);
     s->values = malloc(sizeof(int32_t) * n);
     s->place = malloc(sizeof(int32_t) * n);
+    if (!s->acc || !s->x || !s->a || !s->gate || !s->y || !s->sigma || !s->changed ||
+        !s->delta || !s->xdirty || !s->xmark || !s->ydirty || !s->ynext || !s->ymark ||
+        !s->nmark || !s->pending || !s->pending_y || !s->values || !s->place) {
+        state_free(s);
+        return NULL;
+    }
     return s;
-}
-
-static void state_free(state_t *s) {
-    free(s->acc); free(s->x); free(s->a); free(s->gate); free(s->y); free(s->sigma);
-    free(s->changed); free(s->delta); free(s->xdirty); free(s->xmark);
-    free(s->ydirty); free(s->ynext); free(s->ymark); free(s->nmark);
-    free(s->pending); free(s->pending_y); free(s->values); free(s->place);
-    free(s);
 }
 
 // Put the state before the first round. `first` has the neurons whose first y is 1.
@@ -111,6 +139,7 @@ static void state_start(const graph_t *g, state_t *s, const int32_t *first, int6
     s->n_changed = s->n_ydirty = s->n_ynext = s->n_values = 0;
     s->x_active = s->y_active = s->max_sigma = 0;
     s->hash_x = s->hash_y = s->hash_sigma = 0;
+    s->overflow = 0;
     for (int64_t c = 0; c < n_first; c++) {
         int32_t i = first[c];
         if (s->y[i]) continue;
@@ -137,10 +166,12 @@ static void state_start(const graph_t *g, state_t *s, const int32_t *first, int6
 // `mark` and `count` are the list of the neurons whose y must be calculated again.
 static inline void attention(const graph_t *g, state_t *s, int32_t v, int64_t change,
                              int32_t *list, uint8_t *mark, int32_t *count) {
-    s->a[v] += change;
+    ADD(s->a[v], change, &s->a[v]);
     for (int32_t e = g->ys_ptr[v]; e < g->ys_ptr[v + 1]; e++) {
         int32_t r = g->ys_target[e];
-        s->gate[r] += (int64_t)g->ys_weight[e] * change;
+        int64_t product;
+        MUL(g->ys_weight[e], change, &product);
+        ADD(s->gate[r], product, &s->gate[r]);
         if (!mark[r]) {
             mark[r] = 1;
             list[(*count)++] = r;
@@ -156,7 +187,9 @@ static int state_round(const graph_t *g, state_t *s) {
         int64_t d = s->delta[c];
         for (int32_t e = g->xs_ptr[j]; e < g->xs_ptr[j + 1]; e++) {
             int32_t i = g->xs_target[e];
-            s->acc[i] += (int64_t)g->xs_weight[e] * d;
+            int64_t product;
+            MUL(g->xs_weight[e], d, &product);
+            ADD(s->acc[i], product, &s->acc[i]);
             if (!s->xmark[i]) {
                 s->xmark[i] = 1;
                 s->xdirty[s->n_xdirty++] = i;
@@ -180,7 +213,9 @@ static int state_round(const graph_t *g, state_t *s) {
     for (int32_t c = 0; c < s->n_xdirty; c++) {
         int32_t i = s->xdirty[c];
         s->xmark[i] = 0;
-        int64_t x = (i == g->bias) + (s->acc[i] > 0 ? s->acc[i] : 0);
+        int64_t x;
+        ADD(i == g->bias, s->acc[i] > 0 ? s->acc[i] : 0, &x);
+        // The two numbers are not negative. Thus the difference fits.
         int64_t dx = x - s->x[i];
         if (!dx) continue;
         s->x_active += (s->x[i] == 0) - (x == 0);
@@ -191,9 +226,11 @@ static int state_round(const graph_t *g, state_t *s) {
             s->ydirty[s->n_ydirty++] = i;
         }
         for (int32_t p = g->sk_ptr[i]; p < g->sk_ptr[i + 1]; p++)
-            if (s->sigma[p])
-                attention(g, s, g->sk_value[p], s->sigma[p] * dx, s->ydirty, s->ymark,
-                          &s->n_ydirty);
+            if (s->sigma[p]) {
+                int64_t change;
+                MUL(s->sigma[p], dx, &change);
+                attention(g, s, g->sk_value[p], change, s->ydirty, s->ymark, &s->n_ydirty);
+            }
     }
     s->n_xdirty = 0;
     // y = relu(gy @ a) * x. The new numbers wait, because the Hebbian rule uses the old y.
@@ -201,7 +238,8 @@ static int state_round(const graph_t *g, state_t *s) {
     for (int32_t c = 0; c < s->n_ydirty; c++) {
         int32_t i = s->ydirty[c];
         s->ymark[i] = 0;
-        int64_t y = (s->gate[i] > 0 ? s->gate[i] : 0) * s->x[i];
+        int64_t y;
+        MUL(s->gate[i] > 0 ? s->gate[i] : 0, s->x[i], &y);
         if (y != s->y[i]) {
             s->pending[n_pending] = i;
             s->pending_y[n_pending++] = y;
@@ -215,14 +253,16 @@ static int state_round(const graph_t *g, state_t *s) {
         for (int32_t q = g->sv_ptr[v]; q < g->sv_ptr[v + 1]; q++) {
             int64_t x = s->x[g->sv_key[q]];
             if (!x) continue;
-            int64_t d = s->y[v] * x;
+            int64_t d, change;
+            MUL(s->y[v], x, &d);
+            MUL(d, x, &change);
             int32_t p = g->sv_pos[q];
-            s->sigma[p] += d;
+            ADD(s->sigma[p], d, &s->sigma[p]);
             if (s->sigma[p] > s->max_sigma) s->max_sigma = s->sigma[p];
             s->hash_sigma += (uint64_t)d * mix(p);
             wrote = 1;
             // The attention of the next round starts from the new sigma and this x.
-            attention(g, s, v, d * x, s->ynext, s->nmark, &s->n_ynext);
+            attention(g, s, v, change, s->ynext, s->nmark, &s->n_ynext);
         }
     }
     for (int32_t c = 0; c < n_pending; c++) {
@@ -247,65 +287,123 @@ static int state_round(const graph_t *g, state_t *s) {
     return wrote || s->n_changed > 0;
 }
 
-// Run `count` puzzles. For each one:
+// Set each y to 0. The next round calculates the y of these neurons again.
+static void state_wipe(const graph_t *g, state_t *s) {
+    for (int32_t i = 0; i < g->n; i++) {
+        if (!s->y[i]) continue;
+        s->changed[s->n_changed] = i;
+        s->delta[s->n_changed++] = -s->y[i];
+        s->hash_y -= (uint64_t)s->y[i] * mix(i);
+        s->y[i] = 0;
+        if (!s->nmark[i]) {
+            s->nmark[i] = 1;
+            s->ynext[s->n_ynext++] = i;
+        }
+    }
+    s->y_active = 0;
+    s->n_values = 0;
+}
+
+// Run `count` puzzles. `max_rounds` is a limit of rounds for each puzzle, or 0 for no limit.
+// For each puzzle:
 // - `rounds` gets the number of the first round that did not change the state, or -1 if the
-//   limit `max_rounds` came first.
+//   limit came first.
 // - `watched` gets, for each neuron of `watch`, the number of rounds in which it had an output.
 // - `active` gets 1 for each neuron of `read` that has an output at the end.
-// - `totals` gets 3 numbers: the sum of the numbers of neurons with x > 0 in each round, the same
-//   for y, and the largest synapse.
-void bdh_run(const graph_t *g, int64_t count, const int64_t *first_ptr, const int32_t *first,
-             int64_t max_rounds, int32_t n_watch, const int32_t *watch, int32_t n_read,
-             const int32_t *read, int64_t *rounds, int64_t *watched, uint8_t *active,
-             int64_t *totals) {
+// - `totals` gets 6 numbers: the sum of the numbers of neurons with x > 0 in each round, the same
+//   for y, the largest synapse, the largest number of neurons with x > 0 in one round, the same
+//   for y, and the number of times that the run set each y to 0 (see `wipe`).
+//
+// `wipe` is a neuron, or -1. It is for a test of the memory: each time this neuron starts to
+// have an output, the run sets each y to 0 after the round. It does not do this two times in a
+// row: the next time, it lets the model go on.
+int bdh_run(const graph_t *g, int64_t count, const int64_t *first_ptr, const int32_t *first,
+            int64_t max_rounds, int32_t n_watch, const int32_t *watch, int32_t n_read,
+            const int32_t *read, int32_t wipe, int64_t *rounds, int64_t *watched,
+            uint8_t *active, int64_t *totals) {
     state_t *s = state_new(g);
-    for (int64_t puzzle = 0; puzzle < count; puzzle++) {
+    if (!s) return NO_MEMORY;
+    int status = 0;
+    for (int64_t puzzle = 0; puzzle < count && !status; puzzle++) {
         state_start(g, s, first + first_ptr[puzzle], first_ptr[puzzle + 1] - first_ptr[puzzle]);
         int64_t *seen = watched + puzzle * n_watch;
-        int64_t sum_x = 0, sum_y = 0, round = 0;
+        int64_t *total = totals + puzzle * 6;
+        int64_t round = 0, starts = 0;
+        int was_active = 0;
         for (int32_t w = 0; w < n_watch; w++) seen[w] = 0;
+        for (int32_t k = 0; k < 6; k++) total[k] = 0;
         rounds[puzzle] = -1;
-        while (round < max_rounds) {
+        while (max_rounds <= 0 || round < max_rounds) {
             round++;
-            if (!state_round(g, s)) {
+            int changed = state_round(g, s);
+            if (s->overflow) {
+                status = OVERFLOW;
+                break;
+            }
+            // The numbers of a round count also for the round that changed nothing.
+            total[0] += s->x_active;
+            total[1] += s->y_active;
+            if (s->x_active > total[3]) total[3] = s->x_active;
+            if (s->y_active > total[4]) total[4] = s->y_active;
+            for (int32_t w = 0; w < n_watch; w++) seen[w] += s->y[watch[w]] > 0;
+            if (!changed) {
                 rounds[puzzle] = round;
                 break;
             }
-            sum_x += s->x_active;
-            sum_y += s->y_active;
-            for (int32_t w = 0; w < n_watch; w++) seen[w] += s->y[watch[w]] > 0;
+            if (wipe >= 0) {
+                int is_active = s->y[wipe] > 0;
+                if (is_active && !was_active && (++starts & 1)) {
+                    state_wipe(g, s);
+                    total[5]++;
+                    is_active = 0;
+                }
+                was_active = is_active;
+            }
         }
         for (int32_t r = 0; r < n_read; r++) active[puzzle * n_read + r] = s->y[read[r]] > 0;
-        totals[puzzle * 3] = sum_x;
-        totals[puzzle * 3 + 1] = sum_y;
-        totals[puzzle * 3 + 2] = s->max_sigma;
+        total[2] = s->max_sigma;
     }
     state_free(s);
+    return status;
 }
 
 // Run one puzzle for `n_rounds` rounds. After each round, write 3 checksums: of x, of y and of
 // sigma. The test compares them with the checksums of the reference kernel.
-void bdh_trace(const graph_t *g, const int32_t *first, int64_t n_first, int64_t n_rounds,
-               uint64_t *sums) {
+int bdh_trace(const graph_t *g, const int32_t *first, int64_t n_first, int64_t n_rounds,
+              uint64_t *sums) {
     state_t *s = state_new(g);
+    if (!s) return NO_MEMORY;
     state_start(g, s, first, n_first);
-    for (int64_t round = 0; round < n_rounds; round++) {
+    for (int64_t round = 0; round < n_rounds && !s->overflow; round++) {
         state_round(g, s);
         sums[round * 3] = s->hash_x;
         sums[round * 3 + 1] = s->hash_y;
         sums[round * 3 + 2] = s->hash_sigma;
     }
+    int status = s->overflow ? OVERFLOW : 0;
     state_free(s);
+    return status;
 }
 
-// Run one puzzle for `n_rounds` rounds. After each round, write the y of each neuron of `read`.
-void bdh_record(const graph_t *g, const int32_t *first, int64_t n_first, int64_t n_rounds,
-                int32_t n_read, const int32_t *read, int64_t *y) {
+// Run one puzzle for `n_rounds` rounds. After each round, write the y of each neuron of `read`
+// and, for each set of neurons, the number of its neurons with y > 0. The set k has the neurons
+// `members[set_ptr[k]]` to `members[set_ptr[k + 1] - 1]`.
+int bdh_record(const graph_t *g, const int32_t *first, int64_t n_first, int64_t n_rounds,
+               int32_t n_read, const int32_t *read, int32_t n_sets, const int64_t *set_ptr,
+               const int32_t *members, int64_t *y, int64_t *counts) {
     state_t *s = state_new(g);
+    if (!s) return NO_MEMORY;
     state_start(g, s, first, n_first);
-    for (int64_t round = 0; round < n_rounds; round++) {
+    for (int64_t round = 0; round < n_rounds && !s->overflow; round++) {
         state_round(g, s);
         for (int32_t r = 0; r < n_read; r++) y[round * n_read + r] = s->y[read[r]];
+        for (int32_t k = 0; k < n_sets; k++) {
+            int64_t active = 0;
+            for (int64_t m = set_ptr[k]; m < set_ptr[k + 1]; m++) active += s->y[members[m]] > 0;
+            counts[round * n_sets + k] = active;
+        }
     }
+    int status = s->overflow ? OVERFLOW : 0;
     state_free(s);
+    return status;
 }

@@ -36,10 +36,12 @@ def _propagate(alive, unit_cells, peers):
         alive[:] = new
 
 
-def search(clues, order=3):
+def search(clues, order=3, events=None):
     """Return the solution (cells,), the number of guesses and the number taken back.
 
-    The solution is None if the puzzle has no solution.
+    The solution is None if the puzzle has no solution. If `events` is a list, the search adds
+    each guess to it as ("guess", cell, digit) and each guess that it takes back as
+    ("back", cell, digit), in their order. The cells and the digits count from 0.
     """
     side = order * order
     cells = side * side
@@ -49,6 +51,10 @@ def search(clues, order=3):
         for cell in range(cells)
     ]
     clues = np.asarray(clues).reshape(cells)
+    if not 0 <= clues.min() <= clues.max() <= side:
+        raise ValueError(f"A clue must be a digit from 0 to {side}.")
+    if events is None:
+        events = []
     alive = np.ones((cells, side), dtype=bool)
     given = np.flatnonzero(clues)
     alive[given] = False
@@ -62,6 +68,7 @@ def search(clues, order=3):
                 return None, pushes, pops
             alive, (cell, digit) = stack.pop()
             pops += 1
+            events.append(("back", int(cell), int(digit)))
             alive[cell, digit] = False
         else:
             counts = alive.sum(axis=1)
@@ -72,6 +79,7 @@ def search(clues, order=3):
             digit = alive[cell].argmax()
             stack.append((alive.copy(), (cell, digit)))
             pushes += 1
+            events.append(("guess", int(cell), int(digit)))
             alive[cell] = False
             alive[cell, digit] = True
         _propagate(alive, unit_cells, peers)

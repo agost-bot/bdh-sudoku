@@ -384,15 +384,17 @@ not use the split, the trained models or the rules of the official test. It neve
 - The state is the output of each neuron and one matrix of synapses. One round has four lines:
   the input over a graph of neurons, linear attention on the synapses, the gated output and the
   Hebbian rule. `bdh_sudoku.backtracking.kernel` has these lines.
-- All memory of the search is in the synapses: the clues, the removed candidates, the list of
-  what each level of the search removed, the guesses and the current level.
+- The memory of the search is in the synapses: the clues, the removed candidates, the list of
+  what each level of the search removed, the guesses and the current level. At each rest of the
+  search, the outputs of all neurons can be set to 0 and the model goes on from the synapses.
 - The model gets the puzzle one time, as its first activations. It stops by itself: when the grid
-  is full, a round does not change the state.
+  is full, a round does not change the state. The model has no limit of rounds.
 - The model has 12,178 neurons. It solves all 3,831,994 puzzles of `train.csv`. The model has no
   learned weights, thus each of these puzzles is a test puzzle for it.
 
 This command runs the model on all puzzles of `train.csv`. It uses only the CPU, with a fast form
-of the round in C (`kernel.c`) that gives the same numbers. It writes the result of each puzzle to
+of the round in C (`kernel.c`) that gives the same numbers. The script gives each puzzle a limit
+of 4,000,000 rounds, so that it ends in a known time. It writes the result of each puzzle to
 `runs/backtracking/train.npz` and the public summary to `results/backtracking/summary.json`:
 
 ```bash

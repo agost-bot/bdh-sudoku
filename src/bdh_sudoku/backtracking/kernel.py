@@ -24,13 +24,24 @@ import dataclasses
 import numpy as np
 
 
+def checked_clues(model, clues):
+    """Return the clues of some puzzles (puzzles, cells) after a check of the digits."""
+    clues = np.asarray(clues)
+    if clues.size % model.cells:
+        raise ValueError(f"A puzzle must have {model.cells} cells.")
+    clues = clues.reshape(-1, model.cells)
+    if clues.size and not 0 <= clues.min() <= clues.max() <= model.side:
+        raise ValueError(f"A clue must be a digit from 0 to {model.side}.")
+    return clues
+
+
 def encode(model, clues):
     """Return the first y of a puzzle (n,). `clues` has one digit for each cell, 0 for empty.
 
     The first y is the only place where the puzzle enters the model. It has the start neuron and
     one clue neuron for each given digit.
     """
-    clues = np.asarray(clues).reshape(model.cells)
+    clues = checked_clues(model, clues).reshape(model.cells)
     y = np.zeros(model.count, dtype=np.float64)
     y[model.groups["start"]] = 1
     given = np.flatnonzero(clues)

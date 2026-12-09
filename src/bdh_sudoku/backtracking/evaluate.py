@@ -5,9 +5,10 @@
 The model has no learned weights and it saw no puzzle. Thus all puzzles of `train.csv` are a test.
 The script does not read `test.csv`.
 
-The model gets a fixed number of rounds, `ROUNDS`. The fast kernel stops a run at the first round
-that does not change the state. All later rounds would give the same state, thus the answer is the
-answer after `ROUNDS` rounds. A puzzle that still changes after `ROUNDS` rounds is not solved.
+The model has no limit of rounds: a run goes on until a round changes nothing. This script gives
+each run a limit, `--rounds`, so that the script ends in a known time. A puzzle counts as solved
+only if its run stopped before the limit, the neuron `done` is active and the answer is the
+solution of the file.
 
 The script writes two files. `runs/backtracking/train.npz` has one entry for each puzzle.
 `results/backtracking/summary.json` has only values over sets of puzzles.
@@ -21,11 +22,12 @@ import time
 import numpy as np
 
 from bdh_sudoku.backtracking.circuit import build
-from bdh_sudoku.backtracking.fast import FastKernel, solve
+from bdh_sudoku.backtracking.fast import FastKernel, Solutions, solve
 from bdh_sudoku.data import load_train
 from bdh_sudoku.paths import REPO_DIR
 
-# The number of rounds of the model. The longest run on `train.csv` is much shorter.
+# The limit of rounds for one puzzle in this script. The longest run on `train.csv` is much
+# shorter. The model itself has no limit.
 ROUNDS = 4_000_000
 
 RUN_FILE = REPO_DIR / "runs" / "backtracking" / "train.npz"
@@ -36,22 +38,28 @@ QUANTILES = (0.5, 0.9, 0.99, 0.999, 1.0)
 
 def evaluate(fast, clues, solutions, rounds=ROUNDS, part=65536, report=print):
     """Return the arrays of the result: one entry for each puzzle."""
+    names = [field.name for field in dataclasses.fields(Solutions) if field.name != "digits"]
     parts = []
     start_time = time.monotonic()
     for start in range(0, len(clues), part):
         result = solve(fast, clues[start : start + part], rounds)
-        arrays = dataclasses.asdict(result)
-        del arrays["digits"]
-        arrays["correct"] = (result.digits == solutions[start : start + part]).all(axis=1)
+        arrays = {name: getattr(result, name) for name in names}
+        equal = (result.digits == solutions[start : start + part]).all(axis=1)
+        arrays["correct"] = (result.rounds > 0) & result.done & equal
         parts.append(arrays)
         done = sum(len(arrays["correct"]) for arrays in parts)
         wrong = sum(int((~arrays["correct"]).sum()) for arrays in parts)
         report(f"{done} puzzles, {wrong} not solved, {time.monotonic() - start_time:.0f} s")
+    if not parts:
+        empty = solve(fast, clues[:0], rounds)
+        return {name: getattr(empty, name) for name in names} | {"correct": np.zeros(0, bool)}
     return {name: np.concatenate([arrays[name] for arrays in parts]) for name in parts[0]}
 
 
 def _spread(values):
-    """Return the mean and some quantiles of the values."""
+    """Return the mean and some quantiles of the values, or None if there is no value."""
+    if not len(values):
+        return None
     quantiles = np.quantile(values, QUANTILES, method="higher")
     return {
         "mean": float(values.mean()),
@@ -60,23 +68,33 @@ def _spread(values):
 
 
 def _set_summary(arrays, chosen):
-    """Return the summary of the puzzles of the mask `chosen`."""
-    rounds = arrays["rounds"][chosen]
+    """Return the summary of the puzzles of the mask `chosen`.
+
+    The numbers of rounds and of guesses are only from the runs that stopped before the limit.
+    """
+    stopped = chosen & (arrays["rounds"] > 0)
     return {
         "puzzles": int(chosen.sum()),
         "solved": int(arrays["correct"][chosen].sum()),
-        "no_stop": int((rounds < 0).sum()),
-        "no_guess": int((arrays["pushes"][chosen] == 0).sum()),
-        "rounds": _spread(rounds),
-        "guesses": _spread(arrays["pushes"][chosen]),
-        "taken_back": _spread(arrays["pops"][chosen]),
+        "no_stop": int(chosen.sum() - stopped.sum()),
+        "no_guess": int((arrays["pushes"][stopped] == 0).sum()),
+        "rounds": _spread(arrays["rounds"][stopped]),
+        "guesses": _spread(arrays["pushes"][stopped]),
+        "taken_back": _spread(arrays["pops"][stopped]),
     }
 
 
 def summarize(model, arrays, sources, source_names, rounds_limit):
-    """Return the public summary of a run: values over sets of puzzles only."""
+    """Return the public summary of a run: values over sets of puzzles only.
+
+    A source with no puzzle in the run is not in the summary.
+    """
     everything = np.ones(len(sources), dtype=bool)
-    edges = 10.0 ** np.arange(1, 7.01, 0.25)
+    stopped = arrays["rounds"][arrays["rounds"] > 0]
+    # Each step of the histogram is a quarter of a factor of 10. The last edge is not below the
+    # longest run.
+    top = max(7.0, np.ceil(4 * np.log10(stopped.max() + 1)) / 4) if len(stopped) else 7.0
+    edges = 10.0 ** np.arange(0, top + 0.01, 0.25)
     return {
         "rounds_limit": int(rounds_limit),
         "model": {
@@ -90,26 +108,33 @@ def summarize(model, arrays, sources, source_names, rounds_limit):
         "sources": {
             name: _set_summary(arrays, sources == number)
             for number, name in enumerate(source_names)
+            if (sources == number).any()
         },
         "rounds_histogram": {
             "edges": edges.tolist(),
-            "counts": np.histogram(arrays["rounds"], edges)[0].tolist(),
+            "counts": np.histogram(stopped, edges)[0].tolist(),
         },
         "x_active": _spread(arrays["x_active"]),
         "y_active": _spread(arrays["y_active"]),
-        "largest_synapse": int(arrays["max_sigma"].max()),
+        "x_peak": float(arrays["x_peak"].max(initial=0.0)),
+        "y_peak": float(arrays["y_peak"].max(initial=0.0)),
+        "largest_synapse": int(arrays["max_sigma"].max(initial=0)),
     }
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    parser.add_argument("--rounds", type=int, default=ROUNDS)
+    parser.add_argument("--rounds", type=int, default=ROUNDS, help="The limit for one puzzle.")
     parser.add_argument("--puzzles", type=int, help="Use only the first puzzles of the file.")
     parser.add_argument("--run-file", default=RUN_FILE)
     parser.add_argument("--summary-file", default=SUMMARY_FILE)
     arguments = parser.parse_args()
     puzzles = load_train(REPO_DIR / "data" / "train.csv")
-    count = arguments.puzzles or len(puzzles.clues)
+    count = len(puzzles.clues) if arguments.puzzles is None else arguments.puzzles
+    if not 1 <= count <= len(puzzles.clues):
+        parser.error(f"--puzzles must be from 1 to {len(puzzles.clues)}.")
+    if arguments.rounds < 1:
+        parser.error("--rounds must be 1 or more.")
     fast = FastKernel(build())
     start_time = time.monotonic()
     arrays = evaluate(fast, puzzles.clues[:count], puzzles.solutions[:count], arguments.rounds)
@@ -122,8 +147,11 @@ def main():
         file.parent.mkdir(parents=True, exist_ok=True)
     np.savez_compressed(REPO_DIR / arguments.run_file, **arrays)
     (REPO_DIR / arguments.summary_file).write_text(json.dumps(summary, indent=2) + "\n")
-    print(f"Solved {summary['all']['solved']} of {count} puzzles.")
-    print(f"The longest run has {int(arrays['rounds'].max())} rounds.")
+    everything = summary["all"]
+    print(f"Solved {everything['solved']} of {everything['puzzles']} puzzles.")
+    print(f"{everything['no_stop']} runs did not stop in {arguments.rounds} rounds.")
+    if everything["rounds"]:
+        print(f"The longest run has {everything['rounds']['quantiles']['1.0']:.0f} rounds.")
 
 
 if __name__ == "__main__":

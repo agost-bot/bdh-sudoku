@@ -15,12 +15,16 @@ from bdh_sudoku.backtracking.search import search
 
 BLUE = "#1b6ca8"
 GRAY = "#6b6b6b"
-LIMIT = 4_000_000
+
+# A trace keeps numbers for each round. Thus it is only for a run with at most this many rounds.
+TRACE_LIMIT = 50_000
 
 # A puzzle that the two rules solve with no guess, and a puzzle that needs many guesses (Arto
 # Inkala, 2012).
 EASY = "530070000600195000098000060800060003400803001700020006060000280000419005000080079"
 HARD = "800000000003600000070090200050007000000045700000100030001000068008500010090000400"
+# A grid with 15 clues and many solutions. The search of the model is very long for it.
+LONG = "000000089207400000300000004000000900000000000000000000000123000000004000000000456"
 
 
 def grid(text):
@@ -167,16 +171,24 @@ def trace(fast, clues):
     """Return what some groups of neurons do in each round of one puzzle.
 
     The result has the number of rounds, the y of the small groups (rounds, neurons) and the
-    number of active neurons of the large groups (rounds,).
+    number of active neurons of the large groups (rounds,). A run with more than `TRACE_LIMIT`
+    rounds is an error.
     """
     model = fast.model
     first = first_states(model, clues)[0]
-    rounds = int(fast.run(first[None], LIMIT).rounds[0])
+    rounds = int(fast.run(first[None], TRACE_LIMIT).rounds[0])
+    if rounds < 0:
+        raise ValueError(f"A trace is only for a run with at most {TRACE_LIMIT:,} rounds.")
+    small = ("at", "depth", "quiet", "sound", "can_branch", "push", "pop", "done", "failed")
+    large = ("cand", "elim", "unelim", "decide", "undecide", "answer")
+    groups = [model.groups[name].ravel() for name in small]
+    y, counts = fast.record(first, rounds, np.concatenate(groups), [model.groups[n] for n in large])
     result = {"rounds": rounds}
-    for name in ("at", "depth", "quiet", "sound", "can_branch", "push", "pop", "done"):
-        result[name] = fast.record(first, rounds, model.groups[name])
-    for name in ("cand", "elim", "unelim", "decide", "undecide", "answer"):
-        result[name] = (fast.record(first, rounds, model.groups[name]) > 0).sum(axis=1)
+    ends = np.cumsum([len(group) for group in groups])
+    for name, part in zip(small, np.split(y, ends[:-1], axis=1), strict=True):
+        result[name] = part
+    for name, column in zip(large, counts.T, strict=True):
+        result[name] = column
     level = result["at"].argmax(axis=1).astype(float)
     level[result["at"].sum(axis=1) == 0] = np.nan
     result["level"] = level
@@ -185,12 +197,14 @@ def trace(fast, clues):
 
 def search_text(fast, clues):
     """Return the answer of the model for one puzzle and the size of its search."""
-    result = solve(fast, clues, LIMIT)
-    return (
+    result = solve(fast, clues)
+    text = (
         f"The model stops after {int(result.rounds[0]):,} rounds. It makes "
-        f"{int(result.pushes[0])} guesses and takes {int(result.pops[0])} of them back.\n\n"
-        + grid_text(result.digits[0])
+        f"{int(result.pushes[0]):,} guesses and takes {int(result.pops[0]):,} of them back."
     )
+    if result.failed[0]:
+        return text + " The neuron `failed` is active at the end: the puzzle has no solution."
+    return text + "\n\n" + grid_text(result.digits[0])
 
 
 def search_figure(run):
@@ -250,16 +264,70 @@ def stop_text(fast, run, clues):
     rounds = run["rounds"]
     sums = fast.checksums(first, rounds + 1000)
     same = bool((sums[rounds - 1 :] == sums[rounds - 1]).all())
-    first_answer = int(np.flatnonzero(run["answer"])[0]) + 1
-    first_done = int(np.flatnonzero(run["done"][:, 0])[0]) + 1
-    return (
-        f"- The neuron `done` is active for the first time in the round {first_done:,}. The "
-        f"answer neurons are silent before the round {first_answer:,}. From then on, "
-        f"{int(run['answer'][-1])} answer neurons are active.\n"
-        f"- The round {rounds:,} is the first round that does not change the state.\n"
-        f"- The next 1,000 rounds give the same x, the same y and the same synapses: "
+    lines = []
+    for name, meaning in (("done", "the grid is full"), ("failed", "there is no solution")):
+        active = np.flatnonzero(run[name][:, 0])
+        if len(active):
+            lines.append(
+                f"- The neuron `{name}` is active for the first time in the round "
+                f"{int(active[0]) + 1:,}: {meaning}."
+            )
+    answers = np.flatnonzero(run["answer"])
+    if len(answers):
+        lines.append(
+            f"- The answer neurons are silent before the round {int(answers[0]) + 1:,}. From "
+            f"then on, {int(run['answer'][-1])} answer neurons are active."
+        )
+    else:
+        lines.append("- The answer neurons are silent in each round.")
+    lines.append(f"- The round {rounds:,} is the first round that does not change the state.")
+    lines.append(
+        "- The next 1,000 rounds give the same x, the same y and the same synapses: "
         f"**{'yes' if same else 'no'}**."
     )
+    return "\n".join(lines)
+
+
+def resume_text(fast, clues):
+    """Return the result of a run that sets the y of all neurons to 0 at each rest."""
+    plain = solve(fast, clues)
+    wiped = solve(fast, clues, wipe=True)
+    same = (
+        np.array_equal(plain.digits, wiped.digits)
+        and (plain.pushes[0], plain.pops[0]) == (wiped.pushes[0], wiped.pops[0])
+        and (plain.done[0], plain.failed[0]) == (wiped.done[0], wiped.failed[0])
+    )
+    return (
+        f"- The normal run has {int(plain.rounds[0]):,} rounds.\n"
+        f"- The second run sets the y of all neurons to 0 at each rest: "
+        f"{int(wiped.wipes[0]):,} times. It has {int(wiped.rounds[0]):,} rounds, because the "
+        f"model finds the rest again after each time.\n"
+        f"- The two runs make the same guesses, take the same guesses back and give the same "
+        f"answer: **{'yes' if same else 'no'}**."
+    )
+
+
+def long_text(fast, limit):
+    """Return the result of the model for the grid `LONG`, which needs a very long search."""
+    result = solve(fast, grid(LONG))
+    return (
+        "A grid with 15 clues and many solutions:\n\n"
+        + grid_text(grid(LONG))
+        + f"\n\nThe model stops after **{int(result.rounds[0]):,} rounds**, more than the limit "
+        f"of {limit:,} rounds of the test in Question 6. It makes {int(result.pushes[0]):,} "
+        f"guesses and takes {int(result.pops[0]):,} of them back. The largest synapse is "
+        f"{int(result.max_sigma[0]):,}. The answer is a valid solution: "
+        f"**{'yes' if _is_solution(grid(LONG), result.digits[0]) else 'no'}**.\n\n"
+        + grid_text(result.digits[0])
+    )
+
+
+def _is_solution(clues, digits):
+    """Return True if the digits are a full valid grid that has the clues."""
+    from bdh_sudoku.backtracking.circuit import units
+
+    full = all(sorted(digits[unit]) == list(range(1, 10)) for unit in units(3))
+    return bool(full and (digits[clues > 0] == clues[clues > 0]).all())
 
 
 # ---- The checks ----
@@ -277,11 +345,11 @@ def checks_text(small, normal, puzzles, rounds=1500):
     state = kernel.sparse_start(model, np.zeros(model.cells, dtype=np.uint8))
     y = torch.as_tensor(state.y)
     sigma = torch.zeros(model.count, model.count, dtype=torch.float64)
-    count, equal = 0, True
-    while True:
+    equal = True
+    # The run of the empty grid stops long before this number of rounds.
+    for count in range(1, 10_001):
         new = kernel.sparse_step(model, state)
         x, y, sigma = kernel.dense_step(matrices, y, sigma)
-        count += 1
         equal &= np.array_equal(x.numpy(), new.x) and np.array_equal(y.numpy(), new.y)
         equal &= np.array_equal(sigma[model.gs_value, model.gs_key].numpy(), new.sigma)
         equal &= bool(sigma.sum() == new.sigma.sum())
@@ -292,12 +360,15 @@ def checks_text(small, normal, puzzles, rounds=1500):
     same_sums = np.array_equal(
         normal.checksums(first, rounds), reference_checksums(normal, first, rounds)
     )
-    result = solve(normal, puzzles, LIMIT)
+    result = solve(normal, puzzles)
     same_search = True
     for number, puzzle in enumerate(puzzles):
         solution, pushes, pops = search(puzzle)
         same_search &= (result.pushes[number], result.pops[number]) == (pushes, pops)
-        same_search &= np.array_equal(result.digits[number], solution)
+        # For a puzzle with no solution, the model gives no digit.
+        expected = np.zeros_like(puzzle) if solution is None else solution
+        same_search &= np.array_equal(result.digits[number], expected)
+        same_search &= bool(result.failed[number]) == (solution is None)
     word = {True: "yes", False: "no"}
     return (
         f"- Small model ({model.count:,} neurons), empty grid, all {count} rounds: the round "
@@ -324,14 +395,17 @@ def results_text(summary):
     everything = summary["all"]
     share = 100 * everything["solved"] / everything["puzzles"]
     digits = 0 if everything["solved"] == everything["puzzles"] else 4
-    return (
+    text = (
         f"**The model solves {everything['solved']:,} of {everything['puzzles']:,} puzzles "
-        f"({share:.{digits}f}%).** {everything['no_stop']:,} runs did not stop in the "
-        f"{summary['rounds_limit']:,} rounds of the model. The longest run has "
-        f"{_number(everything['rounds']['quantiles']['1.0'])} rounds. "
-        f"{everything['no_guess']:,} puzzles need no guess. The run of all puzzles took "
-        f"{summary['seconds'] / 60:.0f} minutes on the CPU."
+        f"({share:.{digits}f}%).** {everything['no_stop']:,} runs did not stop before the limit "
+        f"of {summary['rounds_limit']:,} rounds of this test."
     )
+    if everything["rounds"]:
+        text += (
+            f" The longest run has {_number(everything['rounds']['quantiles']['1.0'])} rounds. "
+            f"{everything['no_guess']:,} puzzles need no guess."
+        )
+    return text + f" The run of all puzzles took {summary['seconds'] / 60:.0f} minutes on the CPU."
 
 
 def results_table(summary):
@@ -339,19 +413,20 @@ def results_table(summary):
     rows = []
     for name, part in [*summary["sources"].items(), ("**All**", summary["all"])]:
         rounds, guesses = part["rounds"], part["guesses"]
-        rows.append(
-            (
-                name if name.startswith("**") else f"`{name}`",
-                f"{part['puzzles']:,}",
-                f"{part['solved']:,}",
-                f"{100 * part['no_guess'] / part['puzzles']:.1f}%",
-                f"{guesses['mean']:.1f}",
-                _number(guesses["quantiles"]["1.0"]),
-                _number(rounds["mean"]),
-                _number(rounds["quantiles"]["0.99"]),
-                _number(rounds["quantiles"]["1.0"]),
-            )
-        )
+        row = [
+            name if name.startswith("**") else f"`{name}`",
+            f"{part['puzzles']:,}",
+            f"{part['solved']:,}",
+            f"{100 * part['no_guess'] / part['puzzles']:.1f}%",
+        ]
+        if rounds:
+            row += [f"{guesses['mean']:.1f}", _number(guesses["quantiles"]["1.0"])]
+            row += [_number(rounds["mean"])]
+            row += [_number(rounds["quantiles"][key]) for key in ("0.99", "1.0")]
+        else:
+            # No run of this set stopped before the limit.
+            row += ["-"] * 5
+        rows.append(row)
     header = ("Source", "Puzzles", "Solved", "No guess", "Guesses, mean", "Guesses, largest")
     return _table((*header, "Rounds, mean", "Rounds, 99%", "Rounds, largest"), rows)
 
@@ -370,7 +445,7 @@ def rounds_figure(summary):
     limit = summary["rounds_limit"]
     axes[0].axvline(limit, color=GRAY, linewidth=0.8, linestyle=":")
     axes[0].annotate(
-        "rounds of the model",
+        "limit of the test",
         (limit, axes[0].get_ylim()[1]),
         ha="right",
         va="top",
@@ -391,9 +466,12 @@ def activity_text(summary):
     x, y = summary["x_active"], summary["y_active"]
     return (
         f"- In a round, {100 * x['mean']:.1f}% of the neurons have x > 0 and "
-        f"{100 * y['mean']:.1f}% have y > 0 (the mean of the puzzles). The largest values for "
-        f"one puzzle are {100 * x['quantiles']['1.0']:.1f}% and "
-        f"{100 * y['quantiles']['1.0']:.1f}%.\n"
-        f"- The largest synapse of all runs is {summary['largest_synapse']:,}. The numbers stay "
-        f"far below 2^53, thus the calculation with 64-bit numbers is exact."
+        f"{100 * y['mean']:.1f}% have y > 0 (the mean of the rounds of a puzzle, then the mean "
+        f"of the puzzles). The largest means of one puzzle are "
+        f"{100 * x['quantiles']['1.0']:.1f}% and {100 * y['quantiles']['1.0']:.1f}%.\n"
+        f"- The largest shares in one round are {100 * summary['x_peak']:.1f}% for x and "
+        f"{100 * summary['y_peak']:.1f}% for y. Such a round is the round in which the model "
+        f"reads the trail of a level to take a guess back.\n"
+        f"- The largest synapse of all runs is {summary['largest_synapse']:,}. The C program "
+        f"checks each sum and each product for overflow of its 64-bit numbers. No run had one."
     )
