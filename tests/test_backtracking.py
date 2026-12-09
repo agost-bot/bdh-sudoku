@@ -4,6 +4,7 @@ The tests compare three forms of the round: with matrices, on lists of edges and
 compare the model with a normal program that does the same search.
 """
 
+import dataclasses
 import json
 
 import numpy as np
@@ -252,6 +253,12 @@ def test_the_c_kernel_refuses_a_model_that_it_cannot_run():
     for drive in ([-1, 0, 1], [1, 1, 0], [2, 0, 0], [0, 0, 0]):
         with pytest.raises(ValueError, match="constant input"):
             FastKernel(tiny_model(drive=drive))
+    # A constant input with a wrong size could give C a bias neuron that is not in the model.
+    model = tiny_model()
+    for drive in ([0, 0, 0, 1], [1, 0], [[1, 0, 0]]):
+        wrong = dataclasses.replace(model, drive=np.array(drive))
+        with pytest.raises(ValueError, match="one number for each neuron"):
+            FastKernel(wrong)
 
 
 def test_the_c_kernel_reports_an_overflow():

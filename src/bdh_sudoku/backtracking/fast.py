@@ -104,6 +104,12 @@ class FastKernel:
 
     def __init__(self, model):
         n = model.count
+        if not 1 <= n < 2**31:
+            raise ValueError("The C kernel needs a model with 1 to 2**31 - 1 neurons.")
+        # The place of the 1 in `drive` becomes the number of the bias neuron in C. Thus `drive`
+        # must have exactly one number for each neuron.
+        if np.shape(model.drive) != (n,):
+            raise ValueError("The constant input must have one number for each neuron.")
         if (model.drive == 1).sum() != 1 or (model.drive != 0).sum() != 1:
             raise ValueError("The C kernel needs exactly one neuron with the constant input 1.")
         ends = (model.gx_target, model.gx_source, model.gy_target, model.gy_value)
