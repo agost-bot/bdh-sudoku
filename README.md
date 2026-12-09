@@ -373,6 +373,42 @@ weights:
 python -m bdh_sudoku.rule_copy.probabilistic --file data/train.csv --limit 10
 ```
 
+## Backtracking model
+
+The [backtracking notebook](notebooks/backtracking.ipynb) shows a second model. It is a model of
+the BDH family that solves a Sudoku with a backtracking search inside the model. Nobody trained
+it: the module `bdh_sudoku.backtracking.circuit` writes each weight. This part of the project does
+not use the split, the trained models or the rules of the official test. It never reads
+`test.csv`.
+
+- The state is the output of each neuron and one matrix of synapses. One round has four lines:
+  the input over a graph of neurons, linear attention on the synapses, the gated output and the
+  Hebbian rule. `bdh_sudoku.backtracking.kernel` has these lines.
+- All memory of the search is in the synapses: the clues, the removed candidates, the list of
+  what each level of the search removed, the guesses and the current level.
+- The model gets the puzzle one time, as its first activations. It stops by itself: when the grid
+  is full, a round does not change the state.
+- The model has 12,178 neurons. It solves all 3,831,994 puzzles of `train.csv`. The model has no
+  learned weights, thus each of these puzzles is a test puzzle for it.
+
+This command runs the model on all puzzles of `train.csv`. It uses only the CPU, with a fast form
+of the round in C (`kernel.c`) that gives the same numbers. It writes the result of each puzzle to
+`runs/backtracking/train.npz` and the public summary to `results/backtracking/summary.json`:
+
+```bash
+make backtracking
+```
+
+This command runs the notebook. The notebook reads the public summary. It also runs the model on
+some puzzles and compares the forms of the round:
+
+```bash
+make backtracking-notebook
+```
+
+The module `bdh_sudoku.backtracking.search` has the same search as a normal program. The tests
+use it to check each guess of the model.
+
 ## Tests
 
 Most tests use made-up data. Two tests read real files. One test reads the real results in
