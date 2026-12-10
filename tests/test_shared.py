@@ -58,6 +58,24 @@ WEIGHTS = {
 }
 
 
+@pytest.fixture(autouse=True)
+def bounded(monkeypatch):
+    """Give each run of the kernel with no limit the limit of the tests.
+
+    The functions of the report and the script run the model with no limit, also on texts with
+    an error. With this, an endless run in one of them fails its test and does not block it.
+    """
+    run = FastKernel.run
+
+    def limited(self, tokens, max_rounds=None, *arguments, **keywords):
+        limit = LIMIT if max_rounds is None else max_rounds
+        result = run(self, tokens, limit, *arguments, **keywords)
+        assert max_rounds is not None or (result.rounds > 0).all(), "A run does not stop."
+        return result
+
+    monkeypatch.setattr(FastKernel, "run", limited)
+
+
 @pytest.fixture(scope="module")
 def small():
     """A model for a Sudoku, the mazes of 4 rows and 5 columns, and small formulas."""
@@ -70,10 +88,20 @@ def tiny():
     return FastKernel(shared.build(2, 2, 3, 4, order=2))
 
 
-@pytest.fixture(scope="module")
-def wide():
-    """A model for formulas with numbers of two digits."""
-    return FastKernel(shared.build(1, 3, 12, 8, order=2))
+# Formulas for the test of the reading, for a model with 12 and with 50 variables. Those for 50
+# variables have numbers of two digits with each first digit from 1 to 5, and the number 50.
+WORDS = {
+    12: (
+        [[1, -2, 3], [-1], [], [4, 4, -5], [6, -6]],
+        [[10, -11, 12], [-10, 1, 11], [-12], [2, -1, 10, 9]],
+        [[], [2]],
+        [],
+    ),
+    50: (
+        [[20, -35, 50], [-20, 10, 49, -50], [31, -42, 7], [-9, 19, -29, 39]],
+        [[50], [-50, 5], [], [45, -44, 43, -1], [11, -22, 33], [2, -3, 30, -40]],
+    ),
+}
 
 
 @pytest.fixture(scope="module")
@@ -250,27 +278,24 @@ def test_the_model_counts_the_cells_of_a_grid(small, task):
     assert last.sigma[place[(int(groups["mark"]), bias)]] == (task == "maze")
 
 
-def test_the_model_reads_the_words_of_a_formula(wide):
+@pytest.mark.parametrize("variables", [12, 50])
+def test_the_model_reads_the_words_of_a_formula(variables):
+    wide = FastKernel(shared.build(1, 3, variables, 8, order=2))
     model = wide.model
     groups = model.groups
     place = synapse_places(model)
     bias = int(groups["bias"])
     seen, shut = groups["sat.seen"], groups["sat.shut"]
-    for formula in (
-        [[1, -2, 3], [-1], [], [4, 4, -5], [6, -6]],
-        [[10, -11, 12], [-10, 1, 11], [-12], [2, -1, 10, 9]],
-        [[], [2]],
-        [],
-    ):
+    for formula in WORDS[variables]:
         text = shared.formula_text(formula)
-        clauses = sat.literals_of(formula, 12)
+        clauses = sat.literals_of(formula, variables)
         # `seen` fires in the round of the space after a literal, and `shut` in the round of
         # the space after the word CLOSE.
         expected, number, round_ = [], 0, 0
         for word in text.split(" "):
             round_ += len(word)
             if word == "CLOSE":
-                expected.append((round_, 24 + number, 1))
+                expected.append((round_, 2 * variables + number, 1))
                 number += 1
             elif word not in ("BEGIN", "END"):
                 literal = 2 * (int(word.split("x")[1]) - 1) + word.startswith("not-")
@@ -282,7 +307,7 @@ def test_the_model_reads_the_words_of_a_formula(wide):
         # After the text, the synapses have the formula two times, as in the model for SAT:
         # for each clause its literals, and for each literal its clauses.
         last = states(model, text, len(text) + 4)[-1]
-        count = np.zeros((8, 24))
+        count = np.zeros((8, 2 * variables))
         for line, clause in zip(count, clauses, strict=False):
             np.add.at(line, list(clause), 1)
         clause, keys = groups["sat.clause"], groups["sat.literal_key"]
@@ -358,6 +383,12 @@ def test_the_model_agrees_with_the_three_programs(small, alone):
     short = shared.compare_puzzles(small, alone, clues, answers, 40, 400)
     assert 0 < short["stopped"] < 40 and short["solved"] == short["stopped"]
     assert short["same_guesses"] == short["stopped"] and short["rounds_max"] == 400
+    assert short["same_as_alone"] == short["compared_guesses"] == short["stopped"]
+    # With a limit of one round, no run stops. The two models end in the same way, with no
+    # answer, but this is no agreement, and no guess gets a comparison.
+    one = shared.compare_puzzles(small, alone, clues, answers, 40, 1)
+    for name in ("stopped", "solved", "same_as_alone", "compared_guesses", "same_guesses"):
+        assert one[name] == 0, name
     none = shared.compare_puzzles(small, alone, clues[:0], answers[:0], 5, LIMIT)
     assert none["puzzles"] == 0 and none["rounds_mean"] == 0 and none["compared_guesses"] == 0
 
@@ -372,6 +403,61 @@ def test_the_model_agrees_with_the_three_programs(small, alone):
     assert counts["formulas"] == counts["stopped"] == 300
     assert counts["same_answer"] == counts["same_guesses"] == 300
     assert counts["satisfied"] == counts["solvable"] and 100 < counts["solvable"] < 300
+    # A formula and a clause can be iterators, which give their parts one time only.
+    once = ((iter(clause) for clause in formula) for formula in formulas[:40])
+    assert shared.compare_formulas(small, once, LIMIT) == shared.compare_formulas(
+        small, formulas[:40], LIMIT
+    )
+    result = shared.answer(small, iter([iter([iter([1])])]), LIMIT)
+    assert result.done.tolist() == [True] and result.values[0, 0]
+
+
+def test_the_readers_of_the_events(small, monkeypatch):
+    # The comparisons read the sizes from the graph one time, not for each problem.
+    calls = []
+    sizes = shared.sizes
+    monkeypatch.setattr(shared, "sizes", lambda model: calls.append(1) or sizes(model))
+    mazes = maze.random_mazes(30, 4, 5, seed=15)
+    assert shared.compare_mazes(small, mazes, LIMIT)["same_moves"] == 30
+    formulas = sat.mixed_formulas(30, 5, 0, 6, seed=16)
+    assert shared.compare_formulas(small, formulas, LIMIT)["same_guesses"] == 30
+    assert len(calls) <= 6
+    rounds = int(shared.answer(small, [FORMULA], LIMIT).rounds[0])
+    calls.clear()
+    events = []
+    sat.dpll(FORMULA, 5, events)
+    assert shared.sat_events(small, FORMULA, rounds) == events and not calls
+
+    # The moves of a maze come from the list of the outputs, with the checks of
+    # `maze.firing_events`. The start of the maze of the tests is the cell 10.
+    cells = maze.parse(MAZE)
+    rounds = int(shared.walk(small, cells[None], LIMIT).rounds[0])
+    events = []
+    maze.escape(cells, events)
+    assert shared.maze_events(small, cells, rounds) == events
+    step, unstep = small.model.groups["maze.step"], small.model.groups["maze.unstep"]
+    tokens = shared.tokens_of(shared.maze_text(cells))
+    y, _ = small.record(tokens, rounds, np.concatenate([step, unstep]))
+    assert maze.firing_events(20, 10, y) == events
+    lines = {
+        # Two neurons in one round, and an output that is not 1.
+        "two": [[50, 10, 1], [60, 5, 1], [60, 6, 1], [70, 20 + 5, 2], [80, 20 + 5, 1]],
+        # The first output is not the `step` of the start cell.
+        "other": [[50, 11, 1], [60, 12, 1]],
+        "none": np.zeros((0, 3), dtype=np.int64),
+    }
+    expected = {
+        "two": [("error", 61), ("error", 71), ("back", 5)],
+        "other": [("error", 0), ("move", 11), ("move", 12)],
+        "none": [("error", 0)],
+    }
+    for name, fired in lines.items():
+        monkeypatch.setattr(shared, "_firings", lambda *arguments, fired=fired: np.array(fired))
+        assert shared.maze_events(small, cells, rounds) == expected[name], name
+        dense = np.zeros((100, 40), dtype=np.int64)
+        for round_, neuron, value in fired:
+            dense[round_, neuron] = value
+        assert maze.firing_events(20, 10, dense) == expected[name], name
 
 
 def test_a_task_runs_as_in_its_own_model(small, alone, monkeypatch):
@@ -487,12 +573,17 @@ def test_the_letter_s_tells_a_maze_from_a_sudoku(rows, columns):
     assert fired[:, 1].tolist() == [0]
 
     rng = np.random.default_rng(5)
-    for number in range(40):
-        # The start and the goal are in each cell in turn, also in the first and the last one.
-        walls = rng.random(rows * columns) < 0.3
-        origin, goal = number % (rows * columns), (number * 7 + 3) % (rows * columns)
-        if origin == goal:
-            continue
+    count = rows * columns
+    origins, goals = set(), set()
+    for number in range(2 * count):
+        # The start is in each cell two times, also in the first and the last one. The goal is
+        # the next cell in the first half of the mazes and a cell far away in the second half.
+        # Thus it is in each cell two times too, and it is never the cell of the start.
+        walls = rng.random(count) < 0.3
+        origin = number % count
+        goal = (origin + (1 if number < count else count // 2 + 1)) % count
+        origins.add(origin)
+        goals.add(goal)
         cells = np.where(walls, maze.WALL, maze.FREE)
         cells[origin], cells[goal] = maze.START, maze.GOAL
         cells = cells.reshape(rows, columns)
@@ -510,6 +601,7 @@ def test_the_letter_s_tells_a_maze_from_a_sudoku(rows, columns):
             other = text.replace("S", ".")
             assert not shared.run(fast, [other], [], LIMIT).active[0].any()
             assert len(fast.firings(shared.tokens_of(other), len(other) + 10, starts)) == 0
+    assert origins == goals == set(range(count))
 
 
 def test_the_three_forms_of_the_round_agree(tiny):
@@ -614,6 +706,16 @@ def test_the_model_has_the_properties_of_the_family(small):
     # The stack has a level for the deepest search of the three tasks.
     assert len(groups["depth"]) == 82 and shared.sizes(model) == shared.Sizes(3, 4, 5, 5, 6)
     assert len(FastKernel(shared.build(16, 16, 5, 6)).model.groups["depth"]) == 256
+    # A task makes entries only on the keys of the levels that it can reach: 82 levels for
+    # Sudoku, one for each of the 20 cells of the maze, and one more than the 5 variables.
+    level = {int(neuron): number for number, neuron in enumerate(groups["depth"])}
+    owner = {int(n): name for name, numbers in groups.items() for n in np.ravel(numbers)}
+    levels = {task: set() for task in shared.TASKS}
+    for value, key in zip(model.gs_value.tolist(), model.gs_key.tolist(), strict=True):
+        if key in level:
+            levels[owner[value].split(".")[0]].add(level[key])
+    tops = zip(shared.TASKS, (82, 20, 6), strict=True)
+    assert levels == {task: set(range(top)) for task, top in tops}
     # The activations are sparse. The numbers are the means of the rounds of a run.
     clues, _ = some_puzzles(20, seed=41)
     result = shared.solve(small, clues, LIMIT)
@@ -693,7 +795,7 @@ def test_the_script_writes_the_summary(tmp_path, monkeypatch):
             shared.main()
 
 
-def test_the_texts_of_the_notebook(small):
+def test_the_texts_of_the_notebook(small, monkeypatch):
     from bdh_sudoku.backtracking import shared_report as report
 
     model = small.model
@@ -772,7 +874,8 @@ def test_the_texts_of_the_notebook(small):
     assert "need 202 and 5,750 rounds" in alone and "needs 118 and 5,666" in alone
     assert "115 characters" in alone and "as 22 tokens" in alone
     memory = report.memory_text(small, count=20)
-    assert memory.count("**yes**") == 3 and "NO" not in memory
+    assert memory.count("**yes**") == 6 and "NO" not in memory
+    assert memory.count("takes the same ones back, in the same order: **yes**") == 3
     assert "2 runs. The outputs become 0 for 174 times" in memory
     checks = report.checks_text(small)
     assert checks.count("**yes**") == 3 and "Sudoku: 202 rounds" in checks
@@ -808,10 +911,17 @@ def test_the_texts_of_the_notebook(small):
     text = report.results_text(summary)
     assert "**21,145 neurons**" in text and "a maze of 16 by 16" in text
     assert "correct solution on **40**" in text and "On **39** puzzles" in text
+    assert "alone, 84 rounds later" in text and "the 80 spaces of the text and 4 rounds" in text
+    assert "For 10 puzzles, each guess was compared" in text
     assert "60 mazes" in text and "on **59** of them. 30 of the mazes are larger" in text
-    assert "30 formulas" in text and "on **30** of them" in text
+    assert "30 formulas" in text and "on **30** of them. 30 of the formulas use fewer" in text
     single = summary | {"mazes": {"sets": summary["mazes"]["sets"][:1]}}
     assert "are larger" not in report.results_text(single)
+    # A model with another grid of as many cells has as many neurons. It is a second model.
+    flat = summary["mazes"]["sets"][0] | {"rows": 8, "columns": 32}
+    assert "30 of the mazes are larger" in report.results_text(single | {"mazes": {"sets": [flat]}})
+    full = summary["formulas"]["sets"][0] | {"formula_variables": 50}
+    assert "use fewer" not in report.results_text(summary | {"formulas": {"sets": [full]}})
     table = report.sudoku_table(summary)
     assert "| The run is the run of the model for Sudoku alone | 39 |" in table
     assert "| Mean guesses / most guesses | 3.2 / 12 |" in table
@@ -820,7 +930,16 @@ def test_the_texts_of_the_notebook(small):
     assert line in table
     assert "| random walls | 31 by 31 | 31 by 31 | 40,180 | 30 | 9 | 30 | 30 | 29 |" in table
     table = report.formulas_table(summary)
-    assert "| mixed | 12 | 0 to 40 | 21,145 | 30 | 12 | 30 | 30 | 30 | 900 / 5,000 |" in table
+    assert "| Variables of a formula | Variables of the model |" in table
+    assert "| mixed | 12 | 50 | 0 to 40 | 21,145 | 30 | 12 | 30 | 30 | 30 | 900 / 5,000 |" in table
+    # A round with an output that is not one guess or one move has its own words, and the
+    # comparison shows it: it does not stop with an error.
+    wrong = [("error", 7)]
+    for name in ("sudoku_events", "maze_events", "sat_events"):
+        monkeypatch.setattr(shared, name, lambda *arguments, **keywords: wrong)
+    events = report.events_text(small)
+    assert events.count("in the same order: **NO**") == 3
+    assert events.count("an output that is not one guess or one move (round 7)") == 3
     activity = report.activity_text(summary)
     assert "- Sudoku: x > 0 for 5.0% of the neurons and y > 0 for 1.0%." in activity
     assert "- Mazes of 15 by 15, corridors:" in activity and activity.count("\n") == 4

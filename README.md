@@ -534,12 +534,14 @@ three tasks with one search, and can it read each problem as plain text?
   BEGIN not-x1 x2 CLOSE not-x1 x3 CLOSE not-x2 not-x3 x4 CLOSE END
   ```
 
-- The model counts the cells of a grid by itself. It reads the words `BEGIN`, `CLOSE`, `END`
-  and `not-` letter by letter, and the number of a variable digit by digit. While the model
-  reads, the Hebbian rule writes the problem to the synapses.
-- The text does not say which task it is. The model finds the task in the first round after
-  the text. A text that ends with the word `END` is a formula. A grid with the letter `S` is a
-  maze, and a grid with no `S` is a Sudoku.
+- The model counts the cells of a grid by itself. It reads the words `CLOSE`, `END` and `not-`
+  letter by letter, and the number of a variable digit by digit. Of the word `BEGIN` it reads
+  only the letter `B`, which opens the reading of a formula. While the model reads, the Hebbian
+  rule writes the problem to the synapses.
+- The text does not say which task it is. The model finds the task after the end of the text:
+  in the first round after it for a formula, and one round later for a grid. A text that ends
+  with the word `END` is a formula. A grid with the letter `S` is a maze, and a grid with no
+  `S` is a Sudoku.
 - The three tasks use one search. The stack of levels, the detector of a rest, the pulses of a
   guess and of a step back and the two ends are the same neurons for each task. Each task has
   its own rule neurons. In a run of one task, the rule neurons of the two other tasks have no
@@ -552,17 +554,21 @@ three tasks with one search, and can it read each problem as plain text?
   these sizes have 21,278 neurons together: this model has the search one time, and the reading
   of a text is new.
 - This model solves all 3,831,994 puzzles of `train.csv`. On each of them, the run has the
-  answer and the numbers of guesses of the backtracking model, and 84 rounds more. For the first
-  2,000 puzzles, each guess is the guess of the normal program `search.search`.
+  answer and the numbers of guesses of the backtracking model, and 84 rounds more: 80 rounds
+  for the spaces of the text, and 4 rounds for the start of the search. For the first 2,000
+  puzzles, each guess is the guess of the normal program `search.search`.
 - The model makes the moves of the normal program `maze.escape` in the same order on all 222,000
   random mazes of the comparison. 40,421 of them have no way out. The 2,000 mazes of 31 by 31
   are larger than the grid of the model. A second model with a larger grid for the maze runs
   them. It has 40,180 neurons.
 - The model makes the guesses of the normal program `sat.dpll` in the same order on all 262,000
-  random formulas of the comparison. 81,078 of them have no solution.
+  random formulas of the comparison. 81,078 of them have no solution. The program gets the 50
+  variables of the model for each formula. 260,000 of the formulas use fewer variables. For
+  them, the model and this program also guess a value for each variable that is in no clause.
 - The model does not check the text. A text that ends in a wrong place starts no task. Other
   errors have no defined result: some wrong texts start a task. The sizes are in the weights: a
-  smaller maze gets walls around it.
+  smaller maze gets walls around it, and a formula with fewer variables gets guesses for the
+  variables that it does not use.
 - A run takes more time than a run of a model for one task. In one measurement, it takes about
   1.5 times as long for a Sudoku, 2 times for a formula with 50 variables and 5 times for a
   maze of 16 by 16.

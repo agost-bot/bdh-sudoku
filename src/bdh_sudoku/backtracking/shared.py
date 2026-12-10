@@ -16,12 +16,17 @@ each round. A token has no place: the table `place_emb` has one line. The three 
   each clause, then the word `END`, with a space between two words. The literal `x12` is the
   variable 12, and `not-x12` is its opposite.
 
-The text does not say which task it is. The model finds it in the first round after the text:
+The text does not say which task it is. The model finds it after the end of the text:
 
-- A text with the letter `B` that ends with the word `END` is a SAT problem.
-- A text of symbols is a grid. The model counts the symbols. If the text ends after the last
-  cell of the maze and it has the letter `S`, it is a maze. If it ends after the last cell of
-  the Sudoku and it has no `S`, it is a Sudoku.
+- The letter `B` opens the reading of a formula. The model reads only the `B` of the word
+  `BEGIN`: no neuron follows the other letters of this word. If the text ends with the word
+  `END`, the start neuron of SAT fires in the first round after the text.
+- A text of symbols is a grid. The model counts the symbols. In the first round after the
+  text, an `end` neuron fires if the text ends after the last cell of the Sudoku, and another
+  one if it ends after the last cell of the maze. The two can fire together, if the two grids
+  have the same number of cells. One round later, the letter `S` decides. With an `S` in the
+  text, the start neuron of the maze fires after the `end` neuron of the maze. With no `S`,
+  the start neuron of Sudoku fires after the `end` neuron of the Sudoku.
 
 Each task has its own start neuron (`parts.Tasks`). The reading makes the start neuron of the
 task of the text active. Its synapse opens the gates of the neurons of this task. The neurons
@@ -95,7 +100,9 @@ VOCAB = 128
 SYMBOLS = ".123456789#SG"
 
 # The characters that have a neuron. The letters are those of the words CLOSE, END and not-,
-# the B of BEGIN and the x of a variable. The other letters of BEGIN have no neuron.
+# the B of BEGIN and the x of a variable. The model reads only the B of BEGIN: no neuron
+# follows its other letters. Of them, the I has no neuron. E, G and N have one for another
+# use: E and N are letters of END, and G is a symbol of a maze.
 CHARS = " " + SYMBOLS + "0BCDELNOnotx-"
 
 # The number of rounds for which the model looks back for a write. See `parts.Search`.
@@ -435,8 +442,13 @@ def checked_clues(clues, order):
 
 
 def checked_formulas(formulas, variables, clauses):
-    """Return the formulas as a list, after a check of their literals and of their sizes."""
-    formulas = list(formulas)
+    """Return the formulas as lists of clauses, after a check of their literals and of their
+    sizes. A clause of the result is a list of literals.
+
+    A formula or a clause can be an iterator, which gives its parts one time only. The check,
+    the text and a comparison must use the lists of the result, and not the input again.
+    """
+    formulas = [[list(clause) for clause in formula] for formula in formulas]
     for formula in formulas:
         if len(formula) > clauses:
             raise ValueError(f"A formula must have {clauses} clauses at most.")
@@ -524,19 +536,31 @@ def sudoku_events(fast, clues, rounds, wipe=False):
 def maze_events(fast, grid, rounds, wipe=False):
     """Return the moves of the model in a maze and the moves that it takes back, in their
     order, in the form of the events of `maze.escape` (see `maze.model_events`)."""
-    model = fast.model
-    size = sizes(model)
+    size = sizes(fast.model)
     tokens = maze.checked_mazes(grid, size.rows, size.columns)[0]
-    numbers = np.concatenate([model.groups[name] for name in ("maze.step", "maze.unstep")])
-    wipe = model.groups["quiet"] if wipe else None
-    y, _ = fast.record(tokens_of(maze_text(tokens)), rounds, numbers, wipe=wipe)
-    return maze.firing_events(len(tokens), int(np.flatnonzero(tokens == maze.START)[0]), y)
+    return _maze_events(fast, tokens, rounds, wipe)
+
+
+def _maze_events(fast, tokens, rounds, wipe=False):
+    """Return the events of `maze_events` for the cells of one maze, after their check.
+
+    The events come from the list of the outputs that are not 0. This list is short. A table
+    with the y of each neuron in each round is large for a long run.
+    """
+    lines = _firings(fast, maze_text(tokens), rounds, ("maze.step", "maze.unstep"), wipe)
+    words = {"guess": "move", "back": "back", "error": "error"}
+    events = [(words[kind], number) for kind, number in sat.firing_events(len(tokens), lines)]
+    # The first `step` of a run is not a move: it puts the start cell on the level 0.
+    if events[:1] != [("move", int(np.flatnonzero(tokens == maze.START)[0]))]:
+        return [("error", 0), *events]
+    return events[1:]
 
 
 def sat_events(fast, formula, rounds, wipe=False):
     """Return the guesses of the model on a formula and the guesses that it takes back, in
     their order, in the form of the events of `sat.dpll` (see `sat.model_events`)."""
-    variables = sizes(fast.model).variables
+    # The group has the number of variables. `sizes` reads the graph, which takes more time.
+    variables = len(fast.model.groups["sat.decide"])
     lines = _firings(fast, formula_text(formula), rounds, ("sat.decide", "sat.undecide"), wipe)
     return sat.firing_events(variables, lines)
 
@@ -545,10 +569,12 @@ def reading_rounds(cells):
     """Return how many rounds later the search of a Sudoku starts than in the model for Sudoku
     alone.
 
-    That model reads one token for each cell, and its bias neuron fires two rounds after the
-    last token. This model reads a space between two symbols: cells - 1 more rounds. It finds
-    the task after the end of the text, which takes 3 more rounds. The thresholds of the task
-    come from its neuron `on`, which fires one round after the bias.
+    That model reads one token for each cell, and its bias neuron fires in the first round
+    after the last token. This model reads a space between two symbols: cells - 1 more rounds.
+    It finds the task after the end of the text: its bias neuron fires in the fourth round
+    after the last character, which is 3 rounds later. The thresholds of the task come from
+    its neuron `on`, which fires one round after the bias. After the text, the search thus
+    starts 4 rounds later than in that model, and the whole run is cells + 3 rounds longer.
     """
     return cells + 3
 
@@ -561,11 +587,13 @@ def compare_puzzles(fast, alone, clues, answers, events=0, max_rounds=None, thre
 
     - `puzzles`: the number of puzzles, and `stopped`: the runs that stopped by themselves.
     - `solved`: the runs that stopped with `done` and with the solution of `answers`.
-    - `same_as_alone`: the puzzles where the two models end in the same way: the same answer,
-      the same numbers of guesses and of guesses taken back, and the same number of rounds
-      after the reading (see `reading_rounds`).
-    - `same_guesses`: of the first `events` puzzles, those where the model makes the guesses of
-      the program `search.search` and takes back the same guesses, in the same order.
+    - `same_as_alone`: the puzzles where the two models stop by themselves and end in the same
+      way: the same answer, the same numbers of guesses and of guesses taken back, and a run
+      of this model that is longer by the rounds of `reading_rounds`.
+    - `compared_guesses`: how many of the first `events` puzzles have a run that stopped by
+      itself. Only these runs get the comparison of each guess.
+    - `same_guesses`: of these puzzles, those where the model makes the guesses of the program
+      `search.search` and takes back the same guesses, in the same order.
     - numbers of the runs: the rounds, the guesses, the guesses taken back, the largest synapse
       and the parts of the neurons with x > 0 and with y > 0 (the mean of the puzzles of the
       mean of the rounds of a run).
@@ -578,12 +606,15 @@ def compare_puzzles(fast, alone, clues, answers, events=0, max_rounds=None, thre
     other = solve_alone(alone, clues, max_rounds, threads)
     stopped = result.rounds > 0
     solved = stopped & result.done & ~result.failed & (result.digits == answers).all(axis=1)
-    late = np.where(other.rounds > 0, other.rounds + reading_rounds(clues.shape[1]), other.rounds)
-    same = (result.digits == other.digits).all(axis=1) & (result.rounds == late)
+    # A run that the limit ended has no end to compare.
+    same = stopped & (other.rounds > 0)
+    same &= result.rounds == other.rounds + reading_rounds(clues.shape[1])
+    same &= (result.digits == other.digits).all(axis=1)
     for name in ("done", "failed", "pushes", "pops"):
         same &= getattr(result, name) == getattr(other, name)
     same_guesses = 0
-    for number in np.flatnonzero(stopped[:events]):
+    compared = np.flatnonzero(stopped[:events])
+    for number in compared:
         expected = []
         search_program(clues[number], order, expected)
         same_guesses += sudoku_events(fast, clues[number], int(result.rounds[number])) == expected
@@ -593,7 +624,7 @@ def compare_puzzles(fast, alone, clues, answers, events=0, max_rounds=None, thre
         "stopped": int(stopped.sum()),
         "solved": int(solved.sum()),
         "same_as_alone": int(same.sum()),
-        "compared_guesses": int(min(events, len(clues))),
+        "compared_guesses": len(compared),
         "same_guesses": int(same_guesses),
         "rounds_mean": float(rounds.mean()) if len(rounds) else 0.0,
         "rounds_max": int(rounds.max(initial=0)),
@@ -610,23 +641,34 @@ def compare_mazes(fast, mazes, max_rounds=None, threads=None):
     """Run the model and the program `maze.escape` on each maze (mazes, rows, columns). Return
     counts of their agreement (see `maze.agreement`)."""
     mazes = np.asarray(mazes)
+    size = sizes(fast.model)
+    tokens = maze.checked_mazes(mazes, size.rows, size.columns)
     result = walk(fast, mazes, max_rounds, threads)
 
     def events_of(number):
-        return maze_events(fast, mazes[number], int(result.rounds[number]))
+        return _maze_events(fast, tokens[number], int(result.rounds[number]))
 
     return maze.agreement(mazes, result, events_of, max_rounds)
 
 
 def compare_formulas(fast, formulas, max_rounds=None, threads=None):
     """Run the model and the program `sat.dpll` on each formula. Return counts of their
-    agreement (see `sat.agreement`)."""
+    agreement (see `sat.agreement`).
+
+    The program gets the number of variables of the model, also for a formula that uses fewer
+    variables. The model has neurons for each of its variables. A variable that is in no clause
+    has no value at the start, as each other variable, and the model guesses a value for it.
+    The program with the variables of the model does the same. A program that gets only the
+    variables of the formula makes fewer guesses.
+    """
+    size = sizes(fast.model)
+    formulas = checked_formulas(formulas, size.variables, size.clauses)
     result = answer(fast, formulas, max_rounds, threads)
 
     def events_of(number):
         return sat_events(fast, formulas[number], int(result.rounds[number]))
 
-    return sat.agreement(formulas, sizes(fast.model).variables, result, events_of, max_rounds)
+    return sat.agreement(formulas, size.variables, result, events_of, max_rounds)
 
 
 def _facts(model):

@@ -172,10 +172,13 @@ class Task(Circuit):
     of this task. A function that gives a `Circuit` the rules of a task can give them to a
     `Task` in the same way.
 
-    The thresholds of the task come from its neuron `on` and not from the bias. `on` copies the
-    bias in a run of this task. In a run of another task it is 0, and then no neuron of this
-    task gets an input. The run of a task is thus the run of a `Circuit` with the same rules,
-    one round later: each activity starts at `on`, and `on` is one round after the bias.
+    The thresholds of the task come from its neuron `on` and not from the bias. `on` gets the
+    input of the bias in each run, and its gate is open only in a run of this task: there it
+    copies the bias. In a run of another task, a neuron of this task can have an input x: `on`
+    has one, and a pulse of the search can give one to a rule neuron. But the gates of the task
+    are closed, so no neuron of the task has an output y. The run of a task is thus the run of
+    a `Circuit` with the same rules, one round later: each activity starts at `on`, and `on` is
+    one round after the bias.
     """
 
     def __init__(self, circuit, name):

@@ -296,20 +296,32 @@ def level_figure(fast, lines):
     return figure, caption
 
 
+def _words(events, forms, numbers_of):
+    """Return the words of each event of a run. `numbers_of` gives the numbers for the form of
+    an event. The event ("error", round) is a round with an output that is not one guess and
+    not one move: the readers of the events make it, and it has its own words."""
+    lines = []
+    for kind, *numbers in events:
+        if kind == "error":
+            lines.append(f"an output that is not one guess or one move (round {numbers[0]})")
+        else:
+            lines.append(forms[kind].format(*numbers_of(*numbers)))
+    return lines
+
+
 def _sudoku_words(events):
-    words = {"guess": "guess {} in the cell ({}, {})", "back": "take {} in ({}, {}) back"}
-    places = ((kind, digit + 1, cell // 9 + 1, cell % 9 + 1) for kind, cell, digit in events)
-    return [words[kind].format(*place) for kind, *place in places]
+    forms = {"guess": "guess {} in the cell ({}, {})", "back": "take {} in ({}, {}) back"}
+    return _words(events, forms, lambda cell, digit: (digit + 1, cell // 9 + 1, cell % 9 + 1))
 
 
 def _maze_words(events, columns):
-    words = {"move": "move to ({}, {})", "back": "step back from ({}, {})"}
-    return [words[kind].format(cell // columns + 1, cell % columns + 1) for kind, cell in events]
+    forms = {"move": "move to ({}, {})", "back": "step back from ({}, {})"}
+    return _words(events, forms, lambda cell: (cell // columns + 1, cell % columns + 1))
 
 
 def _sat_words(events):
-    words = {"guess": "guess that x{} is true", "back": "take the guess for x{} back"}
-    return [words[kind].format(variable + 1) for kind, variable in events]
+    forms = {"guess": "guess that x{} is true", "back": "take the guess for x{} back"}
+    return _words(events, forms, lambda variable: (variable + 1,))
 
 
 def events_text(fast, shown=6):
@@ -406,19 +418,26 @@ def memory_text(fast, count=50, seed=9):
     mazes = np.concatenate([MAZE[None], maze.random_mazes(count, size.rows, size.columns, seed)])
     formulas = [FORMULA, *sat.mixed_formulas(count, size.variables, 0, size.clauses, seed)]
     tests = (
-        ("Sudoku", shared.solve, clues, ("digits", "done", "failed", "pushes", "pops")),
-        ("The maze", shared.walk, mazes, ("path", "done", "failed", "moves", "backs")),
-        ("SAT", shared.answer, formulas, ("values", "done", "failed", "guesses", "backs")),
+        ("Sudoku", shared.solve, shared.sudoku_events, clues, ("digits", "pushes", "pops")),
+        ("The maze", shared.walk, shared.maze_events, mazes, ("path", "moves", "backs")),
+        ("SAT", shared.answer, shared.sat_events, formulas, ("values", "guesses", "backs")),
     )
-    for label, function, problems, names in tests:
+    for label, function, events_of, problems, names in tests:
         plain = function(fast, problems)
         wiped = function(fast, problems, wipe=True)
+        names = (*names, "done", "failed")
         same = all(np.array_equal(getattr(plain, name), getattr(wiped, name)) for name in names)
+        order = True
+        for number, problem in enumerate(problems):
+            events = events_of(fast, problem, int(plain.rounds[number]))
+            other = events_of(fast, problem, int(wiped.rounds[number]), wipe=True)
+            order &= events == other and not any(event[0] == "error" for event in events)
         lines.append(
             f"- **{label}.** {len(problems)} runs. The outputs become 0 for "
-            f"{int(wiped.wipes.sum()):,} times in sum. Each run gives the same answer, the same "
-            f"end and the same numbers of guesses or moves as the run with no change: "
-            f"**{_yes(same)}**. A run needs {plain.rounds.mean():,.0f} rounds as the mean with "
+            f"{int(wiped.wipes.sum()):,} times in sum. Each run gives the same answer and the "
+            f"same end as the run with no change: **{_yes(same)}**. Each run makes the same "
+            f"guesses or moves and takes the same ones back, in the same order: "
+            f"**{_yes(order)}**. A run needs {plain.rounds.mean():,.0f} rounds as the mean with "
             f"no change, and {wiped.rounds.mean():,.0f} rounds with the outputs set to 0."
         )
     return "\n".join(lines)
@@ -447,17 +466,26 @@ def results_text(summary):
     base, sudoku = summary["base"], summary["sudoku"]
     mazes, formulas = summary["mazes"]["sets"], summary["formulas"]["sets"]
     side = base["order"] ** 2
-    own = [part for part in mazes if part["neurons"] != base["neurons"]]
+    late = shared.reading_rounds(side * side)
+
+    def grid(part):
+        return part["rows"], part["columns"]
+
+    # A model with another grid for the maze is another graph, also with as many neurons.
+    own = [part for part in mazes if grid(part) != grid(base)]
+    fewer = [part for part in formulas if part["formula_variables"] < part["variables"]]
     text = (
         f"The model of the comparison has **{base['neurons']:,} neurons**. It is for a Sudoku "
         f"of {side} by {side}, a maze of {base['rows']} by {base['columns']}, and formulas with "
         f"{base['variables']} variables and {base['clauses']} clauses at most.\n\n"
         f"- **Sudoku.** {sudoku['puzzles']:,} puzzles. The model stops by itself with the "
         f"correct solution on **{sudoku['solved']:,}** of them. On **{sudoku['same_as_alone']:,}** "
-        f"puzzles the run is the run of the model for Sudoku alone: the same answer, the same "
-        f"numbers of guesses, and the same number of rounds after the reading. For the first "
-        f"{sudoku['compared_guesses']:,} puzzles, the guesses are those of the normal program "
-        f"in the same order on **{sudoku['same_guesses']:,}**.\n"
+        f"puzzles the run is the run of the model for Sudoku alone, {late} rounds later: the "
+        f"same answer and the same numbers of guesses. The {late} rounds are the "
+        f"{side * side - 1} spaces of the text and {late - side * side + 1} rounds for the "
+        f"start of the search. For {sudoku['compared_guesses']:,} puzzles, each guess was "
+        f"compared with the normal program: the guesses are the same in the same order on "
+        f"**{sudoku['same_guesses']:,}**.\n"
         f"- **Mazes.** {sum(part['mazes'] for part in mazes):,} mazes. The model makes the "
         f"moves of the normal program in the same order on "
         f"**{sum(part['same_moves'] for part in mazes):,}** of them."
@@ -467,11 +495,18 @@ def results_text(summary):
             f" {sum(part['mazes'] for part in own):,} of the mazes are larger than the grid "
             f"of the model. A second model with a larger grid for the maze runs them."
         )
-    return text + (
+    text += (
         f"\n- **SAT.** {sum(part['formulas'] for part in formulas):,} formulas. The model makes "
         f"the guesses of the normal program in the same order on "
         f"**{sum(part['same_guesses'] for part in formulas):,}** of them."
     )
+    if fewer:
+        text += (
+            f" {sum(part['formulas'] for part in fewer):,} of the formulas use fewer variables "
+            f"than the model has. For them, the program gets the variables of the model. A "
+            f"variable that is in no clause gets a guess too, in the model and in this program."
+        )
+    return text
 
 
 def sudoku_table(summary):
@@ -522,6 +557,7 @@ def formulas_table(summary):
             (
                 part["kind"],
                 part["formula_variables"],
+                part["variables"],
                 f"{part['least']} to {part['most']}",
                 f"{part['neurons']:,}",
                 f"{part['formulas']:,}",
@@ -532,7 +568,8 @@ def formulas_table(summary):
                 f"{part['rounds_mean']:,.0f} / {part['rounds_max']:,}",
             )
         )
-    header = ("Kind of formula", "Variables", "Clauses", "Neurons", "Formulas", "With no solution")
+    header = ("Kind of formula", "Variables of a formula", "Variables of the model")
+    header += ("Clauses", "Neurons", "Formulas", "With no solution")
     header += ("The model stops", "The same answer", "The same guesses in the same order")
     return _table((*header, "Mean rounds / most rounds"), rows)
 
