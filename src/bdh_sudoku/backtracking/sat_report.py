@@ -64,6 +64,17 @@ def _literals(values):
     return ", ".join(literal_name(number) for number in np.flatnonzero(values)) or "-"
 
 
+def _counted(values):
+    """Return the names of the literals with a value that is not 0. A value that is not 1 is
+    before its name: "2 × x1" is the literal x1 with the value 2."""
+    names = [
+        literal_name(number) if values[number] == 1 else f"{int(values[number])} × "
+        + literal_name(number)
+        for number in np.flatnonzero(values)
+    ]
+    return ", ".join(names) or "-"
+
+
 def _clauses(values):
     """Return the clauses with a value that is not 0."""
     return " ".join(f"c{number + 1}" for number in np.flatnonzero(values)) or "-"
@@ -80,14 +91,14 @@ def _synapses(model, state, values, keys):
     return state.sigma[np.array(numbers)]
 
 
-def _end_state(model, tokens):
-    """Return the state of the model at the end of the run of a token stream."""
-    state = kernel.sparse_start(model, tokens)
-    while True:
-        new = kernel.sparse_step(model, state)
-        if kernel.stopped(state, new):
-            return state
-        state = new
+def _end_state(fast, formula):
+    """Return the state of the model at the end of its run on one formula."""
+    model = fast.model
+    rounds = int(sat.solve(fast, [formula]).rounds[0])
+    state = kernel.sparse_start(model, sat.tokens_of(formula, sat.sizes(model)[0]))
+    for _ in range(rounds):
+        state = kernel.sparse_step(model, state)
+    return state
 
 
 # ---- The model ----
@@ -102,8 +113,9 @@ def size_text(model):
         f"It has **{model.count:,} neurons**. The graph gx has {len(model.gx_weight):,} edges, "
         f"the graph gy has {len(model.gy_weight):,} edges and the graph gs has "
         f"{len(model.gs_value):,} synapses. A full graph would have {pairs:,} edges. "
-        f"All weights are whole numbers from {int(model.gx_weight.min())} to "
-        f"{int(model.gx_weight.max())}.\n\n"
+        f"The weights of gx are whole numbers from {int(model.gx_weight.min())} to "
+        f"{int(model.gx_weight.max())}, and the weights of gy are whole numbers from "
+        f"{int(model.gy_weight.min())} to {int(model.gy_weight.max())}.\n\n"
         f"The weights that read the stream are apart from these graphs. There are "
         f"{len(model.token_emb)} tokens. The table `token_emb` has one line for each token, with "
         f"a 1 at the number of the token. The table `place_emb` has {len(model.place_emb)} line "
@@ -169,11 +181,14 @@ def weights_text(model):
         f"- gx has {int((to_clauses != 0).sum()):,} edges between a neuron of a literal and a "
         f"neuron of a clause. Each of them starts at the token neuron of a literal: "
         f"{'yes' if only_tokens else 'NO'}. A clause neuron has the same weight from each "
-        f"literal: {'yes' if even else 'NO'}. These edges are the thresholds of the count.\n"
+        f"literal: {'yes' if even else 'NO'}. These edges are the thresholds of the count: they "
+        "say that the token of the round is a literal, and not which literal.\n"
         f"- gy has {gates} edges between a neuron of a literal and a neuron of a clause.\n"
         f"- gs has {int(pairs):,} synapses between them: one for each of the "
         f"{2 * variables * count:,} pairs of a literal and a clause, in each of the two "
-        "directions. A run starts with each of them at 0."
+        "directions. A run starts with each of them at 0.\n"
+        "- Thus the weights are the same for each pair of a literal and a clause. No weight "
+        "says that one literal is in one clause."
     )
 
 
@@ -232,17 +247,17 @@ def formula_table(model, formula):
             (
                 f"c{number + 1}",
                 clause_text(clause),
-                _literals(by_clause[number]),
-                _literals(by_literal[:, number]),
+                _counted(by_clause[number]),
+                _counted(by_literal[:, number]),
             )
         )
     header = ("Clause", "In the formula", "Synapses of `clause[j]` on the keys `literal_key`")
     header += ("Synapses of the `seen` neurons on the key `clause_key[j]`",)
     same = np.array_equal(by_clause, by_literal.T)
     text = (
-        f"\n\nThe two tables of synapses have the same entries: {'yes' if same else 'NO'}. "
-        f"They have {int(by_clause.sum())} entries each, one for each literal token of the "
-        "stream."
+        f"\n\nThe two tables of synapses have the same numbers: {'yes' if same else 'NO'}. "
+        f"The sum of the numbers of a table is {int(by_clause.sum())}: 1 for each literal token "
+        "of the stream. A literal that is two times in a clause has the number 2."
     )
     return _table(header, rows) + text
 
@@ -282,8 +297,14 @@ def solve_text(fast, formula):
         f"{'guess' if guesses == 1 else 'guesses'} and takes {int(result.backs[0]):,} of them "
         "back."
     )
-    if result.failed[0]:
-        return text + " The neuron `failed` is active at the end: the formula has no solution."
+    end = sat.end_of(result, 0)
+    if end == "no solution":
+        return (
+            text + " The neuron `failed` is active at the end and no answer neuron is active: "
+            "the formula has no solution."
+        )
+    if end != "solution":
+        return text + " THE END OF THE RUN IS NOT A VALID ANSWER."
     values = result.values[0]
     answer = ", ".join(
         f"x{number + 1} is {'true' if value else 'false'}" for number, value in enumerate(values)
@@ -422,11 +443,14 @@ def stop_text(fast, run, formula):
 # ---- The memory ----
 
 
-def stack_table(model, formula):
-    """Return the entries of the levels in the synapses at the end of the run of one formula."""
-    variables, _ = sat.sizes(model)
+def stack_table(fast, formula):
+    """Return the entries of the levels in the synapses at the end of the run of one formula.
+
+    A number before a literal is the number in its synapse, if it is not 1.
+    """
+    model = fast.model
     groups = model.groups
-    state = _end_state(model, sat.tokens_of(formula, variables))
+    state = _end_state(fast, formula)
 
     def synapses(name, keys):
         return _synapses(model, state, groups[name], keys)
@@ -445,13 +469,13 @@ def stack_table(model, formula):
             (
                 number,
                 " ".join(f"x{v + 1}" for v in guess) or "-",
-                _literals(written[:, number]),
-                _literals(cancelled[:, number]),
-                _literals(written[:, number] - cancelled[:, number]),
+                _counted(written[:, number]),
+                _counted(cancelled[:, number]),
+                _counted(written[:, number] - cancelled[:, number]),
             )
         )
-    header = ("Level", "Guess (`decide` less `undecide`)", "Literals that `trail` wrote")
-    header += ("Literals that `untrail` cancelled", "The difference: false since this level")
+    header = ("Level", "Guess (`decide` less `undecide`)", "Synapses of `trail`")
+    header += ("Synapses of `untrail`", "The difference: false since this level")
     false = synapses("false", bias)[:, 0] - synapses("unfalse", bias)[:, 0]
     text = (
         f"\n\nThe current level in the synapses is {current}. On the key `bias`, the literals "

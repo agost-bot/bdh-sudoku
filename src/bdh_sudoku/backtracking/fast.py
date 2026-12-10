@@ -59,7 +59,10 @@ def _library():
     library.bdh_trace.argtypes = [graph, tokens, count, count, array(np.uint64, 2)]
     library.bdh_record.argtypes = [graph, tokens, count, count, size, int32, size, int64, int32]
     library.bdh_record.argtypes += [size, table, table]
-    for function in (library.bdh_run, library.bdh_trace, library.bdh_record):
+    library.bdh_firings.argtypes = [graph, tokens, count, count, size, int32, size, count]
+    library.bdh_firings.argtypes += [table, ctypes.POINTER(ctypes.c_int64)]
+    functions = (library.bdh_run, library.bdh_trace, library.bdh_record, library.bdh_firings)
+    for function in functions:
         function.restype = ctypes.c_int
     return library
 
@@ -343,6 +346,30 @@ class FastKernel:
         inputs = (tokens, len(tokens), rounds, len(neurons), neurons, len(sets), starts, members)
         _check(_library().bdh_record(ctypes.byref(self._graph), *inputs, wipe, y, counts))
         return y, counts
+
+    def firings(self, tokens, rounds, neurons, wipe=None):
+        """Return the outputs of some neurons that are not 0, for the tokens of one run.
+
+        The result has a line of three numbers for each such output, in the order of the
+        rounds: the round (from 0), the place of the neuron in `neurons` and its y. This is
+        what the y of `record` says, in a list. For neurons that are silent in most rounds, the
+        list needs much less memory than a number for each neuron and each round. `wipe` is the
+        neuron of the test of the memory, as in `run`.
+        """
+        tokens = self._tokens(tokens, 1)
+        neurons = self._neurons(neurons)
+        wipe = -1 if wipe is None else int(self._neurons(wipe)[0])
+        inputs = (tokens, len(tokens), rounds, len(neurons), neurons, wipe)
+        capacity = rounds // 4 + 16
+        while True:
+            lines = np.empty((capacity, 3), dtype=np.int64)
+            found = ctypes.c_int64()
+            function = _library().bdh_firings
+            _check(function(ctypes.byref(self._graph), *inputs, capacity, lines, found))
+            if found.value <= capacity:
+                return lines[: found.value].copy()
+            # The list was too short. The second run has room for each output.
+            capacity = found.value
 
 
 def reference_checksums(fast, tokens, rounds):

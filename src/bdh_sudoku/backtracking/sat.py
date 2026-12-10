@@ -25,9 +25,10 @@ token moves the count to the next clause.
 
 The relation of the rules is also new. In the models for Sudoku and for the maze, the relation
 between the cells is in the weights of the graph. Here the weights know nothing about the
-formula: no edge of `gx` or `gy` goes from one literal to a clause of its own. The formula is
-in the synapses. In the round after a literal token, the Hebbian rule writes two synapses for
-the pair of the literal and its clause, one in each direction:
+formula: where an edge of `gx` goes from a literal to a neuron of a clause, this neuron has the
+same edge from each literal. The formula is in the synapses. In the round after a literal
+token, the Hebbian rule writes two synapses for the pair of the literal and its clause, one in
+each direction:
 
 - (`clause[j]`, `literal_key[l]`): the attention with the alive literals as keys gives each
   clause the number of its alive literals.
@@ -81,6 +82,9 @@ BEGIN, CLOSE, END, FIRST = 0, 1, 2, 3
 # the window is 5: with a shorter one, `quiet` is 1 at s + 6 and the search guesses too early.
 # The conflict needs no longer window: `empty` has the new facts at s + 4 and `sound` at s + 5.
 WINDOW = 5
+
+# The largest table of tokens of one call of the kernel, as a number of tokens (see `_groups`).
+TABLE_TOKENS = 1 << 26
 
 # The role of each group of neurons.
 ROLES = parts.ROLES | {
@@ -313,9 +317,12 @@ def literals_of(formula, variables):
         for literal in clause:
             if isinstance(literal, bool) or not isinstance(literal, int | np.integer):
                 raise ValueError("A literal must be a whole number.")
+            # A small type of numpy cannot hold the opposite of its least number. A number of
+            # Python can.
+            literal = int(literal)
             if literal == 0 or abs(literal) > variables:
                 raise ValueError(f"A literal must be from 1 to {variables}, or from -1 down.")
-            numbers.append(2 * (abs(int(literal)) - 1) + (literal < 0))
+            numbers.append(2 * (abs(literal) - 1) + (literal < 0))
         clauses.append(tuple(numbers))
     return clauses
 
@@ -342,8 +349,6 @@ def dpll(formula, variables, events=None):
     the search then guesses the variable.
     """
     clauses = literals_of(formula, variables)
-    if events is None:
-        events = []
     value = [None] * variables
     order = []  # The variables with a value, in the order in which they got it.
     guesses = []  # For each guess: the variable and the length of `order` before it.
@@ -375,7 +380,8 @@ def dpll(formula, variables, events=None):
                 return value
             variable = value.index(None)
             guesses.append((variable, len(order)))
-            events.append(("guess", variable))
+            if events is not None:
+                events.append(("guess", variable))
             assign(2 * variable)
         else:
             if not guesses:
@@ -384,7 +390,8 @@ def dpll(formula, variables, events=None):
             for other in order[length:]:
                 value[other] = None
             del order[length:]
-            events.append(("back", variable))
+            if events is not None:
+                events.append(("back", variable))
             assign(2 * variable + 1)
 
 
@@ -394,6 +401,7 @@ class Answers:
 
     values: np.ndarray  # (n, variables), True for each variable that the answer makes true.
     complete: np.ndarray  # True if the answer has exactly one true literal for each variable.
+    silent: np.ndarray  # True if no answer neuron is active at the end.
     rounds: np.ndarray  # The round in which the model stopped changing, or -1 for none.
     done: np.ndarray  # True if the neuron `done` is active at the end.
     failed: np.ndarray  # True if the neuron `failed` is active at the end.
@@ -412,22 +420,49 @@ def sizes(model):
     return len(model.groups["free"]), len(model.groups["clause"])
 
 
-def streams(model, formulas):
-    """Return the token streams of some formulas as a table (formulas, width) and their lengths.
-
-    A formula with more clauses than the model has is an error.
-    """
+def _lines(model, formulas):
+    """Return the token stream of each formula, after a check of the number of clauses."""
     variables, clauses = sizes(model)
     lines = []
     for formula in formulas:
         if len(formula) > clauses:
             raise ValueError(f"A formula must have {clauses} clauses at most.")
         lines.append(tokens_of(formula, variables))
+    return lines
+
+
+def _table(lines):
+    """Return some token streams as a table (streams, width) and their lengths."""
     lengths = np.array([len(line) for line in lines], dtype=np.int64)
     table = np.zeros((len(lines), int(lengths.max(initial=1))), dtype=np.uint8)
     for line, tokens in zip(table, lines, strict=True):
         line[: len(tokens)] = tokens
     return table, lengths
+
+
+def streams(model, formulas):
+    """Return the token streams of some formulas as a table (formulas, width) and their lengths.
+
+    A formula with more clauses than the model has is an error.
+    """
+    return _table(_lines(model, formulas))
+
+
+def _groups(lengths, limit):
+    """Return the numbers of some streams in groups, the streams in the order of their lengths.
+
+    The table of a group has a line for each stream, as wide as the longest stream of the
+    group. A group ends before its table would have more than `limit` tokens. Thus one long
+    stream does not make the table of all streams large.
+    """
+    order = np.argsort(lengths, kind="stable")
+    groups = []
+    start = 0
+    for stop in range(1, len(order) + 1):
+        if stop == len(order) or (stop + 1 - start) * int(lengths[order[stop]]) > limit:
+            groups.append(order[start:stop])
+            start = stop
+    return groups or [order]
 
 
 def solve(fast, formulas, max_rounds=None, threads=None, wipe=False):
@@ -438,21 +473,40 @@ def solve(fast, formulas, max_rounds=None, threads=None, wipe=False):
     limit: each run goes on until a round with no token changes nothing. With `wipe`, the run
     sets the y of all neurons to 0 at each rest of the search. The model must then go on from
     the synapses alone.
+
+    Each number of a run is a whole number of 64 bits. A run in which a number does not fit
+    raises an OverflowError.
     """
     model = fast.model
     groups = model.groups
     variables, _ = sizes(model)
-    table, lengths = streams(model, formulas)
+    lines = _lines(model, formulas)
     watch = [groups["push"][0], groups["pop"][0]]
     read = np.concatenate([groups["answer"], [groups["done"], groups["failed"]]])
     wipe = groups["quiet"] if wipe else None
-    runs = fast.run(table, max_rounds, watch, read, threads, wipe=wipe, lengths=lengths)
-    true = runs.active[:, :-2].reshape(len(table), variables, 2)
+    # The runs are in groups of streams of similar lengths. The results go back to the order of
+    # the formulas.
+    parts = _groups([len(line) for line in lines], TABLE_TOKENS)
+    results = []
+    for part in parts:
+        table, lengths = _table([lines[number] for number in part])
+        results.append(
+            fast.run(table, max_rounds, watch, read, threads, wipe=wipe, lengths=lengths)
+        )
+    order = np.concatenate(parts)
+    fields = {}
+    for field in dataclasses.fields(results[0]):
+        joined = np.concatenate([getattr(result, field.name) for result in results])
+        fields[field.name] = np.empty_like(joined)
+        fields[field.name][order] = joined
+    runs = type(results[0])(**fields)
+    true = runs.active[:, :-2].reshape(len(lines), variables, 2)
     # A run that the limit ended has no round without a change. It did `max_rounds` rounds.
     rounds = np.where(runs.rounds < 0, max_rounds or 0, runs.rounds)
     return Answers(
         true[:, :, 0],
         (true.sum(axis=2) == 1).all(axis=1),
+        ~true.any(axis=(1, 2)),
         runs.rounds,
         runs.active[:, -2],
         runs.active[:, -1],
@@ -479,11 +533,13 @@ def model_events(fast, formula, rounds, wipe=False):
     as in `solve`.
     """
     model = fast.model
-    tokens = streams(model, [formula])[0][0]
+    variables, _ = sizes(model)
+    tokens = _lines(model, [formula])[0]
     numbers = [model.groups[name] for name in ("decide", "undecide")]
     wipe = model.groups["quiet"] if wipe else None
-    y, _ = fast.record(tokens, rounds, np.concatenate(numbers), wipe=wipe)
-    return read_events(model, y)
+    # The list of the outputs that are not 0 is short. A table with the y of each round is
+    # large for a long run.
+    return _events(variables, fast.firings(tokens, rounds, np.concatenate(numbers), wipe=wipe))
 
 
 def read_events(model, y):
@@ -493,15 +549,47 @@ def read_events(model, y):
     y = np.asarray(y)
     if y.ndim != 2 or y.shape[1] != 2 * variables:
         raise ValueError(f"The outputs must have {2 * variables} neurons in each round.")
+    rounds, neurons = np.nonzero(y)
+    return _events(variables, np.stack([rounds, neurons, y[rounds, neurons]], axis=1))
+
+
+def _events(variables, lines):
+    """Return the events from the outputs that are not 0 of the `decide` neurons and the
+    `undecide` neurons: a line (round from 0, neuron, y) for each, in the order of the rounds."""
     events = []
-    for number in np.flatnonzero(y.any(axis=1)):
-        neurons = np.flatnonzero(y[number])
-        if len(neurons) != 1 or y[number, neurons[0]] != 1:
+    if not len(lines):
+        return events
+    rounds = lines[:, 0]
+    # The first line of each round with an output.
+    starts = np.flatnonzero(np.r_[True, rounds[1:] != rounds[:-1]])
+    for start, stop in zip(starts, [*starts[1:], len(lines)], strict=True):
+        number, neuron, value = lines[start]
+        if stop - start != 1 or value != 1:
             events.append(("error", int(number) + 1))
             continue
-        kind = "guess" if neurons[0] < variables else "back"
-        events.append((kind, int(neurons[0]) % variables))
+        kind = "guess" if neuron < variables else "back"
+        events.append((kind, int(neuron) % variables))
     return events
+
+
+def end_of(result, number):
+    """Return how the run `number` of a result of `solve` ended.
+
+    - "solution": the run stopped, `done` is active and `failed` is not, and exactly one
+      answer neuron is active for each variable.
+    - "no solution": the run stopped, `failed` is active and `done` is not, and no answer
+      neuron is active.
+    - "no stop": the limit of rounds ended the run.
+    - "error": the run stopped with another state of these neurons.
+    """
+    if result.rounds[number] <= 0:
+        return "no stop"
+    done, failed = bool(result.done[number]), bool(result.failed[number])
+    if done and not failed and result.complete[number]:
+        return "solution"
+    if failed and not done and result.silent[number]:
+        return "no solution"
+    return "error"
 
 
 def satisfied(formula, values):
@@ -564,7 +652,8 @@ def compare(fast, formulas, max_rounds=None, threads=None):
       program.
     - `stopped`: the runs of the model that stopped by themselves.
     - `same_answer`: the formulas where the model gives the answer of the program: the same
-      value for each variable, or no solution with `failed`.
+      value for each variable, or no solution. The end of the run must be a valid one for this
+      answer (see `end_of`).
     - `satisfied`: the answers of the model that satisfy their formula. This check does not use
       the program: it looks for a true literal in each clause.
     - `same_guesses`: the formulas where the model makes the guesses of the program and takes
@@ -583,13 +672,12 @@ def compare(fast, formulas, max_rounds=None, threads=None):
         expected = dpll(formula, variables, events)
         stopped = result.rounds[number] > 0
         solvable += expected is not None
-        answered = bool(stopped and result.done[number] and result.complete[number])
-        good += answered and satisfied(formula, result.values[number])
+        end = end_of(result, number)
+        good += end == "solution" and satisfied(formula, result.values[number])
         if expected is None:
-            same_answer += bool(stopped and result.failed[number] and not result.done[number])
+            same_answer += end == "no solution"
         else:
-            same = answered and not result.failed[number]
-            same_answer += same and result.values[number].tolist() == expected
+            same_answer += end == "solution" and result.values[number].tolist() == expected
         if stopped:
             same_guesses += model_events(fast, formula, int(result.rounds[number])) == events
     return {

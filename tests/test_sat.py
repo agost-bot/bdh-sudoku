@@ -6,6 +6,7 @@ and a formula where the model fails has no solution in a try of all assignments.
 a formula only as a stream of tokens, one token in each round.
 """
 
+import dataclasses
 import itertools
 import json
 
@@ -37,6 +38,24 @@ def small():
 @pytest.fixture(scope="module")
 def large():
     return FastKernel(sat.build(12, 60))
+
+
+@pytest.fixture
+def bounded(monkeypatch):
+    """Give each run of `sat.solve` with no limit the limit of the tests.
+
+    The functions of the report and the script call `sat.solve` with no limit. With this, an
+    endless run in one of them fails its test.
+    """
+    solve = sat.solve
+
+    def limited(fast, formulas, max_rounds=None, threads=None, wipe=False):
+        limit = LIMIT if max_rounds is None else max_rounds
+        result = solve(fast, formulas, limit, threads, wipe)
+        assert max_rounds is not None or (result.rounds > 0).all(), "A run does not stop."
+        return result
+
+    monkeypatch.setattr(sat, "solve", limited)
 
 
 def holds(formula, values):
@@ -417,27 +436,85 @@ def test_the_end_neurons_are_silent_before_the_end(small):
 
 
 def test_a_conflict_signal_is_a_real_conflict(small):
-    # `empty[j]` fires only for a clause of the formula in which each literal is false. In a
-    # search that takes no guess back, it never fires: not at the start of the search, and not
-    # in the rounds after a test set each y to 0.
+    # `empty[j]` fires in a round exactly if the clause j is in the formula and none of its
+    # literals was alive two rounds before: one round to `tight` and one round to `empty`. The
+    # test counts the alive literals of each clause by itself, from the outputs of `alive`.
+    # After a test set each y to 0, the signal is silent until `alive` has its outputs again.
+    # In a search that takes no guess back, the signal never fires.
     model = small.model
-    empty, quiet = model.groups["empty"], model.groups["quiet"]
+    names = ("empty", "alive", "running", "quiet")
+    neurons = np.concatenate([np.ravel(model.groups[name]) for name in names])
     silent = loud = 0
-    for formula in [[], CHAIN, [[1, 2], [3]], *some_formulas(6, 30, 60, seed=45)]:
+    for formula in [[], CHAIN, [[1, 2], [3]], [[1], []], *some_formulas(6, 30, 60, seed=45)]:
         events = []
         solved = sat.dpll(formula, 6, events) is not None
+        clauses = [[2 * (abs(k) - 1) + (k < 0) for k in clause] for clause in formula]
         tokens = sat.tokens_of(formula, 6)
-        for wipe in (None, quiet):
+        for wipe in (None, model.groups["quiet"]):
             rounds = int(sat.solve(small, [formula], LIMIT, wipe=wipe is not None).rounds[0])
-            y, _ = small.record(tokens, rounds, empty, wipe=wipe)
-            assert not y[:, len(formula) :].any() and y.max(initial=0) <= 1
+            y, _ = small.record(tokens, rounds, neurons, wipe=wipe)
+            empty, alive, running = y[:, :30], y[:, 30:42].copy(), y[:, 42].copy()
+            quiet = y[:, 43] > 0
+            # The rounds after which the run set each y to 0: each second start of `quiet`. The
+            # record of such a round is from before the wipe. The next round sees no output.
+            wiped = np.zeros(rounds, dtype=bool)
+            if wipe is not None:
+                starts = np.flatnonzero(quiet & ~np.r_[False, quiet[:-1]])
+                wiped[starts[0::2]] = True
+                assert wiped.sum() == len(events) + 1
+            alive[wiped] = 0
+            running[wiped] = 0
+            expected = np.zeros_like(empty)
+            for number in range(2, rounds):
+                if running[number - 2] and not wiped[number - 1]:
+                    for j, clause in enumerate(clauses):
+                        expected[number, j] = not alive[number - 2, clause].any()
+            assert np.array_equal(empty, expected)
             if solved and not any(kind == "back" for kind, _ in events):
-                assert not y.any()
+                assert not empty.any()
                 silent += 1
             else:
-                assert y.any()
+                assert empty.any()
                 loud += 1
     assert silent > 30 and loud > 60
+
+
+def test_the_search_writes_only_its_own_synapses(small):
+    # The synapses that can change, as pairs of a group of value neurons and a group of key
+    # neurons. The list is written here by hand: the model must have these pairs and no other.
+    reading = {("wake", "bias"), ("start", "bias"), ("shut", "bias")}
+    reading |= {("clause", "literal_key"), ("seen", "clause_key")}
+    search = {("false", "bias"), ("unfalse", "bias"), ("trail", "depth"), ("untrail", "depth")}
+    search |= {("decide", "depth"), ("undecide", "depth")}
+    search |= {("rise", "bias"), ("fall", "bias"), ("leave", "bias")}
+    model = small.model
+    owner = {}
+    for name, numbers in model.groups.items():
+        owner.update(dict.fromkeys(np.ravel(numbers).tolist(), name))
+    values, keys = model.gs_value.tolist(), model.gs_key.tolist()
+    pairs = [(owner[value], owner[key]) for value, key in zip(values, keys, strict=True)]
+    assert set(pairs) == reading | search
+    is_reading = np.array([pair in reading for pair in pairs])
+    backs = 0
+    formulas = [ONE_BACK, NO_SOLUTION, [[1, 1], [-1, -1]], *some_formulas(6, 30, 25, seed=71)]
+    for formula in formulas:
+        tokens = sat.tokens_of(formula, 6)
+        state = kernel.sparse_start(model, tokens)
+        for _ in tokens:
+            state = kernel.sparse_step(model, state)
+        # While the model reads, no synapse of the search gets a number.
+        read = state.sigma.copy()
+        assert not read[~is_reading].any()
+        # After the token END, no synapse of the reading changes: not the formula, not the
+        # facts of the clauses and not the two openers of the gates. A synapse cannot get
+        # smaller. Thus the same numbers at the end say that there was no write at all.
+        end, _ = final_state(model, tokens)
+        assert (end.sigma >= read).all()
+        assert np.array_equal(end.sigma[is_reading], read[is_reading])
+        changed = {pair for pair, is_new in zip(pairs, end.sigma != read, strict=True) if is_new}
+        assert changed <= search
+        backs += ("undecide", "depth") in changed
+    assert backs > 15
 
 
 def test_a_model_for_large_formulas_solves_smaller_ones(large):
@@ -577,6 +654,14 @@ def test_wrong_inputs_are_refused(small):
     full = [[k] for k in (1, 2, 3, 4, 5, 6)] * 5
     assert sat.solve(small, [full], LIMIT).done[0]
     assert sat.solve(small, [[[np.int64(-1), np.int8(2)]]], LIMIT).done[0]
+    # The least number of a small type of numpy has no opposite in this type.
+    for variables in (6, 126):
+        for least in (np.int8(-128), np.int16(-32768), np.iinfo(np.int64).min):
+            with pytest.raises(ValueError, match=f"from 1 to {variables}"):
+                sat.literals_of([[least]], variables)
+            with pytest.raises(ValueError, match=f"from 1 to {variables}"):
+                sat.dpll([[least]], variables)
+    assert sat.literals_of([[np.int8(-126), np.int8(126)]], 126) == [(251, 250)]
     # No formula.
     empty = sat.solve(small, [], LIMIT)
     assert empty.values.shape == (0, 6) and empty.rounds.shape == (0,)
@@ -589,6 +674,98 @@ def test_wrong_inputs_are_refused(small):
     with pytest.raises(ValueError, match="not possible"):
         sat.random_formulas(1, 2, 1, 2, seed=0)
     assert sat.random_formulas(2, 3, 0, 0, seed=0) == [[], []]
+
+
+def test_the_runs_are_in_groups_of_streams_of_similar_lengths(small, monkeypatch):
+    # One long stream must not make the table of all streams wide. `solve` runs the streams in
+    # groups and gives the results in the order of the formulas.
+    lengths = np.array([5, 2, 400, 3, 2, 7, 5])
+    groups = sat._groups(lengths, 12)
+    assert [group.tolist() for group in groups] == [[1, 4, 3], [0, 6], [5], [2]]
+    assert [group.tolist() for group in sat._groups(lengths, 10**6)] == [[1, 4, 3, 0, 6, 5, 2]]
+    assert [group.tolist() for group in sat._groups(np.zeros(0, dtype=int), 12)] == [[]]
+    formulas = some_formulas(6, 30, 40, seed=61)
+    formulas.insert(17, [[1] * 500, [-1, 2]])
+    whole = sat.solve(small, formulas, LIMIT)
+    tables = []
+    run = small.run
+
+    def watched(table, *arguments, **options):
+        tables.append(table.shape)
+        return run(table, *arguments, **options)
+
+    monkeypatch.setattr(small, "run", watched)
+    monkeypatch.setattr(sat, "TABLE_TOKENS", 600)
+    parts = sat.solve(small, formulas, LIMIT)
+    # Each table has 600 tokens at most, if it has more than one stream.
+    assert len(tables) > 10 and tables[-1] == (1, 506)
+    assert all(lines * width <= 600 for lines, width in tables[:-1])
+    for field in ("values", "complete", "silent", "rounds", "done", "failed", "guesses"):
+        assert np.array_equal(getattr(parts, field), getattr(whole, field))
+    for field in ("backs", "x_active", "y_active", "max_sigma", "x_peak", "y_peak", "wipes"):
+        assert np.array_equal(getattr(parts, field), getattr(whole, field))
+    assert whole.done[17] and whole.values[17, :2].tolist() == [True, True]
+    for number, formula in enumerate(formulas):
+        events = []
+        sat.dpll(formula, 6, events)
+        assert sat.model_events(small, formula, int(parts.rounds[number])) == events
+        assert parts.guesses[number] == sum(kind == "guess" for kind, _ in events)
+
+
+def test_the_list_of_the_outputs_is_the_record(small):
+    # `firings` gives the outputs that are not 0 as a list. It must say what the table of
+    # `record` says, also for neurons with many outputs (the list is then too short for the
+    # first run) and with the wipe of the test of the memory.
+    model = small.model
+    watched = np.concatenate([model.groups["decide"], model.groups["undecide"]])
+    for formula in (ONE_BACK, NO_SOLUTION, [], [[1, 2, 3], [-1, -2], [4, -5, 6], [-4, 5]]):
+        tokens = sat.tokens_of(formula, 6)
+        for wipe in (None, model.groups["quiet"]):
+            rounds = int(sat.solve(small, [formula], LIMIT, wipe=wipe is not None).rounds[0])
+            for neurons in (watched, np.arange(model.count), watched[:0]):
+                y, _ = small.record(tokens, rounds, neurons, wipe=wipe)
+                lines = small.firings(tokens, rounds, neurons, wipe=wipe)
+                where = np.nonzero(y)
+                assert lines.dtype == np.int64 and lines.shape == (len(where[0]), 3)
+                assert np.array_equal(lines[:, 0], where[0])
+                assert np.array_equal(lines[:, 1], where[1])
+                assert np.array_equal(lines[:, 2], y[where])
+            # All neurons have more outputs than the first list has room for.
+            assert len(small.firings(tokens, rounds, np.arange(model.count))) > rounds // 4 + 16
+            assert len(small.firings(tokens, 1, watched)) == 0
+
+
+def test_the_end_of_a_run_must_be_a_valid_answer(small, monkeypatch):
+    formulas = [ONE_BACK, NO_SOLUTION, [[]], CHAIN]
+    result = sat.solve(small, formulas, LIMIT)
+    ends = ["solution", "no solution", "no solution", "solution"]
+    assert [sat.end_of(result, number) for number in range(4)] == ends
+    assert result.silent.tolist() == [False, True, True, False]
+    assert sat.end_of(sat.solve(small, [ONE_BACK], 30), 0) == "no stop"
+
+    def changed(**fields):
+        return dataclasses.replace(result, **{k: np.array(v) for k, v in fields.items()})
+
+    # Each wrong state of the end neurons is an error: an answer neuron with `failed`, the
+    # two end neurons together, no end neuron, and an answer with no value for a variable.
+    wrong = (
+        changed(silent=[False, False, True, False]),
+        changed(done=[True, True, False, True]),
+        changed(failed=[False, False, True, False]),
+        changed(failed=[True, True, True, False]),
+        changed(complete=[False, True, True, True]),
+        changed(done=[False, False, False, True]),
+    )
+    places = (1, 1, 1, 0, 0, 0)
+    for other, place in zip(wrong, places, strict=True):
+        assert sat.end_of(other, place) == "error"
+        # The comparison does not count such a run as the answer of the program.
+        monkeypatch.setattr(sat, "solve", lambda *arguments, other=other, **options: other)
+        counts = sat.compare(small, formulas, LIMIT)
+        assert counts["same_answer"] == 3 and counts["same_guesses"] == 4
+        assert counts["satisfied"] == (1 if place == 0 else 2)
+        monkeypatch.undo()
+    assert sat.compare(small, formulas, LIMIT)["same_answer"] == 4
 
 
 def test_the_formulas_of_the_generators():
@@ -617,7 +794,9 @@ def test_the_formulas_of_the_generators():
     assert 5 < with_empty < 45
 
 
-def test_the_comparison_with_the_program_counts_the_formulas(small, tmp_path, monkeypatch):
+def test_the_comparison_with_the_program_counts_the_formulas(
+    small, tmp_path, monkeypatch, bounded
+):
     formulas = some_formulas(6, 30, 60, seed=81)
     counts = sat.compare(small, formulas, LIMIT)
     solvable = sum(has_solution(formula, 6) for formula in formulas)
@@ -651,7 +830,7 @@ def test_the_comparison_with_the_program_counts_the_formulas(small, tmp_path, mo
         sat.main()
 
 
-def test_the_texts_of_the_notebook(tmp_path, monkeypatch):
+def test_the_texts_of_the_notebook(tmp_path, monkeypatch, bounded):
     from bdh_sudoku.backtracking import maze
     from bdh_sudoku.backtracking import sat_report as report
     from bdh_sudoku.backtracking.circuit import build as build_sudoku
@@ -665,6 +844,8 @@ def test_the_texts_of_the_notebook(tmp_path, monkeypatch):
     assert names == ["BEGIN", "CLOSE", "END", "x1", "not x1", "not x5"]
     size = report.size_text(model)
     assert "**204 neurons**" in size and "5 variables and 6 clauses at most" in size
+    assert "gx are whole numbers from -1000 to 1" in size
+    assert "gy are whole numbers from -1 to 2" in size
     # Each group of the model has a role. A group of the parts has the name of a part.
     table = report.groups_table(model)
     assert table.count("\n") == len(model.groups) + 1
@@ -675,6 +856,7 @@ def test_the_texts_of_the_notebook(tmp_path, monkeypatch):
     assert "`bias`, `start`, `running`, `begin`, `activity`, `quiet`, `push`, `pop`" in shared
     weights = report.weights_text(model)
     assert weights.count("yes") == 2 and "NO" not in weights
+    assert "No weight says that one literal is in one clause." in weights
     assert "gy has 0 edges" in weights and "gs has 120 synapses" in weights
     reading = report.reading_table(model, example)
     assert "| 2 | 4 | not x1 | `literal[1]` | `awake` `seen[1]` `clause[0]` | 0 | 0 |" in reading
@@ -683,7 +865,12 @@ def test_the_texts_of_the_notebook(tmp_path, monkeypatch):
     assert "| 23 | - | - | - | `bias` | 14 | 6 |" in reading
     formula = report.formula_table(model, example)
     assert "| c6 | not x5 or x2 or x4 | x2, x4, not x5 | x2, x4, not x5 |" in formula
-    assert "the same entries: yes" in formula and "14 entries each" in formula
+    assert "the same numbers: yes" in formula and "of a table is 14" in formula
+    # The table shows how many times a literal is in a clause.
+    doubled = report.formula_table(model, [[1, 1], [2, -2, 2], []])
+    assert "| c1 | x1 or x1 | 2 × x1 | 2 × x1 |" in doubled
+    assert "| c2 | x2 or not x2 or x2 | 2 × x2, not x2 | 2 × x2, not x2 |" in doubled
+    assert "| c3 | (no literal) | - | - |" in doubled and "of a table is 5" in doubled
     # One search.
     run = report.trace(fast, example)
     assert run["rounds"] == 100 and run["alive"].shape == (100, 10)
@@ -715,6 +902,12 @@ def test_the_texts_of_the_notebook(tmp_path, monkeypatch):
     # The texts of a run with no solution, and of a run with no guess.
     text = report.solve_text(fast, NO_SOLUTION)
     assert "It makes 1 guess and takes 1 of them back" in text and "has no solution" in text
+    assert "no answer neuron is active" in text
+    # A run with an end that is not a valid answer has a text that says so.
+    wrong = dataclasses.replace(sat.solve(fast, [NO_SOLUTION]), silent=np.array([False]))
+    with monkeypatch.context() as patch:
+        patch.setattr(sat, "solve", lambda *arguments, **options: wrong)
+        assert report.solve_text(fast, NO_SOLUTION).endswith("IS NOT A VALID ANSWER.")
     run = report.trace(fast, NO_SOLUTION)
     stop = report.stop_text(fast, run, NO_SOLUTION)
     assert f"`failed` has its first output in the round {run['rounds'] - 1}" in stop
@@ -726,9 +919,12 @@ def test_the_texts_of_the_notebook(tmp_path, monkeypatch):
     figure, caption = report.level_figure(report.trace(fast, example, names=()))
     assert figure.get_label() == "sat_level" and "The level" in caption
     # The memory.
-    stack = report.stack_table(model, example)
-    line = "| 1 | x2 | not x1, not x2, not x3, x4 | not x1, not x2, not x3, x4 | not x2 |"
-    assert line in stack and "| 0 | - | x1, not x5 | - | x1, not x5 |" in stack
+    stack = report.stack_table(fast, example)
+    # A number before a literal is the number in its synapse: the rule writes an entry in two
+    # rounds, and a guess writes it in one.
+    line = "| 1 | x2 | not x1, 3 × not x2, 2 × not x3, 2 × x4 | "
+    line += "not x1, 2 × not x2, 2 × not x3, 2 × x4 | not x2 |"
+    assert line in stack and "| 0 | - | x1, 2 × not x5 | - | x1, 2 × not x5 |" in stack
     assert "The current level in the synapses is 2" in stack
     assert "did not cancel are: x1, not x2, not x3, not x4, not x5." in stack
     memory = report.memory_text(fast, some_formulas(5, 6, 40, seed=91))

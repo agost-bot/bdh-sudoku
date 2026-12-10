@@ -461,3 +461,45 @@ int bdh_record(const graph_t *g, const uint8_t *tokens, int64_t length, int64_t 
     state_free(s);
     return status;
 }
+
+// Run one puzzle of `length` tokens for `n_rounds` rounds, as `bdh_record` does. The result is
+// a list of the outputs of the neurons of `read` that are not 0, in the order of the rounds.
+// An entry of `lines` has three numbers: the round (from 0), the place of the neuron in `read`
+// and its y. `found` gets the number of these outputs. The function writes the first `capacity`
+// of them. `wipe` is a neuron, or -1, with the rule of `bdh_run`. The y of a round is from
+// before its wipe.
+int bdh_firings(const graph_t *g, const uint8_t *tokens, int64_t length, int64_t n_rounds,
+                int32_t n_read, const int32_t *read, int32_t wipe, int64_t capacity,
+                int64_t *lines, int64_t *found) {
+    state_t *s = state_new(g);
+    if (!s) return NO_MEMORY;
+    state_start(g, s);
+    int64_t starts = 0, count = 0;
+    int was_active = 0;
+    for (int64_t round = 0; round < n_rounds && !s->overflow; round++) {
+        if (round < length) state_read(g, s, round, tokens[round]);
+        state_round(g, s);
+        for (int32_t r = 0; r < n_read; r++) {
+            int64_t value = s->y[read[r]];
+            if (!value) continue;
+            if (count < capacity) {
+                lines[3 * count] = round;
+                lines[3 * count + 1] = r;
+                lines[3 * count + 2] = value;
+            }
+            count++;
+        }
+        if (wipe >= 0) {
+            int is_active = s->y[wipe] > 0;
+            if (is_active && !was_active && (++starts & 1)) {
+                state_wipe(g, s);
+                is_active = 0;
+            }
+            was_active = is_active;
+        }
+    }
+    *found = count;
+    int status = s->overflow ? OVERFLOW : 0;
+    state_free(s);
+    return status;
+}
