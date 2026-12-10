@@ -498,8 +498,9 @@ search work with none of the two?
 - The search is the simplest backtracking search, with a fixed order of the guesses. It is slow
   on hard formulas, and a search can be too long for a computer: with n variables it can need
   about 2^n guesses. The programs that run the model hold each number in 64 bits.
-- About 4% of the neurons have an output in a round, and from 12% to 18% have an input: this is
-  more than in the BDH paper.
+- As means of the runs, about 4% of the neurons have an output and from 12% to 18% have an
+  input. The BDH paper measures about 5% on a language model. This number is a measurement, not
+  a part of the definition of the family.
 
 This command compares the model with the program on the 262,000 formulas. It uses only the CPU
 and writes the counts to `results/sat/summary.json`:
