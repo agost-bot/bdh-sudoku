@@ -201,8 +201,10 @@ def build(rows, columns, variables, clauses, order=3):
     # A neuron of the reading has `tick` as its threshold: an input of -1 in each round with a
     # character. The first round after the text has no threshold. There a neuron can fire with
     # one of its two inputs. `gone` inhibits each neuron of the reading in the next round, so
-    # this error does not go on. A start neuron fires only in the first round after the text,
-    # and only from a neuron that fired in the last round of the text (see below).
+    # this error does not go on. The start neuron of SAT fires only in the first round after
+    # the text, and only from a neuron that fired in the last round of the text. An `end`
+    # neuron of a grid fires in the same way, and the start neuron of a grid fires one round
+    # after its `end` neuron (see below).
     awake = g.neurons("awake")
     gone = g.neurons("gone")
     for numbers in (awake, gone):
@@ -448,12 +450,18 @@ def checked_formulas(formulas, variables, clauses):
     A formula or a clause can be an iterator, which gives its parts one time only. The check,
     the text and a comparison must use the lists of the result, and not the input again.
     """
-    formulas = [[list(clause) for clause in formula] for formula in formulas]
+    result = []
     for formula in formulas:
-        if len(formula) > clauses:
-            raise ValueError(f"A formula must have {clauses} clauses at most.")
-        sat.literals_of(formula, variables)
-    return formulas
+        lines = []
+        for clause in formula:
+            # The check of the size comes before the copy of the next clause. Thus a formula
+            # that is too long ends here, also if it gives clauses with no end.
+            if len(lines) == clauses:
+                raise ValueError(f"A formula must have {clauses} clauses at most.")
+            lines.append(list(clause))
+        sat.literals_of(lines, variables)
+        result.append(lines)
+    return result
 
 
 def run(fast, texts, read, max_rounds=None, threads=None, wipe=False):
@@ -487,24 +495,34 @@ def solve(fast, clues, max_rounds=None, threads=None, wipe=False):
 def walk(fast, mazes, max_rounds=None, threads=None, wipe=False):
     """Run the model on the text of each maze and return the `maze.Walks`. See `run` for the
     other arguments."""
+    size = sizes(fast.model)
+    tokens = maze.checked_mazes(mazes, size.rows, size.columns)
+    return _walk(fast, tokens, max_rounds, threads, wipe)
+
+
+def _walk(fast, tokens, max_rounds=None, threads=None, wipe=False):
+    """Return the `maze.Walks` of `walk` for the cells of some mazes, after their check."""
     model = fast.model
-    size = sizes(model)
-    mazes = maze.checked_mazes(mazes, size.rows, size.columns)
     path = model.groups["maze.path"]
-    runs = run(fast, [maze_text(line) for line in mazes], path, max_rounds, threads, wipe)
+    runs = run(fast, [maze_text(line) for line in tokens], path, max_rounds, threads, wipe)
     return maze.walks(runs, model.count, max_rounds)
 
 
 def answer(fast, formulas, max_rounds=None, threads=None, wipe=False):
     """Run the model on the text of each formula and return the `sat.Answers`. See `run` for
     the other arguments."""
-    model = fast.model
-    size = sizes(model)
+    size = sizes(fast.model)
     formulas = checked_formulas(formulas, size.variables, size.clauses)
+    return _answer(fast, formulas, max_rounds, threads, wipe)
+
+
+def _answer(fast, formulas, max_rounds=None, threads=None, wipe=False):
+    """Return the `sat.Answers` of `answer` for some formulas, after their check."""
+    model = fast.model
     true = model.groups["sat.answer"]
     texts = [formula_text(formula) for formula in formulas]
     runs = run(fast, texts, true, max_rounds, threads, wipe)
-    return sat.answers(runs, size.variables, model.count, max_rounds)
+    return sat.answers(runs, len(model.groups["sat.free"]), model.count, max_rounds)
 
 
 def _firings(fast, text, rounds, names, wipe):
@@ -643,7 +661,7 @@ def compare_mazes(fast, mazes, max_rounds=None, threads=None):
     mazes = np.asarray(mazes)
     size = sizes(fast.model)
     tokens = maze.checked_mazes(mazes, size.rows, size.columns)
-    result = walk(fast, mazes, max_rounds, threads)
+    result = _walk(fast, tokens, max_rounds, threads)
 
     def events_of(number):
         return _maze_events(fast, tokens[number], int(result.rounds[number]))
@@ -657,13 +675,14 @@ def compare_formulas(fast, formulas, max_rounds=None, threads=None):
 
     The program gets the number of variables of the model, also for a formula that uses fewer
     variables. The model has neurons for each of its variables. A variable that is in no clause
-    has no value at the start, as each other variable, and the model guesses a value for it.
-    The program with the variables of the model does the same. A program that gets only the
-    variables of the formula makes fewer guesses.
+    has no value at the start, as each other variable. When the search comes to it, the model
+    guesses a value for it, and the program with the variables of the model does the same. A
+    search that ends with a conflict before does not come to it. A program that gets only the
+    variables of the formula makes no such guess.
     """
     size = sizes(fast.model)
     formulas = checked_formulas(formulas, size.variables, size.clauses)
-    result = answer(fast, formulas, max_rounds, threads)
+    result = _answer(fast, formulas, max_rounds, threads)
 
     def events_of(number):
         return sat_events(fast, formulas[number], int(result.rounds[number]))

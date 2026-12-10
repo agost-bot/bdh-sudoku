@@ -7,6 +7,7 @@ a text, one character in each round.
 
 import dataclasses
 import hashlib
+import itertools
 import json
 import types
 
@@ -408,20 +409,26 @@ def test_the_model_agrees_with_the_three_programs(small, alone):
     assert shared.compare_formulas(small, once, LIMIT) == shared.compare_formulas(
         small, formulas[:40], LIMIT
     )
-    result = shared.answer(small, iter([iter([iter([1])])]), LIMIT)
-    assert result.done.tolist() == [True] and result.values[0, 0]
+    # With a lost clause, the formula has no clause, and the first variable is true.
+    result = shared.answer(small, iter([iter([iter([-1])])]), LIMIT)
+    assert result.done.tolist() == [True] and not result.values[0, 0]
+    assert result.values[0, 1:].all()
+    # A formula with too many clauses ends at the first clause that is too much.
+    with pytest.raises(ValueError, match="6 clauses at most"):
+        shared.answer(small, [itertools.repeat([1])], LIMIT)
 
 
 def test_the_readers_of_the_events(small, monkeypatch):
-    # The comparisons read the sizes from the graph one time, not for each problem.
+    # A comparison reads the sizes from the graph one time, not for each problem.
     calls = []
     sizes = shared.sizes
     monkeypatch.setattr(shared, "sizes", lambda model: calls.append(1) or sizes(model))
     mazes = maze.random_mazes(30, 4, 5, seed=15)
     assert shared.compare_mazes(small, mazes, LIMIT)["same_moves"] == 30
+    assert len(calls) == 1
     formulas = sat.mixed_formulas(30, 5, 0, 6, seed=16)
     assert shared.compare_formulas(small, formulas, LIMIT)["same_guesses"] == 30
-    assert len(calls) <= 6
+    assert len(calls) == 2
     rounds = int(shared.answer(small, [FORMULA], LIMIT).rounds[0])
     calls.clear()
     events = []
@@ -913,15 +920,17 @@ def test_the_texts_of_the_notebook(small, monkeypatch):
     assert "correct solution on **40**" in text and "On **39** puzzles" in text
     assert "alone, 84 rounds later" in text and "the 80 spaces of the text and 4 rounds" in text
     assert "For 10 puzzles, each guess was compared" in text
-    assert "60 mazes" in text and "on **59** of them. 30 of the mazes are larger" in text
-    assert "30 formulas" in text and "on **30** of them. 30 of the formulas use fewer" in text
+    assert "60 mazes" in text and "on **59** of them. 30 of the mazes do not fit" in text
+    assert "30 formulas" in text and "on **30** of them. 30 of the formulas are from sets" in text
     single = summary | {"mazes": {"sets": summary["mazes"]["sets"][:1]}}
-    assert "are larger" not in report.results_text(single)
-    # A model with another grid of as many cells has as many neurons. It is a second model.
-    flat = summary["mazes"]["sets"][0] | {"rows": 8, "columns": 32}
-    assert "30 of the mazes are larger" in report.results_text(single | {"mazes": {"sets": [flat]}})
+    assert "do not fit" not in report.results_text(single)
+    # A maze of 8 by 32 has as many cells as the grid of 16 by 16, but it does not fit into
+    # it. Its model has as many neurons, and it is a second model.
+    flat = summary["mazes"]["sets"][0] | {"maze_rows": 8, "maze_columns": 32}
+    flat |= {"rows": 8, "columns": 32}
+    assert "30 of the mazes do not fit" in report.results_text(single | {"mazes": {"sets": [flat]}})
     full = summary["formulas"]["sets"][0] | {"formula_variables": 50}
-    assert "use fewer" not in report.results_text(summary | {"formulas": {"sets": [full]}})
+    assert "from sets" not in report.results_text(summary | {"formulas": {"sets": [full]}})
     table = report.sudoku_table(summary)
     assert "| The run is the run of the model for Sudoku alone | 39 |" in table
     assert "| Mean guesses / most guesses | 3.2 / 12 |" in table
@@ -930,7 +939,7 @@ def test_the_texts_of_the_notebook(small, monkeypatch):
     assert line in table
     assert "| random walls | 31 by 31 | 31 by 31 | 40,180 | 30 | 9 | 30 | 30 | 29 |" in table
     table = report.formulas_table(summary)
-    assert "| Variables of a formula | Variables of the model |" in table
+    assert "| Variables of the set | Variables of the model |" in table
     assert "| mixed | 12 | 50 | 0 to 40 | 21,145 | 30 | 12 | 30 | 30 | 30 | 900 / 5,000 |" in table
     # A round with an output that is not one guess or one move has its own words, and the
     # comparison shows it: it does not stop with an error.
@@ -939,7 +948,10 @@ def test_the_texts_of_the_notebook(small, monkeypatch):
         monkeypatch.setattr(shared, name, lambda *arguments, **keywords: wrong)
     events = report.events_text(small)
     assert events.count("in the same order: **NO**") == 3
-    assert events.count("an output that is not one guess or one move (round 7)") == 3
+    assert events.count("an output that is not one guess or one move (round 6)") == 3
+    assert events.count("The model makes 0 guesses or moves and takes 0 of them back") == 3
+    monkeypatch.setattr(shared, "maze_events", lambda *arguments, **keywords: [("error", 0)])
+    assert "The first ones: no first step on the start cell." in report.events_text(small)
     activity = report.activity_text(summary)
     assert "- Sudoku: x > 0 for 5.0% of the neurons and y > 0 for 1.0%." in activity
     assert "- Mazes of 15 by 15, corridors:" in activity and activity.count("\n") == 4

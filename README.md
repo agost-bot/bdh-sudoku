@@ -563,12 +563,13 @@ three tasks with one search, and can it read each problem as plain text?
   them. It has 40,180 neurons.
 - The model makes the guesses of the normal program `sat.dpll` in the same order on all 262,000
   random formulas of the comparison. 81,078 of them have no solution. The program gets the 50
-  variables of the model for each formula. 260,000 of the formulas use fewer variables. For
-  them, the model and this program also guess a value for each variable that is in no clause.
+  variables of the model for each formula. 260,000 of the formulas are from sets with fewer
+  variables. A variable that is in no clause has no value: the model and this program guess a
+  value for it when the search comes to it.
 - The model does not check the text. A text that ends in a wrong place starts no task. Other
   errors have no defined result: some wrong texts start a task. The sizes are in the weights: a
-  smaller maze gets walls around it, and a formula with fewer variables gets guesses for the
-  variables that it does not use.
+  smaller maze gets walls around it, and the search of a formula can guess values for
+  variables that the formula does not use.
 - A run takes more time than a run of a model for one task. In one measurement, it takes about
   1.5 times as long for a Sudoku, 2 times for a formula with 50 variables and 5 times for a
   maze of 16 by 16.

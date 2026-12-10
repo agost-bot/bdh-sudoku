@@ -298,12 +298,18 @@ def level_figure(fast, lines):
 
 def _words(events, forms, numbers_of):
     """Return the words of each event of a run. `numbers_of` gives the numbers for the form of
-    an event. The event ("error", round) is a round with an output that is not one guess and
-    not one move: the readers of the events make it, and it has its own words."""
+    an event.
+
+    The readers of the events make the event ("error", number) for a round with an output that
+    is not one guess and not one move. Its number is the round, counted from 1. The words have
+    the round counted from 0, as the tables of the notebook. The number 0 is for a run of a
+    maze whose first step is not on the start cell."""
     lines = []
     for kind, *numbers in events:
-        if kind == "error":
-            lines.append(f"an output that is not one guess or one move (round {numbers[0]})")
+        if kind == "error" and numbers[0] == 0:
+            lines.append("no first step on the start cell")
+        elif kind == "error":
+            lines.append(f"an output that is not one guess or one move (round {numbers[0] - 1})")
         else:
             lines.append(forms[kind].format(*numbers_of(*numbers)))
     return lines
@@ -350,9 +356,10 @@ def events_text(fast, shown=6):
     lines = []
     for label, program, expected, got, right, words in runs:
         backs = sum(event[0] == "back" for event in got)
+        forward = sum(event[0] in ("guess", "move") for event in got)
         first = ", ".join(words[:shown]) + (", ..." if len(words) > shown else "")
         lines.append(
-            f"- **{label}.** The model makes {len(got) - backs} guesses or moves and takes "
+            f"- **{label}.** The model makes {forward} guesses or moves and takes "
             f"{backs} of them back. They are those of the program {program}, in the same "
             f"order: **{_yes(got == expected)}**. The answer is the answer of the program: "
             f"**{_yes(right)}**. The first ones: {first}."
@@ -418,14 +425,15 @@ def memory_text(fast, count=50, seed=9):
     mazes = np.concatenate([MAZE[None], maze.random_mazes(count, size.rows, size.columns, seed)])
     formulas = [FORMULA, *sat.mixed_formulas(count, size.variables, 0, size.clauses, seed)]
     tests = (
-        ("Sudoku", shared.solve, shared.sudoku_events, clues, ("digits", "pushes", "pops")),
-        ("The maze", shared.walk, shared.maze_events, mazes, ("path", "moves", "backs")),
-        ("SAT", shared.answer, shared.sat_events, formulas, ("values", "guesses", "backs")),
+        ("Sudoku", shared.solve, shared.sudoku_events, clues, "digits"),
+        ("The maze", shared.walk, shared.maze_events, mazes, "path"),
+        ("SAT", shared.answer, shared.sat_events, formulas, "values"),
     )
-    for label, function, events_of, problems, names in tests:
+    for label, function, events_of, problems, name in tests:
         plain = function(fast, problems)
         wiped = function(fast, problems, wipe=True)
-        names = (*names, "done", "failed")
+        # The answer and the end. The guesses and the moves are in the lists of the events.
+        names = (name, "done", "failed")
         same = all(np.array_equal(getattr(plain, name), getattr(wiped, name)) for name in names)
         order = True
         for number, problem in enumerate(problems):
@@ -471,7 +479,9 @@ def results_text(summary):
     def grid(part):
         return part["rows"], part["columns"]
 
-    # A model with another grid for the maze is another graph, also with as many neurons.
+    # A model with another grid for the maze is another graph, also with as many neurons. The
+    # number `formula_variables` of a set is the number for which its formulas were made: a
+    # formula can use fewer variables.
     own = [part for part in mazes if grid(part) != grid(base)]
     fewer = [part for part in formulas if part["formula_variables"] < part["variables"]]
     text = (
@@ -492,8 +502,8 @@ def results_text(summary):
     )
     if own:
         text += (
-            f" {sum(part['mazes'] for part in own):,} of the mazes are larger than the grid "
-            f"of the model. A second model with a larger grid for the maze runs them."
+            f" {sum(part['mazes'] for part in own):,} of the mazes do not fit into the grid "
+            f"of the model. A second model with another grid for the maze runs them."
         )
     text += (
         f"\n- **SAT.** {sum(part['formulas'] for part in formulas):,} formulas. The model makes "
@@ -502,9 +512,10 @@ def results_text(summary):
     )
     if fewer:
         text += (
-            f" {sum(part['formulas'] for part in fewer):,} of the formulas use fewer variables "
-            f"than the model has. For them, the program gets the variables of the model. A "
-            f"variable that is in no clause gets a guess too, in the model and in this program."
+            f" {sum(part['formulas'] for part in fewer):,} of the formulas are from sets with "
+            f"fewer variables than the model has. The program gets the variables of the model "
+            f"for them too. A variable that is in no clause has no value. The model and this "
+            f"program guess a value for it when the search comes to it."
         )
     return text
 
@@ -568,7 +579,7 @@ def formulas_table(summary):
                 f"{part['rounds_mean']:,.0f} / {part['rounds_max']:,}",
             )
         )
-    header = ("Kind of formula", "Variables of a formula", "Variables of the model")
+    header = ("Kind of formula", "Variables of the set", "Variables of the model")
     header += ("Clauses", "Neurons", "Formulas", "With no solution")
     header += ("The model stops", "The same answer", "The same guesses in the same order")
     return _table((*header, "Mean rounds / most rounds"), rows)
