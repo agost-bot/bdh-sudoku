@@ -116,15 +116,6 @@ def _groups(names):
     return ", ".join(f"`{name}`" for name in names)
 
 
-def learned_of(store, size):
-    """Return the weights of a store for a model with the sizes `size`, in the form of `wire`."""
-    learned = {}
-    for task in trained.TASKS:
-        for block, weights in store[trained.key(task, size)].items():
-            learned[task, block] = weights
-    return learned
-
-
 def small_text(written, learned, facts):
     """Return the text about the training of a small model: `written` has the hand-written
     weights, and `learned` and `facts` are the result of `trained.train`."""
@@ -312,9 +303,9 @@ def training_text(training):
         f"The script trained {len(blocks)} blocks: the blocks of the weights {names}. A model "
         f"needs the weights of the Sudoku, of one grid of the maze and of one size of "
         f"formulas. **{sum(exact)} of them give each example exactly**: each training example, "
-        f"and each test example, which the training did not use. {same} blocks learned the "
-        f"hand-written weights: each weight is the same. {other} blocks learned other weights "
-        f"that give the same numbers in each example."
+        f"and each test example. The test examples are another draw, made with other random "
+        f"numbers. {same} blocks learned the hand-written weights: each weight is the same. "
+        f"{other} blocks learned other weights that give the same numbers in each example."
     )
     if not all(exact):
         text += (

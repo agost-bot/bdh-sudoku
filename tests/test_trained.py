@@ -16,6 +16,7 @@ from bdh_sudoku.backtracking import circuit, maze, sat, shared, trained
 from bdh_sudoku.backtracking import trained_report as report
 from bdh_sudoku.backtracking.fast import FastKernel
 from bdh_sudoku.backtracking.search import search
+from bdh_sudoku.paths import REPO_DIR
 
 # A limit of rounds for the runs of the tests: an endless run fails a test and does not block it.
 LIMIT = 5_000_000
@@ -272,7 +273,8 @@ def test_the_training_learns_each_block_exactly(lesson, written):
     assert list(learned) == [(fact["task"], fact["block"]) for fact in facts] == names
     for fact in facts:
         # The rounded weights give each example exactly: the examples of the training, and
-        # the examples of the test, which the training did not see.
+        # the examples of the test, which are another draw. Some of them can be equal to
+        # examples of the training.
         assert fact["wrong_examples"] == fact["wrong_values"] == 0, fact
         assert fact["test_wrong_examples"] == fact["test_wrong_values"] == 0, fact
         assert fact["examples"] > fact["test_examples"] > 1000 and fact["weights"] > 0
@@ -486,7 +488,16 @@ def test_the_texts_of_the_notebook(lesson, written):
     store = {trained.key(task, SIZE): {name: learned[task, name]} for task, name in learned}
     for (task, name), weights in learned.items():
         store[trained.key(task, SIZE)][name] = weights
-    assert report.learned_of(store, SIZE).keys() == learned.keys()
+    assert list(trained.weights_of(store, SIZE)) == list(learned)
+    # A store with a part of the blocks gives no weights: no text can call the hand-written
+    # weights of the other blocks learned.
+    part = {name: dict(blocks) for name, blocks in store.items()}
+    del part[trained.key("sudoku", SIZE)]["naked"]
+    with pytest.raises(ValueError, match="do not have each block"):
+        trained.weights_of(part, SIZE)
+    part = {name: blocks for name, blocks in store.items() if name != trained.key("sat", SIZE)}
+    with pytest.raises(ValueError, match="There are no trained weights"):
+        trained.weights_of(part, SIZE)
     assert "**`move` for the grid 3 by 4.** 68 weights." in report.move_text(store)
     assert "No weight comes from another cell." in report.move_text(store)
     # The neuron `move[5,3]` goes left from the cell 5. The option `option[0,1]` points from
@@ -839,3 +850,124 @@ def test_the_script_trains_and_compares(tmp_path, monkeypatch, capsys):
     }
     line = "maze option with searches + random: 3 of 7 training examples wrong; wrong in the "
     assert line + "test: 1 of 2 searches\n" in capsys.readouterr().out
+
+
+def test_the_saved_weights_of_the_script():
+    """The weights file of the repository gives fresh examples exactly."""
+    store = trained.load(REPO_DIR / trained.WEIGHTS_FILE)
+    assert set(store) == {"sudoku-3", "maze-16x16", "maze-31x31", "sat-50x240"}
+    size = shared.Sizes(3, **shared.BASE)
+    for task in trained.TASKS:
+        roles = trained.task_roles(task, size, searches=10, random=1500, seed=71)
+        for block in trained.BLOCKS[task]:
+            weights = store[trained.key(task, size)][block.name]
+            inputs, targets = trained._block_examples(task, block, size, roles, 1500, seed=72)
+            counts = trained.wrong(weights, inputs, targets, block.linear, "cpu")
+            assert counts == (0, 0), block.name
+    training = json.loads((REPO_DIR / trained.TRAINING_FILE).read_text())
+    assert set(training["weights"]) == set(store) and training["options"] == trained.TRAINING
+    for name, part in training["weights"].items():
+        for fact in part["blocks"]:
+            assert fact["wrong_examples"] == fact["test_wrong_examples"] == 0, (name, fact)
+            assert fact["weights"] == np.count_nonzero(store[name][fact["block"]])
+
+    # The model with these weights makes the guesses of the programs on some made-up problems.
+    fast = FastKernel(trained.trained_model(store, **shared.BASE))
+    clues = random_clues(random_solutions(4, 73), 74, smallest=24, largest=40)
+    answers = np.stack([search(line)[0] for line in clues])
+    counts = shared.compare_puzzles(fast, FastKernel(circuit.build()), clues, answers, 4, LIMIT)
+    assert counts["solved"] == counts["same_as_alone"] == counts["same_guesses"] == 4
+    counts = shared.compare_mazes(fast, maze.random_mazes(40, 16, 16, seed=75), LIMIT)
+    assert counts["same_answer"] == counts["same_moves"] == 40
+    formulas = sat.random_formulas(40, 20, 60, 100, seed=76)
+    counts = shared.compare_formulas(fast, formulas, LIMIT)
+    assert counts["same_answer"] == counts["same_guesses"] == 40 and counts["solvable"] > 5
+
+    # Each output of each neuron in each round of some runs. Only `can_branch` of Sudoku has
+    # other outputs than with the hand-written weights: the notebook says so.
+    check = report.rounds_check(shared.build(**shared.BASE), fast.model)
+    assert all(fact["runs"] == 6 for fact in check.values())
+    assert check["maze"]["differ"] == check["sat"]["differ"] == 0
+    assert check["sudoku"]["differ"] > 0 and set(check["sudoku"]["groups"]) == {"sudoku.can_branch"}
+    # A learned weight of `move` from another cell changes no number in a state.
+    moves = report.move_text(store)
+    assert "for the grid 16 by 16." in moves and "for the grid 31 by 31." in moves
+    assert "NOT of the kind" not in moves
+
+
+def test_the_saved_counts_of_the_script():
+    """The files of the repository say that the trained model makes the guesses and the moves
+    of the three programs on each problem of the comparison."""
+    summary = json.loads((REPO_DIR / trained.SUMMARY_FILE).read_text())
+    by_hand = json.loads((REPO_DIR / shared.SUMMARY_FILE).read_text())
+    part = summary["sudoku"]
+    assert part["puzzles"] == part["stopped"] == part["solved"] == part["same_as_alone"]
+    assert part["puzzles"] == by_hand["sudoku"]["puzzles"]
+    assert part["compared_guesses"] == part["same_guesses"] == shared.EVENTS
+    for part in summary["mazes"]["sets"]:
+        assert part["mazes"] == part["stopped"] == part["same_answer"] == part["same_moves"]
+    for part in summary["formulas"]["sets"]:
+        assert part["formulas"] == part["stopped"] == part["same_answer"] == part["same_guesses"]
+        assert part["satisfied"] == part["solvable"]
+    # A run of the trained model has the rounds, the guesses and the moves of the run of the
+    # model with the hand-written weights.
+    parts = [summary["sudoku"], *summary["mazes"]["sets"], *summary["formulas"]["sets"]]
+    others = [by_hand["sudoku"], *by_hand["mazes"]["sets"], *by_hand["formulas"]["sets"]]
+    names = ("rounds_mean", "rounds_max", "guesses_max", "moves_max", "backs_max", "max_sigma")
+    for part, other in zip(parts, others, strict=True):
+        for name in names:
+            assert part.get(name) == other.get(name), (part.get("kind"), name)
+    assert summary["base"]["neurons"] == by_hand["base"]["neurons"]
+    assert summary["base"]["gx_edges"] < by_hand["base"]["gx_edges"]
+    # Each run of a maze and of a formula is much shorter than the limit of the script.
+    assert max(part["rounds_max"] for part in parts[1:]) < shared.ROUNDS // 10
+    text = report.comparison_text(summary, by_hand)
+    assert "NOT" not in text and "484,000 of the 484,000 runs of a maze or of a formula" in text
+
+    # The experiment: with each kind of example, each block is exact in each test.
+    kinds = json.loads((REPO_DIR / trained.KINDS_FILE).read_text())
+    assert kinds["options"] == trained.TRAINING
+    last = report._trainings(kinds, trained.SETS[-1])
+    assert len(last) == 24 and len(kinds["blocks"]) == 2 * 24 + 5
+    for fact in last.values():
+        assert not fact["wrong_examples"]
+        assert not any(part["wrong_examples"] for part in fact["tests"].values()), fact
+    assert "| 24 of 24 | 24 of 24 | 24 of 24 | 5 of 5 |" in report.kinds_table(kinds)
+    # The numbers of the texts of the notebook and of the README.
+    text = report.kinds_text(kinds)
+    first = "the states of other searches: 15 of 24. 10 of them are exact on their own examples"
+    assert first in text and "For 5 of them, the training did not end" in text
+    assert "the states of other searches: 1 of 24. For 1 of them, the training did not" in text
+    row = "| Sudoku | `branch` | states of searches, random states | 19% | 20% | 18% | 94% |"
+    assert row in report.kinds_blocks_table(kinds)
+
+
+def test_the_saved_notebook_of_the_trained_rules():
+    """The saved outputs of the notebook have the numbers that the README names. The notebook
+    makes them at the full size, which takes some minutes: this test reads them and does not
+    make them again."""
+    notebook = json.loads((REPO_DIR / "notebooks" / "trained.ipynb").read_text())
+    outputs = [output for cell in notebook["cells"] for output in cell.get("outputs", [])]
+    assert {output["output_type"] for output in outputs} == {"display_data", "stream"}
+    shown = [output["data"] for output in outputs if output["output_type"] == "display_data"]
+    text = "\n".join("".join(data.get("text/markdown", "")) for data in shown)
+    # The problems of the training that are problems of the comparison.
+    assert (
+        "- **SAT.** 24 of the 2,000 made-up formulas of the training are also formulas of the "
+        "comparison. 2,498 of the 262,000 formulas of the comparison are equal to one of them. "
+        "2,463 of these are the empty formula, with no clause. 8 of the 400 formulas of the "
+        "test are also formulas of the training."
+    ) in text
+    assert (
+        "- **The maze.** 0 of the 4,000 made-up mazes of the training are also mazes of the "
+        "comparison. 0 of the 222,000 mazes of the comparison are equal to one of them. 54 of "
+        "the 800 mazes of the test are also mazes of the training."
+    ) in text
+    assert (
+        "- **Sudoku.** 0 of the 2,000 made-up puzzles of the training are also puzzles of the "
+        "comparison. 0 of the 3,831,994 puzzles of the comparison are equal to one of them."
+    ) in text
+    # Each output of each neuron in each round: only `can_branch` of Sudoku is not the same.
+    assert text.count("Each output of each neuron in each round is the same.") == 2
+    assert "They are outputs of these groups: `sudoku.can_branch` (" in text
+    assert "NOT" not in text

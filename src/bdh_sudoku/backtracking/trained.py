@@ -1311,16 +1311,13 @@ def load(path):
     return store
 
 
-def trained_model(store, rows, columns, variables, clauses, order=3):
-    """Return the model of `shared.build` for these sizes with the learned weights of a store
-    in the place of the hand-written ones.
+def weights_of(store, size):
+    """Return the weights of a store for a model with the sizes `size`, in the form of `wire`.
 
     The store must have the weights of each task, and each block of the task: with a part of
-    the blocks, the model would keep the hand-written weights of the other blocks. `shared.sizes`
-    reads the grid of the maze from the weights of the block `option`. Weights that do not
-    show this grid are a ValueError: the comparison cannot run such a model.
+    the blocks, `wire` would keep the hand-written weights of the other blocks, and a text
+    would call them learned. A store with a part of them is a ValueError.
     """
-    size = shared.Sizes(order, rows, columns, variables, clauses)
     learned = {}
     for task in TASKS:
         name = key(task, size)
@@ -1328,9 +1325,21 @@ def trained_model(store, rows, columns, variables, clauses, order=3):
             raise ValueError(f"There are no trained weights with the name {name}.")
         if set(store[name]) != {block.name for block in BLOCKS[task]}:
             raise ValueError(f"The trained weights {name} do not have each block of the task.")
-        for block, weights in store[name].items():
-            learned[task, block] = weights
-    model = wire(shared.build(rows, columns, variables, clauses, order), learned)
+        for block in BLOCKS[task]:
+            learned[task, block.name] = store[name][block.name]
+    return learned
+
+
+def trained_model(store, rows, columns, variables, clauses, order=3):
+    """Return the model of `shared.build` for these sizes with the learned weights of a store
+    in the place of the hand-written ones.
+
+    `weights_of` checks that the store has each block. `shared.sizes` reads the grid of the
+    maze from the weights of the block `option`. Weights that do not show this grid are a
+    ValueError: the comparison cannot run such a model.
+    """
+    size = shared.Sizes(order, rows, columns, variables, clauses)
+    model = wire(shared.build(rows, columns, variables, clauses, order), weights_of(store, size))
     if shared.sizes(model) != size:
         raise ValueError(
             f"The weights of the block `option` of {key('maze', size)} do not show the grid of "

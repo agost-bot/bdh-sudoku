@@ -429,6 +429,96 @@
           "other_inputs": 0
         }
       ]
+    },
+    "maze-31x31": {
+      "seconds": 424,
+      "blocks": [
+        {
+          "task": "maze",
+          "block": "option",
+          "neurons": 3844,
+          "sources": 1923,
+          "weights": 11160,
+          "examples": 1274952,
+          "wrong_examples": 0,
+          "wrong_values": 0,
+          "test_examples": 255392,
+          "test_wrong_examples": 0,
+          "test_wrong_values": 0,
+          "seconds": 123.0,
+          "hand_weights": 11160,
+          "differ": 0,
+          "other_inputs": 0
+        },
+        {
+          "task": "maze",
+          "block": "move",
+          "neurons": 3844,
+          "sources": 3844,
+          "weights": 16427,
+          "examples": 1040582,
+          "wrong_examples": 0,
+          "wrong_values": 0,
+          "test_examples": 255392,
+          "test_wrong_examples": 0,
+          "test_wrong_values": 0,
+          "seconds": 144.9,
+          "hand_weights": 9610,
+          "differ": 7801,
+          "other_inputs": 0
+        },
+        {
+          "task": "maze",
+          "block": "can_move",
+          "neurons": 1,
+          "sources": 3844,
+          "weights": 3720,
+          "examples": 674952,
+          "wrong_examples": 0,
+          "wrong_values": 0,
+          "test_examples": 135392,
+          "test_wrong_examples": 0,
+          "test_wrong_values": 0,
+          "seconds": 2.3,
+          "hand_weights": 3844,
+          "differ": 124,
+          "other_inputs": 0
+        },
+        {
+          "task": "maze",
+          "block": "arrived",
+          "neurons": 1,
+          "sources": 961,
+          "weights": 961,
+          "examples": 674952,
+          "wrong_examples": 0,
+          "wrong_values": 0,
+          "test_examples": 135392,
+          "test_wrong_examples": 0,
+          "test_wrong_values": 0,
+          "seconds": 1.5,
+          "hand_weights": 961,
+          "differ": 0,
+          "other_inputs": 0
+        },
+        {
+          "task": "maze",
+          "block": "enters",
+          "neurons": 1922,
+          "sources": 3844,
+          "weights": 7440,
+          "examples": 674952,
+          "wrong_examples": 0,
+          "wrong_values": 0,
+          "test_examples": 135392,
+          "test_wrong_examples": 0,
+          "test_wrong_values": 0,
+          "seconds": 27.1,
+          "hand_weights": 7440,
+          "differ": 0,
+          "other_inputs": 5766
+        }
+      ]
     }
   }
 }

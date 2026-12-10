@@ -681,9 +681,10 @@ make trained-notebook
 
 ## Tests
 
-Most tests use made-up data. Two tests read real files. One test reads the real results in
-`results/`. One test reads the saved outputs of the data notebook. This command does the tests that
-use only the CPU:
+Most tests use made-up data. Some tests read real files. One test reads the real results in
+`results/`. One test reads the saved outputs of the data notebook. Two tests read the trained
+weights and the counts in `results/trained/`, and one test reads the saved outputs of the notebook
+of the trained rules. This command does the tests that use only the CPU:
 
 ```bash
 make tests
