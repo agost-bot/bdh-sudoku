@@ -84,9 +84,14 @@ def test_the_steps_make_the_guesses_of_the_programs():
             assert mine == theirs and (answer == solution).all()
             side = order * order
             assert states["alive"].shape == (len(states["decide"]), side * side, side)
-            # The first state has the clues, and each state after a guess has this guess.
-            assert states["recall"][0].sum() == (clues > 0).sum() and not states["recall"][1:].any()
-            assert states["decide"].sum() == sum(kind == "guess" for kind, _, _ in mine)
+            # The first state has the clues, each one for its cell and its digit. Each state
+            # after a guess has this guess, in the order of the guesses.
+            given = np.zeros((side * side, side), dtype=bool)
+            given[np.flatnonzero(clues), clues[clues > 0] - 1] = True
+            assert (states["recall"][0] == given).all() and not states["recall"][1:].any()
+            _, cells, digits = np.nonzero(states["decide"])
+            guesses = [(cell, digit) for kind, cell, digit in mine if kind == "guess"]
+            assert list(zip(cells.tolist(), digits.tolist(), strict=True)) == guesses
     # Two clues with the same digit in one row: there is no solution.
     clues = np.zeros(16, dtype=np.uint8)
     clues[:2] = 1
@@ -116,6 +121,18 @@ def test_the_steps_make_the_guesses_of_the_programs():
     assert 10 < solvable < 80 and guessed > 40
     with pytest.raises(ValueError, match="2 clauses at most"):
         trained.sat_steps([[1], [2], [3]], 3, 2)
+    # 128 clauses force one literal. This count is too large for a number of one byte.
+    formula = [[1]] * 128
+    mine, theirs = [], []
+    values, states = trained.sat_steps(formula, 2, 128, mine)
+    assert values == sat.dpll(formula, 2, events=theirs) and mine == theirs
+    assert len(mine) == 1 and states["force"].max() == 128
+    roles = trained.roles_of("sat", states, {})
+    assert roles["falsify"].max() == 128 and roles["falsify"].dtype == np.int16
+    assert roles["free"].dtype == np.int8
+    assert trained._table(np.array([[127, -128]])).dtype == np.int8
+    assert trained._table(np.array([[True]])).dtype == np.int8
+    assert trained._table(np.array([[40_000.0]])).tolist() == [[40_000]]
 
 
 def test_the_roles_are_the_numbers_of_the_hand_written_neurons(written):
@@ -173,11 +190,19 @@ def test_the_made_up_examples():
     marks = digits["pick_pair"] + digits["pick_open"]
     assert marks.max() == 1 and (marks.sum(axis=1) > 1).mean() > 0.5
     assert (digits["branch"] <= digits["cand"]).all() and digits["branch"].any(axis=0)[:3].all()
-    # No neuron for the last digit of a cell fires: a guess is the smallest of 2 candidates.
-    assert digits["branch"].reshape(-1, 16, 4)[:, :, :3].any() and digits["branch"].any()
+    # The candidates of a practice example are random. The last digit is the guess of a cell
+    # if the cell is picked and has only this candidate.
+    cand, branch = digits["cand"].reshape(-1, 16, 4), digits["branch"].reshape(-1, 16, 4)
+    only = (marks == 1) & (cand.sum(axis=2) == 1) & (cand[:, :, 3] == 1)
+    assert only.any() and (branch[:, :, 3] == only).all()
+    # In a state, a guess is the smallest of 2 or more candidates: never the last digit.
+    roles = trained.task_roles("sudoku", SIZE, searches=30, random=3000, seed=40)
+    assert roles["branch"].any() and not roles["branch"].reshape(-1, 16, 4)[:, :, 3].any()
 
     places = trained.maze_places(2000, 3, 4, seed=34)
     assert (places["here"].sum(axis=1) > 1).mean() > 0.5 and places["option"].any(axis=0).sum() > 30
+    # The roles for one place of the search are not in these examples.
+    assert set(places) == {"here", "free", "option", "move"}
     for name, cells in (("maze", 12), ("sat", 10)):
         random = trained.random_states(name, SIZE, 500, seed=35)
         assert len(random["alive" if name == "sat" else "here"]) == 500
@@ -195,7 +220,7 @@ def test_the_made_up_examples():
     assert len(trained.search_states("maze", SIZE, 20, seed=39)["here"]) > len(few["here"])
 
 
-def test_the_training_of_one_block():
+def test_the_training_of_one_block(monkeypatch):
     rng = np.random.default_rng(41)
     inputs = (rng.random((4000, 7)) < 0.5).astype(np.int8)
     inputs[:, -1] = 1
@@ -215,7 +240,30 @@ def test_the_training_of_one_block():
     weights = trained.learn(inputs[:, :6], sums, linear=True, steps=1000, batch=512, device="cpu")
     assert weights.tolist() == [[2, 0, 0, 1, 0, 0], [0, -1, 0, 0, 0, 1]]
     assert trained.wrong(weights, inputs[:, :6], sums, True, "cpu") == (0, 0)
-    assert trained.wrong(weights, inputs[:, :6], sums, False, "cpu")[0] > 0
+    counts = trained.wrong(weights, inputs[:, :6], sums, False, "cpu")
+    assert counts[0] > 0 and trained.wrong(weights, inputs[:, :6], sums, False, "cpu", 7) == counts
+    # The check is exact for sums below 2**24 only.
+    large = np.array([[2**24, 1 - 2**24]])
+    one = np.ones((1, 1), dtype=np.int8)
+    with pytest.raises(ValueError, match="too large for an exact check"):
+        trained.wrong(large, np.ones((1, 2), dtype=np.int8), one, True, "cpu")
+    small = np.array([[2**22 + 1, -(2**22)]])
+    assert trained.wrong(small, np.ones((1, 2), dtype=np.int8), one, True, "cpu") == (0, 0)
+
+    # A block with more examples than the memory uses a part of them. The limit counts
+    # bytes: numbers of two bytes give a half of the examples.
+    block = block_of("sat", "writes")
+    roles = trained.task_roles("sat", SIZE, searches=20, random=500, seed=42)
+    whole = trained._block_examples("sat", block, SIZE, roles, 0, seed=1)
+    monkeypatch.setattr(trained, "MEMORY", 100 * (whole[0][:1].nbytes + whole[1][:1].nbytes))
+    assert len(whole[0]) > 500
+    assert len(trained._block_examples("sat", block, SIZE, roles, 0, seed=1)[0]) == 100
+    wide = {name: value.astype(np.int16) for name, value in roles.items()}
+    assert len(trained._block_examples("sat", block, SIZE, wide, 0, seed=1)[0]) == 50
+    with pytest.raises(ValueError, match="1 made-up problem or more"):
+        trained.train(SIZE, searches=0)
+    with pytest.raises(ValueError, match="5 random states"):
+        trained.kinds(SIZE, random=4)
 
 
 def test_the_training_learns_each_block_exactly(lesson, written):
@@ -280,6 +328,31 @@ def test_the_trained_model_makes_the_guesses_of_the_programs(lesson, written):
     assert counts["same_answer"] == counts["same_guesses"] == 300
     assert counts["satisfied"] == counts["solvable"] and 100 < counts["solvable"] < 300
 
+    # Each output of each neuron in each round: the maze and SAT are the same as with the
+    # hand-written weights. `can_branch` of Sudoku has no weight from the `branch` neurons of
+    # the last digit, which can fire between two states.
+    check = report.rounds_check(written, model, count=4)
+    assert [check[task]["runs"] for task in trained.TASKS] == [4, 4, 4]
+    assert check["maze"]["differ"] == check["sat"]["differ"] == 0
+    assert set(check["sudoku"]["groups"]) <= {"sudoku.can_branch"}
+    text = report.rounds_text(check)
+    assert f"- **The maze.** 4 runs, {check['maze']['rounds']:,} rounds in all. Each output" in text
+    assert "Each output of each neuron in each round is the same." in text
+    # A model with no rule for a cell with one candidate does other things.
+    naked = np.zeros_like(lesson[0]["sudoku", "naked"])
+    check = report.rounds_check(written, trained.wire(model, {("sudoku", "naked"): naked}), count=4)
+    assert check["sudoku"]["differ"] == 4 and check["sudoku"]["groups"]["sudoku.naked"] > 0
+    assert check["maze"]["differ"] == check["sat"]["differ"] == 0
+    assert "In 4 of the runs, some outputs are not the same." in report.rounds_text(check)
+
+    # Weights that are not exact can make a run with no end. A limit ends such a run, and it
+    # counts as a run that did not stop.
+    enters = np.zeros_like(lesson[0]["maze", "enters"])
+    broken = FastKernel(trained.wire(model, {("maze", "enters"): enters}))
+    counts = shared.compare_mazes(broken, mazes[:60], 3000)
+    assert counts["stopped"] < 60 and counts["same_moves"] <= counts["stopped"]
+    assert counts["rounds_max"] == 3000
+
 
 def test_the_experiment_with_the_kinds_of_examples():
     seen = []
@@ -315,19 +388,36 @@ def test_the_experiment_with_the_kinds_of_examples():
     result = {"blocks": facts}
     table = report.kinds_table(result).splitlines()
     assert table[0] == (
-        "| Examples of the training | Test: other states of searches | "
-        "Test: other random states | Test: other practice examples |"
+        "| Examples of the training | Exact on its own examples | Test: other states of "
+        "searches | Test: other random states | Test: other practice examples |"
     )
-    assert table[2].startswith("| States of searches | ") and table[2].endswith("| 0 of 2 |")
+    assert table[2].startswith("| States of searches | 5 of 5 | ")
+    assert table[2].endswith("| 0 of 2 |")
     assert table[4] == (
-        "| States of searches, random states, practice examples | 5 of 5 | 5 of 5 | 2 of 2 |"
+        "| States of searches, random states, practice examples | 5 of 5 | 5 of 5 | 5 of 5 | "
+        "2 of 2 |"
     )
     blocks = report.kinds_blocks_table(result)
-    assert "| The maze | `option` | " in blocks and "practice examples 8" in blocks
-    # A block that is exact in each test of each training is not in the second table.
+    assert "| The maze | `option` | states of searches | 0 | " in blocks
+    assert blocks.splitlines()[0].startswith("| Task | Block | Trained with | Wrong: its own")
+    # A training that is exact in each test is not in the second table.
     assert "`arrived`" not in blocks
     assert report._share({"wrong_examples": 1, "examples": 100_000}) == "<0.01%"
     assert report._share({"wrong_examples": 25, "examples": 1000}) == "2.5%"
+    assert report._share({"wrong_examples": 0, "examples": 1000}) == "0"
+    text = report.kinds_text(result)
+    last = "- **Trained with: states of searches, random states, practice examples.** Blocks "
+    assert last + "with a wrong example in the states of other searches: 0 of 5." in text
+    # A training with wrong examples of its own did not end. The texts say so.
+    worse = [dict(fact) for fact in facts]
+    worse[0] = worse[0] | {"wrong_examples": 3}
+    worse[0]["tests"] = worse[0]["tests"] | {"searches": {"examples": 9, "wrong_examples": 1}}
+    text = report.kinds_text({"blocks": worse})
+    assert "For 1 of them, the training did not end" in text
+    table = report.kinds_table({"blocks": worse}).splitlines()
+    assert table[2].startswith("| States of searches | 4 of 5 | ")
+    row = f"| `option` | states of searches | {report._share(worse[0])} | 11% |"
+    assert row in report.kinds_blocks_table({"blocks": worse})
 
 
 def test_the_texts_of_the_notebook(lesson, written):
@@ -343,8 +433,16 @@ def test_the_texts_of_the_notebook(lesson, written):
         table = report.blocks_table(task)
         assert len(table.splitlines()) == 2 + len(trained.BLOCKS[task])
     assert "| `option` | The search is in the cell" in report.blocks_table("maze")
-    assert "`here`, `free` and a threshold | the input x | yes |" in report.blocks_table("maze")
-    assert "| a sum, a part of the input | no |" in report.blocks_table("sat")
+    assert "`here`, `free` and a threshold | its input x | yes |" in report.blocks_table("maze")
+    assert "| a sum with no relu | no |" in report.blocks_table("sat")
+    # The list of the sources has each group that a block reads and that no block learns.
+    for task in trained.TASKS:
+        read = {name for block in trained.BLOCKS[task] for name in block.sources}
+        learn = {name for block in trained.BLOCKS[task] for name in block.targets}
+        assert set(report.SOURCES[task]) == read - learn
+    sources = report.sources_text()
+    assert "- **The maze.** `here`: The search is in the cell.; `free`: " in sources
+    assert "`tight`: A number for the clause" in sources and "`force` of SAT is a block" in sources
     assert set(report.MEANING) == {
         (task, block.name) for task in trained.TASKS for block in trained.BLOCKS[task]
     }
@@ -382,7 +480,7 @@ def test_the_texts_of_the_notebook(lesson, written):
     differences = report.differences_text(written, learned)
     assert "from `three_up` is -4. The training found -2." in differences
     assert "have 120 such weights. The training has 0 of them, and 272 weights" in differences
-    assert "each of the 64 `branch` neurons. 16 of them never fire" in differences
+    assert "of the 64 `branch` neurons. 16 of them are for the largest digit." in differences
     assert "`move` has 68 learned weights, and 120 hand-written ones." in differences
     assert "`pick` (SAT)" not in differences
     store = {trained.key(task, SIZE): {name: learned[task, name]} for task, name in learned}
@@ -397,7 +495,7 @@ def test_the_texts_of_the_notebook(lesson, written):
     far = {"maze-3x4": {"move": learned["maze", "move"].copy()}}
     far["maze-3x4"]["move"][23, 1] = -1
     assert "and 1 come from an `option` neuron of another cell" in report.move_text(far)
-    assert "Thus these weights change no number of the model." in report.move_text(far)
+    assert "Thus these weights change no number in a state of the search." in report.move_text(far)
     # A positive weight is not of this kind, and a weight from an option that points to a
     # later neighbor of the cell (`option[8,1]` for `move[5,1]`) or to no neighbor of the cell
     # (`option[11,0]` for `move[5,3]`, `option[5,0]` for `move[0,1]`) is not.
@@ -414,6 +512,12 @@ def test_the_texts_of_the_notebook(lesson, written):
     assert "the same order on 40. The puzzle" in check
     assert "the same moves in the same order on 40." in check
     assert "the same guesses in the same order on 40." in check
+    # A model with 2 variables has no formula with 3 different variables in a clause.
+    tiny = shared.Sizes(2, 3, 4, 2, 8)
+    model = trained.trained_model(hand_store(tiny), 3, 4, 2, 8, order=2)
+    check = report.small_check(model, tiny, 6)
+    assert "**Formulas with 2 variables.** 6 formulas" in check
+    assert "the same guesses in the same order on 6." in check
 
     blocks = [fact for fact in facts if fact["task"] == "maze"]
     more = {name: weights for (task, name), weights in learned.items() if task == "maze"}
@@ -438,8 +542,49 @@ def test_the_texts_of_the_notebook(lesson, written):
     assert "2,000 made-up problems, 600,000 random states" in examples
     assert "- **The maze.** 10,639 examples for a block, and 20,639 for a block with" in examples
     assert "The test has 2,178 examples or more for a block." in examples
-    both[0]["test_wrong_examples"] = 1
-    assert "**5 of them give each example" in report.training_text(training)
+    assert "2 blocks learned other weights that give the same numbers" in text
+    assert "NOT exact" not in text
+    # A block with a wrong example does not count as a block with the same numbers.
+    both[1]["test_wrong_examples"] = 1
+    text = report.training_text(training)
+    assert "**5 of them give each example" in text
+    assert "1 blocks learned other weights" in text and "**Blocks that are NOT exact: 1.**" in text
+
+
+def test_the_problems_that_the_training_and_the_comparison_share(monkeypatch):
+    monkeypatch.setattr(maze, "SETS", (("random walls", 3, 4, 300), ("corridors", 5, 7, 20)))
+    monkeypatch.setattr(sat, "SETS", (("3 literals", 4, 4, 8, 100), ("mixed", 3, 0, 8, 400)))
+    counts = report.overlap(SIZE, searches=100, seed=0)
+    assert set(counts) == {"maze", "sat"}
+    fact = counts["sat"]
+    assert (fact["training"], fact["test"], fact["comparison"]) == (100, 20, 500)
+    # The empty formula is a formula of the training and of the comparison.
+    empty = shared.formula_text([])
+    made = [shared.formula_text(one) for one in trained.problems("sat", SIZE, 100, seed=20)]
+    mixed = sat.mixed_formulas(400, 3, 0, 8, sat.SEED)
+    assert fact["empty"] == sum(shared.formula_text(one) == empty for one in mixed) > 0
+    assert empty in made and fact["shared"] >= made.count(empty)
+    assert fact["known"] >= fact["empty"] and fact["again"] <= 20
+    # The second set of mazes does not fit the grid: its model has its own training problems.
+    fact = counts["maze"]
+    assert (fact["training"], fact["test"], fact["comparison"]) == (200, 40, 320)
+    grids = [np.asarray(one).tobytes() for one in trained.problems("maze", SIZE, 100, seed=10)]
+    theirs = {grid.tobytes() for grid in maze.random_mazes(300, 3, 4, maze.SEED)}
+    assert fact["shared"] >= sum(grid in theirs for grid in grids)
+    text = report.overlap_text(counts)
+    assert "- **Sudoku.** Not counted" in text and "are the empty formula, with no clause." in text
+    assert f"{counts['sat']['shared']:,} of the 100 made-up formulas of the training" in text
+    # The puzzles of the comparison: three of them are puzzles of the training, and one is
+    # a grid that is no puzzle. A small puzzle can be in the training two times.
+    made = [np.asarray(one, dtype=np.int8) for one in trained.problems("sudoku", SIZE, 100, seed=0)]
+    puzzles = [*made[:3], np.ones(16, dtype=np.int8)]
+    counts = report.overlap(SIZE, 100, 0, np.stack(puzzles))
+    fact = counts["sudoku"]
+    both = sum(any((one == other).all() for other in puzzles) for one in made)
+    known = sum(any((one == other).all() for other in made) for one in puzzles)
+    assert (fact["training"], fact["comparison"]) == (100, 4) and known == 3
+    assert (fact["shared"], fact["known"]) == (both, known)
+    assert f"- **Sudoku.** {both} of the 100 made-up puzzles" in report.overlap_text(counts)
 
 
 def test_the_weights_go_into_the_model(written):
@@ -480,14 +625,40 @@ def test_the_weights_file(tmp_path, written):
         assert again[name].keys() == blocks.keys()
         for block, weights in blocks.items():
             assert again[name][block].dtype == np.int64 and (again[name][block] == weights).all()
+    # The model gets the weights of the file: the changed weight is an edge of the model.
+    model = trained.trained_model(again, 3, 4, 5, 8, order=2)
+    target = int(written.groups["maze.move"].ravel()[2])
+    source = int(written.groups["maze.option"].ravel()[1])
+    assert edges(model) - edges(written) == {(target, source, -7)}
     store = hand_store(SIZE)
     model = trained.trained_model(store, 3, 4, 5, 8, order=2)
     assert edges(model) == edges(written)
+    # A file name with no `.npz` stays as it is.
+    trained.save(tmp_path / "weights", store)
+    assert (tmp_path / "weights").exists() and not (tmp_path / "weights.npz").exists()
+    assert trained.load(tmp_path / "weights").keys() == store.keys()
     # The weights of a task are for the sizes of this task.
     with pytest.raises(ValueError, match="maze-3x5"):
         trained.trained_model(store, 3, 5, 5, 8, order=2)
     with pytest.raises(ValueError, match="sudoku-3"):
         trained.trained_model(store, 3, 4, 5, 8)
+    # A task with a part of its blocks is no trained task: the model would keep the
+    # hand-written weights of the other blocks.
+    part = hand_store(SIZE)
+    del part["maze-3x4"]["move"]
+    with pytest.raises(ValueError, match="maze-3x4 do not have each block"):
+        trained.trained_model(part, 3, 4, 5, 8, order=2)
+    # `shared.sizes` reads the columns of the maze from the positive weight of `option` of the
+    # first cell for the direction down. A negative weight from another `free` neuron does
+    # not change them. Weights that do not show the grid are an error.
+    down = maze.DIRECTIONS.index((1, 0))
+    extra = hand_store(SIZE)
+    assert extra["maze-3x4"]["option"][down, 12 + 4] == 1
+    extra["maze-3x4"]["option"][down, 12] = -1
+    assert shared.sizes(trained.trained_model(extra, 3, 4, 5, 8, order=2)) == SIZE
+    extra["maze-3x4"]["option"][:] = 0
+    with pytest.raises(ValueError, match="do not show the grid of the maze"):
+        trained.trained_model(extra, 3, 4, 5, 8, order=2)
 
 
 def test_the_script_trains_and_compares(tmp_path, monkeypatch, capsys):
@@ -520,9 +691,19 @@ def test_the_script_trains_and_compares(tmp_path, monkeypatch, capsys):
         return learned, facts
 
     monkeypatch.setattr(trained, "train", train)
+    limits = []
+    compare_mazes = shared.compare_mazes
+
+    def mazes_with_limit(fast, grids, rounds=None):
+        limits.append(rounds)
+        return compare_mazes(fast, grids, rounds)
+
+    monkeypatch.setattr(shared, "compare_mazes", mazes_with_limit)
     arguments = ["--puzzles", "20", "--mazes", "30", "--formulas", "30", "--events", "5"]
     monkeypatch.setattr("sys.argv", ["trained", *arguments, "--steps", "7", "--seed", "3"])
     trained.main()
+    # Each run of a maze has the limit of rounds of the script.
+    assert limits == [LIMIT, LIMIT]
     # The script trains each task one time for its sizes: the second model has a larger maze
     # and gets the weights of the Sudoku and of the formulas from the first one.
     assert [(trained.key(tasks[0], size)) for size, tasks, _ in calls] == [
@@ -557,10 +738,73 @@ def test_the_script_trains_and_compares(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr("sys.argv", ["trained", *arguments, "--train"])
     trained.main()
     assert len(calls) == 4
-    for wrong in (["--puzzles", "0"], ["--puzzles", "31"], ["--mazes", "0"], ["--events", "-1"]):
+    weights_file, facts_file = tmp_path / trained.WEIGHTS_FILE, tmp_path / trained.TRAINING_FILE
+    new_file = weights_file.with_name(weights_file.name + ".new")
+    assert not new_file.exists() and trained.load(weights_file).keys() == by_hand.keys()
+    # The facts are the ones of the new training, with its numbers.
+    again = json.loads(facts_file.read_text())
+    assert again["options"] == trained.TRAINING
+    assert again["weights"].keys() == training["weights"].keys()
+    wrong_numbers = (
+        ["--puzzles", "0"],
+        ["--puzzles", "31"],
+        ["--mazes", "0"],
+        ["--events", "-1"],
+        ["--searches", "0"],
+        ["--steps", "0"],
+        ["--random", "-1"],
+        ["--kinds", "--practice", "4"],
+        ["--train", "--puzzles", "31"],
+    )
+    calls.clear()
+    for wrong in wrong_numbers:
         monkeypatch.setattr("sys.argv", ["trained", *wrong])
         with pytest.raises(SystemExit):
             trained.main()
+    # A wrong number ends the script before a training.
+    assert not calls and not new_file.exists()
+
+    # A run with `--train` that does not end leaves the two files as they were. The new
+    # weights are in files with `.new` at the end of the name.
+    def stops(size, tasks, report, **options):
+        if trained.key(tasks[0], size) == "maze-5x7":
+            raise RuntimeError("stop")
+        return train(size, tasks, report, **options)
+
+    before = weights_file.read_bytes()
+    monkeypatch.setattr(trained, "train", stops)
+    monkeypatch.setattr("sys.argv", ["trained", *arguments, "--train"])
+    with pytest.raises(RuntimeError, match="stop"):
+        trained.main()
+    assert weights_file.read_bytes() == before and json.loads(facts_file.read_text()) == again
+    assert list(trained.load(new_file)) == ["sudoku-3", "maze-4x5", "sat-6x14"]
+    monkeypatch.setattr(trained, "train", train)
+    calls.clear()
+
+    # The file with the facts must be for the weights of the weights file, and a task of the
+    # weights file must have each of its blocks.
+    kept = facts_file.read_text()
+    monkeypatch.setattr("sys.argv", ["trained", *arguments])
+    capsys.readouterr()
+    facts_file.unlink()
+    with pytest.raises(SystemExit):
+        trained.main()
+    assert "no file with the facts of its training" in capsys.readouterr().err
+    other = json.loads(kept)
+    del other["weights"]["maze-5x7"]
+    facts_file.write_text(json.dumps(other))
+    with pytest.raises(SystemExit):
+        trained.main()
+    assert "is not for the weights of the weights file" in capsys.readouterr().err
+    facts_file.write_text(kept)
+    part = trained.load(weights_file)
+    del part["maze-4x5"]["move"]
+    trained.save(weights_file, part)
+    with pytest.raises(SystemExit):
+        trained.main()
+    assert "`maze-4x5` of the weights file do not have each block" in capsys.readouterr().err
+    weights_file.write_bytes(before)
+    assert not calls
 
     # A larger maze needs new weights. The weights of one file have the same numbers of the
     # training: the script does not add weights that are trained with other numbers.
@@ -580,6 +824,7 @@ def test_the_script_trains_and_compares(tmp_path, monkeypatch, capsys):
         made.append((size, options))
         tests = {"searches": {"examples": 2, "wrong_examples": 1}}
         fact = {"task": "maze", "block": "option", "with": ["searches", "random"], "tests": tests}
+        fact |= {"examples": 7, "wrong_examples": 3}
         report(fact)
         return [fact]
 
@@ -592,5 +837,5 @@ def test_the_script_trains_and_compares(tmp_path, monkeypatch, capsys):
     assert len(result["blocks"]) == 1 and result["blocks"][0]["tests"] == {
         "searches": {"examples": 2, "wrong_examples": 1}
     }
-    line = "maze option with searches + random: wrong in the test: 1 of 2 searches\n"
-    assert line in capsys.readouterr().out
+    line = "maze option with searches + random: 3 of 7 training examples wrong; wrong in the "
+    assert line + "test: 1 of 2 searches\n" in capsys.readouterr().out

@@ -613,33 +613,41 @@ text and the search stay written by hand: these are the parts that the three tas
   from problems and answers only: the model learns the connections of a rule, and not the idea
   of the rule.
 - **The examples** are of three kinds: the states of the searches of made-up problems, random
-  states, and practice examples for a part of the rule neurons. In a state, the search of a maze is in
-  one cell, and a Sudoku has one cell for the next guess at most. A practice example has many
-  such cells at a time. No search makes it, and the rule of the program gives its answer. The
-  training does not use the problems of the comparison.
+  states, and practice examples for a part of the rule neurons. In a state, the search of a
+  maze is in one cell, and a Sudoku has one cell for the next guess at most. Most practice
+  examples have many such cells at a time, and the rule of the program gives the answer. The
+  training makes up its own problems. 24 of its 2,000 formulas are also formulas of the
+  comparison: short ones, mostly the empty formula. No maze and no puzzle of the training is
+  in the comparison.
 - **The training** is gradient descent from weights of 0. The model needs whole numbers. Thus a
   second part of the training rounds the weights in each step. It stops when the rounded weights
   give each training example exactly.
 - **The result.** The rule neurons of the model of the comparison learn in 24 blocks. A block
   is a set of rule neurons that learn from the same source groups. Each block gives each
   training example and each test example exactly. 18 blocks learned the hand-written weights:
-  each weight is the same. The other 6 learned other weights that give the same numbers. For
-  example, a neuron does not learn a weight from a neuron that never fires.
+  each weight is the same. The other 6 learned other weights that give the same numbers in
+  each example. For example, a neuron does not learn a weight from a neuron that is 0 in each
+  state. An example is a state. In the rounds between two states, one learned neuron of the
+  Sudoku has other outputs than the hand-written one, and the runs stay the same.
 - **The comparison.** The trained model runs the problems of the comparison of the model above.
-  It solves all 3,831,994 puzzles of `train.csv`, and each run is the run of the backtracking
-  model. It makes the moves of the normal program in the same order on all 222,000 mazes, and
-  the guesses of the normal program in the same order on all 262,000 formulas. The 2,000 mazes of
-  31 by 31 need a second model, and its maze neurons have their own training.
+  It solves all 3,831,994 puzzles of `train.csv`. On each of them, the run has the answer, the
+  numbers of guesses and the number of rounds of the model with the hand-written weights. For
+  the first 2,000 puzzles, each guess is the guess of the normal program. The model makes the
+  moves of the normal program in the same order on all 222,000 mazes, and the guesses of the
+  normal program in the same order on all 262,000 formulas. The 2,000 mazes of 31 by 31 need a
+  second model, and its maze neurons have their own training.
 - **What each kind of example is for.** An experiment trains each block again with a part of
   the kinds. With the states of searches only, 15 of the 24 blocks are wrong in some states of
   other searches. With the random states too, one block is: the one that chooses the digit of
-  a guess of a Sudoku, in 20% of these states. With the practice examples too, each block is
-  exact in each test.
+  a guess of a Sudoku, in 20% of these states. Its training did not end: its weights are wrong
+  in 19% of its own examples too. With the practice examples too, its training finds exact
+  weights, and each block is exact in each test. The experiment has one run. It does not show
+  if more steps find exact weights for this block without the practice examples.
 - **Limits.** The teacher names the role of each neuron. The random states and the practice
-  examples were designed with knowledge of the rules. Exact on examples is no proof. The
-  weights are for one size: another grid of the maze needs a new training. A training on a
-  graphics card does not give the same numbers in each run, and the weights file of the
-  repository is the record of this run.
+  examples were designed with knowledge of the rules. Exact on examples is no proof, and no
+  example shows the rounds between two states. The weights are for one size: another grid of
+  the maze needs a new training. A training on a graphics card does not give the same numbers
+  in each run, and the weights file of the repository is the record of this run.
 
 This command compares the trained model with the three programs. It uses the weights of
 `results/trained/weights.npz` and only the CPU, and it writes the counts to
@@ -650,7 +658,8 @@ make trained
 ```
 
 This command trains the weights again, on a graphics card if there is one, and then does the
-comparison. It also writes `results/trained/training.json`:
+comparison. It also writes `results/trained/training.json`. The new weights replace the old
+files when the comparison ends:
 
 ```bash
 make trained-again

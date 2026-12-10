@@ -410,12 +410,15 @@ def sizes(model):
     """Return the `Sizes` of a model of `build`.
 
     The groups have the sizes, but not the rows of the maze: a group has one neuron for each
-    cell. The weights have them. An `option` neuron of the first cell has an edge from the
-    `free` neuron of the cell below it, and the number of this cell is the number of columns.
+    cell. The weights have them. An `option` neuron of the first cell has an edge with a
+    positive weight from the `free` neuron of the cell below it, and the number of this cell
+    is the number of columns. An edge with a negative weight does not count: weights that a
+    training found can have such edges from other cells (`trained.py`).
     """
     groups = model.groups
     free, option = groups["maze.free"], groups["maze.option"]
-    sources = model.gx_source[model.gx_target == option[0, maze.DIRECTIONS.index((1, 0))]]
+    down = model.gx_target == option[0, maze.DIRECTIONS.index((1, 0))]
+    sources = model.gx_source[down & (model.gx_weight > 0)]
     below = np.flatnonzero(np.isin(free, sources))
     columns = int(below[0]) if len(below) else len(free)
     return Sizes(
@@ -714,12 +717,16 @@ def parser(description, summary_file):
     return parser
 
 
-def compare(arguments, model_of=None):
+def compare(arguments, model_of=None, rounds=None):
     """Run the comparison of the script and return its summary.
 
     `arguments` has the arguments of `parser`. A wrong number is a `WrongArgument`. `model_of`
     builds a model from the sizes of `build`. Without it, the model is the one of `build`. A
     second module can thus run the same comparison with other weights.
+
+    `rounds` is a limit of rounds for the run of a maze or of a formula. A run that the limit
+    ends counts as a run that did not stop. With None, these runs have no limit: the model of
+    `build` stops by itself. A run of a Sudoku puzzle has the limit `ROUNDS` in each case.
     """
     for name in ("puzzles", "mazes", "formulas"):
         if getattr(arguments, name) is not None and getattr(arguments, name) < 1:
@@ -736,14 +743,14 @@ def compare(arguments, model_of=None):
             models[key] = FastKernel(model_of(**(BASE | changes)))
         return models[key]
 
-    base = model_for()
-    summary = {"base": _facts(base.model)}
-
-    # The Sudoku puzzles of train.csv. The script does not read test.csv.
+    # The Sudoku puzzles of train.csv. The script does not read test.csv. The check of the
+    # number comes before the model: `model_of` can need much time.
     puzzles = load_train(REPO_DIR / "data" / "train.csv")
     count = len(puzzles.clues) if arguments.puzzles is None else arguments.puzzles
     if not 1 <= count <= len(puzzles.clues):
         raise WrongArgument(f"--puzzles must be from 1 to {len(puzzles.clues)}.")
+    base = model_for()
+    summary = {"base": _facts(base.model)}
     start_time = time.monotonic()
     alone = FastKernel(circuit.build())
     counts = {name: 0 for name in ("puzzles", "stopped", "solved", "same_as_alone")}
@@ -781,7 +788,7 @@ def compare(arguments, model_of=None):
         make = maze.corridor_mazes if kind == "corridors" else maze.random_mazes
         grids = make(count, rows, columns, maze.SEED)
         grids = np.stack([maze.fit(grid, size.rows, size.columns) for grid in grids])
-        counts = compare_mazes(fast, grids)
+        counts = compare_mazes(fast, grids, rounds)
         facts = {"kind": kind, "maze_rows": rows, "maze_columns": columns} | _facts(fast.model)
         seconds = {"seconds": round(time.monotonic() - start_time)}
         summary["mazes"]["sets"].append(facts | counts | seconds)
@@ -801,7 +808,7 @@ def compare(arguments, model_of=None):
             formulas = sat.mixed_formulas(count, variables, least, most, sat.SEED)
         else:
             formulas = sat.random_formulas(count, variables, least, most, sat.SEED)
-        counts = compare_formulas(fast, formulas)
+        counts = compare_formulas(fast, formulas, rounds)
         facts = {"kind": kind, "formula_variables": variables, "least": least, "most": most}
         facts |= _facts(fast.model)
         seconds = {"seconds": round(time.monotonic() - start_time)}

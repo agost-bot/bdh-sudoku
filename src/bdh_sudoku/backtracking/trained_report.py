@@ -4,6 +4,9 @@ A function returns Markdown text, or a figure with its caption. `bdh_sudoku.repo
 them in the notebook.
 """
 
+import collections
+import dataclasses
+
 import numpy as np
 from matplotlib.colors import BoundaryNorm, ListedColormap
 from matplotlib.figure import Figure
@@ -58,6 +61,47 @@ MEANING = {
 }
 
 
+# What a neuron says in a group that a block reads and that no block learns. These groups
+# are the inputs of the rules: the state of the search and its pulses.
+SOURCES = {
+    "sudoku": {
+        "cand": "The digit is a candidate of the cell.",
+        "recall": "The digit is the clue of the cell. Only in the first state of a search.",
+        "decide": "The search guesses the digit for the cell. Only in the state after a guess.",
+    },
+    "maze": {
+        "here": "The search is in the cell.",
+        "free": "The cell is no wall, and the search did not enter it.",
+        "arrive": "The search is in the cell, and the cell is the goal.",
+    },
+    "sat": {
+        "alive": "The literal is not false.",
+        "tight": (
+            "A number for the clause: 1 if one of its literals is not false, 2 if none is, and "
+            "0 with two or more."
+        ),
+        "decide": "The search guesses the value true for the variable. Only after a guess.",
+        "undecide": "The search takes the guess for the variable back. Only after a step back.",
+    },
+}
+
+
+def sources_text():
+    """Return the list of the groups that the blocks read and that no block learns, with what
+    a neuron of each group says."""
+    lines = []
+    for task in trained.TASKS:
+        names = "; ".join(f"`{name}`: {text}" for name, text in SOURCES[task].items())
+        lines.append(f"- **{TASK_NAMES[task]}.** {names}")
+    lines.append(
+        "- `force` of SAT is a block, and the block `writes` reads it. Its neuron of a literal "
+        "learns its input: the variable has no value. Its output is this input multiplied by "
+        "its gate. The gate reads the number of clauses that force the literal from the "
+        "formula in the memory. Thus `writes` reads this number."
+    )
+    return "\n".join(lines)
+
+
 def _table(header, rows):
     lines = ["| " + " | ".join(header) + " |", "|" + "---|" * len(header)]
     lines += ["| " + " | ".join(str(cell) for cell in row) + " |" for row in rows]
@@ -108,10 +152,15 @@ def small_check(model, size, count=300, seed=5, limit=5_000_000):
     puzzles = shared.compare_puzzles(fast, alone, clues, answers, count, limit)
     grids = maze.random_mazes(count, size.rows, size.columns, seed + 1)
     mazes = shared.compare_mazes(fast, grids, limit)
-    made = sat.mixed_formulas(count // 2, size.variables, 0, size.clauses, seed + 2)
-    made += sat.random_formulas(
-        count - count // 2, size.variables, size.variables, size.clauses, seed + 3
-    )
+    # A formula with 3 different variables in a clause needs 3 variables, and this kind has
+    # one clause for a variable or more. A model that is too small for it gets the other kind.
+    wide = 3 <= size.variables <= size.clauses
+    half = count // 2 if wide else count
+    made = sat.mixed_formulas(half, size.variables, 0, size.clauses, seed + 2)
+    if wide:
+        made += sat.random_formulas(
+            count - half, size.variables, size.variables, size.clauses, seed + 3
+        )
     formulas = shared.compare_formulas(fast, made, limit)
     side = size.order**2
     return (
@@ -165,7 +214,7 @@ def blocks_table(task):
     rows = []
     for block in trained.BLOCKS[task]:
         sources = _groups(block.sources) + (" and a threshold" if block.bias else "")
-        target = "a sum, a part of the input" if block.linear else "the input x"
+        target = "a sum with no relu" if block.linear else "its input x"
         practice = _yes(bool(block.practice)).lower()
         rows.append(
             (
@@ -251,20 +300,28 @@ def training_table(blocks, hand=True):
 def training_text(training):
     """Return the main numbers of the training of the script: all blocks of all models."""
     blocks = [fact for part in training["weights"].values() for fact in part["blocks"]]
-    exact = sum(not fact["wrong_examples"] and not fact["test_wrong_examples"] for fact in blocks)
+    exact = [
+        not fact["wrong_examples"] and not fact["test_wrong_examples"] for fact in blocks
+    ]
     same = sum(fact["differ"] == 0 for fact in blocks)
+    other = sum(fact["differ"] != 0 and right for fact, right in zip(blocks, exact, strict=True))
     seconds = sum(part["seconds"] for part in training["weights"].values())
     names = [f"`{name}`" for name in training["weights"]]
     names = ", ".join(names[:-1]) + " and " + names[-1] if len(names) > 1 else names[0]
-    return (
+    text = (
         f"The script trained {len(blocks)} blocks: the blocks of the weights {names}. A model "
         f"needs the weights of the Sudoku, of one grid of the maze and of one size of "
-        f"formulas. **{exact} of them give each example exactly**: each training example, and "
-        f"each test example, which the training did not see. {same} blocks learned the "
-        f"hand-written weights: each weight is the same. The other {len(blocks) - same} blocks "
-        f"learned other weights that give the same numbers in each example. The training with "
-        f"the making of its examples took {seconds / 60:.0f} minutes."
+        f"formulas. **{sum(exact)} of them give each example exactly**: each training example, "
+        f"and each test example, which the training did not use. {same} blocks learned the "
+        f"hand-written weights: each weight is the same. {other} blocks learned other weights "
+        f"that give the same numbers in each example."
     )
+    if not all(exact):
+        text += (
+            f" **Blocks that are NOT exact: {len(blocks) - sum(exact)}.** Their weights give a "
+            f"wrong number in some examples."
+        )
+    return f"{text} The training with the making of its examples took {seconds / 60:.0f} minutes."
 
 
 def differences_text(written, learned):
@@ -302,9 +359,12 @@ def differences_text(written, learned):
     silent = np.count_nonzero(hand) - np.count_nonzero(new)
     lines.append(
         f"- **`can_branch` (Sudoku).** The hand-written neuron reads each of the "
-        f"{np.count_nonzero(hand)} `branch` neurons. {silent} "
-        f"of them never fire: a guess is the smallest of 2 or more candidates, and the largest "
-        f"digit is never the smallest. The training gives them no weight."
+        f"{np.count_nonzero(hand)} `branch` neurons. {silent} of them are for the largest "
+        f"digit. In a state of the search, such a neuron is 0: a guess is the smallest of 2 "
+        f"or more candidates, and the largest digit is never the smallest. The training gives "
+        f"them no weight. In a run of the model, such a neuron can fire in some rounds "
+        f"between two states. The hand-written `can_branch` then fires, and the learned one "
+        f"does not: see the part about each neuron in each round."
     )
     hand, new = tables("maze", "move")
     lines.append(
@@ -402,7 +462,7 @@ def move_text(store):
                 "direction of the neuron. Such an option says that this neighbor is free. "
                 "Then the neuron is 0 without this weight too: if the search is in its cell, "
                 "the cell has an earlier option, and if the search is not there, the cell has "
-                "no option. Thus these weights change no number of the model."
+                "no option. Thus these weights change no number in a state of the search."
             )
         else:
             line += (
@@ -415,50 +475,74 @@ def move_text(store):
 
 
 def kinds_table(result):
-    """Return the table of the experiment with the kinds of examples (`trained.kinds`): the
-    number of blocks with no wrong test example, for each training and each kind of test."""
+    """Return the table of the experiment with the kinds of examples (`trained.kinds`), with a
+    line for each set of kinds of the training: the number of blocks whose training ended
+    with weights that give each of its own examples exactly, and the number of blocks with no
+    wrong test example, for each kind of test."""
     rows = []
     for chosen in trained.SETS:
-        row = [_set_name(chosen)]
+        facts = _trainings(result, chosen).values()
+        ended = sum(fact["wrong_examples"] == 0 for fact in facts)
+        row = [_set_name(chosen), f"{ended} of {len(facts)}"]
         for kind in trained.KINDS:
-            tested = [fact for fact in _trainings(result, chosen).values() if kind in fact["tests"]]
+            tested = [fact for fact in facts if kind in fact["tests"]]
             exact = sum(fact["tests"][kind]["wrong_examples"] == 0 for fact in tested)
             row.append(f"{exact} of {len(tested)}")
         rows.append(row)
-    header = ["Examples of the training"]
+    header = ["Examples of the training", "Exact on its own examples"]
     header += [f"Test: other {KIND_NAMES[kind]}" for kind in trained.KINDS]
     return _table(header, rows)
 
 
 def _share(part):
+    if not part["wrong_examples"]:
+        return "0"
     share = 100 * part["wrong_examples"] / part["examples"]
     return f"{share:.2g}%" if share >= 0.01 else "<0.01%"
 
 
 def kinds_blocks_table(result):
-    """Return the table of the blocks with a wrong test example in the experiment with the
-    kinds of examples: the share of wrong examples of each kind of test, for each training."""
+    """Return the table of the trainings of the experiment with the kinds of examples that
+    have a wrong example: the share of wrong examples of the training itself and of each kind
+    of test. A `-` is a test that the block has not."""
     rows = []
-    for name in _trainings(result, trained.SETS[0]):
-        row = [TASK_NAMES[name[0]], f"`{name[1]}`"]
-        some = False
-        for chosen in trained.SETS:
-            fact = _trainings(result, chosen)[name]
-            if "practice" in chosen and "practice" not in fact["with"]:
-                row.append("-")
-                continue
-            parts = [
-                f"{KIND_NAMES[kind]} {_share(part)}"
-                for kind, part in fact["tests"].items()
-                if part["wrong_examples"]
-            ]
-            some = some or bool(parts)
-            row.append(", ".join(parts) if parts else "none")
-        if some:
-            rows.append(row)
-    header = ["Task", "Block"]
-    header += [f"Trained with: {_set_name(chosen).lower()}" for chosen in trained.SETS]
+    for fact in result["blocks"]:
+        tests = fact["tests"]
+        wrong = fact["wrong_examples"] + sum(part["wrong_examples"] for part in tests.values())
+        if not wrong:
+            continue
+        row = [TASK_NAMES[fact["task"]], f"`{fact['block']}`", _set_name(fact["with"]).lower()]
+        row.append(_share(fact))
+        row += [_share(tests[kind]) if kind in tests else "-" for kind in trained.KINDS]
+        rows.append(row)
+    header = ["Task", "Block", "Trained with", "Wrong: its own examples"]
+    header += [f"Wrong: other {KIND_NAMES[kind]}" for kind in trained.KINDS]
     return _table(header, rows)
+
+
+def kinds_text(result):
+    """Return the main numbers of the experiment with the kinds of examples."""
+    lines = []
+    for chosen in trained.SETS:
+        facts = list(_trainings(result, chosen).values())
+        wrong = [fact for fact in facts if fact["tests"]["searches"]["wrong_examples"]]
+        unfinished = sum(fact["wrong_examples"] > 0 for fact in wrong)
+        line = (
+            f"- **Trained with: {_set_name(chosen).lower()}.** Blocks with a wrong example in "
+            f"the states of other searches: {len(wrong)} of {len(facts)}."
+        )
+        if len(wrong) > unfinished:
+            line += (
+                f" {len(wrong) - unfinished} of them are exact on their own examples: these "
+                f"examples do not show each case of the rule."
+            )
+        if unfinished:
+            line += (
+                f" For {unfinished} of them, the training did not end: its weights are wrong "
+                f"in some of its own examples too."
+            )
+        lines.append(line)
+    return "\n".join(lines)
 
 
 def _maze_picture(axis, rows, columns, roles, number, title, wall=None):
@@ -611,18 +695,20 @@ def weights_figure(written, learned, task, name, shown=None):
 
 def comparison_table(summary, hand):
     """Return the table of the comparison with the normal programs: the model with the
-    hand-written weights (`hand`) next to the trained model (`summary`)."""
+    hand-written weights (`hand`) next to the trained model (`summary`). Each number is from
+    the summary of its own model."""
 
     def both(first, second, name):
         return f"{second[name]:,}", f"{first[name]:,}"
 
     rows = []
     sudoku, other = summary["sudoku"], hand["sudoku"]
-    rows.append(("Sudoku: puzzles", "", f"{sudoku['puzzles']:,}", f"{sudoku['puzzles']:,}"))
+    rows.append(("Sudoku", "puzzles", *both(sudoku, other, "puzzles")))
     for name, text in (
         ("solved", "the model stops with the correct solution"),
-        ("same_as_alone", "the run is the run of the model for Sudoku alone"),
-        ("same_guesses", f"the guesses of the program, of {sudoku['compared_guesses']:,} puzzles"),
+        ("same_as_alone", "the run ends as the run of the model for Sudoku alone"),
+        ("compared_guesses", "puzzles with a comparison of each guess"),
+        ("same_guesses", "of these: the guesses of the program in the same order"),
     ):
         rows.append(("", text, *both(sudoku, other, name)))
     for part, old in zip(summary["mazes"]["sets"], hand["mazes"]["sets"], strict=True):
@@ -644,19 +730,21 @@ def comparison_text(summary, hand):
     """Return the main numbers of the comparison of the trained model with the programs."""
     sudoku = summary["sudoku"]
     mazes, formulas = summary["mazes"]["sets"], summary["formulas"]["sets"]
-    names = ("rounds_mean", "rounds_max", "guesses_mean", "guesses_max", "backs_max")
-    same = all(sudoku[name] == hand["sudoku"][name] for name in names)
     others = hand["mazes"]["sets"] + hand["formulas"]["sets"]
+    rounds = all(sudoku[name] == hand["sudoku"][name] for name in ("rounds_mean", "rounds_max"))
     for part, old in zip(mazes + formulas, others, strict=True):
-        same = same and part["rounds_mean"] == old["rounds_mean"]
-        same = same and part["rounds_max"] == old["rounds_max"]
+        rounds = rounds and part["rounds_mean"] == old["rounds_mean"]
+        rounds = rounds and part["rounds_max"] == old["rounds_max"]
+    names = ("guesses_mean", "guesses_max", "backs_max")
+    guesses = all(sudoku[name] == hand["sudoku"][name] for name in names)
     text = (
         f"- **Sudoku.** {sudoku['puzzles']:,} puzzles. The trained model stops by itself with "
         f"the correct solution on **{sudoku['solved']:,}** of them. On "
-        f"**{sudoku['same_as_alone']:,}** the run is the run of the hand-written model for "
-        f"Sudoku alone. For {sudoku['compared_guesses']:,} puzzles, each guess was compared with "
-        f"the normal program: the same guesses in the same order on "
-        f"**{sudoku['same_guesses']:,}**.\n"
+        f"**{sudoku['same_as_alone']:,}** the run ends as the run of the hand-written model "
+        f"for Sudoku alone: the same answer, the same numbers of guesses and of guesses taken "
+        f"back, and the same number of rounds after the reading. For "
+        f"{sudoku['compared_guesses']:,} puzzles, each guess was compared with the normal "
+        f"program: the same guesses in the same order on **{sudoku['same_guesses']:,}**.\n"
         f"- **Mazes.** {sum(part['mazes'] for part in mazes):,} mazes. The trained model makes "
         f"the moves of the normal program in the same order on "
         f"**{sum(part['same_moves'] for part in mazes):,}** of them.\n"
@@ -667,7 +755,186 @@ def comparison_text(summary, hand):
     text += (
         "- The mean and the largest number of rounds of each set are the numbers of the model "
         "with the hand-written weights."
-        if same
+        if rounds
         else "- **The numbers of rounds are NOT the numbers of the hand-written model.**"
     )
+    text += (
+        " The mean and the largest number of guesses of a Sudoku puzzle are its numbers too."
+        if guesses
+        else " **The numbers of guesses of a Sudoku puzzle are NOT its numbers.**"
+    )
+    longest = max(part["rounds_max"] for part in mazes + formulas)
+    stopped = sum(part["stopped"] for part in mazes + formulas)
+    count = sum(part["mazes"] for part in mazes) + sum(part["formulas"] for part in formulas)
+    text += (
+        f"\n- {stopped:,} of the {count:,} runs of a maze or of a formula stop by themselves. "
+        f"The longest one has {longest:,} rounds."
+    )
     return text
+
+
+def rounds_check(written, learned, count=6, seed=7, limit=400_000):
+    """Compare each output of each neuron in each round, for the model with the hand-written
+    weights (`written`) and the model with the learned weights (`learned`), on `count` made-up
+    problems of each task.
+
+    Return a dictionary for each task: the number of runs that ended in `limit` rounds
+    (`runs`), their rounds, the runs with a different output (`differ`), and for each group
+    the number of outputs that only one of the two models has (`groups`). The second model
+    runs the rounds of the first one.
+    """
+    size = shared.sizes(written)
+    hand, new = FastKernel(written), FastKernel(learned)
+    numbers = np.arange(written.count)
+    group_of = {}
+    for name, group in written.groups.items():
+        group_of |= {int(number): name for number in np.ravel(group)}
+    texts = {
+        "sudoku": map(shared.sudoku_text, trained.sudoku_puzzles(count, size.order, seed)[0]),
+        "maze": map(
+            shared.maze_text, maze.random_mazes(count, size.rows, size.columns, seed + 1)
+        ),
+        "sat": map(shared.formula_text, trained.problems("sat", size, count, seed + 2)),
+    }
+    result = {}
+    for task, some in texts.items():
+        some = list(some)
+        ends = shared.run(hand, some, np.zeros(0, dtype=np.int64), limit).rounds
+        fact = {"runs": 0, "rounds": 0, "differ": 0, "groups": collections.Counter()}
+        for text, rounds in zip(some, ends, strict=True):
+            if rounds <= 0:
+                continue
+            tokens = shared.tokens_of(text)
+            first = {tuple(line) for line in hand.firings(tokens, int(rounds), numbers).tolist()}
+            second = {tuple(line) for line in new.firings(tokens, int(rounds), numbers).tolist()}
+            fact["runs"] += 1
+            fact["rounds"] += int(rounds)
+            fact["differ"] += first != second
+            fact["groups"].update(group_of[neuron] for _, neuron, _ in first ^ second)
+        result[task] = fact
+    return result
+
+
+def rounds_text(check):
+    """Return the text of the result of `rounds_check`."""
+    lines = []
+    for task, fact in check.items():
+        line = f"- **{TASK_NAMES[task]}.** {fact['runs']} runs, {fact['rounds']:,} rounds in all. "
+        if not fact["differ"]:
+            lines.append(line + "Each output of each neuron in each round is the same.")
+            continue
+        groups = ", ".join(
+            f"`{name}` ({number:,} outputs)" for name, number in sorted(fact["groups"].items())
+        )
+        lines.append(
+            f"{line}In {fact['differ']} of the runs, some outputs are not the same. They are "
+            f"outputs of these groups: {groups}. Each other output of each neuron in each "
+            f"round is the same."
+        )
+    return "\n".join(lines)
+
+
+def overlap(size, searches, seed, puzzles=None):
+    """Count the made-up problems of a training that are also problems of the comparison of
+    `shared.py`, and the problems of its test that are also problems of the training.
+
+    `size` has the sizes of the model of the comparison, and `searches` and `seed` are the
+    numbers of `trained.train`. A set of the comparison that does not fit these sizes has a
+    model with its own sizes, and this model has its own training (see `shared.compare`).
+    `puzzles` has the clues of the puzzles of the comparison (puzzles, cells), or None: then
+    the Sudoku is not counted.
+
+    Return a dictionary for each task with the numbers of problems `training`, `test` and
+    `comparison`, and with these counts: the training problems that are in the comparison
+    (`shared`), the problems of the comparison that are equal to a training problem
+    (`known`), of these the formulas with no clause (`empty`, for SAT), and the test problems
+    that are training problems (`again`). Two formulas are equal if their texts for the model
+    are equal, and two mazes if their grids for the model are equal.
+    """
+    first = {task: seed + 10 * number for number, task in enumerate(trained.TASKS)}
+    few = max(1, searches // 5)
+
+    def ours(task, sizes, name):
+        if name == "training":
+            return trained.problems(task, sizes, searches, first[task])
+        return trained.problems(task, sizes, few, first[task] + 5)
+
+    result = {}
+    # The mazes. A set that does not fit the grid of the model has a model with its own grid.
+    sets = collections.defaultdict(collections.Counter)
+    for kind, rows, columns, count in maze.SETS:
+        fits = rows <= size.rows and columns <= size.columns
+        sizes = size if fits else dataclasses.replace(size, rows=rows, columns=columns)
+        make = maze.corridor_mazes if kind == "corridors" else maze.random_mazes
+        for grid in make(count, rows, columns, maze.SEED):
+            sets[sizes][maze.fit(grid, sizes.rows, sizes.columns).tobytes()] += 1
+    fact = collections.Counter()
+    for sizes, theirs in sets.items():
+        training = [np.asarray(grid).tobytes() for grid in ours("maze", sizes, "training")]
+        test = [np.asarray(grid).tobytes() for grid in ours("maze", sizes, "test")]
+        fact.update(_overlap(training, test, theirs))
+    result["maze"] = dict(fact)
+    # The formulas.
+    sets = collections.defaultdict(collections.Counter)
+    for kind, variables, least, most, count in sat.SETS:
+        fits = variables <= size.variables and most <= size.clauses
+        sizes = size if fits else dataclasses.replace(size, variables=variables, clauses=most)
+        make = sat.mixed_formulas if kind == "mixed" else sat.random_formulas
+        for formula in make(count, variables, least, most, sat.SEED):
+            sets[sizes][shared.formula_text(formula)] += 1
+    fact = collections.Counter()
+    for sizes, theirs in sets.items():
+        training = [shared.formula_text(one) for one in ours("sat", sizes, "training")]
+        test = [shared.formula_text(one) for one in ours("sat", sizes, "test")]
+        fact.update(_overlap(training, test, theirs))
+        fact["empty"] += theirs[shared.formula_text([])] * (shared.formula_text([]) in training)
+    result["sat"] = dict(fact)
+    if puzzles is not None:
+        puzzles = np.asarray(puzzles)
+        theirs = collections.Counter(line.tobytes() for line in puzzles.astype(np.int8))
+        made = {}
+        for name in ("training", "test"):
+            lines = np.asarray(ours("sudoku", size, name), dtype=np.int8)
+            made[name] = [line.tobytes() for line in lines]
+        result["sudoku"] = dict(_overlap(made["training"], made["test"], theirs))
+    return result
+
+
+def _overlap(training, test, theirs):
+    """Return the counts of `overlap` for the problems of one model, each problem as bytes or
+    as a text. `theirs` counts each problem of the comparison."""
+    known = set(training)
+    return collections.Counter(
+        {
+            "training": len(training),
+            "test": len(test),
+            "comparison": sum(theirs.values()),
+            "shared": sum(one in theirs for one in training),
+            "known": sum(theirs[one] for one in known if one in theirs),
+            "again": sum(one in known for one in test),
+        }
+    )
+
+
+def overlap_text(counts):
+    """Return the text of the result of `overlap`."""
+    names = {"sudoku": "puzzles", "maze": "mazes", "sat": "formulas"}
+    lines = []
+    for task in trained.TASKS:
+        if task not in counts:
+            lines.append(f"- **{TASK_NAMES[task]}.** Not counted: the notebook has no train.csv.")
+            continue
+        fact, name = collections.Counter(counts[task]), names[task]
+        line = (
+            f"- **{TASK_NAMES[task]}.** {fact['shared']:,} of the {fact['training']:,} made-up "
+            f"{name} of the training are also {name} of the comparison. {fact['known']:,} of "
+            f"the {fact['comparison']:,} {name} of the comparison are equal to one of them."
+        )
+        if fact["empty"]:
+            line += f" {fact['empty']:,} of these are the empty formula, with no clause."
+        line += (
+            f" {fact['again']:,} of the {fact['test']:,} {name} of the test are also {name} of "
+            f"the training."
+        )
+        lines.append(line)
+    return "\n".join(lines)

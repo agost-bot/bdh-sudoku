@@ -31,19 +31,21 @@ The examples of a task come from three places:
 - the states of the searches of made-up problems (`search_states`),
 - random states, which are mostly no states of a search (`random_states`). They show each
   case of a rule often,
-- for some blocks, practice examples (`practice`): values of the source neurons that no state
-  has, with the value that the rule of the program gives for them. In a state, one cell at
-  most is the place of the search or the cell of the guess. A neuron can then learn a wrong
-  rule that is right in each state. In a practice example, many cells have this mark at a
-  time, and only the real rule is right.
+- for some blocks, practice examples (`practice`): made-up values of the source neurons,
+  with the value that the rule of the program gives for them. In a state, one cell at most
+  is the place of the search or the cell of the guess. A neuron can then learn a wrong rule
+  that is right in each state. In most practice examples, many cells have this mark at a
+  time, and only the real rule is right. Some practice examples are equal to the values of a
+  state: see `sudoku_picks`, `sudoku_digits` and `maze_places`.
 
 A `Block` is a set of neurons that learn together. A neuron of a block learns one line of
 weights, w, from its inputs s to its target t:
 
 - For most blocks, the target is the input x of the neuron: t = relu(w @ s).
-- For a block with `value`, the target is a part of the input x: a sum with no relu,
-  t = w @ s. The neurons that write to the memory have such a block. Their other inputs are the
-  pulses of the search and a large threshold, which stay written by hand.
+- For a block with `value`, the target is a sum with no relu: t = w @ s. The neurons that
+  write to the memory have such a block, and the neurons `force` of SAT. In Sudoku and in the
+  maze, a neuron that writes has other inputs too: the pulses of the search and a large
+  threshold. They stay written by hand, and the sum is then a part of the input x.
 
 The training is gradient descent on the squared error, with a small cost for each weight that
 is not 0 (`learn`). Then each weight is rounded to a whole number. `wrong` counts the examples
@@ -61,7 +63,16 @@ three normal programs. The comparison is the one of `shared.py`, with the same p
 The training uses the GPU if there is one (about 10 minutes). The script writes the weights to
 `results/trained/weights.npz`, the facts of the training to `results/trained/training.json` and
 the counts of the comparison to `results/trained/summary.json`. If the weights file has the
-weights of a model, the script does not train them again: `--train` trains them again.
+weights of a model, the script does not train them again.
+
+`--train` trains each weight again. The new weights and their facts then go to files with
+`.new` at the end of the name. They get the names of the two files when the comparison ends: a
+run that does not end leaves the old files as they are.
+
+A training can end with weights that are not exact, for example with few steps. Such a model
+can run with no end. Thus the script ends each run of a maze or of a formula after
+`shared.ROUNDS` rounds, as for a Sudoku puzzle, and counts it as a run that did not stop. The
+longest run of the comparison is much shorter.
 
 With `--kinds`, the script does an experiment and no comparison. It trains each block with a
 part of the kinds of examples, tests it on each kind (`kinds`), and writes the counts to
@@ -108,7 +119,7 @@ class Block:
     # True if the neurons also learn a threshold: a weight from the neuron `on` of the task.
     bias: bool = False
     # The role that each target must have, if it is not the role with the name of its group.
-    # Then the block learns a part of the input of a neuron: a sum with no relu.
+    # Then the block learns a sum with no relu.
     value: str = ""
     # The name of the practice examples of the block, if it has some (see `practice`).
     practice: str = ""
@@ -170,13 +181,23 @@ def _first(values, axis=1):
 
 
 def _named(values):
-    """Return each role as a table (states, neurons) of small whole numbers."""
+    """Return each role as a table (states, neurons) of whole numbers."""
     return {name: _table(value) for name, value in values.items()}
 
 
 def _table(value):
+    """Return a role as a table (states, neurons) of the smallest type of whole numbers that
+    has each of its numbers. Most roles are 0 or 1. A count can be larger than 127: the number
+    of clauses that force a literal, for example."""
     value = np.asarray(value)
-    return value.reshape(len(value), -1).astype(np.int8)
+    value = value.reshape(len(value), -1)
+    if value.dtype == bool or not value.size:
+        return value.astype(np.int8)
+    low, high = value.min(), value.max()
+    for kind in (np.int8, np.int16, np.int32):
+        if np.iinfo(kind).min <= low and high <= np.iinfo(kind).max:
+            return value.astype(kind)
+    raise ValueError("A number of a role is too large.")
 
 
 # ---- Sudoku ------------------------------------------------------------------------------------
@@ -462,6 +483,10 @@ def sudoku_picks(count, order, seed):
     have 0 to 3 open cells at random places. With two open cells, an example shows what the
     first one does to the second one. The states of a search seldom show this for two cells
     that are far from each other.
+
+    An example has one picked cell at most, as a state. Some examples are equal to the marks of
+    a state: a solved Sudoku has no open cell, for example. Most of them are the marks of no
+    state of a search.
     """
     rng = np.random.default_rng(seed)
     cells = (order * order) ** 2
@@ -481,8 +506,10 @@ def sudoku_digits(count, order, seed):
 
     In a state of a search, one cell at most is picked. Thus a neuron could learn a wrong
     rule that is right in each such state: "the cell is picked if no other cell is picked".
-    Here the picked cells are made up, and many cells are picked at a time. Only the real
-    rule is right in these examples. The candidates are random.
+    Here the picked cells are made up, and in most examples many cells are picked at a time.
+    Only the real rule is right in these examples. The candidates are random: a picked cell
+    can have one candidate, and this digit is then the guess, also if it is the largest
+    digit. An example with one picked cell or with none can be equal to the values of a state.
     """
     rng = np.random.default_rng(seed)
     side = order * order
@@ -597,16 +624,21 @@ def maze_places(count, rows, columns, seed):
     """Return practice examples for the move of the maze: the roles of `maze_roles` for
     made-up places.
 
-    In a state of a search, the search is in one cell. Here it is in many cells at a time,
-    with a random share of the cells. Thus a neuron cannot learn "the search is here if it
-    is in no other cell", and each cell is the place of the search in many examples.
+    In a state of a search, the search is in one cell. Here it is in a random share of the
+    cells: in most examples in many cells at a time. Thus a neuron cannot learn "the search is
+    here if it is in no other cell", and each cell is the place of the search in many
+    examples. An example with one place can be equal to the values of a state.
+
+    The result has only the roles `here`, `free`, `option` and `move`. The other roles of
+    `maze_roles` are for one place of the search.
     """
     rng = np.random.default_rng(seed)
     cells = rows * columns
     here = rng.random((count, cells)) < rng.random((count, 1))
     free = rng.random((count, cells)) < rng.random((count, 1))
     states = {"here": here, "free": free, "arrive": np.zeros_like(here)}
-    return roles_of("maze", states, {"rows": rows, "columns": columns})
+    roles = roles_of("maze", states, {"rows": rows, "columns": columns})
+    return {name: roles[name] for name in ("here", "free", "option", "move")}
 
 
 # ---- SAT ---------------------------------------------------------------------------------------
@@ -719,9 +751,9 @@ def sat_random(count, variables, clauses, seed):
     `tight` and of `force` are random too: they do not come from a formula.
 
     In a half of the states, each literal is alive with the share of the state. In the other
-    half, two random variables have no value, and each variable before the first of them has
-    a value: one of its literals is false. In a half of these states, each variable between
-    the two has a value too.
+    half, two random variables have no value, and each variable before the first of them is
+    not free: one of its literals is false, and the other one is alive or false at random. In a
+    half of these states, each variable between the two is not free too.
     """
     rng = np.random.default_rng(seed)
     alive = rng.random((count, 2 * variables)) < rng.random((count, 1))
@@ -773,8 +805,9 @@ def joined(*sets):
 def practice(task, block, size, count, seed):
     """Return the roles of `count` practice examples of a block, or None if it has none.
 
-    A practice example has values of the source neurons that no state of a search has, and
-    the value that the rule of the program gives for them.
+    A practice example has made-up values of the source neurons, and the value that the rule
+    of the program gives for them. Most practice examples are the values of no state of a
+    search. See `sudoku_picks`, `sudoku_digits` and `maze_places`.
     """
     if not block.practice:
         return None
@@ -807,8 +840,10 @@ def problems(task, size, count, seed):
     - SAT: formulas with 3 literals in a clause and formulas with clauses of 0 to 4 literals,
       for a random number of the variables of the model.
 
-    The seeds are not the seeds of the sets of `maze.SETS` and `sat.SETS`, and no puzzle is
-    from the dataset. Thus the problems of the comparison are new for the trained model.
+    The problems are made up: no puzzle is from the dataset, and the seeds are not the seeds
+    of the sets of `maze.SETS` and `sat.SETS`. A made-up problem can still be equal to a
+    problem of the comparison. This is so for some short formulas: the empty formula is in
+    both. `trained_report.overlap_text` counts these problems.
     """
     rng = np.random.default_rng(seed)
     if task == "sudoku":
@@ -908,10 +943,11 @@ def learn(
 ):
     """Return the weights (neurons, sources) of a block as whole numbers.
 
-    The training is gradient descent (Adam) from weights of 0. The loss of an example is the
-    squared error of the input x of each neuron. For a target of 0, only an x above 0 is an
-    error: relu makes each other x right. For a block with `linear`, the target is a sum, and
-    each difference is an error.
+    The training is gradient descent (Adam) from weights of 0. z = w @ s is the sum of a
+    neuron, before relu. The loss of an example is the squared error of z. For a positive
+    target, each difference between z and the target is an error. For a target of 0, only a z
+    above 0 is an error: relu makes each other z right. For a block with `linear`, the target
+    is a sum with no relu, and each difference is an error.
 
     The training has two parts:
 
@@ -976,20 +1012,34 @@ def _mistakes(weights, inputs, targets, linear, chunk=16_384):
     return torch.cat(counts) if counts else torch.zeros(0, dtype=torch.int64, device=weights.device)
 
 
-def wrong(weights, inputs, targets, linear, device=None):
+def wrong(weights, inputs, targets, linear, device=None, part=65_536):
     """Return the number of examples for which the weights do not give each target exactly,
-    and the number of wrong targets."""
+    and the number of wrong targets.
+
+    The examples go to the device `part` at a time: a set can be larger than the memory of the
+    device. The check uses numbers of the type float32. They are exact for whole numbers below
+    2**24. If a sum can be larger, there is no exact check, and this is a ValueError.
+    """
     import torch
 
     device = _device(device)
+    weights = np.asarray(weights)
+    size = int(np.abs(weights).sum(axis=1).max(initial=0))
     weights = torch.as_tensor(weights, device=device).float()
-    counts = _mistakes(
-        weights,
-        torch.as_tensor(inputs, device=device),
-        torch.as_tensor(targets, device=device),
-        linear,
-    )
-    return int((counts > 0).sum()), int(counts.sum())
+    examples = values = 0
+    for begin in range(0, len(inputs), part):
+        chosen = np.asarray(inputs[begin : begin + part])
+        if size * max(int(chosen.max(initial=0)), -int(chosen.min(initial=0))) >= 2**24:
+            raise ValueError("The numbers are too large for an exact check.")
+        counts = _mistakes(
+            weights,
+            torch.as_tensor(chosen, device=device),
+            torch.as_tensor(np.asarray(targets[begin : begin + part]), device=device),
+            linear,
+        )
+        examples += int((counts > 0).sum())
+        values += int(counts.sum())
+    return examples, values
 
 
 def _practice_examples(task, block, size, count, seed):
@@ -1007,7 +1057,7 @@ def _block_examples(task, block, size, roles, count, seed):
     if more is not None:
         inputs = np.concatenate([inputs, more[0]])
         targets = np.concatenate([targets, more[1]])
-    most = MEMORY // (inputs.shape[1] + targets.shape[1])
+    most = MEMORY // (inputs[:1].nbytes + targets[:1].nbytes)
     if len(inputs) > most:
         chosen = np.sort(np.random.default_rng(seed).choice(len(inputs), size=most, replace=False))
         inputs, targets = inputs[chosen], targets[chosen]
@@ -1027,13 +1077,18 @@ def train(
     """Learn the weights of each block of the tasks, for a model with the sizes `size`.
 
     The examples of a task are the states of `searches` made-up problems and `random` random
-    states. Some blocks get `practice` practice examples more. A second set with another
-    seed, a fifth as large, is the test: the training does not see it. Return the weights, a
-    dictionary from (task, name of the block) to a table (neurons, sources), and the facts of
-    each block: a list of dictionaries with the number of weights that are not 0 and the
-    number of wrong examples in the two sets. `options` goes to `learn`. `report` is a
-    function that gets each dictionary when it is ready.
+    states. Some blocks get `practice` practice examples more. A second set, a fifth as
+    large, is the test. It is made in the same way with another seed, and the training does
+    not use it. An example of the test can be equal to an example of the training: a small
+    problem or a simple state can come up in both sets.
+
+    Return the weights, a dictionary from (task, name of the block) to a table (neurons,
+    sources), and the facts of each block: a list of dictionaries with the number of weights
+    that are not 0 and the number of wrong examples in the two sets. `options` goes to
+    `learn`. `report` is a function that gets each dictionary when it is ready.
     """
+    if searches < 1 or random < 0 or practice < 0:
+        raise ValueError("A training needs 1 made-up problem or more, and no negative number.")
     learned, facts = {}, []
     for task in tasks:
         number = TASKS.index(task)
@@ -1083,14 +1138,20 @@ def kinds(
     The experiment shows what each kind of example is for. A block is trained with the states
     of searches only, then with the random states too, then with its practice examples too
     (`SETS`). A block with no practice examples has two trainings. Each training is tested on
-    examples that no training sees: the states of other searches, other random states, and
-    other practice examples. They are the test examples of `train`, one kind at a time.
+    examples that no training uses: the states of other searches, other random states, and
+    other practice examples. They are made as the test examples of `train`, and each kind is a
+    test of its own. An example of a test can be equal to an example of a training.
 
     Return a dictionary for each training of a block: the kinds of its examples (`with`), the
     number of the examples and how many of them the weights get wrong, and for each kind of
-    the test the number of examples and of wrong examples (`tests`). `options` goes to
-    `learn`. `report` is a function that gets each dictionary when it is ready.
+    the test the number of examples and of wrong examples (`tests`). A training with wrong
+    examples of its own did not end: it used each of its steps and found no exact weights.
+    `options` goes to `learn`. `report` is a function that gets each dictionary when it is
+    ready.
     """
+    if searches < 1 or random < 5 or practice < 5:
+        text = "The experiment needs 1 made-up problem, 5 random states and 5 practice examples"
+        raise ValueError(f"{text} or more: a fifth of them is the test.")
     facts = []
     device = options.get("device")
     for task in tasks:
@@ -1230,7 +1291,9 @@ def save(path, store):
             arrays[f"{name}/{block}/values"] = weights[rows, columns].astype(np.int64)
     path = pathlib.Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    np.savez_compressed(path, **arrays)
+    # An open file keeps the name: with a name, numpy adds `.npz` to a name without it.
+    with open(path, "wb") as file:
+        np.savez_compressed(file, **arrays)
 
 
 def load(path):
@@ -1250,15 +1313,30 @@ def load(path):
 
 def trained_model(store, rows, columns, variables, clauses, order=3):
     """Return the model of `shared.build` for these sizes with the learned weights of a store
-    in the place of the hand-written ones. The store must have the weights of each task."""
+    in the place of the hand-written ones.
+
+    The store must have the weights of each task, and each block of the task: with a part of
+    the blocks, the model would keep the hand-written weights of the other blocks. `shared.sizes`
+    reads the grid of the maze from the weights of the block `option`. Weights that do not
+    show this grid are a ValueError: the comparison cannot run such a model.
+    """
     size = shared.Sizes(order, rows, columns, variables, clauses)
     learned = {}
     for task in TASKS:
-        if key(task, size) not in store:
-            raise ValueError(f"There are no trained weights with the name {key(task, size)}.")
-        for block, weights in store[key(task, size)].items():
+        name = key(task, size)
+        if name not in store:
+            raise ValueError(f"There are no trained weights with the name {name}.")
+        if set(store[name]) != {block.name for block in BLOCKS[task]}:
+            raise ValueError(f"The trained weights {name} do not have each block of the task.")
+        for block, weights in store[name].items():
             learned[task, block] = weights
-    return wire(shared.build(rows, columns, variables, clauses, order), learned)
+    model = wire(shared.build(rows, columns, variables, clauses, order), learned)
+    if shared.sizes(model) != size:
+        raise ValueError(
+            f"The weights of the block `option` of {key('maze', size)} do not show the grid of "
+            "the maze. They are not exact: train them again, with more steps."
+        )
+    return model
 
 
 def against_hand(model, task, blocks):
@@ -1293,7 +1371,10 @@ def _kinds_line(fact):
         for name, part in fact["tests"].items()
     )
     used = " + ".join(fact["with"])
-    return f"{fact['task']} {fact['block']} with {used}: wrong in the test: {tests}"
+    return (
+        f"{fact['task']} {fact['block']} with {used}: {fact['wrong_examples']} of "
+        f"{fact['examples']} training examples wrong; wrong in the test: {tests}"
+    )
 
 
 def _show(fact):
@@ -1304,28 +1385,39 @@ def _show_kinds(fact):
     print(_kinds_line(fact), flush=True)
 
 
-def main():
-    parser = shared.parser(__doc__.split("\n")[0], SUMMARY_FILE)
-    parser.add_argument("--weights-file", default=WEIGHTS_FILE)
-    parser.add_argument("--training-file", default=TRAINING_FILE)
-    help_text = "Train also the weights that are in the weights file."
-    parser.add_argument("--train", action="store_true", help=help_text)
-    help_text = "Only do the experiment with the kinds of examples, and write its file."
-    parser.add_argument("--kinds", action="store_true", help=help_text)
-    parser.add_argument("--kinds-file", default=KINDS_FILE)
-    texts = {
-        "searches": "The made-up problems of a task whose searches give states",
-        "random": "The random states of a task",
-        "practice": "The practice examples of a block",
-        "steps": "The steps of the first part of the training of a block",
-        "seed": "The seed of the random numbers of the training",
-    }
-    for name, value in TRAINING.items():
-        help_text = f"{texts[name]} ({value})."
-        parser.add_argument(f"--{name}", type=int, default=value, help=help_text)
-    arguments = parser.parse_args()
+def _stored(weights_file, training_file):
+    """Return the store of a weights file and the facts of its training, after a check: the
+    two files must be for the same weights, and each task of the store must have each of its
+    blocks. A file that does not fit is a `shared.WrongArgument`."""
+    store = load(weights_file)
+    again = "Train the weights again with --train."
+    if not training_file.exists():
+        text = "The weights file has no file with the facts of its training."
+        raise shared.WrongArgument(f"{text} {again}")
+    training = json.loads(training_file.read_text())
+    if set(training.get("weights", {})) != set(store):
+        text = "The file with the facts of the training is not for the weights of the weights file."
+        raise shared.WrongArgument(f"{text} {again}")
+    for name, blocks in store.items():
+        names = {block.name for block in BLOCKS.get(name.split("-")[0], ())}
+        if set(blocks) != names:
+            text = f"The weights `{name}` of the weights file do not have each block of their task."
+            raise shared.WrongArgument(f"{text} {again}")
+    return store, training
+
+
+def _run(arguments):
+    """Do the work of the script with the arguments of `main`. A wrong argument is a
+    `shared.WrongArgument`."""
     options = {name: getattr(arguments, name) for name in TRAINING}
+    if options["searches"] < 1 or options["steps"] < 1:
+        raise shared.WrongArgument("--searches and --steps must be 1 or more.")
+    if min(options["random"], options["practice"]) < 0:
+        raise shared.WrongArgument("--random and --practice must be 0 or more.")
     if arguments.kinds:
+        if min(options["random"], options["practice"]) < 5:
+            text = "With --kinds, --random and --practice must be 5 or more: a fifth is the test."
+            raise shared.WrongArgument(text)
         size = shared.Sizes(3, **shared.BASE)
         result = {"options": options, "sizes": dataclasses.asdict(size)}
         result["blocks"] = kinds(size, report=_show_kinds, **options)
@@ -1333,13 +1425,15 @@ def main():
         kinds_file.parent.mkdir(parents=True, exist_ok=True)
         kinds_file.write_text(json.dumps(result, indent=2) + "\n")
         return
-    weights_file = REPO_DIR / arguments.weights_file
-    training_file = REPO_DIR / arguments.training_file
+    files = (REPO_DIR / arguments.weights_file, REPO_DIR / arguments.training_file)
     store, training = {}, {"options": options, "weights": {}}
-    if weights_file.exists() and not arguments.train:
-        store = load(weights_file)
-        if training_file.exists():
-            training = json.loads(training_file.read_text())
+    if files[0].exists() and not arguments.train:
+        store, training = _stored(*files)
+    # With --train, the new weights go to other files first. They replace the files of the
+    # script when the comparison ends: a run that does not end leaves the old files.
+    written = files
+    if arguments.train:
+        written = tuple(path.with_name(path.name + ".new") for path in files)
 
     def make(rows, columns, variables, clauses, order=3):
         """Return the trained model for these sizes. Train the weights that the store has not."""
@@ -1362,18 +1456,48 @@ def main():
                 fact |= more
             seconds = round(time.monotonic() - start_time)
             training["weights"][name] = {"seconds": seconds, "blocks": facts}
-            save(weights_file, store)
-            training_file.parent.mkdir(parents=True, exist_ok=True)
-            training_file.write_text(json.dumps(training, indent=2) + "\n")
-        return trained_model(store, rows, columns, variables, clauses, order)
+            save(written[0], store)
+            written[1].parent.mkdir(parents=True, exist_ok=True)
+            written[1].write_text(json.dumps(training, indent=2) + "\n")
+        try:
+            return trained_model(store, rows, columns, variables, clauses, order)
+        except ValueError as error:
+            raise shared.WrongArgument(str(error)) from error
 
-    try:
-        summary = shared.compare(arguments, make)
-    except shared.WrongArgument as error:
-        parser.error(str(error))
+    # A model with weights that are not exact can run with no end: each run has a limit.
+    summary = shared.compare(arguments, make, shared.ROUNDS)
+    if arguments.train:
+        for new, final in zip(written, files, strict=True):
+            new.replace(final)
     summary_file = REPO_DIR / arguments.summary_file
     summary_file.parent.mkdir(parents=True, exist_ok=True)
     summary_file.write_text(json.dumps(summary, indent=2) + "\n")
+
+
+def main():
+    parser = shared.parser(__doc__.split("\n")[0], SUMMARY_FILE)
+    parser.add_argument("--weights-file", default=WEIGHTS_FILE)
+    parser.add_argument("--training-file", default=TRAINING_FILE)
+    help_text = "Train each weight again. The files then have only the weights of this run."
+    parser.add_argument("--train", action="store_true", help=help_text)
+    help_text = "Only do the experiment with the kinds of examples, and write its file."
+    parser.add_argument("--kinds", action="store_true", help=help_text)
+    parser.add_argument("--kinds-file", default=KINDS_FILE)
+    texts = {
+        "searches": "The made-up problems of a task whose searches give states",
+        "random": "The random states of a task",
+        "practice": "The practice examples of a block",
+        "steps": "The steps of the first part of the training of a block",
+        "seed": "The seed of the random numbers of the training",
+    }
+    for name, value in TRAINING.items():
+        help_text = f"{texts[name]} ({value})."
+        parser.add_argument(f"--{name}", type=int, default=value, help=help_text)
+    arguments = parser.parse_args()
+    try:
+        _run(arguments)
+    except shared.WrongArgument as error:
+        parser.error(str(error))
 
 
 if __name__ == "__main__":
