@@ -1197,7 +1197,7 @@ def derive(layout, given, targets, ask, seed=0, device=None, report=None, steps=
             piece = values[begin : begin + part]
             if not ((piece == 0) | (piece == 1)).all():
                 raise ValueError("The method `derive` needs outputs and targets of 0 and 1.")
-        return torch.as_tensor(values.astype(np.int8), device=device)
+        return torch.as_tensor(values.astype(np.int8, copy=False), device=device)
 
     inputs, goal = binary(given[source]), binary(targets[top.name])
     facts = {"groups": 0, "asked": 0, "made": 0, "settings": 0}
@@ -1461,6 +1461,8 @@ def _mistakes(layout, tables, given, targets, limit, kind, part):
     import torch
 
     count = len(next(iter(given.values())))
+    if any(len(value) != count for value in (*given.values(), *targets.values())):
+        raise ValueError("The tables of the examples do not have the same number of examples.")
     lines = []
     with torch.no_grad():
         used = {name: value.to(kind) for name, value in tables.items()}
@@ -2003,6 +2005,7 @@ def train(
     """
     if searches < 1 or random < 0 or few < 0 or spare < 1:
         raise ValueError("A training needs 1 made-up problem or more, and 1 or more as `spare`.")
+    tasks = tuple(tasks)
     for task in tasks:
         for chain in chains.get(task, ()):
             if chain.method not in METHODS:
@@ -2232,8 +2235,11 @@ def _run(arguments):
     names = ("weights_file", "training_file", "summary_file", "base_file")
     names += ("small_file", "small_weights_file")
     paths = [(REPO_DIR / getattr(arguments, name)).resolve() for name in names]
-    # The script writes a file with `.part` or `.new` at the end of its name first.
-    every = [path.with_name(path.name + end) for path in paths for end in ("", ".part", ".new")]
+    # The script writes a file with `.part` at the end of its name first. With --train, a
+    # new file has `.new` at the end of its name until the comparison ends: it is written as
+    # `.new.part` first.
+    ends = ("", ".part", ".new", ".new.part")
+    every = [path.with_name(path.name + end) for path in paths for end in ends]
     if len(set(every)) < len(every):
         text = "Two files of the script have the same name, or one has the name of another"
         raise shared.WrongArgument(f"{text} one with `.part` or `.new` at its end.")

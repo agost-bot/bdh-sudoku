@@ -1015,6 +1015,9 @@ def test_the_method_derive_says_which_step_fails(guess, written):
     tables, facts = inner.derive(layout, *empty, guess.ask, device="cpu")
     assert facts["failed"].startswith("No groups") and facts["rounds"] == [0]
     assert inner.wrong(layout.narrow(), tables, *empty, "cpu") == 0
+    # No example of the inputs, and targets of some examples: this is no check.
+    with pytest.raises(ValueError, match="do not have the same number of examples"):
+        inner.wrong(layout.narrow(), tables, empty[0], guess.targets, "cpu")
     # The fits of the pick blocks get 1 step: no setting that the test of step 4 lets through
     # fits then. With the steps of the method, the first of these settings fits. The states
     # of step 3 are there.
@@ -1106,7 +1109,8 @@ def test_a_method_that_fails_solves_no_chain(written, monkeypatch):
     monkeypatch.setattr(inner, "examples", examples)
     chains = {"sudoku": (chain_of("sudoku", "guess"),)}
     options = {"searches": 5, "random": 100, "few": 100, "device": "cpu"}
-    learned, facts = inner.train(SIZE, written, ("sudoku",), chains, **options)
+    # The tasks can be an iterator: the check of the methods does not use it up.
+    learned, facts = inner.train(SIZE, written, iter(("sudoku",)), chains, **options)
     (fact,) = facts
     assert fact["failed"].startswith("No groups") and not fact["exact"] and learned == {}
     assert fact["wrong_examples"] == fact["test_wrong_examples"] == 0
@@ -1749,6 +1753,12 @@ def test_the_script_trains_and_compares(tmp_path, monkeypatch, capsys):
         (("--summary-file", "weights.npz"), "Two files of the script have the same name"),
         (("--training-file", "weights.npz.new"), "Two files of the script have the same name"),
         (("--small-file", "summary.json.part"), "Two files of the script have the same name"),
+        # With --train, the new weights are written to `weights.npz.new.part` first: this
+        # must not be the file with the weights of the other training.
+        (
+            ("--train", "--base-file", "weights.npz.new.part"),
+            "Two files of the script have the same name",
+        ),
     ):
         with pytest.raises(SystemExit):
             run(*more)
