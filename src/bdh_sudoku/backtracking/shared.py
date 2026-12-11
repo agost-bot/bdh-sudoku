@@ -90,6 +90,9 @@ ROUNDS = 4_000_000
 # The number of Sudoku puzzles of the script whose guesses are compared with the program.
 EVENTS = 2_000
 
+# The seed of the draw of a random sample of the problems of the comparison (`--sample`).
+SAMPLE_SEED = 0
+
 # The names of the tasks. The groups of the task `maze` have names such as `maze.wall`.
 TASKS = ("sudoku", "maze", "sat")
 
@@ -414,7 +417,14 @@ def sizes(model):
     positive weight from the `free` neuron of the cell below it, and the number of this cell
     is the number of columns. An edge with a negative weight does not count: weights that a
     training found can have such edges from other cells (`trained.py`).
+
+    A model can carry its sizes in a field `sizes` (`inner.Sized`). Then they come from this
+    field: the `option` neurons of a training with inner neurons have no fixed cell, and their
+    weights do not show the grid.
     """
+    known = getattr(model, "sizes", None)
+    if isinstance(known, Sizes):
+        return known
     groups = model.groups
     free, option = groups["maze.free"], groups["maze.option"]
     down = model.gx_target == option[0, maze.DIRECTIONS.index((1, 0))]
@@ -713,8 +723,21 @@ def parser(description, summary_file):
     parser.add_argument("--formulas", type=int, help=help_text)
     help_text = f"Compare the guesses of this number of puzzles with the program ({EVENTS})."
     parser.add_argument("--events", type=int, default=EVENTS, help=help_text)
+    help_text = "Use a random sample: this share of the problems of each set, above 0 to 1."
+    parser.add_argument("--sample", type=float, help=help_text)
     parser.add_argument("--summary-file", default=summary_file)
     return parser
+
+
+def sample(count, share, number):
+    """Return the numbers of the problems of a random sample of a set of `count` problems, in
+    rising order. The sample has the share `share` of the set, and one problem or more. With
+    None as the share, it has each problem. `number` is the number of the set in the
+    comparison: each set has its own draw, and a draw is the same in each run."""
+    if share is None:
+        return np.arange(count)
+    rng = np.random.default_rng([SAMPLE_SEED, number])
+    return np.sort(rng.choice(count, size=max(1, round(share * count)), replace=False))
 
 
 def compare(arguments, model_of=None, rounds=None):
@@ -727,12 +750,21 @@ def compare(arguments, model_of=None, rounds=None):
     `rounds` is a limit of rounds for the run of a maze or of a formula. A run that the limit
     ends counts as a run that did not stop. With None, these runs have no limit: the model of
     `build` stops by itself. A run of a Sudoku puzzle has the limit `ROUNDS` in each case.
+
+    With `--sample`, the comparison runs a random sample of the problems: this share of the
+    puzzles, and this share of the mazes and of the formulas of each set (`sample`). The
+    guesses of the first `--events` puzzles of the sample are compared with the program. The
+    summary then has the part `sample`: the share, the seed of the draw, and the number of
+    problems of each set before the draw.
     """
     for name in ("puzzles", "mazes", "formulas"):
         if getattr(arguments, name) is not None and getattr(arguments, name) < 1:
             raise WrongArgument(f"--{name} must be 1 or more.")
     if arguments.events < 0:
         raise WrongArgument("--events must be 0 or more.")
+    share = getattr(arguments, "sample", None)
+    if share is not None and not 0 < share <= 1:
+        raise WrongArgument("--sample must be above 0, and 1 at most.")
     model_of = build if model_of is None else model_of
     models = {}
 
@@ -751,6 +783,11 @@ def compare(arguments, model_of=None, rounds=None):
         raise WrongArgument(f"--puzzles must be from 1 to {len(puzzles.clues)}.")
     base = model_for()
     summary = {"base": _facts(base.model)}
+    whole = {"share": share, "seed": SAMPLE_SEED, "puzzles": count, "mazes": [], "formulas": []}
+    if share is not None:
+        summary["sample"] = whole
+    chosen = sample(count, share, 0)
+    count = len(chosen)
     start_time = time.monotonic()
     alone = FastKernel(circuit.build())
     counts = {name: 0 for name in ("puzzles", "stopped", "solved", "same_as_alone")}
@@ -760,7 +797,8 @@ def compare(arguments, model_of=None, rounds=None):
     for start in range(0, count, 65536):
         stop = min(count, start + 65536)
         events = max(0, min(arguments.events, stop) - start)
-        clues, answers = puzzles.clues[start:stop], puzzles.solutions[start:stop]
+        some = chosen[start:stop]
+        clues, answers = puzzles.clues[some], puzzles.solutions[some]
         part = compare_puzzles(base, alone, clues, answers, events, ROUNDS)
         for name in counts:
             counts[name] += part[name]
@@ -779,14 +817,15 @@ def compare(arguments, model_of=None, rounds=None):
     summary["sudoku"] = {"rounds_limit": ROUNDS} | counts | means | largest | seconds
 
     summary["mazes"] = {"seed": maze.SEED, "sets": []}
-    for kind, rows, columns, count in maze.SETS:
+    for number, (kind, rows, columns, count) in enumerate(maze.SETS):
         count = count if arguments.mazes is None else min(count, arguments.mazes)
+        whole["mazes"].append(count)
         start_time = time.monotonic()
         fits = rows <= BASE["rows"] and columns <= BASE["columns"]
         fast = base if fits else model_for(rows=rows, columns=columns)
         size = sizes(fast.model)
         make = maze.corridor_mazes if kind == "corridors" else maze.random_mazes
-        grids = make(count, rows, columns, maze.SEED)
+        grids = make(count, rows, columns, maze.SEED)[sample(count, share, 1 + number)]
         grids = np.stack([maze.fit(grid, size.rows, size.columns) for grid in grids])
         counts = compare_mazes(fast, grids, rounds)
         facts = {"kind": kind, "maze_rows": rows, "maze_columns": columns} | _facts(fast.model)
@@ -799,8 +838,9 @@ def compare(arguments, model_of=None, rounds=None):
         )
 
     summary["formulas"] = {"seed": sat.SEED, "sets": []}
-    for kind, variables, least, most, count in sat.SETS:
+    for number, (kind, variables, least, most, count) in enumerate(sat.SETS):
         count = count if arguments.formulas is None else min(count, arguments.formulas)
+        whole["formulas"].append(count)
         start_time = time.monotonic()
         fits = variables <= BASE["variables"] and most <= BASE["clauses"]
         fast = base if fits else model_for(variables=variables, clauses=most)
@@ -808,6 +848,8 @@ def compare(arguments, model_of=None, rounds=None):
             formulas = sat.mixed_formulas(count, variables, least, most, sat.SEED)
         else:
             formulas = sat.random_formulas(count, variables, least, most, sat.SEED)
+        some = sample(count, share, 1 + len(maze.SETS) + number)
+        formulas = [formulas[one] for one in some]
         counts = compare_formulas(fast, formulas, rounds)
         facts = {"kind": kind, "formula_variables": variables, "least": least, "most": most}
         facts |= _facts(fast.model)
