@@ -384,14 +384,17 @@ def place_table(written, learned, task, name):
 
 
 def neuron_text(model, task, name, weights, number):
-    """Return the learned weights of the inner neuron in one place of a block, as a text with
-    the names of its source neurons. A source that is an inner neuron has no name: the text
-    gives its place. If a hand-written neuron of the block has these weights, the text says
-    which one. So it does for a hand-written neuron of a block that learns as one block with
-    it. A neuron with no weight is a place that is not in use."""
+    """Return the learned weights of the neuron in one place of a block, as a text with the
+    names of its source neurons. The text calls it an inner neuron if its block is an inner
+    block. A source that is an inner neuron has no name: the text gives its place. If a
+    hand-written neuron of the block has these weights, the text says which one. So it does
+    for a hand-written neuron of a block that learns as one block with it. A neuron with no
+    weight is a place that is not in use."""
+    inside = any(name in chain.inner for chain in inner.CHAINS[task])
+    kind = "inner neuron" if inside else "neuron"
     if not np.asarray(weights[number]).any():
         return (
-            f"The place {number} of the block `{name}` is not in use: the inner neuron there "
+            f"The place {number} of the block `{name}` is not in use: the {kind} there "
             f"has no weight."
         )
     block = _blocks(task)[name]
@@ -400,11 +403,11 @@ def neuron_text(model, task, name, weights, number):
     # The last source of a block with a threshold is the neuron `on` of the task.
     labels = {source: f"`{names[source]}`" for source in sources}
     for chain in inner.CHAINS[task]:
-        for inside in chain.inner:
-            places = trained.neurons(model, task, _blocks(task)[inside])[0]
+        for other in chain.inner:
+            places = trained.neurons(model, task, _blocks(task)[other])[0]
             for place, neuron in enumerate(places):
                 if neuron in labels:
-                    labels[neuron] = f"the place {place} of `{inside}`"
+                    labels[neuron] = f"the place {place} of `{other}`"
     parts = {}
     for place in np.flatnonzero(weights[number]):
         parts.setdefault(int(weights[number, place]), []).append(labels[sources[place]])
@@ -413,7 +416,7 @@ def neuron_text(model, task, name, weights, number):
         for weight, group in sorted(parts.items(), reverse=True)
     ]
     text = (
-        f"The inner neuron in the place {number} of the block `{name}` can read "
+        f"The {kind} in the place {number} of the block `{name}` can read "
         f"{weights.shape[1]:,} numbers. After the training, "
         f"{np.count_nonzero(weights[number])} of its weights are not 0:\n\n" + "\n".join(lines)
     )
@@ -522,10 +525,12 @@ def sample_text(summary):
     stopped = sum(part["stopped"] for part in mazes + formulas)
     count = sum(part["mazes"] for part in mazes) + sum(part["formulas"] for part in formulas)
     longest = max(part["rounds_max"] for part in mazes + formulas)
+    # A share below 1% keeps its digits: each set of the sample has 1 problem or more.
+    share = f"{whole['share'] * 100:.4g}%"
     text = (
         f"- **The sample.** The comparison runs a random sample of the problems of the "
-        f"comparison of the model with the hand-written weights: {whole['share']:.0%} of the "
-        f"puzzles, and {whole['share']:.0%} of each set of mazes and of formulas.\n"
+        f"comparison of the model with the hand-written weights: {share} of the "
+        f"puzzles, and {share} of each set of mazes and of formulas.\n"
         f"- **Sudoku.** {sudoku['puzzles']:,} of the {whole['puzzles']:,} puzzles. The model "
         f"stops by itself with the correct solution on **{sudoku['solved']:,}** of them. On "
         f"**{sudoku['same_as_alone']:,}** the run ends as the run of the hand-written model "

@@ -14,9 +14,10 @@ two sets:
   to the memory, so two of them cannot swap their places. They keep their target.
 
 A **chain** is a set of blocks that learn together: one or more blocks of inner neurons, and
-the blocks with a target that read them. The inner neurons learn from the errors of these
-targets only. An example is a state, as in `trained.py`. `CHAINS` has the chains of each task,
-and `obstacles` checks in a model that the neurons of an inner block can be inner.
+the blocks with a target that read them. No example has a number for an inner neuron: a
+training has the targets of these blocks only. An example is a state, as in `trained.py`.
+`CHAINS` has the chains of each task, and `obstacles` checks in a model that the neurons of an
+inner block can be inner.
 
 A chain has one of three methods (`Chain.method`):
 
@@ -102,12 +103,19 @@ The training of a chain with the method `derive` (see the function for each step
 6. A neuron with a target reads the pick neurons of its group, and it gets a weight for each
    of its conditions.
 
-The method is for the form of the chain `guess` of Sudoku: counters, kinds and pick blocks in
-a row, and one block with a target. Its rule is "the first cell of the best kind": a cell
-with 2 candidates before a cell with more. Gradient descent on the whole chain does not
-solve it in the experiment with a small model: it ends with no inner neuron in use. The
-method takes the chain apart. The targets of the groups are targets for the pick neurons
-that come from the targets of `branch`, and each fit is then for one neuron alone.
+The method is for the form of the chain `guess` of Sudoku: four inner blocks in three
+layers, and one block with a target. The counters read the candidates, the kinds read the
+counters, and the two pick blocks read the kinds, side by side. Its rule is "the first cell
+of the best kind": a cell with 2 candidates before a cell with more. Gradient descent on the
+whole chain does not solve it in the experiment with a small model: it ends with no inner
+neuron in use. The method takes the chain apart. The targets of the groups are targets for
+the pick neurons that come from the targets of `branch`, and each fit is then for one neuron
+alone.
+
+The target of a `branch` neuron is the guess that the rule proposes for the candidates of a
+state. The teacher gives it in each state: also in a state with a conflict, or with a
+candidate to remove, in which the search does not take the guess. The method needs this: a
+state with one cell alone has a conflict.
 
 A chain is **solved** if its inner neurons in use fit into the places of the model, and its
 whole numbers give each training example exactly. The weights of a solved chain have the form
@@ -147,13 +155,16 @@ each training to `results/inner/training.json` and the counts of the comparison 
 does not train them again. The numbers and the chains of the run must then be those of the
 file: the script refuses a run with other ones, and it refuses a weights file that has no
 file with the facts. `--train` trains each chain again: the new files get `.new` at the end
-of their names until the comparison ends.
+of their names until the comparison ends. Then they take the places of the old files, one
+after the other.
 
 With `--small`, the script does an experiment and no comparison. It trains each chain of
 `CHAINS` for a small model, one time with each seed of `SMALL_SEEDS` (`small`). It trains each
 chain of the methods `build` and `derive` a second time, with gradient descent on the same
-examples. It writes the facts to `results/inner/small.json`, and the weights of the solved
-chains of the first seed to `results/inner/small.npz`.
+examples. This is no comparison with equal means: `derive` also gets the answers of the
+teacher to the states that it makes, and gradient descent does not. It writes the facts to
+`results/inner/small.json`, and the weights of the solved chains of the first seed to
+`results/inner/small.npz`.
 """
 
 import dataclasses
@@ -203,6 +214,10 @@ FAR = 0.3
 # (`_settings`).
 QUIET = 20.0
 KIND_MOST = 2
+
+
+# The methods of the training of a chain (see `Chain`).
+METHODS = ("descent", "build", "derive")
 
 
 @dataclasses.dataclass(frozen=True)
@@ -258,7 +273,10 @@ class Sized(graph.Model):
 
 def wire(model, learned, size):
     """Return the model with learned weights in the place of the hand-written ones (see
-    `trained.wire`), as a model that carries the sizes `size`."""
+    `trained.wire`), as a model that carries the sizes `size`. They must be the sizes of the
+    model: other sizes are a `ValueError`."""
+    if shared.sizes(model) != size:
+        raise ValueError(f"The model has the sizes {shared.sizes(model)}, and not {size}.")
     model = trained.wire(model, learned)
     fields = {field.name: getattr(model, field.name) for field in dataclasses.fields(model)}
     return Sized(**(fields | {"sizes": size}))
@@ -808,6 +826,10 @@ def teacher(task, size, layout):
     The teacher is the role function of the task, which gives the targets of each other
     example too. Only a chain of Sudoku whose one given group is `cand` has one: the
     candidates are the whole state of a Sudoku. Another chain is a `ValueError`.
+
+    The role function gives a target for each table of candidates: also for one that is no
+    state of a search, and for one with a conflict. The target of `branch` is the guess that
+    the rule proposes there. The search takes a guess only in a state with no conflict.
     """
     if task != "sudoku" or layout.given != ("cand",):
         text = f"The chain {layout.chain.name} of {task} has no teacher"
@@ -873,6 +895,10 @@ def _fit(inputs, goal, generator, quiet=False, steps=3000, tries=6, part=32_768)
         late = misses > 0 if quiet else least > 0
         return torch.nonzero(torch.cat([bad[:, late].any(dim=1) for bad in marks])).ravel()
 
+    with torch.no_grad():
+        # The weights of 0 are the first ones that a neuron keeps. With `quiet` they have no
+        # wrong example: a neuron with no better weights then stays silent.
+        check()
     for whole in (False, True):
         optimizer = torch.optim.Adam([weights], lr=0.02)
         schedule = torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, steps)
@@ -931,10 +957,14 @@ def _conditions(inputs, goal, answer, generator, samples):
     in which the neuron has its target, and the neuron loses its target in each of its
     `samples` small examples when this one input changes.
 
-    A small example is not the smallest one: an input stays if the neuron loses its target
-    without this input alone. Thus a condition that is chance can stay: one for an input of
-    the group of the neuron. `derive` takes such a condition away with the states of its
-    step 3.
+    The check changes one input at a time. A small example is not the smallest one: an input
+    stays if the neuron loses its target without this input alone. Thus a condition that is
+    chance can stay, if each example of the neuron has it. For example: in each example of a
+    neuron, a cell before its cell has the same 3 candidates. Without one of them, that cell
+    has 2 candidates and gets the guess, so each of the 3 looks needed. `derive` takes a
+    condition away that is false in a state of its step 3. A condition for an input of
+    another group can make the groups wrong before that: `derive` then fails, and says so.
+    This needs few examples of a neuron: with many, no such input is the same in each.
     """
     import torch
 
@@ -1090,10 +1120,11 @@ def derive(layout, given, targets, ask, seed=0, device=None, report=None, steps=
     chain `guess` of Sudoku. Return the tables with the form of the model, and facts.
 
     The form of the chain: one block with a target (the top) reads the one given group and
-    the pick blocks. The pick blocks are inner blocks in a row, and they read the two groups
-    of the kinds. The kinds are an inner block that reads the two groups of the counters,
-    and the counters are an inner block with a threshold that reads the given group. Each
-    output and each target is 0 or 1. Another chain is a `ValueError`.
+    the pick blocks. The pick blocks are inner blocks side by side: each of them reads the
+    groups of the kinds, and none reads another pick block. The kinds are an inner block
+    that reads the two groups of the counters, and the counters are an inner block with a
+    threshold that reads the given group. Each output and each target is 0 or 1. Another
+    chain is a `ValueError`.
 
     The method needs no target of an inner neuron. It reads the given group and the targets
     of the top, and it asks the teacher `ask` (see `teacher`) for the targets of states that
@@ -1105,7 +1136,8 @@ def derive(layout, given, targets, ask, seed=0, device=None, report=None, steps=
        The method takes `samples` examples of the neuron and makes each of them small: each
        input that is 1 goes to 0 if the neuron keeps its target. A condition stays only if
        the neuron loses its target in each small example when this one input changes. It
-       must be true in the states of step 3 too.
+       must be true in the states of step 3 too. The check changes one input at a time: see
+       `_conditions` for a condition that is chance and stays.
     2. Groups (`_groups`). Two neurons of the top are in one group if a condition of one of
        them is against a condition of the other: the same input must be 1 for one and 0 for
        the other. The given group alone then tells the two apart, and one inner neuron can
@@ -1118,6 +1150,8 @@ def derive(layout, given, targets, ask, seed=0, device=None, report=None, steps=
        with two groups alone: some inputs of these groups are 1, and each other input is 0.
        The teacher gives their targets, and they join the examples. The examples of a
        training do not say for each two groups which of them comes first: these states do.
+       The groups must still hold with the conditions that are true in these states, and no
+       neuron may get its first target there: if not, the method fails.
     4. The counters and the kinds (`_settings`). Here the method learns no weight of its
        own for each neuron: it tries a small set of settings. This is an assumption about
        the rule: each group has two counters and two kinds, with the same weights in each
@@ -1130,7 +1164,8 @@ def derive(layout, given, targets, ask, seed=0, device=None, report=None, steps=
     5. The pick blocks, for a setting that passes the test (`_fit`). The neurons of the
        first pick block learn the targets of the groups. A neuron may stay silent where its
        target is 1, but it must not fire where it is 0. What a block leaves is the target of
-       the next block, and the last block must give its targets exactly. The first setting
+       the next block, and the last block must give its targets exactly. This is the order
+       of the fits only: in the model, no pick block reads another one. The first setting
        with which no target is left is the result.
     6. The top. A neuron fires if the pick neurons of its group give 1 and each of its
        conditions holds: weights of 1 and -1 and a threshold, with no fit.
@@ -1153,11 +1188,18 @@ def derive(layout, given, targets, ask, seed=0, device=None, report=None, steps=
     device = trained._device(device)
     generator = torch.Generator(device=device).manual_seed(seed)
     rng, source = np.random.default_rng(seed), layout.given[0]
-    inputs = torch.as_tensor(np.asarray(given[source]), device=device).to(torch.int8)
-    goal = torch.as_tensor(np.asarray(targets[top.name]), device=device).to(torch.int8)
-    for values in (inputs, goal):
-        if values.numel() and (int(values.max()) > 1 or int(values.min()) < 0):
-            raise ValueError("The method `derive` needs outputs and targets of 0 and 1.")
+
+    def binary(values, part=65_536):
+        """Return a table of 0 and 1 with small whole numbers. Another value is a
+        `ValueError`: the change of the kind of the numbers would hide it."""
+        values = np.asarray(values)
+        for begin in range(0, len(values), part):
+            piece = values[begin : begin + part]
+            if not ((piece == 0) | (piece == 1)).all():
+                raise ValueError("The method `derive` needs outputs and targets of 0 and 1.")
+        return torch.as_tensor(values.astype(np.int8), device=device)
+
+    inputs, goal = binary(given[source]), binary(targets[top.name])
     facts = {"groups": 0, "asked": 0, "made": 0, "settings": 0}
     tables = {block.name: np.zeros(layout.shape(block), dtype=np.int64) for block in layout.blocks}
 
@@ -1165,8 +1207,7 @@ def derive(layout, given, targets, ask, seed=0, device=None, report=None, steps=
         """Return the targets of the top for some states: ask the teacher."""
         states = states.cpu().numpy() if torch.is_tensor(states) else states
         facts["asked"] += len(states)
-        result = np.asarray(ask({source: states})[top.name])
-        return torch.as_tensor(result, device=device).to(torch.int8)
+        return binary(ask({source: states})[top.name])
 
     def end(failed=None):
         """Return the tables and the facts. Tables with a wrong example are a failure too."""
@@ -1212,7 +1253,13 @@ def derive(layout, given, targets, ask, seed=0, device=None, report=None, steps=
     facts["made"] = len(states)
     inputs, goal = torch.cat([inputs, states]), torch.cat([goal, answer(states)])
     hits, times = _always(states, goal[-len(states) :])
+    if bool((times > 0)[~live].any()):
+        return end("A state of step 3 gives a target to a neuron with no target in an example.")
     ones, zeros = ones & (hits == times[:, None]), zeros & (hits == 0)
+    # The groups were made with the conditions of step 1: they must hold with those that
+    # are left.
+    if _groups(ones, zeros, live) != groups:
+        return end("The states of step 3 take away a condition that the groups need.")
     group_inputs = inputs_of(groups)
     if group_inputs is None:
         return end("An input is in two groups, or a group has no input.")
@@ -1266,9 +1313,11 @@ def derive(layout, given, targets, ask, seed=0, device=None, report=None, steps=
             quiet = block is not upper[-1]
             weights, _ = _fit(values, rest, generator, quiet=quiet, steps=steps)
             fires = [torch.relu(values[piece].double() @ weights.double().T) for piece in parts]
-            fires = torch.cat(fires).to(torch.int8)
-            if bool((fires > rest).any()):
+            # The check comes before the small numbers: a large output would wrap there.
+            pieces = zip(fires, parts, strict=True)
+            if any(bool((fire > rest[piece]).any()) for fire, piece in pieces):
                 return None, total
+            fires = torch.cat([fire.to(torch.int8) for fire in fires])
             rest, found[block.name] = rest - fires, weights.cpu().numpy()
         stay = int(rest.any(dim=1).sum())
         return (found if stay == 0 else None), stay
@@ -1420,6 +1469,8 @@ def _mistakes(layout, tables, given, targets, limit, kind, part):
             values, goals, ones = _batch(given, targets, piece, kind)
             errors = _errors(layout, _sums(layout, used, values, ones), goals)
             lines.append(~(errors.abs() <= limit).all(dim=1))
+    if not lines:
+        return torch.zeros(0, dtype=torch.bool, device=next(iter(tables.values())).device)
     return torch.cat(lines)
 
 
@@ -1437,7 +1488,7 @@ def _bound(layout, tables, given):
     high = {name: float(value.max()) if value.numel() else 0.0 for name, value in given.items()}
     most = 0.0
     for block in layout.blocks:
-        table = tables[block.name].abs().double()
+        table = tables[block.name].double().abs()
         parts = [table.new_full((layout.width[name],), high[name]) for name in block.sources]
         if block.bias:
             parts.append(table.new_ones(1))
@@ -1729,6 +1780,11 @@ def _narrow(layout, tables):
     input of a neuron is below 0. A neuron that is not in use changes no sum. Return the
     tables with the form of the model and the number of inner neurons in use of each pool.
     The tables are None if a pool has more neurons in use than places.
+
+    The check of "can fire" reads the signs of the weights only. A neuron with a weight above
+    0 and a threshold that no input gets over counts as in use. The number is then too
+    large, and a pool can seem too small for weights that fit it: the error is to the safe
+    side.
     """
     tables = {name: np.asarray(table) for name, table in tables.items()}
     able, heard = {}, {}
@@ -1940,12 +1996,18 @@ def train(
     the places of the model and its tables give each training example exactly. A chain trains
     with its method (see `Chain`). `options` goes to `learn`. With no `cost` and no `steps`
     in it, a chain has its own. Of `options`, `build` and `derive` take only `device`.
-    `derive` uses no spare neurons.
+    `derive` uses no spare neurons: the fact `spare` of its chain is the number of the run.
+    A chain whose method says that it failed (the fact `failed`) is not solved.
     `report` is a function that gets each dictionary when it is ready, and `progress` is one
     that gets the state of a training from time to time.
     """
     if searches < 1 or random < 0 or few < 0 or spare < 1:
         raise ValueError("A training needs 1 made-up problem or more, and 1 or more as `spare`.")
+    for task in tasks:
+        for chain in chains.get(task, ()):
+            if chain.method not in METHODS:
+                text = f"The chain {chain.name} of {task} has the method `{chain.method}`"
+                raise ValueError(f"{text}: there is no such method.")
     learned, facts = {}, []
     for task in tasks:
         if not chains.get(task):
@@ -1992,7 +2054,9 @@ def train(
                 fact["test_wrong_examples"] = wrong(narrow, tables, given, targets, device)
                 tables = narrow.split(tables)
                 fact["weights"] = {name: int(np.count_nonzero(t)) for name, t in tables.items()}
-                fact["exact"] = fact["wrong_examples"] == 0
+                # A method that says that it failed has no solved chain: weights of 0 can
+                # be right in each example.
+                fact["exact"] = fact["wrong_examples"] == 0 and "failed" not in more
                 if fact["exact"]:
                     learned |= {(task, name): table for name, table in tables.items()}
             fact["seconds"] = round(time.monotonic() - start_time, 1)
@@ -2050,13 +2114,15 @@ def _line(fact):
     start += f" ({fact['method']}): " if "method" in fact else ": "
     if "wrong_examples" not in fact:
         return f"{start}not solved, more inner neurons than places ({use}), {fact['seconds']} s"
-    return (
+    text = (
         f"{start}{'solved' if fact['exact'] else 'not solved'}, "
         f"{fact['wrong_examples']} of {fact['examples']} examples wrong, "
         f"{fact['test_wrong_examples']} of {fact['test_examples']} test examples wrong, "
         f"inner neurons in use: {use}, {len(fact['rounds']) - 1} repair cycles, "
         f"{fact['seconds']} s"
     )
+    # A method that failed can have weights of 0 that are right in each example.
+    return text + (f", the method failed: {fact['failed']}" if "failed" in fact else "")
 
 
 def _show(fact):
@@ -2065,10 +2131,11 @@ def _show(fact):
 
 def _stored(weights_file, training_file):
     """Return the store of a weights file and the facts of its training, after a check. The
-    facts of each model must have the chains of the options of the file, in their order. The
-    store must have the blocks of the solved chains of the facts, and no other block, and each
-    block must have the number of weights of the facts. Files that do not fit are a
-    `shared.WrongArgument`."""
+    facts of each model must have the chains of the options of the file, in their order, each
+    with the method that the chain has in `CHAINS`. The store must have the blocks of the
+    solved chains of the facts, and no other block. The facts of a solved chain must have the
+    number of weights of each of its blocks, and each block must have this number. Files that
+    do not fit are a `shared.WrongArgument`."""
     training = json.loads(training_file.read_text())
     store = trained.load(weights_file) if weights_file.exists() else {}
     chains = training.get("options", {}).get("chains", {})
@@ -2079,8 +2146,18 @@ def _stored(weights_file, training_file):
         if set(store.get(name, {})) != solved(training, name):
             text = f"The weights `{name}` of the weights file are not the solved chains of the"
             raise shared.WrongArgument(f"{text} file with the facts. Train again with --train.")
+        methods = {chain.name: chain.method for chain in CHAINS.get(name.split("-")[0], ())}
         for fact in part["chains"]:
+            # A file of facts from before the methods has gradient descent for each chain.
+            if fact.get("method", "descent") != methods.get(fact["chain"]):
+                text = f"The chain {fact['chain']} of `{name}` has another method in the file"
+                text += " with the facts than in the code."
+                raise shared.WrongArgument(f"{text} Train again with --train.")
             counts = fact.get("weights", {}) if fact["exact"] else {}
+            if fact["exact"] and set(counts) != {*fact["inner"], *fact["taught"]}:
+                text = f"The facts of the chain {fact['chain']} of `{name}` do not have the"
+                text += " number of weights of each block."
+                raise shared.WrongArgument(f"{text} Train again with --train.")
             for block, count in counts.items():
                 if np.count_nonzero(store[name][block]) != count:
                     text = f"The block {block} of `{name}` does not have the number of weights"
@@ -2104,6 +2181,8 @@ def small(seeds=SMALL_SEEDS, report=None, **options):
     A comparison of the methods is a part of the experiment: each chain with the method
     `build` or `derive` trains a second time with gradient descent, on the same examples. The
     facts of these trainings are in `descent` of each seed. Their weights are in no file.
+    Gradient descent gets these examples only: `derive` also asks the teacher for the targets
+    of states that it makes.
     """
     size = SMALL_SIZES
     model = shared.build(size.rows, size.columns, size.variables, size.clauses, size.order)
@@ -2150,6 +2229,14 @@ def _run(arguments):
         raise shared.WrongArgument("--searches and --spare must be 1 or more.")
     if min(numbers["random"], numbers["few"]) < 0:
         raise shared.WrongArgument("--random and --few must be 0 or more.")
+    names = ("weights_file", "training_file", "summary_file", "base_file")
+    names += ("small_file", "small_weights_file")
+    paths = [(REPO_DIR / getattr(arguments, name)).resolve() for name in names]
+    # The script writes a file with `.part` or `.new` at the end of its name first.
+    every = [path.with_name(path.name + end) for path in paths for end in ("", ".part", ".new")]
+    if len(set(every)) < len(every):
+        text = "Two files of the script have the same name, or one has the name of another"
+        raise shared.WrongArgument(f"{text} one with `.part` or `.new` at its end.")
     if arguments.small:
         store, result = small(report=lambda seed, fact: print(f"seed {seed}: {_line(fact)}"))
         _write(REPO_DIR / arguments.small_weights_file, lambda part: trained.save(part, store))
@@ -2218,7 +2305,9 @@ def _run(arguments):
     summary_file.parent.mkdir(parents=True, exist_ok=True)
     staged.write_text(json.dumps(summary, indent=2) + "\n")
     # Each new file is whole now. Only then do they take the places of the old files: a
-    # summary that cannot be written leaves the old weights with the old summary.
+    # summary that cannot be written leaves the old weights with the old summary. The files
+    # change their names one after the other: a run that stops between two of them leaves
+    # files of two runs.
     if arguments.train:
         for new, final in zip(written, files, strict=True):
             new.replace(final)

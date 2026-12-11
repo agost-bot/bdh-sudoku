@@ -708,9 +708,9 @@ of the rule neurons gets no target (`bdh_sudoku.backtracking.inner`).
   solved if its inner neurons fit into the places of the model, and its whole numbers give
   each training example exactly.
 - **The method `derive`.** The chain for the cell of a guess has four blocks of inner neurons
-  in a row, and gradient descent on the whole chain gives up its inner neurons. The method
-  takes the chain apart. First it finds which neurons with a target can share an inner
-  neuron: these are the cells of the Sudoku, which no example names. For this, it makes
+  in three layers, and gradient descent on the whole chain gives up its inner neurons. The
+  method takes the chain apart. First it finds which neurons with a target can share an
+  inner neuron: these are the cells of the Sudoku, which no example names. For this, it makes
   states itself and asks the teacher for their targets. The two blocks that count the
   candidates of a cell do not learn weight by weight: the method tries a short list of
   settings, the same for each cell. This is an assumption about the rule. The neurons that
@@ -721,9 +721,10 @@ of the rule neurons gets no target (`bdh_sudoku.backtracking.inner`).
   Each of the 6 chains is solved each time: the hidden singles, the conflict and the cell of a
   guess of Sudoku, the moves of the maze, and the two chains of SAT. The experiment also
   trains the three chains of the methods `build` and `derive` with gradient descent: this
-  solves the conflict chain of SAT each time, and the two chains of Sudoku no time. With the
-  6 solved chains, the small model makes the guesses and the moves of the three programs on
-  300 made-up problems of each task.
+  solves the conflict chain of SAT each time, and the two chains of Sudoku no time. Gradient
+  descent gets the examples only, and not the answers of the teacher to the states that
+  `derive` makes. With the 6 solved chains, the small model makes the guesses and the moves
+  of the three programs on 300 made-up problems of each task.
 - **What the inner neurons learn.** In the inner blocks that read the state, each learned
   neuron has the weights of one hand-written neuron: the hidden singles of Sudoku, the cells
   with no candidate and the units with no place for a digit of Sudoku, the variables with no
@@ -754,12 +755,13 @@ of the rule neurons gets no target (`bdh_sudoku.backtracking.inner`).
 - **The comparison.** The model with these weights runs a random sample of the problems of the
   comparison of the model above: 5% of the puzzles of `train.csv`, and 5% of each set of mazes
   and of formulas. It solves all 191,600 puzzles of the sample. On each of them, the run has
-  the answer, the numbers of guesses and the number of rounds of the hand-written model for
-  Sudoku alone. For the first 2,000 puzzles of the sample, each guess is the guess of the
-  normal program. The model makes the moves of the normal program in the same order on all
-  11,100 mazes of the sample, and the guesses of the normal program in the same order on all
-  13,100 formulas. The sample says nothing of the other 95% of the problems. The mazes say
-  nothing new about inner neurons: no chain of the maze is solved at this size.
+  the answer, the numbers of guesses and of guesses taken back, and the number of rounds after
+  the reading of the hand-written model for Sudoku alone. This does not compare each guess.
+  For the first 2,000 puzzles of the sample, each guess is the guess of the normal program.
+  The model makes the moves of the normal program in the same order on all 11,100 mazes of
+  the sample, and the guesses of the normal program in the same order on all 13,100
+  formulas. The sample says nothing of the other 95% of the problems. The mazes say nothing
+  new about inner neurons: no chain of the maze is solved at this size.
 - **Limits.** The teacher still names the role of each rule neuron that a hand-written part
   reads. The chain of the maze is solved in the small model only. The method `derive` uses
   more than the examples: it asks the teacher for the targets of states that it makes. Its
