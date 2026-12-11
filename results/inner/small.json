@@ -54,7 +54,7 @@
             "hidden": 768,
             "writes": 5504
           },
-          "seconds": 33.3
+          "seconds": 32.8
         },
         {
           "task": "sudoku",
@@ -103,25 +103,44 @@
             "branch"
           ],
           "spare": 4,
-          "method": "descent",
-          "cost": 0.001,
-          "steps": 10000,
+          "method": "derive",
           "examples": 315483,
-          "joined": 1895,
+          "groups": 16,
+          "asked": 4815,
+          "made": 2048,
+          "settings": 1,
+          "setting": {
+            "cost": 8,
+            "counters": [
+              [
+                1,
+                -2
+              ],
+              [
+                1,
+                -1
+              ]
+            ],
+            "kinds": [
+              [
+                -2,
+                1
+              ],
+              [
+                -1,
+                1
+              ]
+            ]
+          },
           "rounds": [
-            233797,
-            233797,
-            233797,
-            233797,
-            233797
+            0
           ],
-          "loss": 0.8183,
           "in_use": {
-            "pick_open": 0,
-            "pick_pair": 0,
-            "pair": 0,
-            "open": 0,
-            "two_up+three_up": 0
+            "pick_open": 16,
+            "pick_pair": 16,
+            "pair": 16,
+            "open": 16,
+            "two_up+three_up": 32
           },
           "places": {
             "two_up+three_up": 32,
@@ -130,18 +149,18 @@
             "pick_pair": 16,
             "pick_open": 16
           },
-          "exact": false,
-          "wrong_examples": 233797,
+          "exact": true,
+          "wrong_examples": 0,
           "test_examples": 63059,
-          "test_wrong_examples": 46747,
+          "test_wrong_examples": 0,
           "weights": {
-            "counters": 0,
-            "kinds": 0,
-            "pick_pair": 0,
-            "pick_open": 0,
-            "branch": 36
+            "counters": 160,
+            "kinds": 64,
+            "pick_pair": 136,
+            "pick_open": 272,
+            "branch": 256
           },
-          "seconds": 75.6
+          "seconds": 5.9
         },
         {
           "task": "maze",
@@ -186,7 +205,7 @@
             "can_move": 12,
             "enters": 24
           },
-          "seconds": 61.2
+          "seconds": 61.5
         },
         {
           "task": "sat",
@@ -223,7 +242,7 @@
             "force": 10,
             "pick": 15
           },
-          "seconds": 21.4
+          "seconds": 21.0
         },
         {
           "task": "sat",
@@ -298,7 +317,60 @@
             "no_place": 0,
             "sound": 11
           },
-          "seconds": 55.5
+          "seconds": 46.5
+        },
+        {
+          "task": "sudoku",
+          "chain": "guess",
+          "inner": [
+            "counters",
+            "kinds",
+            "pick_pair",
+            "pick_open"
+          ],
+          "taught": [
+            "branch"
+          ],
+          "spare": 4,
+          "method": "descent",
+          "cost": 0.001,
+          "steps": 10000,
+          "examples": 315483,
+          "joined": 1895,
+          "rounds": [
+            233797,
+            233797,
+            233797,
+            233797,
+            233797
+          ],
+          "loss": 0.8183,
+          "in_use": {
+            "pick_open": 0,
+            "pick_pair": 0,
+            "pair": 0,
+            "open": 0,
+            "two_up+three_up": 0
+          },
+          "places": {
+            "two_up+three_up": 32,
+            "pair": 16,
+            "open": 16,
+            "pick_pair": 16,
+            "pick_open": 16
+          },
+          "exact": false,
+          "wrong_examples": 233797,
+          "test_examples": 63059,
+          "test_wrong_examples": 46747,
+          "weights": {
+            "counters": 0,
+            "kinds": 0,
+            "pick_pair": 0,
+            "pick_open": 0,
+            "branch": 36
+          },
+          "seconds": 74.6
         },
         {
           "task": "sat",
@@ -333,7 +405,7 @@
             "empty": 16,
             "sound": 9
           },
-          "seconds": 13.0
+          "seconds": 11.0
         }
       ]
     },
@@ -373,7 +445,7 @@
             "hidden": 768,
             "writes": 5504
           },
-          "seconds": 39.5
+          "seconds": 30.7
         },
         {
           "task": "sudoku",
@@ -407,7 +479,233 @@
             "no_place": 240,
             "sound": 65
           },
-          "seconds": 2.9
+          "seconds": 1.1
+        },
+        {
+          "task": "sudoku",
+          "chain": "guess",
+          "inner": [
+            "counters",
+            "kinds",
+            "pick_pair",
+            "pick_open"
+          ],
+          "taught": [
+            "branch"
+          ],
+          "spare": 4,
+          "method": "derive",
+          "examples": 315601,
+          "groups": 16,
+          "asked": 4735,
+          "made": 2048,
+          "settings": 1,
+          "setting": {
+            "cost": 8,
+            "counters": [
+              [
+                1,
+                -2
+              ],
+              [
+                1,
+                -1
+              ]
+            ],
+            "kinds": [
+              [
+                -2,
+                1
+              ],
+              [
+                -1,
+                1
+              ]
+            ]
+          },
+          "rounds": [
+            0
+          ],
+          "in_use": {
+            "pick_open": 16,
+            "pick_pair": 16,
+            "pair": 16,
+            "open": 16,
+            "two_up+three_up": 32
+          },
+          "places": {
+            "two_up+three_up": 32,
+            "pair": 16,
+            "open": 16,
+            "pick_pair": 16,
+            "pick_open": 16
+          },
+          "exact": true,
+          "wrong_examples": 0,
+          "test_examples": 63081,
+          "test_wrong_examples": 0,
+          "weights": {
+            "counters": 160,
+            "kinds": 64,
+            "pick_pair": 136,
+            "pick_open": 272,
+            "branch": 256
+          },
+          "seconds": 5.4
+        },
+        {
+          "task": "maze",
+          "chain": "moves",
+          "inner": [
+            "option",
+            "move"
+          ],
+          "taught": [
+            "can_move",
+            "enters"
+          ],
+          "spare": 4,
+          "method": "descent",
+          "cost": 0.001,
+          "steps": 10000,
+          "examples": 208973,
+          "joined": 698,
+          "rounds": [
+            20361,
+            0
+          ],
+          "loss": 0.0,
+          "in_use": {
+            "move": 12,
+            "option": 19
+          },
+          "places": {
+            "option": 48,
+            "move": 48
+          },
+          "exact": true,
+          "wrong_examples": 0,
+          "test_examples": 41895,
+          "test_wrong_examples": 0,
+          "weights": {
+            "option": 86,
+            "move": 34,
+            "can_move": 12,
+            "enters": 24
+          },
+          "seconds": 26.9
+        },
+        {
+          "task": "sat",
+          "chain": "values",
+          "inner": [
+            "free"
+          ],
+          "taught": [
+            "force",
+            "pick"
+          ],
+          "spare": 4,
+          "method": "descent",
+          "cost": 0.0001,
+          "steps": 20000,
+          "examples": 319994,
+          "joined": 14,
+          "rounds": [
+            0
+          ],
+          "loss": 0.0,
+          "in_use": {
+            "free": 5
+          },
+          "places": {
+            "free": 5
+          },
+          "exact": true,
+          "wrong_examples": 0,
+          "test_examples": 64090,
+          "test_wrong_examples": 0,
+          "weights": {
+            "free": 15,
+            "force": 10,
+            "pick": 15
+          },
+          "seconds": 20.8
+        },
+        {
+          "task": "sat",
+          "chain": "conflict",
+          "inner": [
+            "empty"
+          ],
+          "taught": [
+            "sound"
+          ],
+          "spare": 4,
+          "method": "build",
+          "examples": 319994,
+          "detectors": 8,
+          "rounds": [
+            0
+          ],
+          "in_use": {
+            "empty": 8
+          },
+          "places": {
+            "empty": 8
+          },
+          "exact": true,
+          "wrong_examples": 0,
+          "test_examples": 64090,
+          "test_wrong_examples": 0,
+          "weights": {
+            "empty": 16,
+            "sound": 9
+          },
+          "seconds": 0.0
+        }
+      ],
+      "descent": [
+        {
+          "task": "sudoku",
+          "chain": "conflict",
+          "inner": [
+            "empty_cell",
+            "no_place"
+          ],
+          "taught": [
+            "sound"
+          ],
+          "spare": 4,
+          "method": "descent",
+          "cost": 0.001,
+          "steps": 10000,
+          "examples": 315601,
+          "joined": 1211,
+          "rounds": [
+            41101,
+            27237,
+            45056,
+            42635,
+            44673
+          ],
+          "loss": 0.2354,
+          "in_use": {
+            "empty_cell+no_place": 9
+          },
+          "places": {
+            "empty_cell+no_place": 64
+          },
+          "exact": false,
+          "wrong_examples": 44673,
+          "test_examples": 63081,
+          "test_wrong_examples": 8849,
+          "weights": {
+            "empty_cell": 41,
+            "no_place": 0,
+            "sound": 10
+          },
+          "seconds": 47.0
         },
         {
           "task": "sudoku",
@@ -460,161 +758,7 @@
             "pick_open": 0,
             "branch": 35
           },
-          "seconds": 87.6
-        },
-        {
-          "task": "maze",
-          "chain": "moves",
-          "inner": [
-            "option",
-            "move"
-          ],
-          "taught": [
-            "can_move",
-            "enters"
-          ],
-          "spare": 4,
-          "method": "descent",
-          "cost": 0.001,
-          "steps": 10000,
-          "examples": 208973,
-          "joined": 698,
-          "rounds": [
-            20361,
-            0
-          ],
-          "loss": 0.0,
-          "in_use": {
-            "move": 12,
-            "option": 19
-          },
-          "places": {
-            "option": 48,
-            "move": 48
-          },
-          "exact": true,
-          "wrong_examples": 0,
-          "test_examples": 41895,
-          "test_wrong_examples": 0,
-          "weights": {
-            "option": 86,
-            "move": 34,
-            "can_move": 12,
-            "enters": 24
-          },
-          "seconds": 32.9
-        },
-        {
-          "task": "sat",
-          "chain": "values",
-          "inner": [
-            "free"
-          ],
-          "taught": [
-            "force",
-            "pick"
-          ],
-          "spare": 4,
-          "method": "descent",
-          "cost": 0.0001,
-          "steps": 20000,
-          "examples": 319994,
-          "joined": 14,
-          "rounds": [
-            0
-          ],
-          "loss": 0.0,
-          "in_use": {
-            "free": 5
-          },
-          "places": {
-            "free": 5
-          },
-          "exact": true,
-          "wrong_examples": 0,
-          "test_examples": 64090,
-          "test_wrong_examples": 0,
-          "weights": {
-            "free": 15,
-            "force": 10,
-            "pick": 15
-          },
-          "seconds": 25.0
-        },
-        {
-          "task": "sat",
-          "chain": "conflict",
-          "inner": [
-            "empty"
-          ],
-          "taught": [
-            "sound"
-          ],
-          "spare": 4,
-          "method": "build",
-          "examples": 319994,
-          "detectors": 8,
-          "rounds": [
-            0
-          ],
-          "in_use": {
-            "empty": 8
-          },
-          "places": {
-            "empty": 8
-          },
-          "exact": true,
-          "wrong_examples": 0,
-          "test_examples": 64090,
-          "test_wrong_examples": 0,
-          "weights": {
-            "empty": 16,
-            "sound": 9
-          },
-          "seconds": 0.1
-        }
-      ],
-      "descent": [
-        {
-          "task": "sudoku",
-          "chain": "conflict",
-          "inner": [
-            "empty_cell",
-            "no_place"
-          ],
-          "taught": [
-            "sound"
-          ],
-          "spare": 4,
-          "method": "descent",
-          "cost": 0.001,
-          "steps": 10000,
-          "examples": 315601,
-          "joined": 1211,
-          "rounds": [
-            41101,
-            27237,
-            45056,
-            42635,
-            44673
-          ],
-          "loss": 0.2354,
-          "in_use": {
-            "empty_cell+no_place": 9
-          },
-          "places": {
-            "empty_cell+no_place": 64
-          },
-          "exact": false,
-          "wrong_examples": 44673,
-          "test_examples": 63081,
-          "test_wrong_examples": 8849,
-          "weights": {
-            "empty_cell": 41,
-            "no_place": 0,
-            "sound": 10
-          },
-          "seconds": 54.4
+          "seconds": 74.7
         },
         {
           "task": "sat",
@@ -649,7 +793,7 @@
             "empty": 16,
             "sound": 9
           },
-          "seconds": 13.2
+          "seconds": 11.0
         }
       ]
     },
@@ -689,7 +833,7 @@
             "hidden": 768,
             "writes": 5504
           },
-          "seconds": 38.9
+          "seconds": 30.6
         },
         {
           "task": "sudoku",
@@ -723,7 +867,235 @@
             "no_place": 240,
             "sound": 65
           },
-          "seconds": 1.3
+          "seconds": 1.2
+        },
+        {
+          "task": "sudoku",
+          "chain": "guess",
+          "inner": [
+            "counters",
+            "kinds",
+            "pick_pair",
+            "pick_open"
+          ],
+          "taught": [
+            "branch"
+          ],
+          "spare": 4,
+          "method": "derive",
+          "examples": 315469,
+          "groups": 16,
+          "asked": 4614,
+          "made": 2048,
+          "settings": 1,
+          "setting": {
+            "cost": 8,
+            "counters": [
+              [
+                1,
+                -2
+              ],
+              [
+                1,
+                -1
+              ]
+            ],
+            "kinds": [
+              [
+                -2,
+                1
+              ],
+              [
+                -1,
+                1
+              ]
+            ]
+          },
+          "rounds": [
+            0
+          ],
+          "in_use": {
+            "pick_open": 16,
+            "pick_pair": 16,
+            "pair": 16,
+            "open": 16,
+            "two_up+three_up": 32
+          },
+          "places": {
+            "two_up+three_up": 32,
+            "pair": 16,
+            "open": 16,
+            "pick_pair": 16,
+            "pick_open": 16
+          },
+          "exact": true,
+          "wrong_examples": 0,
+          "test_examples": 63109,
+          "test_wrong_examples": 0,
+          "weights": {
+            "counters": 160,
+            "kinds": 64,
+            "pick_pair": 136,
+            "pick_open": 272,
+            "branch": 256
+          },
+          "seconds": 5.6
+        },
+        {
+          "task": "maze",
+          "chain": "moves",
+          "inner": [
+            "option",
+            "move"
+          ],
+          "taught": [
+            "can_move",
+            "enters"
+          ],
+          "spare": 4,
+          "method": "descent",
+          "cost": 0.001,
+          "steps": 10000,
+          "examples": 208941,
+          "joined": 1382,
+          "rounds": [
+            15642,
+            12599,
+            34678,
+            0
+          ],
+          "loss": 0.0,
+          "in_use": {
+            "move": 12,
+            "option": 20
+          },
+          "places": {
+            "option": 48,
+            "move": 48
+          },
+          "exact": true,
+          "wrong_examples": 0,
+          "test_examples": 41804,
+          "test_wrong_examples": 0,
+          "weights": {
+            "option": 88,
+            "move": 36,
+            "can_move": 12,
+            "enters": 24
+          },
+          "seconds": 50.8
+        },
+        {
+          "task": "sat",
+          "chain": "values",
+          "inner": [
+            "free"
+          ],
+          "taught": [
+            "force",
+            "pick"
+          ],
+          "spare": 4,
+          "method": "descent",
+          "cost": 0.0001,
+          "steps": 20000,
+          "examples": 320155,
+          "joined": 14,
+          "rounds": [
+            0
+          ],
+          "loss": 0.0,
+          "in_use": {
+            "free": 5
+          },
+          "places": {
+            "free": 5
+          },
+          "exact": true,
+          "wrong_examples": 0,
+          "test_examples": 64061,
+          "test_wrong_examples": 0,
+          "weights": {
+            "free": 15,
+            "force": 10,
+            "pick": 15
+          },
+          "seconds": 21.7
+        },
+        {
+          "task": "sat",
+          "chain": "conflict",
+          "inner": [
+            "empty"
+          ],
+          "taught": [
+            "sound"
+          ],
+          "spare": 4,
+          "method": "build",
+          "examples": 320155,
+          "detectors": 8,
+          "rounds": [
+            0
+          ],
+          "in_use": {
+            "empty": 8
+          },
+          "places": {
+            "empty": 8
+          },
+          "exact": true,
+          "wrong_examples": 0,
+          "test_examples": 64061,
+          "test_wrong_examples": 0,
+          "weights": {
+            "empty": 16,
+            "sound": 9
+          },
+          "seconds": 0.0
+        }
+      ],
+      "descent": [
+        {
+          "task": "sudoku",
+          "chain": "conflict",
+          "inner": [
+            "empty_cell",
+            "no_place"
+          ],
+          "taught": [
+            "sound"
+          ],
+          "spare": 4,
+          "method": "descent",
+          "cost": 0.001,
+          "steps": 10000,
+          "examples": 315469,
+          "joined": 1218,
+          "rounds": [
+            35509,
+            38443,
+            47195,
+            39279,
+            44431
+          ],
+          "loss": 0.2115,
+          "in_use": {
+            "empty_cell+no_place": 9
+          },
+          "places": {
+            "empty_cell+no_place": 64
+          },
+          "exact": false,
+          "wrong_examples": 44431,
+          "test_examples": 63109,
+          "test_wrong_examples": 8983,
+          "weights": {
+            "empty_cell": 43,
+            "no_place": 0,
+            "sound": 10
+          },
+          "seconds": 46.7
         },
         {
           "task": "sudoku",
@@ -776,163 +1148,7 @@
             "pick_open": 0,
             "branch": 31
           },
-          "seconds": 83.9
-        },
-        {
-          "task": "maze",
-          "chain": "moves",
-          "inner": [
-            "option",
-            "move"
-          ],
-          "taught": [
-            "can_move",
-            "enters"
-          ],
-          "spare": 4,
-          "method": "descent",
-          "cost": 0.001,
-          "steps": 10000,
-          "examples": 208941,
-          "joined": 1382,
-          "rounds": [
-            15642,
-            12599,
-            34678,
-            0
-          ],
-          "loss": 0.0,
-          "in_use": {
-            "move": 12,
-            "option": 20
-          },
-          "places": {
-            "option": 48,
-            "move": 48
-          },
-          "exact": true,
-          "wrong_examples": 0,
-          "test_examples": 41804,
-          "test_wrong_examples": 0,
-          "weights": {
-            "option": 88,
-            "move": 36,
-            "can_move": 12,
-            "enters": 24
-          },
-          "seconds": 61.8
-        },
-        {
-          "task": "sat",
-          "chain": "values",
-          "inner": [
-            "free"
-          ],
-          "taught": [
-            "force",
-            "pick"
-          ],
-          "spare": 4,
-          "method": "descent",
-          "cost": 0.0001,
-          "steps": 20000,
-          "examples": 320155,
-          "joined": 14,
-          "rounds": [
-            0
-          ],
-          "loss": 0.0,
-          "in_use": {
-            "free": 5
-          },
-          "places": {
-            "free": 5
-          },
-          "exact": true,
-          "wrong_examples": 0,
-          "test_examples": 64061,
-          "test_wrong_examples": 0,
-          "weights": {
-            "free": 15,
-            "force": 10,
-            "pick": 15
-          },
-          "seconds": 24.0
-        },
-        {
-          "task": "sat",
-          "chain": "conflict",
-          "inner": [
-            "empty"
-          ],
-          "taught": [
-            "sound"
-          ],
-          "spare": 4,
-          "method": "build",
-          "examples": 320155,
-          "detectors": 8,
-          "rounds": [
-            0
-          ],
-          "in_use": {
-            "empty": 8
-          },
-          "places": {
-            "empty": 8
-          },
-          "exact": true,
-          "wrong_examples": 0,
-          "test_examples": 64061,
-          "test_wrong_examples": 0,
-          "weights": {
-            "empty": 16,
-            "sound": 9
-          },
-          "seconds": 0.1
-        }
-      ],
-      "descent": [
-        {
-          "task": "sudoku",
-          "chain": "conflict",
-          "inner": [
-            "empty_cell",
-            "no_place"
-          ],
-          "taught": [
-            "sound"
-          ],
-          "spare": 4,
-          "method": "descent",
-          "cost": 0.001,
-          "steps": 10000,
-          "examples": 315469,
-          "joined": 1218,
-          "rounds": [
-            35509,
-            38443,
-            47195,
-            39279,
-            44431
-          ],
-          "loss": 0.2115,
-          "in_use": {
-            "empty_cell+no_place": 9
-          },
-          "places": {
-            "empty_cell+no_place": 64
-          },
-          "exact": false,
-          "wrong_examples": 44431,
-          "test_examples": 63109,
-          "test_wrong_examples": 8983,
-          "weights": {
-            "empty_cell": 43,
-            "no_place": 0,
-            "sound": 10
-          },
-          "seconds": 54.7
+          "seconds": 74.3
         },
         {
           "task": "sat",
@@ -967,7 +1183,7 @@
             "empty": 16,
             "sound": 9
           },
-          "seconds": 13.2
+          "seconds": 10.9
         }
       ]
     }

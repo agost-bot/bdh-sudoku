@@ -693,9 +693,9 @@ of the rule neurons gets no target (`bdh_sudoku.backtracking.inner`).
   of them has its own gate to the memory. A chain is a set of blocks that learn together: one
   or more blocks of inner neurons, and the blocks with a target that read them. The model has
   6 chains: 3 of Sudoku, 1 of the maze and 2 of SAT. In the model of the comparison, 5,335 of
-  the 9,119 rule neurons are in inner blocks. The training gave weights to 2,801 of them (see
+  the 9,119 rule neurons are in inner blocks. The training gave weights to 3,287 of them (see
   below).
-- **Two methods.** Each chain has one of two methods of training. 4 chains have gradient
+- **Three methods.** Each chain has one of three methods of training. 3 chains have gradient
   descent on the error of the targets at the ends of the chain. The error goes back to the
   inner neurons through the weights between them (backpropagation). The training starts with
   4 times as many inner neurons as the model has places for them, and with random weights. A
@@ -703,16 +703,26 @@ of the rule neurons gets no target (`bdh_sudoku.backtracking.inner`).
   part makes each weight a whole number. The 2 chains for a conflict have the method `build`,
   which uses no gradient. It makes one inner neuron after the other. Each new neuron starts
   from one example that is still wrong, and it keeps only the input weights that the examples
-  need. At the end, each neuron that the examples do not need leaves. With each method, a
-  chain is solved if its inner neurons fit into the places of the model, and its whole numbers
-  give each training example exactly.
+  need. At the end, each neuron that the examples do not need leaves. The chain for the cell
+  of a guess of Sudoku has the method `derive` (next point). With each method, a chain is
+  solved if its inner neurons fit into the places of the model, and its whole numbers give
+  each training example exactly.
+- **The method `derive`.** The chain for the cell of a guess has four blocks of inner neurons
+  in a row, and gradient descent on the whole chain gives up its inner neurons. The method
+  takes the chain apart. First it finds which neurons with a target can share an inner
+  neuron: these are the cells of the Sudoku, which no example names. For this, it makes
+  states itself and asks the teacher for their targets. The two blocks that count the
+  candidates of a cell do not learn weight by weight: the method tries a short list of
+  settings, the same for each cell. This is an assumption about the rule. The neurons that
+  pick the first cell then learn with gradient descent, each neuron alone, from targets that
+  the method adds up from the targets at the end of the chain.
 - **A small model.** The script trains each chain of a model for a Sudoku of 4 by 4, a maze of
   3 by 4, and formulas with 5 variables, 3 times with different random numbers at the start.
-  5 of the 6 chains are solved each time: the hidden singles and the conflict of Sudoku, the
-  moves of the maze, and the two chains of SAT. The chain for the cell of a guess of Sudoku
-  is solved no time. The experiment also trains the two chains for a conflict with gradient
-  descent: this solves the chain of SAT each time, and the chain of Sudoku no time. With the
-  5 solved chains, the small model makes the guesses and the moves of the three programs on
+  Each of the 6 chains is solved each time: the hidden singles, the conflict and the cell of a
+  guess of Sudoku, the moves of the maze, and the two chains of SAT. The experiment also
+  trains the three chains of the methods `build` and `derive` with gradient descent: this
+  solves the conflict chain of SAT each time, and the two chains of Sudoku no time. With the
+  6 solved chains, the small model makes the guesses and the moves of the three programs on
   300 made-up problems of each task.
 - **What the inner neurons learn.** In the inner blocks that read the state, each learned
   neuron has the weights of one hand-written neuron: the hidden singles of Sudoku, the cells
@@ -721,19 +731,26 @@ of the rule neurons gets no target (`bdh_sudoku.backtracking.inner`).
   hand-written one. No example names the roles of the neurons of Sudoku and of the clauses
   with a conflict: the training finds them from the targets at the ends of the chain. The
   variables with no value are a weak test: the target of a `force` neuron is the number of the
-  hand-written neuron for its variable, so the targets name these roles. The maze learns
-  another rule, with fewer neurons: one neuron for each cell that a move enters. With the
-  first seed, 18 and 12 learned neurons do the work of 34 and 34 hand-written neurons.
-- **The model of the comparison.** The training solves 4 of the 6 chains at this size: the
+  hand-written neuron for its variable, so the targets name these roles. The chain for the
+  cell of a guess finds the hand-written rule with small differences: the same counters, the
+  same two kinds of cells (a cell with 2 candidates, an open cell), and the same neurons for
+  the first cell with 2 candidates. Its neurons for the first open cell have fewer weights
+  for the same rule. The maze learns another rule, with fewer neurons: one neuron for each
+  cell that a move enters. With the first seed, 18 and 12 learned neurons do the work of 34
+  and 34 hand-written neurons.
+- **The model of the comparison.** The training solves 5 of the 6 chains at this size: the
   hidden singles of Sudoku with 2,187 inner neurons, the conflict of Sudoku with 324, the
-  variables with no value of SAT with 50, and the clauses with a conflict of SAT with 240.
-  Each chain gives each of its more than 960,000 training examples and each of its more than
-  190,000 test examples exactly. Each of the 2,801 learned inner neurons has the weights of a
+  cell of a guess of Sudoku with 486, the variables with no value of SAT with 50, and the
+  clauses with a conflict of SAT with 240. Each chain gives each of its more than 960,000
+  training examples and each of its more than 190,000 test examples exactly. In the 4 chains
+  other than the guess, each of the 2,801 learned inner neurons has the weights of a
   hand-written neuron. None of the 2,187 neurons for a hidden single is in the place of that
-  neuron, and 1 of the 324 neurons for a conflict of Sudoku is. On one graphics card, the
-  training of the hidden singles needs 24 minutes, and the one of the conflict of Sudoku
-  needs 5 minutes. The script does not train the 2 other chains: their blocks keep the
-  weights of the section above.
+  neuron, and 1 of the 324 neurons for a conflict of Sudoku is. For the chain of the guess,
+  the method `derive` finds the 81 cells, and it asks the teacher for the targets of 437,548
+  states that it makes itself. On one graphics card, the training of the hidden singles
+  needs 23 minutes, the one of the conflict of Sudoku needs 5 minutes, and the one of the
+  guess needs 23 seconds. The script does not train the chain of the maze: its blocks keep
+  the weights of the section above.
 - **The comparison.** The model with these weights runs a random sample of the problems of the
   comparison of the model above: 5% of the puzzles of `train.csv`, and 5% of each set of mazes
   and of formulas. It solves all 191,600 puzzles of the sample. On each of them, the run has
@@ -744,15 +761,16 @@ of the rule neurons gets no target (`bdh_sudoku.backtracking.inner`).
   13,100 formulas. The sample says nothing of the other 95% of the problems. The mazes say
   nothing new about inner neurons: no chain of the maze is solved at this size.
 - **Limits.** The teacher still names the role of each rule neuron that a hand-written part
-  reads. 2 of the 6 chains are not solved at the full size. The chain for the cell of a guess
-  of Sudoku is solved at no size: it has four blocks of inner neurons in a row, and gradient
-  descent gives up its inner neurons. The method `build` does not fit it. The chain of the
-  maze is solved in the small model only. The method `build` is for one form of rule: one
-  cause is enough for a conflict. A person chose it for the two chains for a conflict. Which
-  blocks are inner, the groups that a block can read and the number of places are chosen by
-  hand too. The examples are designed with knowledge of the rules, and the settings come from
-  tries. Exact on examples is no proof, and the comparison runs a sample of the problems. The
-  model of the full size has one run, and the weights file of the repository is its record.
+  reads. The chain of the maze is solved in the small model only. The method `derive` uses
+  more than the examples: it asks the teacher for the targets of states that it makes. Its
+  324 neurons that count the candidates of a cell at the full size are not learned weight by
+  weight: they come from a list of settings, under the assumption that each cell has the
+  same counters. The methods `build` and `derive` are each for one form of rule, and a
+  person chose them for their chains with knowledge of the rules. Which blocks are inner,
+  the groups that a block can read and the number of places are chosen by hand too. The
+  examples are designed with knowledge of the rules, and the settings come from tries. Exact
+  on examples is no proof, and the comparison runs a sample of the problems. The model of
+  the full size has one run, and the weights file of the repository is its record.
 
 This command compares the model with the three programs on the random sample. It uses the
 weights of `results/inner/weights.npz` and of `results/trained/weights.npz`, and only the CPU.
@@ -764,7 +782,7 @@ for another share of the problems: with `--sample 1` it runs each problem, which
 make inner
 ```
 
-This command trains the four chains again, on a graphics card if there is one, and then does
+This command trains the five chains again, on a graphics card if there is one, and then does
 the comparison. It also writes `results/inner/training.json`. The new weights replace the old
 files when the comparison ends:
 

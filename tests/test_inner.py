@@ -712,6 +712,285 @@ def test_the_method_build_is_for_one_layer_of_neurons_with_a_threshold(written, 
             inner.build(layout, given, targets, device="cpu")
 
 
+@pytest.fixture(scope="module")
+def guess(written, roles):
+    """The chain `guess` of Sudoku of the small model, trained with the method `derive` on the
+    CPU: the layout, the examples, the teacher, the tables, the facts and the reports."""
+    layout = inner.Layout("sudoku", chain_of("sudoku", "guess"), inner.sizes_of(written, "sudoku"))
+    given, targets = inner.examples(layout, roles["sudoku"])
+    ask, seen = inner.teacher("sudoku", SIZE, layout), []
+    tables, facts = inner.derive(layout, given, targets, ask, 0, "cpu", seen.append)
+    return types.SimpleNamespace(
+        layout=layout, given=given, targets=targets, ask=ask, tables=tables, facts=facts, seen=seen
+    )
+
+
+def test_the_method_derive_solves_the_chain_guess(guess, written):
+    """The method finds whole numbers for the four inner blocks in a row. It reads the
+    candidates and the targets of `branch`, and it asks the teacher."""
+    facts, tables, layout = guess.facts, guess.tables, guess.layout
+    assert facts["rounds"] == [0] and "failed" not in facts
+    assert facts["groups"] == 16 and facts["settings"] == 1
+    assert guess.seen == [{"step": 1, "part": "derive", "loss": 0.0, "mistakes": 0}]
+    # A group alone: 2 states for each of the 4 numbers of candidates. Two groups alone: a
+    # state for each two numbers, for each of the 120 sets of two groups.
+    assert facts["made"] == 16 * 4 * 2 + 120 * 16 and facts["asked"] > facts["made"]
+    assert facts["in_use"] == {
+        "two_up+three_up": 32,
+        "pair": 16,
+        "open": 16,
+        "pick_pair": 16,
+        "pick_open": 16,
+    }
+    assert inner.wrong(layout, tables, guess.given, guess.targets, "cpu") == 0
+    # Each example of other states is right too.
+    given, targets = inner.examples(layout, inner.states_of("sudoku", SIZE, 40, 20_000, 5000, 9))
+    assert len(given["cand"]) > 25_000 and targets["branch"].any(axis=1).sum() > 10_000
+    assert inner.wrong(layout, tables, given, targets, "cpu") == 0
+    # The setting: the counters are relu(n - 2) and relu(n - 1) for a cell with n candidates.
+    # The kinds are "2 candidates" and "2 candidates or more".
+    setting = {"cost": 8, "counters": [[1, -2], [1, -1]], "kinds": [[-2, 1], [-1, 1]]}
+    assert facts["setting"] == setting and json.loads(json.dumps(facts)) == facts
+    hand = by_hand(written, "sudoku", chain_of("sudoku", "guess"))
+    # The counters are the hand-written neurons, each in a place of the other group. The first
+    # pick block has the hand-written weights: the first cell with 2 candidates.
+    assert (tables["counters"][:16] == hand["counters"][16:]).all()
+    assert (tables["counters"][16:] == hand["counters"][:16]).all()
+    first = np.eye(16, dtype=np.int64) - np.tril(np.ones((16, 16), dtype=np.int64), -1)
+    assert (tables["pick_pair"] == first).all() and (hand["pick_pair"] == first).all()
+    # The other blocks have other weights than the hand-written ones, and no large weight.
+    for name in ("kinds", "pick_open", "branch"):
+        assert (tables[name] != hand[name]).any()
+    assert {name: int(np.abs(table).max()) for name, table in tables.items()} == {
+        "counters": 2,
+        "kinds": 2,
+        "pick_pair": 1,
+        "pick_open": 1,
+        "branch": 2,
+    }
+    assert all(table.dtype == np.int64 for table in tables.values())
+    # A `branch` neuron reads the pick neurons of its cell, its candidate, and the smaller
+    # candidates of its cell. The third digit needs the fourth one too: a cell of a guess has
+    # 2 candidates or more. The last digit is never the smallest of 2 candidates.
+    columns = layout.columns(block_of("sudoku", "branch"))
+    for cell in range(16):
+        for digit in range(3):
+            line = tables["branch"][4 * cell + digit]
+            needs = {4 * cell + digit: 1} | ({4 * cell + 3: 1} if digit == 2 else {})
+            assert {int(place): int(line[place]) for place in np.flatnonzero(line)} == {
+                **{4 * cell + smaller: -1 for smaller in range(digit)},
+                **needs,
+                columns["pick_pair"][0] + cell: 1,
+                columns["pick_open"][0] + cell: 1,
+                len(line) - 1: -len(needs),
+            }
+    assert not tables["branch"][3::4].any()
+
+
+def test_the_method_derive_finds_the_cells_from_the_examples(guess):
+    """With the neurons of `cand` and of `branch` in a secret random order, the method still
+    solves the chain: the layout does not tell it which candidates are in one cell."""
+    rng = np.random.default_rng(5)
+    order, lines_ = rng.permutation(64), rng.permutation(64)
+    given = {"cand": guess.given["cand"][:, order]}
+    targets = {"branch": guess.targets["branch"][:, lines_]}
+
+    def ask(values):
+        real = np.zeros_like(values["cand"])
+        real[:, order] = values["cand"]
+        return {"branch": guess.ask({"cand": real})["branch"][:, lines_]}
+
+    tables, facts = inner.derive(guess.layout, given, targets, ask, 0, "cpu")
+    assert facts["rounds"] == [0] and facts["groups"] == 16
+    assert inner.wrong(guess.layout, tables, given, targets, "cpu") == 0
+    assert facts["setting"] == guess.facts["setting"]
+    # The counters of a group read the 4 candidates of one cell.
+    cells = [sorted(order[np.flatnonzero(line[:-1])] // 4) for line in tables["counters"]]
+    assert sorted(cells) == sorted([cell] * 4 for cell in range(16) for _ in range(2))
+
+
+def test_the_teacher_checks_the_conditions_of_a_neuron(guess):
+    """In states in which the cell 5 has no candidate, each neuron seems to need this. The
+    teacher takes these conditions away."""
+    keep = ~guess.given["cand"][:, 20:24].any(axis=1)
+    inputs = torch.as_tensor(guess.given["cand"][keep]).to(torch.int8)
+    goal = torch.as_tensor(guess.targets["branch"][keep]).to(torch.int8)
+    asked = []
+
+    def answer(states):
+        asked.append(len(states))
+        return torch.as_tensor(guess.ask({"cand": states.numpy()})["branch"]).to(torch.int8)
+
+    generator = torch.Generator().manual_seed(0)
+    ones, zeros, live = inner._conditions(inputs, goal, answer, generator, 2)
+    assert ones.shape == zeros.shape == (64, 64) and live.shape == (64,)
+    # A neuron has a target in some state if it is for one of the first 3 digits of a cell.
+    assert np.flatnonzero(live.numpy()).tolist() == [
+        4 * cell + digit for cell in range(16) if cell != 5 for digit in range(3)
+    ]
+    chance = 0
+    for neuron in np.flatnonzero(live.numpy()).tolist():
+        cell, digit = divmod(neuron, 4)
+        # The candidate of the neuron is there, and no smaller one of its cell. With the third
+        # digit, the fourth one is there too: a cell of a guess has 2 candidates or more.
+        needs = {neuron} | ({4 * cell + 3} if digit == 2 else set())
+        found = set(np.flatnonzero(ones[neuron].numpy()).tolist())
+        never = set(np.flatnonzero(zeros[neuron].numpy()).tolist())
+        assert needs <= found and set(range(4 * cell, neuron)) <= never
+        # No condition for another cell is left. One for the own cell can be chance: a small
+        # example is not the smallest one. `derive` takes it away with its own states.
+        assert all(place // 4 == cell for place in found | never)
+        chance += len(found - needs) + len(never - set(range(4 * cell, neuron)))
+    assert chance < 5
+    assert not ones[~live].any() and not zeros[~live].any() and sum(asked) > 500
+    assert inner._groups(ones, zeros, live) == [
+        [4 * cell + digit for digit in range(3)] for cell in range(16) if cell != 5
+    ]
+
+    # A teacher that never gives a target takes no condition away.
+    def silent(states):
+        return torch.zeros((len(states), 64), dtype=torch.int8)
+
+    ones, zeros, live = inner._conditions(inputs, goal, silent, generator, 2)
+    assert all(zeros[neuron, 20:24].all() for neuron in np.flatnonzero(live.numpy()).tolist())
+    # No neuron with a target: no condition and no group.
+    ones, zeros, live = inner._conditions(inputs, torch.zeros_like(goal), answer, generator, 2)
+    assert not ones.any() and not zeros.any() and not live.any()
+    assert inner._groups(ones, zeros, live) == []
+    # Two neurons that the conditions do not tell apart, in a group with a third one: no groups.
+    ones = torch.tensor([[1, 0, 0], [0, 1, 0], [0, 1, 1]], dtype=torch.bool)
+    zeros = torch.tensor([[0, 1, 0], [0, 0, 0], [1, 0, 0]], dtype=torch.bool)
+    assert inner._groups(ones, zeros, torch.ones(3, dtype=torch.bool)) is None
+    assert inner._groups(ones[:2], zeros[:2], torch.ones(2, dtype=torch.bool)) == [[0, 1]]
+
+
+def test_the_settings_of_the_counters_and_the_kinds():
+    settings = inner._settings(4)
+    assert [setting[0] for setting in settings] == sorted(setting[0] for setting in settings)
+    kinds = [setting[5:] for setting in settings]
+    assert len(set(kinds)) == len(kinds) == 34
+    counts = np.arange(5)
+    for cost, first, second, read_a, read_b, kind_a, kind_b in settings:
+        outputs = [np.maximum(sign * counts + base, 0) for sign, base in (first, second)]
+        for read, kind in ((read_a, kind_a), (read_b, kind_b)):
+            assert tuple(np.maximum(read[0] * outputs[0] + read[1] * outputs[1], 0)) == kind
+            assert set(kind) == {0, 1} and max(map(abs, read)) <= inner.KIND_MOST
+        assert cost == abs(first[1]) + abs(second[1]) + sum(map(abs, read_a + read_b))
+        assert first[0] in (1, -1) and second[0] in (1, -1) and kind_a != kind_b
+    # The kinds of the hand-written rule are there: "2 candidates" and "2 candidates or more".
+    place = kinds.index(((0, 0, 1, 0, 0), (0, 0, 1, 1, 1)))
+    assert settings[place][:5] == (8, (1, -2), (1, -1), (-2, 1), (-1, 1)) and place > 0
+    assert len(inner._settings(9)) == 54
+
+
+def test_a_fit_that_may_stay_silent():
+    """A neuron of the first pick block must give 1 for the first input that is 1. In a part
+    of the examples the target is 1 and no input is 1: the neuron cannot fire there."""
+    rng = np.random.default_rng(0)
+    inputs = (rng.random((3000, 6)) < 0.25).astype(np.int8)
+    first = inputs & (np.cumsum(inputs, axis=1) == 1)
+    goal = first.copy()
+    empty = np.flatnonzero(~inputs.any(axis=1))[::2]
+    goal[empty, rng.integers(6, size=len(empty))] = 1
+    inputs, goal = torch.as_tensor(inputs), torch.as_tensor(goal)
+    generator = torch.Generator().manual_seed(0)
+    weights, least = inner._fit(inputs, goal, generator, quiet=True, steps=1000)
+    assert weights.dtype == torch.int64 and least.tolist() == [0] * 6
+    assert (weights == torch.eye(6, dtype=torch.int64) - torch.ones(6, 6).tril(-1).long()).all()
+    fires = torch.relu(inputs.long() @ weights.T)
+    assert (fires == torch.as_tensor(first)).all() and (fires <= goal).all()
+    # A fit that must give each target has wrong examples here: those with no input.
+    weights, least = inner._fit(inputs, goal, generator, steps=500, tries=1)
+    assert int(least.sum()) == len(empty) and (least > 0).all()
+    # With the targets that a neuron can give, this fit is exact.
+    weights, least = inner._fit(inputs, torch.as_tensor(first), generator, steps=1000)
+    assert least.tolist() == [0] * 6 and (torch.relu(inputs.long() @ weights.T) == fires).all()
+
+
+def test_the_method_derive_is_for_one_form_of_chain(guess, written, roles):
+    for task, name in (
+        ("sudoku", "writes"),  # One inner block, and a target that is a sum.
+        ("sudoku", "conflict"),  # No counters and no kinds.
+        ("maze", "moves"),  # Two blocks with a target.
+        ("sat", "values"),
+    ):
+        layout = inner.Layout(task, chain_of(task, name), inner.sizes_of(written, task))
+        given, targets = inner.examples(layout, roles[task])
+        text = f"The chain {name} of {task} has no form for the method `derive`."
+        with pytest.raises(ValueError, match=text):
+            inner.derive(layout, given, targets, None, device="cpu")
+    # Only a chain of Sudoku that reads the candidates alone has a teacher: they are the
+    # whole state.
+    for task, name in (("sudoku", "writes"), ("maze", "moves"), ("sat", "values")):
+        layout = inner.Layout(task, chain_of(task, name), inner.sizes_of(written, task))
+        with pytest.raises(ValueError, match=f"The chain {name} of {task} has no teacher"):
+            inner.teacher(task, SIZE, layout)
+    answer = guess.ask({"cand": guess.given["cand"]})
+    assert set(answer) == {"branch"} and (answer["branch"] == guess.targets["branch"]).all()
+    # The cell 2 alone, with the digits 2 and 4: the guess is the digit 2.
+    state = np.zeros((1, 64), dtype=np.int8)
+    state[0, [9, 11]] = 1
+    assert np.flatnonzero(guess.ask({"cand": state})["branch"]).tolist() == [9]
+    twice = {"cand": guess.given["cand"] * 2}
+    with pytest.raises(ValueError, match="needs outputs and targets of 0 and 1"):
+        inner.derive(guess.layout, twice, guess.targets, guess.ask, device="cpu")
+
+
+def test_the_method_derive_says_which_step_fails(guess, written):
+    layout, guesses = guess.layout, int(guess.targets["branch"].any(axis=1).sum())
+    # Fewer places than cells.
+    sizes = inner.sizes_of(written, "sudoku") | {"pick_pair": 5}
+    short = inner.Layout("sudoku", chain_of("sudoku", "guess"), sizes)
+    tables, facts = inner.derive(short, guess.given, guess.targets, guess.ask, device="cpu")
+    assert facts["failed"] == "There are more groups than places for the inner neurons of a kind."
+    assert facts["rounds"] == [guesses] and facts["groups"] == 0 and facts["made"] == 0
+    assert all(not table.any() for table in tables.values())
+    assert tables["pick_pair"].shape == (5, 16) and set(facts["in_use"].values()) == {0}
+    # A teacher that never gives a target: the states with one group alone get no target,
+    # and no setting of the kinds decides the targets of the groups then.
+    def silent(values):
+        return {"branch": np.zeros((len(values["cand"]), 64), dtype=np.int8)}
+
+    tables, facts = inner.derive(layout, guess.given, guess.targets, silent, device="cpu")
+    assert "failed" in facts
+    assert facts["rounds"][0] >= guesses and all(not table.any() for table in tables.values())
+    # No neuron has a target: there is no group, and weights of 0 are right.
+    none = {"branch": np.zeros_like(guess.targets["branch"])}
+    tables, facts = inner.derive(layout, guess.given, none, guess.ask, device="cpu")
+    assert facts["failed"].startswith("No groups") and facts["rounds"] == [0]
+
+
+def test_the_training_solves_the_chain_guess_for_the_model(written):
+    """`train` gives the chain its method and its teacher. The small model with the weights of
+    this chain makes the guesses of the program."""
+    chains = {"sudoku": (chain_of("sudoku", "guess"),)}
+    options = {"searches": 60, "random": 3000, "few": 1000, "device": "cpu"}
+    learned, facts = inner.train(SIZE, written, ("sudoku",), chains, **options)
+    (fact,) = facts
+    assert fact["method"] == "derive" and fact["exact"] and fact["rounds"] == [0]
+    assert fact["wrong_examples"] == fact["test_wrong_examples"] == 0
+    assert fact["test_examples"] > 500 and fact["groups"] == 16
+    assert "cost" not in fact and "steps" not in fact
+    assert fact["in_use"] == fact["places"]
+    assert "sudoku guess (derive): solved, 0 of " in inner._line(fact)
+    names = ("counters", "kinds", "pick_pair", "pick_open", "branch")
+    assert set(learned) == {("sudoku", name) for name in names}
+    assert set(fact["weights"]) == set(names)
+    store = hand_store(written)
+    chosen = {"sudoku-2": {name: table for (_, name), table in learned.items()}}
+    model = inner.inner_model(chosen, store, 3, 4, 5, 8, order=2)
+    assert (model.gx_weight.shape != written.gx_weight.shape) or (
+        model.gx_source != written.gx_source
+    ).any()
+    fast, alone = FastKernel(model), FastKernel(circuit.build(order=2))
+    clues = trained.sudoku_puzzles(100, 2, seed=51, least=0.0, most=0.4)[0]
+    answers = np.stack([search(line, order=2)[0] for line in clues])
+    counts = shared.compare_puzzles(fast, alone, clues, answers, 100, LIMIT)
+    assert counts["puzzles"] == counts["stopped"] == counts["solved"] == 100
+    assert counts["same_as_alone"] == counts["compared_guesses"] == counts["same_guesses"] == 100
+    assert counts["guesses_max"] > 3
+
+
 def test_the_model_with_inner_neurons_makes_the_guesses_of_the_program(lesson, written):
     model = inner.wire(written, lesson[0], SIZE)
     assert isinstance(model, inner.Sized) and model.sizes == SIZE == shared.sizes(model)
@@ -908,6 +1187,26 @@ def test_the_texts_of_the_notebook(written):
     other["sat", "free"][0] = 0
     assert "| SAT | `free` | 5 | 4 | 0 | 0 |" in report.same_table(written, other)
     assert "`hidden`" not in report.same_table(written, {("sat", "free"): by_hand["sat", "free"]})
+    # The blocks of a chain next to the hand-written ones, place by place.
+    table = report.place_table(written, by_hand, "sat", "values").splitlines()
+    assert table[0].startswith("| Block | Neurons | Learned neurons with a weight | Learned wei")
+    assert table[0].endswith("| With each weight of the hand-written neuron of its place |")
+    assert table[2:] == [
+        "| `free` | 5 | 5 | 15 | 15 | 5 |",
+        "| `force` | 10 | 10 | 10 | 10 | 10 |",
+        "| `pick` | 5 | 5 | 15 | 15 | 5 |",
+    ]
+    table = report.place_table(written, other, "sat", "values").splitlines()
+    assert table[2] == "| `free` | 5 | 4 | 12 | 15 | 0 |"
+    table = report.place_table(written, learned, "sudoku", "guess").splitlines()
+    assert [line.split(" | ")[0] for line in table[2:]] == [
+        "| `counters`",
+        "| `kinds`",
+        "| `pick_pair`",
+        "| `pick_open`",
+        "| `branch`",
+    ]
+    assert table[2].startswith("| `counters` | 32 | 32 | 160 | 160 |")
 
     text = report.neuron_text(written, "sat", "empty", by_hand["sat", "empty"], 4)
     assert "The inner neuron in the place 4 of the block `empty` can read 9 numbers." in text
@@ -985,7 +1284,7 @@ def test_the_texts_of_the_notebook(written):
     assert "A solved chain gives each of its test examples exactly too." in text
     assert text.endswith(
         "The 24 trainings of the experiment need 36 minutes in all: the 18 trainings of the "
-        "chains, and 6 trainings of the comparison of the two methods."
+        "chains, and 6 trainings of the comparison of the methods."
     )
     alone = {"runs": [{"seed": 0, "chains": runs[0]["chains"]}], "seeds": [0]}
     assert report.small_text(alone).endswith(
@@ -1007,9 +1306,29 @@ def test_the_texts_of_the_notebook(written):
     # The chains of the method `build`, trained with gradient descent.
     table = report.descent_table(result).splitlines()
     assert len(table) == 2 + 2
-    assert table[0].startswith("| Task | Chain | Solved with `build` | Solved with gradient")
-    assert table[2] == "| Sudoku | `conflict` | 0 of 3 | 0 of 3 | 37; 37; 37 | 7; 7; 7 | 8 |"
-    assert table[3] == "| SAT | `conflict` | 3 of 3 | 2 of 3 | 0; 0; 37 | 7; 7; 7 | 8 |"
+    assert table[0].startswith("| Task | Chain | Method | Solved with its method | Solved with g")
+    row = "| Sudoku | `conflict` | `build` | 0 of 3 | 0 of 3 | 37; 37; 37 | 7; 7; 7 | 8 |"
+    assert table[2] == row
+    assert table[3] == "| SAT | `conflict` | `build` | 3 of 3 | 2 of 3 | 0; 0; 37 | 7; 7; 7 | 8 |"
+    # The facts of the method `derive`.
+    fact = made_fact("sudoku", "guess", groups=16, asked=4813, made=2048, settings=1)
+    fact["setting"] = {"cost": 8, "counters": [[1, -2], [1, -1]], "kinds": [[-2, 1], [-1, 1]]}
+    text = report.derive_text(fact, 4)
+    assert "- The method found 16 groups of neurons with a target.\n" in text
+    assert "of 4,813 states that it made itself: 2,765 states for the check" in text
+    assert "These 2,048 states joined the 1,000 examples." in text
+    assert "the counters are relu(n - 2) and relu(n - 1). The first kind reads" in text
+    assert "with the weights -2 and +1: it is 1 for n = 2, and 0 for each other n." in text
+    assert text.endswith("the weights -1 and +1: it is 1 for n = 2, 3, 4, and 0 for each other n.")
+    assert report._counter(1, 0) == "relu(n)" and report._counter(-1, 3) == "relu(3 - n)"
+    assert report._counter(1, 2) == "relu(n + 2)"
+    assert report.settings_text((4, 9)) == (
+        "- A group with 4 inputs: the list has 34 settings.\n"
+        "- A group with 9 inputs: the list has 54 settings."
+    )
+    assert report.derive_text(fact | {"failed": "No groups."}, 4) == (
+        "**The method failed.** No groups."
+    )
     runs[0]["chains"][0]["test_wrong_examples"] = 2
     assert "does NOT give each of its test examples" in report.small_text(result)
 
@@ -1078,7 +1397,8 @@ def test_the_script_trains_and_compares(tmp_path, monkeypatch, capsys):
 
     def train(size, model, tasks=trained.TASKS, chains=inner.CHAINS, report=None, **options):
         """In the place of a training: each chain but `guess` is solved, with the hand-written
-        neurons in other places."""
+        neurons in other places. This is not what the real training gives: it is here for the
+        texts of a chain that is not solved."""
         learned, facts = {}, []
         for task in tasks:
             names = [chain.name for chain in chains[task]]
@@ -1107,7 +1427,7 @@ def test_the_script_trains_and_compares(tmp_path, monkeypatch, capsys):
 
     # The chains of the script are chains of the model: those that a training solves at the
     # full size. The test runs the script with two of them.
-    script = {"sudoku": ("writes", "conflict"), "maze": (), "sat": ("values", "conflict")}
+    script = {"sudoku": ("writes", "conflict", "guess"), "maze": (), "sat": ("values", "conflict")}
     assert inner.SCRIPT == script
     monkeypatch.setattr(inner, "SCRIPT", {"sudoku": ("writes",), "maze": (), "sat": ("values",)})
     monkeypatch.setattr(inner, "REPO_DIR", tmp_path)
@@ -1220,7 +1540,7 @@ def test_the_script_trains_and_compares(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(inner.shared, "compare", compare)
 
     # The experiment with a small model: each chain with each seed, and no comparison. Each
-    # chain with the method `build` trains a second time with gradient descent.
+    # chain with the method `build` or `derive` trains a second time with gradient descent.
     before = (len(calls["train"]), calls["compare"])
     run("--small")
     out = capsys.readouterr().out
@@ -1232,15 +1552,15 @@ def test_the_script_trains_and_compares(tmp_path, monkeypatch, capsys):
         ["writes", "conflict", "guess"],
         ["moves"],
         ["values", "conflict"],
-        ["conflict"],
+        ["conflict", "guess"],
         [],
         ["conflict"],
     ]
     assert calls["methods"][-6:] == [
-        ["descent", "build", "descent"],
+        ["descent", "build", "derive"],
         ["descent"],
         ["descent", "build"],
-        ["descent"],
+        ["descent", "descent"],
         [],
         ["descent"],
     ]
@@ -1304,19 +1624,29 @@ def test_the_script_trains_and_compares(tmp_path, monkeypatch, capsys):
     assert set(trained.load(files.weights)) == {"sudoku-2", "maze-3x4", "sat-5x8"}
 
 
+def weights(line):
+    """Return the weights of a neuron that are not 0: a dictionary from the column."""
+    return {int(place): int(line[place]) for place in np.flatnonzero(line)}
+
+
 def test_the_saved_weights_of_the_script():
     """The weights file of the repository gives fresh examples exactly."""
     store = trained.load(REPO_DIR / inner.WEIGHTS_FILE)
     training = json.loads((REPO_DIR / inner.TRAINING_FILE).read_text())
     assert set(store) == {"sudoku-3", "sat-50x240"}
-    assert set(store["sudoku-3"]) == {"hidden", "writes", "empty_cell", "no_place", "sound"}
+    guess = {"counters", "kinds", "pick_pair", "pick_open", "branch"}
+    assert set(store["sudoku-3"]) == {"hidden", "writes", "empty_cell", "no_place", "sound"} | guess
     assert set(store["sat-50x240"]) == {"free", "force", "pick", "empty", "sound"}
     # The mazes of 31 by 31 of the comparison need a second model: the script trains no chain
     # for it either.
     assert set(training["weights"]) == {"sudoku-3", "maze-16x16", "maze-31x31", "sat-50x240"}
     chains = {task: list(inner.SCRIPT[task]) for task in trained.TASKS}
     assert training["options"] == inner.TRAINING | {"chains": chains}
-    assert chains == {"sudoku": ["writes", "conflict"], "maze": [], "sat": ["values", "conflict"]}
+    assert chains == {
+        "sudoku": ["writes", "conflict", "guess"],
+        "maze": [],
+        "sat": ["values", "conflict"],
+    }
     size = shared.Sizes(3, **shared.BASE)
     model = shared.build(**shared.BASE)
     for task in ("sudoku", "sat"):
@@ -1343,6 +1673,7 @@ def test_the_saved_weights_of_the_script():
     assert methods == {
         ("sudoku", "writes"): "descent",
         ("sudoku", "conflict"): "build",
+        ("sudoku", "guess"): "derive",
         ("sat", "values"): "descent",
         ("sat", "conflict"): "build",
     }
@@ -1386,12 +1717,53 @@ def test_the_saved_weights_of_the_script():
     assert "| SAT | `free` | 50 | 50 | 50 | 0 |" in table
     assert "| SAT | `empty` | 240 | 240 | 240 | 0 |" in table
 
+    # The chain `guess`: the method `derive` finds the 81 cells and the setting of the small
+    # model, and the rule is the hand-written one with small differences.
+    fact = training["weights"]["sudoku-3"]["chains"][2]
+    assert fact["chain"] == "guess" and fact["groups"] == 81 and "failed" not in fact
+    assert (fact["asked"], fact["made"], fact["settings"]) == (437_548, 263_898, 1)
+    setting = {"cost": 8, "counters": [[1, -2], [1, -1]], "kinds": [[-2, 1], [-1, 1]]}
+    assert fact["setting"] == setting and fact["rounds"] == [0] and fact["seconds"] < 60
+    assert "| Sudoku | `counters` | 162 | 162 | 162 | 0 |" in table
+    assert report.place_table(model, learned, "sudoku", "guess").splitlines()[2:] == [
+        "| `counters` | 162 | 162 | 1,620 | 1,620 | 0 |",
+        "| `kinds` | 162 | 162 | 324 | 324 | 0 |",
+        "| `pick_pair` | 81 | 81 | 3,321 | 3,321 | 81 |",
+        "| `pick_open` | 81 | 81 | 7,463 | 9,882 | 2 |",
+        "| `branch` | 729 | 648 | 4,941 | 5,832 | 567 |",
+    ]
+    names = ("counters", "kinds", "pick_open", "branch")
+    hand = {name: trained.hand(model, "sudoku", block_of("sudoku", name)) for name in names}
+    mine = {name: learned["sudoku", name] for name in names}
+    swapped = np.concatenate([hand["counters"][81:], hand["counters"][:81]])
+    assert (mine["counters"] == swapped).all()
+    more = 0
+    for cell in range(81):
+        assert weights(mine["kinds"][cell]) == {cell: -2, 81 + cell: 1}
+        assert weights(hand["kinds"][cell]) == {cell: 1, 81 + cell: -9}
+        assert weights(mine["kinds"][81 + cell]) == {cell: -1, 81 + cell: 1}
+        # A `pick_open` neuron has each weight that its rule needs, and a part of the other
+        # weights of the hand-written neuron: from a cell with 2 candidates before its own.
+        needed = {cell: 1} | {before: -1 for before in range(cell)}
+        needed |= {81 + later: -1 for later in range(cell, 81)}
+        line = weights(mine["pick_open"][cell])
+        assert needed.items() <= line.items() <= weights(hand["pick_open"][cell]).items()
+        more += len(line) - len(needed)
+    assert more == 821
+    for digit in range(7):
+        assert (mine["branch"][digit::9] == hand["branch"][digit::9]).all()
+    extra = mine["branch"][7::9] - hand["branch"][7::9]
+    assert all(weights(extra[cell]) == {9 * cell + 8: 1, 891: -1} for cell in range(81))
+    assert not mine["branch"][8::9].any() and hand["branch"][8::9].any(axis=1).all()
+
     # The model with these weights makes the guesses of the programs on some made-up problems.
     base = trained.load(REPO_DIR / trained.WEIGHTS_FILE)
     full = inner.inner_model(store, base, **shared.BASE)
     assert shared.sizes(full) == size
     other = trained.trained_model(base, **shared.BASE)
-    assert len(full.gx_weight) == len(other.gx_weight) and edges(full) != edges(other)
+    # The chain `guess` has fewer weights than the blocks of the other training: 17,669.
+    assert sum(fact["weights"].values()) == 17_669
+    assert len(other.gx_weight) - len(full.gx_weight) == 1996 and edges(full) != edges(other)
     fast = FastKernel(full)
     clues = random_clues(random_solutions(4, 73), 74, smallest=24, largest=40)
     answers = np.stack([search(line)[0] for line in clues])
@@ -1539,35 +1911,57 @@ def test_the_saved_experiment_with_a_small_model():
             if fact["exact"]:
                 assert fact["wrong_examples"] == fact["test_wrong_examples"] == 0
                 assert all(fact["in_use"][pool] <= fact["places"][pool] for pool in fact["places"])
-    assert solved == dict(zip(names, (3, 3, 0, 3, 3, 3), strict=True))
+    assert solved == dict(zip(names, (3, 3, 3, 3, 3, 3), strict=True))
     text = report.small_text(small)
     assert (
-        "**5 of the 6 chains are solved with each seed**: `writes` of Sudoku, `conflict` of "
-        "Sudoku, `moves` of the maze, `values` of SAT, `conflict` of SAT. **Solved with no "
-        "seed: `guess` of Sudoku.** A solved chain gives each of its test examples exactly"
+        "**6 of the 6 chains are solved with each seed**: `writes` of Sudoku, `conflict` of "
+        "Sudoku, `guess` of Sudoku, `moves` of the maze, `values` of SAT, `conflict` of SAT. "
+        "A solved chain gives each of its test examples exactly"
     ) in text and "NOT" not in text
-    assert "The 24 trainings of the experiment need 13 minutes in all" in text
-    # The chains of the method `build` have a second training with gradient descent, on the
-    # same examples. It solves the chain of SAT, and it does not solve the chain of Sudoku.
+    assert "The 27 trainings of the experiment need 12 minutes in all" in text
+    # The chains of the methods `build` and `derive` have a second training with gradient
+    # descent, on the same examples. It solves the chain `conflict` of SAT, and it does not
+    # solve the two chains of Sudoku.
+    setting = {"cost": 8, "counters": [[1, -2], [1, -1]], "kinds": [[-2, 1], [-1, 1]]}
     for run in small["runs"]:
-        builds = [fact for fact in run["chains"] if fact["method"] == "build"]
-        assert [(fact["task"], fact["chain"]) for fact in builds] == [
-            ("sudoku", "conflict"),
-            ("sat", "conflict"),
+        others = [fact for fact in run["chains"] if fact["method"] != "descent"]
+        assert [(fact["task"], fact["chain"], fact["method"]) for fact in others] == [
+            ("sudoku", "conflict", "build"),
+            ("sudoku", "guess", "derive"),
+            ("sat", "conflict", "build"),
         ]
-        assert [fact["in_use"] == fact["places"] for fact in builds] == [True, True]
-        assert [fact["detectors"] for fact in builds] == [64, 8]
-        for fact, other in zip(builds, run["descent"], strict=True):
+        assert [fact["in_use"] == fact["places"] for fact in others] == [True, True, True]
+        assert [fact.get("detectors") for fact in others] == [64, None, 8]
+        for fact, other in zip(others, run["descent"], strict=True):
             assert (other["task"], other["chain"]) == (fact["task"], fact["chain"])
             assert other["method"] == "descent" and other["examples"] == fact["examples"]
             assert other["places"] == fact["places"]
-        assert [other["exact"] for other in run["descent"]] == [False, True]
+        assert [other["exact"] for other in run["descent"]] == [False, False, True]
         assert run["descent"][0]["wrong_examples"] > 30_000
         assert sum(run["descent"][0]["in_use"].values()) <= 10
+        # Gradient descent gives up the inner neurons of the chain `guess`.
+        assert run["descent"][1]["wrong_examples"] > 230_000
+        assert sum(run["descent"][1]["in_use"].values()) == 0
+        # The method `derive` finds the 16 cells, and each seed finds the same setting. It
+        # asks the teacher for less than 5,000 states.
+        guess = others[1]
+        assert guess["groups"] == 16 and guess["made"] == 2048 and guess["settings"] == 1
+        assert guess["made"] < guess["asked"] < 5000 and "failed" not in guess
+        assert guess["setting"] == setting and guess["rounds"] == [0]
+        assert guess["seconds"] < 10
     table = report.descent_table(small)
-    row = "| Sudoku | `conflict` | 3 of 3 | 0 of 3 | 38,808; 44,673; 44,431 | 10; 9; 9 | 64 |"
+    row = "| Sudoku | `conflict` | `build` | 3 of 3 | 0 of 3 | 38,808; 44,673; 44,431 | 10; 9; 9 |"
     assert row in table
-    assert "| SAT | `conflict` | 3 of 3 | 3 of 3 | 0; 0; 0 | 8; 8; 8 | 8 |" in table
+    row = "| Sudoku | `guess` | `derive` | 3 of 3 | 0 of 3 | 233,797; 234,080; 234,884 | 0; 0; 0 |"
+    assert row in table
+    assert "| SAT | `conflict` | `build` | 3 of 3 | 3 of 3 | 0; 0; 0 | 8; 8; 8 | 8 |" in table
+    text = report.derive_text(small["runs"][0]["chains"][2], 4)
+    assert "- The method found 16 groups of neurons with a target.\n" in text
+    assert "the targets of 4,815 states that it made itself: 2,767 states for the check" in text
+    assert "passed the check and had a fit of the pick blocks: 1. The settings come" in text
+    assert "the counters are relu(n - 2) and relu(n - 1). The first kind reads" in text
+    assert "weights -2 and +1: it is 1 for n = 2, and 0 for each other n. The second" in text
+    assert text.endswith("the weights -1 and +1: it is 1 for n = 2, 3, 4, and 0 for each other n.")
 
     # The weights of the first seed: the small model with them makes the runs of the programs.
     store = trained.load(REPO_DIR / inner.SMALL_WEIGHTS_FILE)
@@ -1590,6 +1984,51 @@ def test_the_saved_experiment_with_a_small_model():
     assert "| Sudoku | `hidden` | 192 | 192 | 192 | 0 |" in table
     assert "| Sudoku | `empty_cell` and `no_place` | 64 | 64 | 64 | 1 |" in table
     assert "| SAT | `free` | 5 | 5 | 5 |" in table and "| SAT | `empty` | 8 | 8 | 8 |" in table
+
+    # The chain `guess` has the hand-written rule, with small differences.
+    assert "| Sudoku | `counters` | 32 | 32 | 32 | 0 |" in table
+    assert report.place_table(written, learned, "sudoku", "guess").splitlines()[2:] == [
+        "| `counters` | 32 | 32 | 160 | 160 | 0 |",
+        "| `kinds` | 32 | 32 | 64 | 64 | 0 |",
+        "| `pick_pair` | 16 | 16 | 136 | 136 | 16 |",
+        "| `pick_open` | 16 | 16 | 272 | 392 | 1 |",
+        "| `branch` | 64 | 48 | 256 | 352 | 32 |",
+    ]
+    names = ("counters", "kinds", "pick_open", "branch")
+    hand = {name: trained.hand(written, "sudoku", block_of("sudoku", name)) for name in names}
+    mine = {name: learned["sudoku", name] for name in names}
+
+    # The two counters of a cell have swapped their places.
+    swapped = np.concatenate([hand["counters"][16:], hand["counters"][:16]])
+    assert (mine["counters"] == swapped).all()
+    for cell in range(16):
+        # A cell with 2 candidates: the hand-written neuron has -4 in the place of the -2.
+        assert weights(mine["kinds"][cell]) == {cell: -2, 16 + cell: 1}
+        assert weights(hand["kinds"][cell]) == {cell: 1, 16 + cell: -4}
+        # An open cell.
+        assert weights(mine["kinds"][16 + cell]) == {cell: -1, 16 + cell: 1}
+        assert weights(hand["kinds"][16 + cell]) == {cell: 1, 16 + cell: -1}
+        # The first open cell, if no cell from this one on has 2 candidates. The hand-written
+        # neuron reads the cells with 2 candidates before it too. A `pick_open` neuron reads
+        # the open cells in its first 16 columns.
+        line = {cell: 1} | {before: -1 for before in range(cell)}
+        pairs = {16 + later: -1 for later in range(cell, 16)}
+        assert weights(mine["pick_open"][cell]) == line | pairs
+        assert weights(hand["pick_open"][cell]) == line | {16 + other: -1 for other in range(16)}
+    # `branch`: the digits 1 and 2 as by hand, one more input for the digit 3, and no weight
+    # for the digit 4.
+    for digit in (0, 1):
+        assert (mine["branch"][digit::4] == hand["branch"][digit::4]).all()
+    more = mine["branch"][2::4] - hand["branch"][2::4]
+    assert all(weights(more[cell]) == {4 * cell + 3: 1, 96: -1} for cell in range(16))
+    assert not mine["branch"][3::4].any() and hand["branch"][3::4].any(axis=1).all()
+    text = report.neuron_text(written, "sudoku", "counters", mine["counters"], 5)
+    assert "the hand-written neuron `sudoku.three_up[5]`, which has the place 21." in text
+    text = report.neuron_text(written, "sudoku", "kinds", mine["kinds"], 5)
+    assert "- weight +1 from the place 21 of `counters`\n- weight -2 from the place 5 of" in text
+    text = report.neuron_text(written, "sudoku", "branch", mine["branch"], 22)
+    assert "- weight +1 from `sudoku.cand[5,2]`, `sudoku.cand[5,3]`, the place 5 of" in text
+    assert "- weight -2 from `sudoku.on`" in text
 
     # The maze learned another rule than the hand-written one, with fewer neurons: one `move`
     # neuron for each cell that a move enters.
@@ -1621,7 +2060,7 @@ def test_the_saved_notebook_of_the_inner_neurons():
     test reads them and does not make them again."""
     notebook = json.loads((REPO_DIR / "notebooks" / "inner.ipynb").read_text())
     code = [cell for cell in notebook["cells"] if cell["cell_type"] == "code"]
-    assert len(code) == 14 and all(cell["outputs"] for cell in code)
+    assert len(code) == 17 and all(cell["outputs"] for cell in code)
     outputs = [output for cell in code for output in cell["outputs"]]
     assert {output["output_type"] for output in outputs} == {"display_data"}
     shown = [output["data"] for output in outputs]
@@ -1631,25 +2070,39 @@ def test_the_saved_notebook_of_the_inner_neurons():
     assert "inner_places_sudoku_empty_cell" in figures[1]
     assert "NOT" not in text
 
-    # The small model: 5 of the 6 chains, each with each seed.
+    # The small model: each of the 6 chains, each with each seed.
     assert (
-        "**5 of the 6 chains are solved with each seed**: `writes` of Sudoku, `conflict` of "
-        "Sudoku, `moves` of the maze, `values` of SAT, `conflict` of SAT. **Solved with no "
-        "seed: `guess` of Sudoku.**"
+        "**6 of the 6 chains are solved with each seed**: `writes` of Sudoku, `conflict` of "
+        "Sudoku, `guess` of Sudoku, `moves` of the maze, `values` of SAT, `conflict` of SAT. "
+        "A solved chain gives"
     ) in text
     for row in (
         "| Sudoku | `writes` | `descent` | 3 of 3 | 0; 0; 0 | 315,483 | 192; 192; 192 | 192 |",
         "| Sudoku | `conflict` | `build` | 3 of 3 | 0; 0; 0 | 315,483 | 64; 64; 64 | 64 |",
-        "| Sudoku | `guess` | `descent` | 0 of 3 | 233,797; 234,080; 234,884 | 315,483 | 0; 0; 0 |",
+        "| Sudoku | `guess` | `derive` | 3 of 3 | 0; 0; 0 | 315,483 | 96; 96; 96 | 96 | 0; 0; 0 |",
         "| The maze | `moves` | `descent` | 3 of 3 | 0; 0; 0 | 209,104 | 30; 31; 32 | 96 |",
         "| SAT | `values` | `descent` | 3 of 3 | 0; 0; 0 | 319,935 | 5; 5; 5 | 5 | 0; 0; 0 |",
         "| SAT | `conflict` | `build` | 3 of 3 | 0; 0; 0 | 319,935 | 8; 8; 8 | 8 | 0; 0; 0 |",
-        # The two chains for a conflict, trained with gradient descent.
-        "| Sudoku | `conflict` | 3 of 3 | 0 of 3 | 38,808; 44,673; 44,431 | 10; 9; 9 | 64 |",
-        "| SAT | `conflict` | 3 of 3 | 3 of 3 | 0; 0; 0 | 8; 8; 8 | 8 |",
+        # The chains of the methods `build` and `derive`, trained with gradient descent.
+        "| Sudoku | `conflict` | `build` | 3 of 3 | 0 of 3 | 38,808; 44,673; 44,431 | 10; 9; 9 |",
+        "| Sudoku | `guess` | `derive` | 3 of 3 | 0 of 3 | 233,797; 234,080; 234,884 | 0; 0; 0 |",
+        "| SAT | `conflict` | `build` | 3 of 3 | 3 of 3 | 0; 0; 0 | 8; 8; 8 | 8 |",
     ):
         assert row in text, row
-    assert "The 24 trainings of the experiment need 13 minutes in all" in text
+    assert "The 27 trainings of the experiment need 12 minutes in all" in text
+    # The method `derive`: the settings, and what it did at the two sizes.
+    assert "- A group with 4 inputs: the list has 34 settings." in text
+    assert "- A group with 9 inputs: the list has 54 settings." in text
+    assert "- The method found 16 groups of neurons with a target." in text
+    assert "the targets of 4,815 states that it made itself: 2,767 states for the check" in text
+    assert "These 2,048 states joined the 315,483 examples." in text
+    assert "- The method found 81 groups of neurons with a target." in text
+    assert "the targets of 437,548 states that it made itself: 173,650 states for the" in text
+    assert "These 263,898 states joined the 965,874 examples." in text
+    assert text.count("passed the check and had a fit of the pick blocks: 1. The settings") == 2
+    assert text.count("the counters are relu(n - 2) and relu(n - 1). The first kind reads") == 2
+    assert "it is 1 for n = 2, 3, 4, and 0 for each other n." in text
+    assert "it is 1 for n = 2, 3, 4, 5, 6, 7, 8, 9, and 0 for each other n." in text
     assert "- **Sudoku of 4 by 4.** 300 puzzles. The trained model stops with the correct" in text
     assert "The same answer on 300, and the same moves in the same order on 300." in text
     assert "The same answer on 300, and the same guesses in the same order on 300." in text
@@ -1666,8 +2119,25 @@ def test_the_saved_notebook_of_the_inner_neurons():
         "| Sudoku | `empty_cell` and `no_place` | 324 | 324 | 324 | 1 |",
         "| SAT | `free` | 50 | 50 | 50 | 0 |",
         "| SAT | `empty` | 240 | 240 | 240 | 0 |",
+        # The chain `guess`, in the table of each inner block and place by place.
+        "| Sudoku | `counters` | 32 | 32 | 32 | 0 |",
+        "| Sudoku | `counters` | 162 | 162 | 162 | 0 |",
+        "| `counters` | 32 | 32 | 160 | 160 | 0 |",
+        "| `kinds` | 32 | 32 | 64 | 64 | 0 |",
+        "| `pick_pair` | 16 | 16 | 136 | 136 | 16 |",
+        "| `pick_open` | 16 | 16 | 272 | 392 | 1 |",
+        "| `branch` | 64 | 48 | 256 | 352 | 32 |",
+        "| `counters` | 162 | 162 | 1,620 | 1,620 | 0 |",
+        "| `kinds` | 162 | 162 | 324 | 324 | 0 |",
+        "| `pick_pair` | 81 | 81 | 3,321 | 3,321 | 81 |",
+        "| `pick_open` | 81 | 81 | 7,463 | 9,882 | 2 |",
+        "| `branch` | 729 | 648 | 4,941 | 5,832 | 567 |",
     ):
         assert row in text, row
+    assert "the hand-written neuron `sudoku.three_up[5]`, which has the place 21." in text
+    assert "- weight +1 from the place 21 of `counters`\n- weight -2 from the place 5 of" in text
+    assert "- weight +1 from the place 21 of `counters`\n- weight -1 from the place 5 of" in text
+    assert "- weight +1 from `sudoku.cand[5,2]`, `sudoku.cand[5,3]`, the place 5 of" in text
     assert "the hand-written neuron `sudoku.hidden_row[3,2]`, which has the place 14." in text
     assert "`sudoku.no_place[4,0]`, which has the place 16 of the block `no_place`." in text
     assert "the hand-written neuron `sat.free[4]`, which has the place 4." in text
@@ -1686,14 +2156,16 @@ def test_the_saved_notebook_of_the_inner_neurons():
     assert "- **The maze.** 2,562 rule neurons in 5 blocks. 2,048 of them are in 2 inner" in text
     assert "- **SAT.** 642 rule neurons in 7 blocks. 290 of them are in 2 inner blocks" in text
     assert (
-        "**4 of them are solved**: `writes` of Sudoku (2,187 inner neurons), `conflict` of "
-        "Sudoku (324 inner neurons), `values` of SAT (50 inner neurons), `conflict` of SAT "
-        "(240 inner neurons). They have 2,801 inner neurons in all."
+        "**5 of them are solved**: `writes` of Sudoku (2,187 inner neurons), `conflict` of "
+        "Sudoku (324 inner neurons), `guess` of Sudoku (486 inner neurons), `values` of SAT "
+        "(50 inner neurons), `conflict` of SAT (240 inner neurons). They have 3,287 inner "
+        "neurons in all."
     ) in text
     assert "The script trains no chain for the weights `maze-16x16`, `maze-31x31`." in text
     for row in (
         "| `writes` | `hidden` | `descent` | yes | 0 of 965,874 | 0 of 192,566 | 2,187 of 2,187 |",
         "| `conflict` | `empty_cell`, `no_place` | `build` | yes | 0 of 965,874 | 0 of 192,566 |",
+        "| `guess` | `counters`, `kinds`, `pick_pair`, `pick_open` | `derive` | yes | 0 of 965,",
         "| `values` | `free` | `descent` | yes | 0 of 967,814 | 0 of 193,770 | 50 of 50 | 0 |",
         "| `conflict` | `empty` | `build` | yes | 0 of 967,814 | 0 of 193,770 | 240 of 240 | 0 |",
     ):

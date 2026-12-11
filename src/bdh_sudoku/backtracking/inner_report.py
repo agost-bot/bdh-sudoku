@@ -150,11 +150,12 @@ def small_table(result):
 
 def descent_table(result):
     """Return the table of the comparison of the methods in the experiment with a small model:
-    one line for each chain with the method `build`, trained with gradient descent."""
+    one line for each chain with the method `build` or `derive`, trained with gradient
+    descent."""
     runs, rows = result["runs"], []
     for number, first in enumerate(runs[0]["descent"]):
         facts = [run["descent"][number] for run in runs]
-        with_build = [
+        own = [
             fact
             for run in runs
             for fact in run["chains"]
@@ -164,16 +165,67 @@ def descent_table(result):
             (
                 TASK_NAMES[first["task"]],
                 f"`{first['chain']}`",
-                f"{sum(fact['exact'] for fact in with_build)} of {len(with_build)}",
+                f"`{own[0]['method']}`",
+                f"{sum(fact['exact'] for fact in own)} of {len(own)}",
                 f"{sum(fact['exact'] for fact in facts)} of {len(facts)}",
                 "; ".join(_wrong(fact) for fact in facts),
                 "; ".join(str(sum(fact["in_use"].values())) for fact in facts),
                 f"{sum(first['places'].values()):,}",
             )
         )
-    header = ("Task", "Chain", "Solved with `build`", "Solved with gradient descent")
+    header = ("Task", "Chain", "Method", "Solved with its method", "Solved with gradient descent")
     header += ("Wrong training examples with gradient descent", "Inner neurons in use", "Places")
     return _table(header, rows)
+
+
+def _counter(sign, base):
+    """Return a counter of a setting of `inner.derive` as text, for a group in which n inputs
+    are 1."""
+    if sign > 0:
+        return "relu(n)" if base == 0 else f"relu(n {'+' if base > 0 else '-'} {abs(base)})"
+    return f"relu({base} - n)"
+
+
+def settings_text(sides):
+    """Return how many settings of the counters and the kinds the method `derive` has, for
+    groups with these numbers of inputs."""
+    lines = []
+    for side in sides:
+        count = len(inner._settings(side))
+        lines.append(f"- A group with {side} inputs: the list has {count} settings.")
+    return "\n".join(lines)
+
+
+def derive_text(fact, side):
+    """Return what the method `derive` did in the training of a chain, from the facts of the
+    training. `side` is the number of inputs of a group: the candidates of a cell."""
+    if "failed" in fact:
+        return f"**The method failed.** {fact['failed']}"
+    setting = fact["setting"]
+    counts, outputs = np.arange(side + 1), []
+    for sign, base in setting["counters"]:
+        outputs.append(np.maximum(sign * counts + base, 0))
+    lines = []
+    for name, (one, other) in zip(("first", "second"), setting["kinds"], strict=True):
+        fires = np.flatnonzero(np.maximum(one * outputs[0] + other * outputs[1], 0) == 1)
+        lines.append(
+            f"The {name} kind reads the counters with the weights {one:+d} and {other:+d}: it "
+            f"is 1 for n = {', '.join(map(str, fires.tolist()))}, and 0 for each other n."
+        )
+    counters = " and ".join(_counter(sign, base) for sign, base in setting["counters"])
+    checks = fact["asked"] - fact["made"]
+    return (
+        f"- The method found {fact['groups']:,} groups of neurons with a target.\n"
+        f"- It asked the teacher for the targets of {fact['asked']:,} states that it made "
+        f"itself: {checks:,} states for the check of the conditions, and {fact['made']:,} "
+        f"states with one group alone or with two groups alone. These {fact['made']:,} states "
+        f"joined the {fact['examples']:,} examples.\n"
+        f"- Settings of the counters and the kinds that passed the check and had a fit of "
+        f"the pick blocks: {fact['settings']}. The settings come in the order of the size of "
+        f"their numbers, and the search ends with the first fit that leaves no target.\n"
+        f"- The setting of the result, for a group in which n inputs are 1: the counters are "
+        f"{counters}. {' '.join(lines)}"
+    )
 
 
 def small_text(result):
@@ -201,8 +253,8 @@ def small_text(result):
         if test
         else " **A solved chain does NOT give each of its test examples exactly.**"
     )
-    # The trainings of the chains, and the second trainings of the chains of the method
-    # `build` with gradient descent.
+    # The trainings of the chains, and the second trainings of the chains of the methods
+    # `build` and `derive` with gradient descent.
     facts = [fact for run in runs for fact in (*run["chains"], *run.get("descent", ()))]
     minutes = sum(fact["seconds"] for fact in facts) / 60
     text += f" The {len(facts)} trainings of the experiment need {minutes:.0f} minutes in all"
@@ -210,7 +262,7 @@ def small_text(result):
     if more:
         text += (
             f": the {seeds * chains} trainings of the chains, and {more} trainings of the "
-            "comparison of the two methods"
+            "comparison of the methods"
         )
     return text + "."
 
@@ -304,6 +356,30 @@ def same_table(written, learned):
             rows.append(row)
     header = ("Task", "Inner block", "Hand-written neurons that can fire", "Learned neurons")
     header += ("With the weights of a hand-written neuron", "Of these, in its place")
+    return _table(header, rows)
+
+
+def place_table(written, learned, task, name):
+    """Return the table of the blocks of a chain next to the hand-written blocks, place by
+    place: the learned neurons with a weight, the numbers of weights, and the learned neurons
+    with each weight of the hand-written neuron of the same place.
+
+    The last number says something only if the inner neurons have the order of the
+    hand-written ones. The method `derive` gives the inner neurons of a group the same place
+    in each block: there the number says if the learned rule is the hand-written one, weight
+    by weight.
+    """
+    chain = next(chain for chain in inner.CHAINS[task] if chain.name == name)
+    rows = []
+    for block in (*chain.inner, *chain.taught):
+        new = np.asarray(learned[task, block])
+        hand = trained.hand(written, task, _blocks(task)[block])
+        same = int(((new == hand).all(axis=1) & new.any(axis=1)).sum())
+        row = (f"`{block}`", f"{len(new):,}", f"{int(new.any(axis=1).sum()):,}")
+        row += (f"{np.count_nonzero(new):,}", f"{np.count_nonzero(hand):,}", f"{same:,}")
+        rows.append(row)
+    header = ("Block", "Neurons", "Learned neurons with a weight", "Learned weights")
+    header += ("Hand-written weights", "With each weight of the hand-written neuron of its place")
     return _table(header, rows)
 
 
@@ -545,7 +621,7 @@ def training_text(training):
     text = (
         f"The script trained {len(chains)} chains for the model of the comparison. "
         f"**{len(solved)} of them are solved**: {listed}. They have {count:,} inner neurons "
-        f"in all. Each of these neurons learned with no target of its own."
+        f"in all. Each of these neurons got its weights with no target of its own."
     )
     if len(solved) < len(chains):
         text += " **A chain of the script is NOT solved.**"
