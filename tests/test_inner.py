@@ -1349,8 +1349,8 @@ def test_gradient_descent_with_shared_weights(written, monkeypatch):
     seen.clear(), early.clear()
     inner.learn(layout, given, targets, **options | {"give_up": 0.0})
     assert all(torch.equal(early[0][name], soft[name]) for name in soft)
-    # With `give_up`, a training with too many wrong examples stops: here at the end of the
-    # steps with no cost.
+    # With `give_up`, a training with too many wrong examples stops: here at the step in
+    # which the cost has its whole size.
     seen.clear()
     tables, facts = inner.learn(layout, given, targets, **options)
     assert tables is None and not seen and facts["stopped"] == "the search"

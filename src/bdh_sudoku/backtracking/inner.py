@@ -2360,9 +2360,11 @@ def learn(
     whole number before the rounding of its stage gets new weights in a cycle.
 
     With `give_up`, the training stops if more than this share of the examples is wrong at
-    one of these times: at the end of the steps with no cost (`late`), after the more steps
-    of a stage, and after the last stage. The tables are then None, and the fact `stopped`
-    says where it stopped: such a training seldom ends with whole numbers that are right.
+    one of these times: when the cost has its whole size (`late`), after the more steps of a
+    stage, and after the last stage. The tables are then None, and the fact `stopped` says
+    where it stopped: such a training seldom ends with whole numbers that are right. The
+    first check is not at the end of the steps with no cost: in tries with the Sudoku of 81
+    cells, a training was wrong in most examples until the cost started.
 
     The tables are None if the inner neurons in use do not fit into the places of the model.
     The facts say how many examples the whole numbers get wrong after each rounding (`rounds`:
@@ -2454,7 +2456,7 @@ def learn(
             if part == "grow" and again and step and step % again == 0 and step <= 0.7 * number:
                 _revive(layout, tables, init, generator, ties=ties)
                 share()
-            if wait and step == int(wait * number):
+            if wait and step == int(min(1.0, 2 * wait) * number):
                 check_up("the search")
             if state["step"] and state["step"] % check == 0:
                 far = _mistakes(layout, tables, given, targets, FAR, torch.float32, _part(tables))
