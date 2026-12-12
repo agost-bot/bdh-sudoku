@@ -19,7 +19,7 @@ training has the targets of these blocks only. An example is a state, as in `tra
 `CHAINS` has the chains of each task, and `obstacles` checks in a model that the neurons of an
 inner block can be inner.
 
-A chain has one of three methods (`Chain.method`):
+A chain has one of four methods (`Chain.method`):
 
 - Gradient descent (`learn`). The error of a target goes back to the inner neurons through
   the weights between them (backpropagation).
@@ -28,6 +28,9 @@ A chain has one of three methods (`Chain.method`):
 - `derive`. It finds the groups of neurons with a target that one inner neuron can serve,
   and it gives each group its inner neurons. It asks the teacher for the targets of states
   that it makes itself.
+- "shared". Gradient descent in which each place of the same work has the same weights: each
+  cell of the Sudoku, or each cell of the maze. No chain of `CHAINS` has this method:
+  `SHARED_CHAINS` has its chains.
 
 The examples of a task are the states of the searches of made-up problems, the random states
 of `trained.py`, and states with few causes (`sudoku_few`, `sat_few`). In most random states,
@@ -117,6 +120,30 @@ state. The teacher gives it in each state: also in a state with a conflict, or w
 candidate to remove, in which the search does not take the guess. The method needs this: a
 state with one cell alone has a conflict.
 
+The training of a chain with the method "shared" (`learn` with `sites`, and `train`):
+
+1. A **site** is a place where the same work is done. For Sudoku the sites come from the
+   examples and from the teacher, with the steps 1 to 3 of `derive`: a site is a cell. For
+   the maze a site is a cell of the grid, and the grid is given (`sites_of`).
+2. Each site has the same weights. A weight has a class: the kinds of its two neurons, and the
+   offset between their sites. Each weight of a class has the same value (`_ties`). A block
+   of `Chain.wide` reads the neurons of other sites, and each other block reads the neurons
+   of its own site only.
+3. Gradient descent on the whole chain at one time, as in `learn`. The gradient of a weight is
+   the mean of the gradients of its class. The options are those of `SHARED`. The cost of
+   the size of a weight starts late: with the cost from the first step, the inner neurons
+   lose their weights before they have a use. A weight from an inner neuron to a neuron with
+   a target stays from 0 to 1: this gives the last inner neurons their size.
+4. The whole numbers come for one block after the other, in the order of the rounds. The
+   blocks that are not yet whole numbers go on with the training (`stages` of `learn`). The
+   unit of a neuron comes from its outputs (`_scale_out`).
+5. A training with too many wrong examples stops. The next one starts with other random
+   weights, on the same examples: up to `tries` trainings (`train`).
+
+The method uses more than the examples, as `derive` does: the teacher answers the states of
+the search for sites, and these states join the examples. It learns each weight of each
+block: it has no settings for the counters and the kinds.
+
 A chain is **solved** if its inner neurons in use fit into the places of the model, and its
 whole numbers give each training example exactly. The weights of a solved chain have the form
 of the weights of `trained.py`: a table for each block. `wire` puts them into the model. The
@@ -137,6 +164,12 @@ Limits of the methods:
   it for the model of the comparison.
 - An inner neuron whose largest input weight is more than `MOST` units has no whole numbers
   after `_units`.
+- The method "shared" does not solve its chains in each run: most trainings end with no whole
+  numbers that are right, or with more inner neurons in use than the model has places.
+  `experiments/shared_weights/README.md` has the counts of the runs. The order of the sites
+  must be the order of the work: the rule of `guess` is "the first cell", and a weight of a
+  pick neuron depends on the offset between two cells. The sites of Sudoku have the order
+  of the neurons in the model. The grid of the maze does not come from the examples.
 
 Run the module as a script to train chains and to compare the model with the three normal
 programs. The comparison is the one of `shared.py`, on a random sample of its problems: the
@@ -217,7 +250,17 @@ KIND_MOST = 2
 
 
 # The methods of the training of a chain (see `Chain`).
-METHODS = ("descent", "build", "derive")
+METHODS = ("descent", "build", "derive", "shared")
+
+# The options of `learn` for the method "shared": no cost of the size of a weight in the first
+# 30% of the steps, weights from 0 to 1 from an inner neuron to a neuron with a target, smaller
+# first weights, no resting neurons, the unit of a neuron from its outputs, no new weights for
+# idle neurons in the part "grow", whole numbers for one block after the other, and no repair
+# cycle: a training that is wrong in more than 10% of the examples stops, and the next one of
+# up to 8 trainings starts with other random weights (`tries` is for `train`, each other
+# option is for `learn`). They come from tries (`experiments/shared_weights`).
+SHARED = {"late": 0.3, "excite": True, "init": 1.0, "rest": 0.0, "units": "outputs"}
+SHARED |= {"again": 0, "stages": True, "cycles": 0, "give_up": 0.1, "tries": 8}
 
 
 @dataclasses.dataclass(frozen=True)
@@ -226,10 +269,18 @@ class Chain:
 
     `method` is the method of the training of the chain: "descent" is gradient descent
     (`learn`), "build" makes one inner neuron after the other from the wrong examples
-    (`build`), and "derive" finds groups of neurons with a target and gives each group its
-    inner neurons (`derive`). `cost` and `steps` are for "descent": the cost of the size of a
-    weight and the number of steps of the part "grow" of the training of the chain in the
-    script.
+    (`build`), "derive" finds groups of neurons with a target and gives each group its
+    inner neurons (`derive`), and "shared" is gradient descent in which each site has the
+    same weights (`learn` with `sites`). `cost` and `steps` are for "descent" and "shared":
+    the cost of the size of a weight and the number of steps of the part "grow" of the
+    training of the chain in the script.
+
+    `wide` and `reach` are for "shared". A block of `wide` reads the neurons of other sites
+    too: a weight then depends on the offset between the two sites. `reach` is the largest
+    such offset, in each dimension of the positions of the sites: None is no limit. Each
+    other block reads the neurons of its own site only. An inner block of `tight` has no
+    spare neurons: the training uses only as many of its neurons in a site as the model has
+    places for them.
     """
 
     name: str
@@ -238,6 +289,9 @@ class Chain:
     cost: float = 1e-3
     steps: int = 10_000
     method: str = "descent"
+    wide: tuple[str, ...] = ()
+    reach: int | None = None
+    tight: tuple[str, ...] = ()
 
 
 # The chains of each task. Each block that only learned neurons read is the inner block of a
@@ -259,6 +313,36 @@ CHAINS = {
         Chain("values", ("free",), ("force", "pick"), cost=1e-4, steps=20_000),
         Chain("conflict", ("empty",), ("sound",), method="build"),
     ),
+}
+
+# The chains of the method "shared": the blocks of the chains of `CHAINS` with the same names.
+# A pick neuron of Sudoku reads the kinds of each cell. An option neuron of the maze reads its
+# cell and the cells next to it, and a neuron of `enters` reads the moves of the cells next to
+# its cell. `train(size, model, chains=SHARED_CHAINS)` trains them.
+SHARED_CHAINS = {
+    "sudoku": (
+        Chain(
+            "guess",
+            ("counters", "kinds", "pick_pair", "pick_open"),
+            ("branch",),
+            steps=40_000,
+            method="shared",
+            wide=("pick_pair", "pick_open"),
+            tight=("pick_pair", "pick_open"),
+        ),
+    ),
+    "maze": (
+        Chain(
+            "moves",
+            ("option", "move"),
+            ("can_move", "enters"),
+            steps=20_000,
+            method="shared",
+            wide=("option", "enters"),
+            reach=1,
+        ),
+    ),
+    "sat": (),
 }
 
 
@@ -1372,6 +1456,270 @@ def derive(layout, given, targets, ask, seed=0, device=None, report=None, steps=
     return end()
 
 
+@dataclasses.dataclass(frozen=True)
+class Sites:
+    """The sites of a chain, for the method "shared". A **site** is a place where the same
+    work is done: a cell of the Sudoku, or a cell of the maze.
+
+    `spots` has the position of each site (sites, dimensions): whole numbers. `site` and
+    `kind` are dictionaries from the name of a group to a number for each neuron of the
+    group: its site, and its kind in the site. Two neurons with the same kind do the same
+    work in two sites. A neuron of no site has -1 in both: each of its weights is 0. A given
+    group or a group with a target that is in neither dictionary has no sites: each of its
+    neurons is one for all sites (`can_move` of the maze). A group of inner neurons is in
+    neither: `_ties` gives each site the same number of its neurons.
+    """
+
+    spots: np.ndarray
+    site: dict
+    kind: dict
+
+
+class _Tie:
+    """The sharing of the weights of one table. Each weight has a class, and each weight of a
+    class has the same value. A weight of no class (-1 in `ids`) is 0."""
+
+    def __init__(self, ids, count, device):
+        import torch
+
+        flat = np.where(ids < 0, count, ids).ravel()
+        found, first = np.unique(flat, return_index=True)
+        firsts = np.zeros(count + 1, dtype=np.int64)
+        firsts[found] = first
+        self.shape, self.classes = ids.shape, count
+        self.ids = torch.as_tensor(flat, device=device)
+        self.first = torch.as_tensor(firsts, device=device)
+        self.sizes = torch.bincount(self.ids, minlength=count + 1).clamp(min=1).float()
+        # The weights of each class, side by side: the place after the last weight of the
+        # table is the filler, and its value is 0. A sum over them has one order of the
+        # numbers on each device, so two runs with one seed give the same weights.
+        real = np.flatnonzero(flat < count)
+        order = real[np.argsort(flat[real], kind="stable")]
+        sizes = np.bincount(flat[real], minlength=count)
+        members = np.full((count, int(sizes.max(initial=1))), flat.size, dtype=np.int64)
+        starts = np.concatenate([[0], np.cumsum(sizes)[:-1]])
+        members[flat[order], np.arange(len(order)) - starts[flat[order]]] = order
+        self.members = torch.as_tensor(members, device=device)
+        part = 1.0 / self.sizes
+        part[count] = 0
+        # The share of each weight in its class: the sum over a class is 1.
+        self.part = part[self.ids].reshape(ids.shape)
+        # The first weights of a neuron are larger if it reads few of its columns.
+        free = np.maximum((ids >= 0).sum(axis=1), 1)
+        fan = np.sqrt(ids.shape[1] / free)
+        self.fan = torch.as_tensor(fan, dtype=torch.float32, device=device)
+
+    def mean(self, values):
+        """Return the table in which each weight is the mean of its class."""
+        import torch
+
+        flat = torch.cat([values.reshape(-1), values.new_zeros(1)])
+        total = flat[self.members].sum(dim=1) / self.sizes[:-1].to(values.dtype)
+        total = torch.cat([total, values.new_zeros(1)])
+        return total[self.ids].reshape(self.shape)
+
+    def first_of(self, values):
+        """Return the table in which each weight is the first weight of its class."""
+        chosen = values.reshape(-1)[self.first].clone()
+        chosen[-1] = 0
+        return chosen[self.ids].reshape(self.shape)
+
+
+def _ties(layout, sites, device):
+    """Return the sharing of the weights of each table of a chain (`_Tie`), and two numbers
+    for each line of the table of each inner block: its site, and its kind. Two neurons of
+    an inner block with the same kind have the same weights in two sites.
+
+    The class of a weight is: the group and the kind of the neuron that reads, the group and
+    the kind of the neuron that it reads, and the offset between the positions of their
+    sites. A block that is not in `wide` of the chain reads its own site only: each weight
+    with another offset is 0. A weight of a block of `wide` with an offset above `reach` of
+    the chain is 0. A neuron with no sites has the offset 0 to each neuron.
+
+    A group of inner neurons with a width of `kinds` times the number of sites has `kinds`
+    neurons in each site: the neuron `i` is in the site `i % sites` and has the kind
+    `i // sites`. Another width is a `ValueError`. In a block of `tight` of the chain, only
+    the kinds that the model has places for have weights.
+    """
+    import torch
+
+    chain = layout.chain
+    tight = {name for block in layout.blocks if block.name in chain.tight for name in block.targets}
+    spots = np.asarray(sites.spots, dtype=np.int64)
+    spots = spots.reshape(len(spots), -1)
+    count = len(spots)
+    span = 2 * int(np.abs(spots).max()) + 1 if spots.size else 1
+    names = list(layout.width)
+
+    def about(name):
+        """Return the site and the kind of each neuron of a group."""
+        width = layout.width[name]
+        if name in layout.made:
+            if not count or width % count:
+                text = f"The group {name} has {width} neurons: this is no whole number of"
+                raise ValueError(f"{text} neurons for each of the {count} sites.")
+            index = np.arange(width)
+            site, kind = index % count, index // count
+            if name in tight:
+                # A spare neuron of a block of `tight` has no weight.
+                spare = kind >= layout.slots[name] // count
+                site, kind = np.where(spare, -1, site), np.where(spare, -1, kind)
+            return site, kind
+        if name not in sites.site:
+            return np.full(width, -1), np.arange(width)
+        site, kind = np.asarray(sites.site[name]), np.asarray(sites.kind[name])
+        if site.shape != (width,) or kind.shape != (width,):
+            raise ValueError(f"The sites do not have a number for each neuron of {name}.")
+        if ((site < 0) != (kind < 0)).any() or site.max(initial=-1) >= count:
+            raise ValueError(f"The sites of the group {name} are not sites of the chain.")
+        return site, kind
+
+    def joined(groups, bias):
+        """Return the number of the group, the site, the kind, and if it has sites, for
+        each neuron of some groups side by side. The threshold is one more neuron."""
+        parts = [(names.index(name), *about(name), name) for name in groups]
+        number = [np.full(len(site), index) for index, site, _, _ in parts]
+        site = [site for _, site, _, _ in parts]
+        kind = [kind for _, _, kind, _ in parts]
+        placed = [
+            np.full(len(site), name in layout.made or name in sites.site)
+            for _, site, _, name in parts
+        ]
+        if bias:
+            number.append(np.array([len(names)]))
+            site.append(np.array([-1]))
+            kind.append(np.array([0]))
+            placed.append(np.array([False]))
+        return tuple(np.concatenate(part) for part in (number, site, kind, placed))
+
+    ties, apart, same = {}, {}, {}
+    for block in layout.blocks:
+        t_name, t_site, t_kind, t_placed = joined(block.targets, False)
+        s_name, s_site, s_kind, s_placed = joined(block.sources, block.bias)
+        allowed = (t_kind >= 0)[:, None] & (s_kind >= 0)[None, :]
+        both = t_placed[:, None] & s_placed[None, :]
+        kinds = int(max(t_kind.max(initial=0), s_kind.max(initial=0))) + 1
+        code = (t_name * kinds + np.maximum(t_kind, 0))[:, None] * (len(names) + 1)
+        code = (code + s_name[None, :]) * kinds + np.maximum(s_kind, 0)[None, :]
+        for dimension in range(spots.shape[1]):
+            there = spots[np.maximum(s_site, 0), dimension][None, :]
+            here = spots[np.maximum(t_site, 0), dimension][:, None]
+            offset = np.where(both, there - here, 0)
+            if block.name not in chain.wide:
+                allowed &= offset == 0
+            elif chain.reach is not None:
+                allowed &= np.abs(offset) <= chain.reach
+            code = code * (2 * span + 1) + (offset + span)
+        ids = np.full(code.shape, -1, dtype=np.int64)
+        values, inverse = np.unique(code[allowed], return_inverse=True)
+        ids[allowed] = inverse.ravel()
+        ties[block.name] = _Tie(ids, len(values), device)
+        if block.name in layout.inner:
+            apart[block.name] = torch.as_tensor(t_site, dtype=torch.float32, device=device)
+            _, sort = np.unique(t_name * kinds + t_kind, return_inverse=True)
+            same[block.name] = torch.as_tensor(sort.ravel(), device=device)
+    return ties, apart, same
+
+
+def _grid_sites(layout, rows, columns):
+    """Return the sites of a chain of the maze: a site is a cell of the grid, and its position
+    is its row and its column. The grid is given: it does not come from the examples. Each
+    given group and each group with a target with one neuron for each cell has the sites."""
+    cells = rows * columns
+    cell = np.arange(cells)
+    spots = np.stack([cell // columns, cell % columns], axis=1)
+    taught = [n for b in layout.blocks if b.name not in layout.inner for n in b.targets]
+    names = [name for name in (*layout.given, *taught) if layout.width[name] == cells]
+    site = dict.fromkeys(names, cell)
+    return Sites(spots, site, dict.fromkeys(names, np.zeros(cells, dtype=np.int64)))
+
+
+def _found_sites(layout, given, targets, ask, seed=0, device=None, samples=2):
+    """Find the sites of a chain from its examples, with the steps 1 to 3 of `derive`: the
+    conditions of each neuron with a target, the groups of these neurons, and the states with
+    one group and with two groups alone. A group is a site. The position of a site is its
+    number in the order of the groups, and the kind of a neuron is its number in its group:
+    the neurons and the inputs of a group are in the order of the model.
+
+    The chain must have one given group and one block with a target, with outputs and
+    targets of 0 and 1, and each group must have the same number of neurons and of inputs:
+    another chain is a `ValueError`. `ask` is the teacher (`teacher`).
+
+    Return the sites, the examples with the states of step 3 at their end (the given outputs
+    and the targets), and facts: `sites`, `asked` and `made`. If a step fails, the sites are
+    None and the fact `failed` says why.
+    """
+    import torch
+
+    taught = [block for block in layout.blocks if block.name not in layout.inner]
+    if len(taught) != 1 or len(taught[0].targets) != 1 or len(layout.given) != 1:
+        text = f"The chain {layout.chain.name} of {layout.task} does not have one given group"
+        raise ValueError(f"{text} and one group with a target: its sites cannot be found.")
+    (top,), source = taught, layout.given[0]
+    device = trained._device(device)
+    generator = torch.Generator(device=device).manual_seed(seed)
+    rng = np.random.default_rng(seed)
+
+    def binary(values, part=65_536):
+        values = np.asarray(values)
+        for begin in range(0, len(values), part):
+            piece = values[begin : begin + part]
+            if not ((piece == 0) | (piece == 1)).all():
+                raise ValueError("The search for sites needs outputs and targets of 0 and 1.")
+        return torch.as_tensor(values.astype(np.int8, copy=False), device=device)
+
+    inputs, goal = binary(given[source]), binary(targets[top.name])
+    facts = {"sites": 0, "asked": 0, "made": 0}
+
+    def answer(states):
+        states = states.cpu().numpy() if torch.is_tensor(states) else states
+        facts["asked"] += len(states)
+        return binary(ask({source: states})[top.name])
+
+    def end(failed):
+        return None, given, targets, facts | {"failed": failed}
+
+    def inputs_of(groups):
+        either = (ones | zeros).cpu().numpy()
+        found = [np.flatnonzero(either[group].any(axis=0)) for group in groups]
+        every = np.concatenate(found)
+        if len(np.unique(every)) < len(every) or not all(len(mine) for mine in found):
+            return None
+        return found
+
+    ones, zeros, live = _conditions(inputs, goal, answer, generator, samples)
+    groups = _groups(ones, zeros, live)
+    if not groups:
+        return end("No groups: no neuron has a target, or two neurons of a group can fire.")
+    group_inputs = inputs_of(groups)
+    if group_inputs is None:
+        return end("An input is in two groups, or a group has no input.")
+    states = torch.as_tensor(_alone(group_inputs, inputs.shape[1], rng), device=device)
+    asked = answer(states)
+    hits, times = _always(states, asked)
+    if bool((times > 0)[~live].any()):
+        return end("A state of step 3 gives a target to a neuron with no target in an example.")
+    ones, zeros = ones & (hits == times[:, None]), zeros & (hits == 0)
+    if _groups(ones, zeros, live) != groups:
+        return end("The states of step 3 take away a condition that the groups need.")
+    group_inputs = inputs_of(groups)
+    if group_inputs is None:
+        return end("An input is in two groups, or a group has no input.")
+    if len({len(group) for group in groups}) > 1 or len({len(m) for m in group_inputs}) > 1:
+        return end("The groups do not have the same number of neurons and of inputs.")
+    facts |= {"sites": len(groups), "made": len(states)}
+    aim = top.targets[0]
+    site = {name: np.full(layout.width[name], -1) for name in (source, aim)}
+    kind = {name: np.full(layout.width[name], -1) for name in (source, aim)}
+    for number, (group, mine) in enumerate(zip(groups, group_inputs, strict=True)):
+        site[aim][group], kind[aim][group] = number, np.arange(len(group))
+        site[source][mine], kind[source][mine] = number, np.arange(len(mine))
+    sites = Sites(np.arange(len(groups))[:, None], site, kind)
+    more = {source: np.concatenate([np.asarray(given[source]), states.cpu().numpy()])}
+    goals = {top.name: np.concatenate([np.asarray(targets[top.name]), asked.cpu().numpy()])}
+    return sites, more, goals, facts
+
+
 def states_of(task, size, searches, random, few, seed):
     """Return the roles of a task in the states of a training: the states of the searches of
     `searches` made-up problems, `random` random states of `trained.py`, and `few` states with
@@ -1523,7 +1871,7 @@ def wrong(layout, tables, given, targets, device=None):
 
 def _start(layout, init, device, generator):
     """Return random tables for the training. The weights of a block with a target from a
-    given group start at 0."""
+    given group start at 0. `learn` changes them for shared weights."""
     import torch
 
     tables = {}
@@ -1598,9 +1946,11 @@ def _flawed(layout, tables, near=0.1):
     return flawed
 
 
-def _revive(layout, tables, init, generator, flawed=None):
+def _revive(layout, tables, init, generator, flawed=None, ties=None):
     """Give each inner neuron with no output weight new random weights, and each neuron of
-    `flawed`. Return their number."""
+    `flawed`. Return their number. With `ties`, the new weights of a neuron are larger if
+    the neuron reads few of its columns (`_Tie.fan`): the caller then makes each class of
+    weights one value again."""
     import torch
 
     count = 0
@@ -1616,11 +1966,15 @@ def _revive(layout, tables, init, generator, flawed=None):
             count += int(idle.sum())
             shape = (int(idle.sum()), table.shape[1])
             noise = torch.randn(shape, device=table.device, generator=generator)
+            if ties is not None:
+                noise = noise * ties[block.name].fan[idle][:, None]
             table[idle] = noise * init / math.sqrt(table.shape[1])
             for _, lines, reader, columns in readers:
                 chosen = torch.as_tensor(columns, device=table.device)[idle[lines]]
                 shape = (len(tables[reader.name]), len(chosen))
                 noise = torch.randn(shape, device=table.device, generator=generator)
+                if ties is not None:
+                    noise = noise * ties[reader.name].fan[:, None]
                 tables[reader.name][:, chosen] = noise * 0.01 * init / math.sqrt(len(columns))
     return count
 
@@ -1672,6 +2026,58 @@ def _scale(layout, tables, block):
         _clear(layout, tables, block, table.amax(dim=1) <= SMALL)
 
 
+class _GiveUp(Exception):
+    """A training of `learn` stops: too many examples are wrong (`give_up`)."""
+
+
+def _scale_out(layout, tables, block, outputs, same=None, floor=0.15, near=0.2):
+    """Divide the input weights of each neuron of an inner block by its unit, and multiply its
+    output weights by it, as `_scale` does. Here the unit of a neuron comes from its outputs
+    in some examples: its smallest clear output, which is the smallest one above the share
+    `floor` of its largest output. Its outputs are then whole numbers if they are steps of
+    one size: 0, 1, 2 for a neuron that counts. The unit of `_scale` has no such anchor: for
+    a neuron with input weights that fit no whole numbers, it is the size of the largest
+    weight, and the weights of the neurons that read the neuron are then fractions.
+
+    The smallest output of a neuron can be 2 steps or more: its input weights are then
+    halves in this unit. Thus the unit is the smallest clear output divided by a whole
+    number from 1 to `MOST`: the smallest one with which each input weight is nearer than
+    `near` to a whole number. With no such number, the unit is the smallest clear output.
+
+    `outputs` has the output of each group for the examples (`_forward`). `same` has the
+    kind of each line of each inner block (`_ties`): the neurons of a kind get one unit, from
+    the outputs of all of them. A neuron that never fires keeps its weights: its unit is 1.
+    A neuron with no input weight above `SMALL` loses each weight, as in `_scale`."""
+    import torch
+
+    with torch.no_grad():
+        table = tables[block.name]
+        out = torch.cat([outputs[name] for name in block.targets], dim=1)
+        kinds = torch.arange(len(table), device=table.device)
+        if same is not None:
+            kinds = same[block.name]
+        count = int(kinds.max()) + 1 if len(kinds) else 0
+        top = torch.zeros(count, device=table.device)
+        top.scatter_reduce_(0, kinds, out.amax(dim=0), reduce="amax")
+        clear = torch.where(out > floor * top[kinds][None, :], out, math.inf).amin(dim=0)
+        unit = torch.full((count,), math.inf, device=table.device)
+        unit.scatter_reduce_(0, kinds, clear, reduce="amin")
+        fires = (top > SMALL) & torch.isfinite(unit)
+        unit = torch.where(fires, unit, torch.ones_like(unit))[kinds]
+        # A neuron that never fires has no unit to divide.
+        found = ~fires[kinds]
+        for number in range(1, MOST + 1):
+            scaled = table * (number / unit)[:, None]
+            fits = ((scaled - scaled.round()).abs().amax(dim=1) < near) & ~found
+            unit = torch.where(fits, unit / number, unit)
+            found |= fits
+        unit = torch.where(table.abs().amax(dim=1) <= SMALL, torch.ones_like(unit), unit)
+        table /= unit[:, None]
+        for _, lines, reader, columns in _readers(layout, block):
+            tables[reader.name][:, columns] *= unit[lines][None, :]
+        _clear(layout, tables, block, table.amax(dim=1) <= SMALL)
+
+
 def _join(layout, tables, block, keys):
     """Make one neuron of the neurons of a pool of an inner block with the same line in
     `keys`: the output weights of the first of them become the sum of the output weights of
@@ -1702,11 +2108,16 @@ def _join(layout, tables, block, keys):
     return stay
 
 
-def _join_near(layout, tables, block, near=0.2):
+def _join_near(layout, tables, block, near=0.2, apart=None):
     """Make one neuron of the neurons of a pool of an inner block whose input weights are near
     the same whole numbers. Two such neurons can share one output weight as two halves, and
     the pull to whole numbers would make each half 0. The neurons that leave get weights of 0.
-    A neuron with weights of 0 has no output and no gradient: it stays so."""
+    A neuron with weights of 0 has no output and no gradient: it stays so.
+
+    `apart` has a number for each neuron of each inner block: only neurons with the same
+    number become one. With shared weights it is the site of the neuron (`_ties`): the
+    neurons with no weight of two sites must not become one, because each site keeps the
+    same neurons."""
     import torch
 
     with torch.no_grad():
@@ -1716,11 +2127,14 @@ def _join_near(layout, tables, block, near=0.2):
         # A neuron that is not near whole numbers gets a line of its own.
         own = torch.arange(len(table), device=table.device, dtype=table.dtype)
         own = torch.where(fits, torch.full_like(own, -1), own)
-        stay = _join(layout, tables, block, torch.cat([whole, own[:, None]], dim=1))
+        keys = [whole, own[:, None]]
+        if apart is not None:
+            keys.append(apart[block.name].to(table.dtype)[:, None])
+        stay = _join(layout, tables, block, torch.cat(keys, dim=1))
         table[~stay] = 0
 
 
-def _units(layout, tables):
+def _units(layout, tables, apart=None, sample=None, same=None, pinned=(), only=None):
     """Before the pull to whole numbers, for each inner block in the order of the rounds:
     give each neuron its unit (`_scale`), and make one neuron of the neurons that are near the
     same whole numbers (`_join_near`). The order is necessary. When neurons of a block become
@@ -1730,25 +2144,42 @@ def _units(layout, tables):
     Then, against the order of the rounds: each weight of a neuron with no output weight
     becomes 0. Such a neuron changes no sum. Its input weights are output weights of the
     neurons that it reads: with them, a neuron of an earlier round could look in use, or look
-    far from whole numbers."""
+    far from whole numbers. `apart` goes to `_join_near`.
+
+    With `sample`, the given outputs and the ones of some examples, the unit of a neuron
+    comes from its outputs (`_scale_out`, with `same`). A block of `pinned` then gets no
+    unit: the limit of its output weights gave it one (`excite` of `learn`).
+
+    With `only`, the name of an inner block, only this block gets its units, and no neuron
+    with no output weight loses its weights: the blocks after it still learn."""
     import torch
 
     inside = [block for block in layout.blocks if block.name in layout.inner]
     for block in inside:
-        _scale(layout, tables, block)
-        _join_near(layout, tables, block)
+        if only is not None and block.name != only:
+            continue
+        if sample is None:
+            _scale(layout, tables, block)
+        elif block.name not in pinned:
+            with torch.no_grad():
+                outputs = _forward(layout, tables, *sample)[0]
+            _scale_out(layout, tables, block, outputs, same)
+        _join_near(layout, tables, block, apart=apart)
+    if only is not None:
+        return
     with torch.no_grad():
         for block in reversed(inside):
             _clear(layout, tables, block, _use(layout, tables, block) < SMALL)
 
 
-def _settle(layout, tables):
+def _settle(layout, tables, apart=None):
     """Make whole numbers of the tables of the training. For each inner block, in the order of
     the rounds: round the input weights of each neuron, and make one neuron of the neurons of
     a pool with the same input weights (`_join`). An inner neuron with a threshold weight
     above 0 and no other input weight has the same output in each state: its output weights
     go to the threshold weights of its readers. At the end, round each other weight. Return
-    the number of neurons that became one with another neuron."""
+    the number of neurons that became one with another neuron. With `apart`, only neurons
+    with the same number in it become one (see `_join_near`)."""
     import torch
 
     joined = 0
@@ -1758,7 +2189,10 @@ def _settle(layout, tables):
                 continue
             table = tables[block.name]
             table.round_()
-            joined += int((~_join(layout, tables, block, table)).sum())
+            keys = table
+            if apart is not None:
+                keys = torch.cat([table, apart[block.name].to(table.dtype)[:, None]], dim=1)
+            joined += int((~_join(layout, tables, block, keys)).sum())
             if not block.bias:
                 continue
             same = (table[:, :-1] == 0).all(dim=1) & (table[:, -1] > 0)
@@ -1866,6 +2300,12 @@ def learn(
     seed=0,
     device=None,
     report=None,
+    sites=None,
+    late=0.0,
+    excite=False,
+    units="weights",
+    stages=False,
+    give_up=0.0,
 ):
     """Train the blocks of a chain. Return the tables of whole numbers in the form of the model
     (a dictionary from the name of a block to its table), and facts of the training.
@@ -1889,6 +2329,41 @@ def learn(
     Each `check` steps the training finds its mistakes, and a half of each batch then comes
     from them.
 
+    With `sites` (`Sites`), the weights are shared: the method "shared". Each weight of a
+    class of `_ties` has the same value. The gradient of a weight is then the mean of the
+    gradients of its class, so the weights of a class stay the same in each step, and a class
+    learns from each of its sites. The cost of the size of a weight and the pull count a
+    class one time. New random weights are those of the first weight of each class, and
+    only neurons of the same site become one neuron.
+
+    With `late`, the first part 1 has no cost in this share of its steps: the cost then
+    grows to `cost` in the same number of steps. With `excite`, a weight from an inner neuron
+    to a neuron with a target stays from 0 to 1 in the parts 1 and 2. The cost then makes
+    this weight 1 and the input weights of the inner neuron small, and not the other way
+    round: the output of the inner neuron gets the size that its reader needs.
+
+    `units` says where the unit of a neuron of the part 3 comes from: "weights" is the unit
+    of `_scale`, and "outputs" is the unit of `_scale_out`, from the outputs of the neuron in
+    up to 50,000 of the examples. With "outputs" and `excite`, an inner block that only
+    blocks with a target read gets no unit: the limit gave its neurons their size.
+
+    With `stages`, the part 3 makes whole numbers of one set of weights after the other, and
+    not of all at one time. A stage: give the neurons of an inner block their units, pull
+    the weights of the stage for `harden` steps, round them, and keep them from then on. If
+    an example is then wrong, `harden` more steps follow with no pull and no cost: the
+    weights that are still free learn to work with the whole numbers. The stages are: each
+    inner block in the order of the rounds, and then the blocks with a target. With
+    `excite`, the limited weights and the inner blocks that only blocks with a target read
+    come after the other inner blocks, the limited weights first. The limit then stays in
+    each part, and the neurons of such a block that are near the same whole numbers become
+    one before the stage of the limited weights. An inner neuron with a weight far from a
+    whole number before the rounding of its stage gets new weights in a cycle.
+
+    With `give_up`, the training stops if more than this share of the examples is wrong at
+    one of these times: at the end of the steps with no cost (`late`), after the more steps
+    of a stage, and after the last stage. The tables are then None, and the fact `stopped`
+    says where it stopped: such a training seldom ends with whole numbers that are right.
+
     The tables are None if the inner neurons in use do not fit into the places of the model.
     The facts say how many examples the whole numbers get wrong after each rounding (`rounds`:
     the last number is for the tables of the result, before the neurons go to their places),
@@ -1906,16 +2381,81 @@ def learn(
     count = len(next(iter(given.values())))
     tables = _start(layout, init, device, generator)
     state = {"step": 0, "mean": 0.0, "mistakes": torch.zeros(0, dtype=torch.int64, device=device)}
+    if units not in ("weights", "outputs"):
+        raise ValueError(f"There is no unit `{units}`: `units` is `weights` or `outputs`.")
+    ties, apart, same = (None, None, None) if sites is None else _ties(layout, sites, device)
+    # The groups that an inner block reads. An inner block that only blocks with a target
+    # read gets its size from the limit of its output weights.
+    read = {n for block in layout.blocks if block.name in layout.inner for n in block.sources}
+    pinned = [
+        block.name
+        for block in layout.blocks
+        if excite and block.name in layout.inner and not set(block.targets) & read
+    ]
+    sample = None
+    if units == "outputs":
+        some = torch.arange(0, count, max(1, count // 50_000), device=device)
+        values, _, ones = _batch(given, targets, some, torch.float32)
+        sample = (values, ones)
+    # The columns of the weights from an inner neuron to a neuron with a target.
+    limited = [
+        (block.name, span)
+        for block in layout.blocks
+        if excite and block.name not in layout.inner
+        for name, span in layout.columns(block).items()
+        if name in layout.made
+    ]
 
-    def run(part, number, first, last):
-        """Do `number` steps of a part. The rate goes from `first` to `last`."""
+    def share():
+        """Make one value of each class of shared weights again: the first one. The weights
+        that have a limit of 0 start above it. A sum of the output weights of neurons that
+        become one has no fixed order on a GPU: two sites can then differ a little."""
+        with torch.no_grad():
+            for name, (begin, end) in limited:
+                tables[name][:, begin:end].abs_()
+            if ties is not None:
+                for name, tie in ties.items():
+                    tables[name].copy_(tie.first_of(tables[name]))
+
+    def mass(table, name):
+        """Return the sum of the sizes of the weights of a table: a class counts one time."""
+        return (table.abs() * ties[name].part).sum() if ties is not None else table.abs().sum()
+
+    # The weights that a stage keeps (`frozen`, with their values in `fixed`), and the
+    # weights that the part "harden" pulls: None is each weight.
+    hold = {"frozen": {}, "fixed": {}, "pull": None}
+
+    def away(masks):
+        """Return the pull: the squared distance of some weights to whole numbers."""
+        total = 0.0
+        for name, table in tables.items():
+            if masks is not None and name not in masks:
+                continue
+            far = (table - table.detach().round()) ** 2
+            if ties is not None:
+                far = far * ties[name].part
+            total = total + (far if masks is None else far * masks[name]).sum()
+        return total
+
+    if ties is not None:
+        with torch.no_grad():
+            for name, tie in ties.items():
+                tables[name] *= tie.fan[:, None]
+    share()
+
+    def run(part, number, first, last, wait=0.0):
+        """Do `number` steps of a part. The rate goes from `first` to `last`. With `wait`,
+        the cost of the size of a weight starts after this share of the steps."""
         if not number:
             return
         optimizer = torch.optim.Adam(list(tables.values()), lr=first)
         schedule = torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, number, eta_min=last)
         for step in range(number):
             if part == "grow" and again and step and step % again == 0 and step <= 0.7 * number:
-                _revive(layout, tables, init, generator)
+                _revive(layout, tables, init, generator, ties=ties)
+                share()
+            if wait and step == int(wait * number):
+                check_up("the search")
             if state["step"] and state["step"] % check == 0:
                 far = _mistakes(layout, tables, given, targets, FAR, torch.float32, _part(tables))
                 state["mistakes"] = torch.nonzero(far).ravel()
@@ -1935,39 +2475,179 @@ def learn(
                 # The cost of the size of a weight stops: it works against the pull, because
                 # it makes the input weights of a neuron large and its output weights small.
                 strength = pull * 1e-4 ** (1 - step / number)
-                off = sum(((t - t.detach().round()) ** 2).sum() for t in tables.values())
-                loss = error + strength * off
+                loss = error + strength * away(hold["pull"])
+            elif part == "adapt":
+                loss = error
             else:
-                loss = error + cost * sum(table.abs().sum() for table in tables.values())
+                now = cost * min(1.0, max(0.0, step / (wait * number) - 1.0)) if wait else cost
+                loss = error + now * sum(mass(table, name) for name, table in tables.items())
             optimizer.zero_grad()
             loss.backward()
+            if ties is not None:
+                for name, tie in ties.items():
+                    tables[name].grad = tie.mean(tables[name].grad)
             optimizer.step()
             schedule.step()
+            with torch.no_grad():
+                if part != "harden" or stages:
+                    for name, (begin, end) in limited:
+                        tables[name][:, begin:end].clamp_(0.0, 1.0)
+                for name, mask in hold["frozen"].items():
+                    tables[name].copy_(torch.where(mask, hold["fixed"][name], tables[name]))
             state["mean"] = 0.98 * state["mean"] + 0.02 * float(error.detach())
             state["step"] += 1
 
-    facts = {"joined": 0, "rounds": []}
-    run("grow", steps, rate, rate / 10)
-    for cycle in range(cycles + 1):
-        run("calm", calm, rate / 3, rate / 30)
-        _units(layout, tables)
+    def check_up(where):
+        """Stop the training if too many examples are wrong (`give_up`)."""
+        if give_up:
+            far = _mistakes(layout, tables, given, targets, FAR, torch.float32, _part(tables))
+            if int(far.sum()) > give_up * count:
+                raise _GiveUp(where, int(far.sum()))
+
+    def stage(masks):
+        """Pull some weights to whole numbers, round them and keep them. `masks` has the
+        weights of each table of the stage: None is each weight of the table. Return which
+        of them were far from a whole number before the rounding."""
+        with torch.no_grad():
+            for name, mask in masks.items():
+                if mask is None:
+                    masks[name] = torch.ones_like(tables[name], dtype=torch.bool)
+        hold["pull"] = masks
         run("harden", harden, rate / 3, 0.0)
+        hold["pull"], far = None, {}
+        with torch.no_grad():
+            for name, mask in masks.items():
+                table = tables[name]
+                far[name] = ((table - table.round()).abs() > 0.1) & mask
+                table.copy_(torch.where(mask, table.round(), table))
+                hold["frozen"][name] = mask | hold["frozen"].get(name, torch.zeros_like(mask))
+                hold["fixed"][name] = table.detach().clone()
+        free = any(
+            name not in hold["frozen"] or not bool(hold["frozen"][name].all()) for name in tables
+        )
+        missed = _mistakes(layout, tables, given, targets, FAR, torch.float32, _part(tables))
+        if report is not None:
+            fact = {"step": state["step"], "part": "round", "loss": round(state["mean"], 4)}
+            report(fact | {"mistakes": int(missed.sum()), "weights": sorted(masks)})
+        if free and bool(missed.any()):
+            state["mistakes"] = torch.nonzero(missed).ravel()
+            run("adapt", harden, rate / 3, rate / 30)
+        check_up("the stage of " + ", ".join(sorted(masks)))
+        return far
+
+    def harden_in_stages():
+        """Make whole numbers of one set of weights after the other (see `stages`). Return
+        which inner neurons had a weight far from a whole number before a rounding."""
+        inside = [block for block in layout.blocks if block.name in layout.inner]
+        flawed = {
+            block.name: torch.zeros(len(tables[block.name]), dtype=torch.bool, device=device)
+            for block in inside
+        }
+
+        def note(far):
+            """An inner neuron is flawed if an input weight or an output weight was far."""
+            for block in inside:
+                if block.name in far:
+                    flawed[block.name] |= far[block.name].any(dim=1)
+                for _, lines, reader, columns in _readers(layout, block):
+                    if reader.name in far:
+                        lines = torch.as_tensor(lines, device=device)
+                        flawed[block.name][lines] |= far[reader.name][:, columns].any(dim=0)
+
+        for block in inside:
+            if block.name not in pinned:
+                _units(layout, tables, apart, sample, same, pinned, only=block.name)
+                share()
+                note(stage({block.name: None}))
+        # The neurons of a block of `pinned` that are near the same whole numbers become one
+        # before their output weights are whole numbers: a stage keeps its weights, so a
+        # sum of two output weights could not stay after it.
+        for block in inside:
+            if block.name in pinned:
+                _units(layout, tables, apart, sample, same, pinned, only=block.name)
+        share()
+        if limited:
+            masks = {}
+            for name, (begin, end) in limited:
+                mask = masks.setdefault(name, torch.zeros_like(tables[name], dtype=torch.bool))
+                mask[:, begin:end] = True
+            note(stage(masks))
+        for block in inside:
+            if block.name in pinned:
+                note(stage({block.name: None}))
+        # The last stage: each weight of a block with a target that no stage has yet.
+        last = {}
+        for block in layout.blocks:
+            kept = hold["frozen"].get(block.name)
+            if block.name not in layout.inner and (kept is None or not bool(kept.all())):
+                last[block.name] = None if kept is None else ~kept
+        if last:
+            note(stage(last))
+        hold["frozen"].clear()
+        hold["fixed"].clear()
+        return flawed
+
+    facts = {"joined": 0, "rounds": []}
+
+    def cycle_of():
+        """Do the parts 2 and 3 of a cycle, and count the wrong examples. Return which
+        inner neurons had a weight far from a whole number before the rounding."""
+        run("calm", calm, rate / 3, rate / 30)
+        if stages:
+            flawed = harden_in_stages()
+        else:
+            _units(layout, tables, apart, sample, same, pinned)
+            share()
+            run("harden", harden, rate / 3, 0.0)
         if not all(bool(torch.isfinite(table).all()) for table in tables.values()):
             raise ValueError("The training gave a weight that is no number.")
-        flawed = _flawed(layout, tables)
-        facts["joined"] += _settle(layout, tables)
+        if not stages:
+            flawed = _flawed(layout, tables)
+        facts["joined"] += _settle(layout, tables, apart)
         with torch.no_grad():
             facts["rounds"].append(wrong(layout, tables, given, targets, device))
-        if not facts["rounds"][-1] or cycle == cycles:
-            break
-        _revive(layout, tables, init, generator, flawed)
-        state["mistakes"] = state["mistakes"][:0]
-        run("grow", steps // 2 if mend is None else mend, rate / 3, rate / 10)
+        return flawed
+
+    try:
+        run("grow", steps, rate, rate / 10, late)
+        for cycle in range(cycles + 1):
+            flawed = cycle_of()
+            if not facts["rounds"][-1] or cycle == cycles:
+                break
+            _revive(layout, tables, init, generator, flawed, ties)
+            share()
+            state["mistakes"] = state["mistakes"][:0]
+            run("grow", steps // 2 if mend is None else mend, rate / 3, rate / 10)
+    except _GiveUp as stop:
+        where, mistakes = stop.args
+        facts |= {"stopped": where, "mistakes": mistakes, "loss": round(state["mean"], 4)}
+        return None, facts | {"in_use": {}}
     facts["loss"] = round(state["mean"], 4)
     wide = {name: table.detach().cpu().numpy().astype(np.int64) for name, table in tables.items()}
     del tables
     narrow, facts["in_use"] = _narrow(layout, wide)
     return narrow, facts
+
+
+def sites_of(task, size, layout, given, targets, seed=0, device=None):
+    """Return the sites of a chain for the method "shared", the examples of its training (the
+    given outputs and the targets) and facts.
+
+    - Sudoku: the sites come from the examples and from the teacher (`_found_sites`). The
+      states that the search for sites makes join the examples. The facts say how many
+      states the teacher got. If the search fails, the sites are None and the fact `failed`
+      says why.
+    - The maze: a site is a cell of the grid (`_grid_sites`). The grid is given.
+
+    Another task is a `ValueError`.
+    """
+    if task == "sudoku":
+        ask = teacher(task, size, layout)
+        return _found_sites(layout, given, targets, ask, seed, device)
+    if task == "maze":
+        sites = _grid_sites(layout, size.rows, size.columns)
+        return sites, given, targets, {"sites": len(sites.spots)}
+    raise ValueError(f"The task {task} has no sites for the method `shared`.")
 
 
 def train(
@@ -2000,6 +2680,10 @@ def train(
     in it, a chain has its own. Of `options`, `build` and `derive` take only `device`.
     `derive` uses no spare neurons: the fact `spare` of its chain is the number of the run.
     A chain whose method says that it failed (the fact `failed`) is not solved.
+    The method "shared" has the options of `SHARED`: it does up to `tries` trainings, each
+    with other random weights and the same examples, until one gives whole numbers that are
+    right in each example and that fit the places of the model. The fact `tried` has the
+    result of each of them. Its sites come from `sites_of`.
     `report` is a function that gets each dictionary when it is ready, and `progress` is one
     that gets the state of a training from time to time.
     """
@@ -2038,6 +2722,39 @@ def train(
             elif chain.method == "derive":
                 ask, device = teacher(task, size, layout), options.get("device")
                 tables, more = derive(layout, given, targets, ask, seed, device, progress)
+            elif chain.method == "shared":
+                device = options.get("device")
+                sites, extra, goals, found = sites_of(
+                    task, size, layout, given, targets, seed, device
+                )
+                own = {"cost": chain.cost, "steps": chain.steps} | SHARED | options
+                tries = own.pop("tries")
+                fact |= {"cost": own["cost"], "steps": own["steps"]}
+                tables, more = None, {"rounds": [], "in_use": {}}
+                tried = []
+                # Each training has other random weights. The examples stay.
+                for number in range(tries if sites is not None else 0):
+                    tables, more = learn(
+                        layout,
+                        extra,
+                        goals,
+                        seed=seed + 1000 * number,
+                        report=progress,
+                        sites=sites,
+                        **own,
+                    )
+                    last = {"seed": seed + 1000 * number, "fits": tables is not None}
+                    last |= {"wrong": more["rounds"][-1]} if more["rounds"] else {}
+                    last |= {"stopped": more["stopped"]} if "stopped" in more else {}
+                    tried.append(last)
+                    if tables is not None and more["rounds"][-1] == 0:
+                        break
+                more |= found | ({"tried": tried} if sites is not None else {})
+                if sites is not None and (not tried or tried[-1].get("wrong") != 0):
+                    text = "whole numbers that are right in each example"
+                    more["failed"] = f"None of {len(tried)} trainings gave {text}."
+                elif sites is not None and tables is None:
+                    more["failed"] = "The inner neurons in use do not fit the places."
             else:
                 own = {"cost": chain.cost, "steps": chain.steps} | options
                 tables, more = learn(layout, given, targets, seed=seed, report=progress, **own)
@@ -2115,6 +2832,8 @@ def _line(fact):
     )
     start = f"{fact['task']} {fact['chain']}"
     start += f" ({fact['method']}): " if "method" in fact else ": "
+    if "wrong_examples" not in fact and "failed" in fact:
+        return f"{start}not solved, the method failed: {fact['failed']}, {fact['seconds']} s"
     if "wrong_examples" not in fact:
         return f"{start}not solved, more inner neurons than places ({use}), {fact['seconds']} s"
     text = (
@@ -2124,6 +2843,7 @@ def _line(fact):
         f"inner neurons in use: {use}, {len(fact['rounds']) - 1} repair cycles, "
         f"{fact['seconds']} s"
     )
+    text += f", {len(fact['tried'])} trainings" if "tried" in fact else ""
     # A method that failed can have weights of 0 that are right in each example.
     return text + (f", the method failed: {fact['failed']}" if "failed" in fact else "")
 
