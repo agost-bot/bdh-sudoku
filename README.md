@@ -716,6 +716,12 @@ of the rule neurons gets no target (`bdh_sudoku.backtracking.inner`).
   settings, the same for each cell. This is an assumption about the rule. The neurons that
   pick the first cell then learn with gradient descent, each neuron alone, from targets that
   the method adds up from the targets at the end of the chain.
+- **A fourth method, in no chain of the model.** The module also has the method `shared`:
+  gradient descent on a whole chain, in which each cell has the same weights. It takes no
+  chain apart and has no list of settings. It is not reliable. In the small model, it solves
+  the chain for the cell of a guess with 1 of 3 sets of examples, and the chain of the maze
+  with none of 1. At the full size, it solves the chain for the cell of a guess with none
+  of 1 (`experiments/shared_weights/README.md`).
 - **A small model.** The script trains each chain of a model for a Sudoku of 4 by 4, a maze of
   3 by 4, and formulas with 5 variables, 3 times with different random numbers at the start.
   Each of the 6 chains is solved each time: the hidden singles, the conflict and the cell of a
