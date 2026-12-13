@@ -721,13 +721,18 @@ of the rule neurons gets no target (`bdh_sudoku.backtracking.inner`).
   chain apart and has no list of settings. It solves the chain of the maze with each of 3
   sets of examples, in the small model and at 16 by 16: the training has 3 by 4 cells, and
   its weights go to a grid of each size. It solves the chain for the cell of a guess with
-  each of 3 sets of examples in the small model, and with 2 of 3 at the full size. Most of
-  its trainings of this chain fail: a set of examples has up to 24 of them, and the third
-  set at the full size is not solved after 24. Models with these weights ran against the
-  programs: the same moves on each of 6,000 mazes, for each of the 3 sets of examples, and,
-  for each of the 2 solved sets of Sudoku, each of 191,600 puzzles of `train.csv` solved,
-  with the guesses of the program in each of the 2,000 that the comparison reads. The saved
-  results of the script do not use the method (`experiments/shared_weights/README.md`).
+  each of 3 sets of examples, in the small model and at the full size. A part of its
+  trainings of this chain fails: 8 of 18 solve it in the small model, and 5 of 6 at the
+  full size. In an earlier version, 3 of 24 and 2 of 34 did, and one set at the full size
+  was not solved after 24 trainings. Since then, the training chooses which kind of neuron
+  does which work, the spare neurons leave one after the other while the training is
+  right, and the chain has a smaller cost of the size of a weight. This cost fits the full
+  size: the small model does better with the larger one. Models with these weights ran
+  against the programs: the same moves on each of 6,000 mazes, for each of the 3 sets of
+  examples, and, for each of the 3 sets of Sudoku, each of 191,600 puzzles of `train.csv`
+  solved, with the guesses of the program in each of the 2,000 that the comparison reads.
+  The saved results of the script do not use the method
+  (`experiments/shared_weights/README.md`).
 - **A small model.** The script trains each chain of a model for a Sudoku of 4 by 4, a maze of
   3 by 4, and formulas with 5 variables, 3 times with different random numbers at the start.
   Each of the 6 chains is solved each time: the hidden singles, the conflict and the cell of a

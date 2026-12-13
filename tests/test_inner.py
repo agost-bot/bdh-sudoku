@@ -9,6 +9,7 @@ them. Some tests train chains of SAT and the chain `conflict` of Sudoku on the C
 import collections
 import dataclasses
 import importlib.util
+import inspect
 import json
 import types
 
@@ -1086,6 +1087,7 @@ def shared_layout(model, task, spare=2, **changes):
 
 def test_the_chains_of_the_method_shared_are_chains_of_the_tasks():
     assert set(inner.SHARED_CHAINS) == set(trained.TASKS) and "shared" in inner.METHODS
+    names = inspect.signature(inner.learn).parameters
     for task, chains in inner.SHARED_CHAINS.items():
         for chain in chains:
             base = chain_of(task, chain.name)
@@ -1093,6 +1095,9 @@ def test_the_chains_of_the_method_shared_are_chains_of_the_tasks():
             assert chain.method == "shared" and base.method != "shared"
             assert set(chain.wide) <= {*chain.inner, *chain.taught}
             assert set(chain.tight) <= set(chain.inner) and set(chain.alike) <= set(chain.inner)
+            assert set(chain.loose) <= set(chain.inner)
+            # The own options of a chain are options of `learn`.
+            assert {name for name, _ in chain.options} <= set(names)
     assert [chain.name for chain in inner.SHARED_CHAINS["sudoku"]] == ["guess"]
     assert [chain.name for chain in inner.SHARED_CHAINS["maze"]] == ["moves"]
     assert inner.SHARED_CHAINS["sat"] == ()
@@ -1227,7 +1232,7 @@ def test_the_sites_of_the_chain_guess_come_from_the_examples(guess, written):
     # depends on the offset between the two cells. Here a counter sees the digits, and the
     # pick blocks are blocks of `tight`: a spare pick neuron has no weight.
     picks = ("pick_pair", "pick_open")
-    layout = shared_layout(written, "sudoku", alike=(), tight=picks)
+    layout = shared_layout(written, "sudoku", alike=(), tight=picks, loose=())
     ties, apart, same = inner._ties(layout, sites, "cpu")
     assert ties["counters"].classes == 2 * 2 * (4 + 1) and ties["kinds"].classes == 2 * 2 * 4
     assert ties["pick_pair"].classes == 31 * 2 and ties["pick_open"].classes == 31 * 4
@@ -1407,9 +1412,9 @@ def test_the_method_shared_does_some_trainings(written, monkeypatch):
         SIZE, written, ("sudoku", "maze"), inner.SHARED_CHAINS, tries=3, seed=4, **few
     )
     assert learned == {} and [fact["chain"] for fact in facts] == ["guess", "moves"]
-    for fact, sites in zip(facts, (16, 12), strict=True):
+    for fact, sites, cost in zip(facts, (16, 12), (1e-4, 1e-3), strict=True):
         assert fact["method"] == "shared" and not fact["exact"] and fact["sites"] == sites
-        assert (fact["cost"], fact["steps"], fact["spare"]) == (1e-3, 60, 2)
+        assert (fact["cost"], fact["steps"], fact["spare"]) == (cost, 60, 2)
         assert [one["seed"] for one in fact["tried"]] == [4, 1004, 2004]
         assert all(one == {"seed": one["seed"], "fits": False, "stopped": "the search"}
                    for one in fact["tried"])
@@ -1792,6 +1797,10 @@ def test_a_chain_trains_with_the_sizes_of_a_smaller_model(written, monkeypatch):
     both = {"maze": (dataclasses.replace(chain, late=("enters",)),)}
     with pytest.raises(ValueError, match="The chain moves of maze has `small` and `late`"):
         inner.train(size, model, ("maze",), both, tries=5, **few)
+    # Nor has it blocks that read the same groups in the training.
+    both = {"maze": (dataclasses.replace(chain, loose=("move",)),)}
+    with pytest.raises(ValueError, match="The chain moves of maze has `small` and `loose`"):
+        inner.train(size, model, ("maze",), both, tries=5, **few)
     assert calls == []
     learned, (fact,) = inner.train(size, model, ("maze",), inner.SHARED_CHAINS, tries=5, **few)
     # The training has the 12 cells of the small maze, and the tables of the training.
@@ -1883,7 +1892,7 @@ def test_a_block_counts_the_given_neurons_of_a_site_alike(guess, written):
     """A block of `alike` has one weight for the given neurons of a site: a counter of
     Sudoku then counts the candidates of its cell, and does not see their digits."""
     sites = inner._found_sites(guess.layout, guess.given, guess.targets, guess.ask)[0]
-    layout = shared_layout(written, "sudoku")
+    layout = shared_layout(written, "sudoku", loose=())
     assert layout.chain.alike == ("counters",) and layout.chain.tight == ()
     ties = inner._ties(layout, sites, "cpu")[0]
     # A kind of counter: one weight for the 4 candidates of its cell, and a threshold.
@@ -1897,6 +1906,11 @@ def test_a_block_counts_the_given_neurons_of_a_site_alike(guess, written):
     # and one for each of the 2 kinds of each pick neuron of the training.
     assert ties["kinds"].classes == 2 * 2 * 4 and ties["branch"].classes == 3 * (4 + 2 + 2 + 1)
     assert ties["pick_pair"].classes == 31 * 2 * 2 and ties["pick_open"].classes == 31 * 2 * 4
+    # In the training of the chain, the two pick blocks are one block that reads both
+    # kinds (`loose`): 4 kinds of pick neurons, each with a weight for each of 4 kinds.
+    loose = inner._ties(shared_layout(written, "sudoku"), sites, "cpu")[0]
+    assert loose["pick_pair+pick_open"].classes == 31 * 4 * 4
+    assert loose["counters"].classes == none and loose["branch"].classes == 3 * (4 + 2 + 2 + 1)
     # The hand-written counters count: their weights go through `widen` as they are.
     narrow = inner.Layout("sudoku", layout.chain, inner.sizes_of(written, "sudoku"))
     hand = by_hand(written, "sudoku", layout.chain)
@@ -1909,7 +1923,7 @@ def test_a_block_counts_the_given_neurons_of_a_site_alike(guess, written):
     bad["counters"][np.arange(16), 4 * np.arange(16) + 1] += 1
     with pytest.raises(ValueError, match="A class of the weights of counters has two values."):
         inner.widen(narrow, sites, bad, narrow, sites)
-    plain = inner.Layout("sudoku", shared_layout(written, "sudoku", alike=()).chain, narrow.slots)
+    plain = shared_layout(written, "sudoku", alike=(), loose=()).narrow()
     assert (inner.widen(plain, sites, bad, plain, sites)["counters"] == bad["counters"]).all()
 
 
@@ -1919,7 +1933,9 @@ def test_a_block_that_reads_later_trains_with_examples_of_two_states(
     """The block `branch` reads the candidates some rounds after the counters. An example of
     two states has newer candidates for it, and the rule of the program for both states as
     its target: weights that are right in each state only are wrong there."""
-    chain = inner.SHARED_CHAINS["sudoku"][0]
+    # The chain with the blocks of the model: in its training, the two pick blocks are one
+    # block (`loose`).
+    chain = dataclasses.replace(inner.SHARED_CHAINS["sudoku"][0], loose=())
     layout = inner.Layout("sudoku", chain, inner.sizes_of(written, "sudoku"))
     assert chain.late == ("branch",) and inner.SHARED_CHAINS["maze"][0].late == ()
     mine = roles["sudoku"]
@@ -1942,7 +1958,7 @@ def test_a_block_that_reads_later_trains_with_examples_of_two_states(
     assert (targets["branch"][equal] == guess.targets["branch"][equal]).all()
     assert (targets["branch"] != guess.targets["branch"]).any()
     # The hand-written weights are right in each example of two states.
-    hand = by_hand(written, "sudoku", chain)
+    hand = by_hand(written, "sudoku", layout.chain)
     assert inner.wrong(layout, hand, given, targets, "cpu") == 0
     # A rule that is right in each state only: the largest digit is not the guess of a cell
     # with 2 candidates or more. Between two states, the picked cell can have this digit only.
@@ -2055,6 +2071,7 @@ def test_a_block_that_reads_later_trains_with_examples_of_two_states(
 
     def never(low, given, targets, seed, **options):
         calls.append(seed)
+        seen.update(layout=low, options=options)
         facts = {"joined": 0, "rounds": [], "stopped": "the search", "mistakes": 9}
         return None, facts | {"loss": 0.5, "in_use": {}}
 
@@ -2063,6 +2080,25 @@ def test_a_block_that_reads_later_trains_with_examples_of_two_states(
     assert chain.tries == 24 and inner.SHARED["tries"] == 8
     assert calls == [3 + 1000 * number for number in range(24)] and len(fact["tried"]) == 24
     assert inner.SHARED_CHAINS["maze"][0].tries is None
+    # The chain has options of its own for a training: they come after those of the
+    # method, and before those of the call. In the training, its two pick blocks are one.
+    own = {"late": 0.05, "ramp": 0.25, "init": 0.3, "eps": 1e-3}
+    assert dict(chain.options) == own and inner.SHARED_CHAINS["maze"][0].options == ()
+    assert (inner.SHARED["late"], inner.SHARED["init"]) == (0.3, 1.0)
+    assert {name: seen["options"][name] for name in own} == own
+    assert (seen["options"]["cost"], seen["options"]["fade"]) == (chain.cost, 0.85) == (1e-4, 0.85)
+    assert [block.name for block in seen["layout"].blocks][2:] == ["pick_pair+pick_open", "branch"]
+    one = {"tries": 1, "late": 0.2}
+    inner.train(SIZE, written, ("sudoku",), inner.SHARED_CHAINS, **few | one)
+    assert (seen["options"]["late"], seen["options"]["ramp"]) == (0.2, 0.25)
+    # A training with no groups of the model for its neurons has the numbers of the
+    # neurons in use of the pools of the training: the line has the places of these pools.
+    loose = {"pick_pair+pick_open": 32, "pair+open": 32, "two_up+three_up": 32}
+    none = (None, {"rounds": [0], "in_use": loose})
+    monkeypatch.setattr(inner, "learn", lambda *more, **named: none)
+    _, (fact,) = inner.train(SIZE, written, ("sudoku",), inner.SHARED_CHAINS, **few | one)
+    assert fact["places"] == loose and not fact["exact"]
+    assert "1 gave whole numbers that are right" in inner._line(fact)
     # Examples of two states that give a neuron no site: no training.
     monkeypatch.setattr(inner, "late_sites", lambda *more: None)
     monkeypatch.setattr(inner, "learn", None)
@@ -2073,7 +2109,9 @@ def test_a_block_that_reads_later_trains_with_examples_of_two_states(
 
 def test_the_spare_neurons_leave_in_the_training(written, monkeypatch):
     """With `fade`, each pool keeps as many kinds of neurons as the model has places in a
-    site. Each weight of a neuron that left is 0 from then on, so the result fits."""
+    site. Each weight of a neuron that left is 0 from then on, so the result fits. The
+    neurons wait until the training is right: at the end of their time, each kind that is
+    still spare leaves."""
     layout = shared_layout(written, "maze", small=None)
     given, targets = inner.examples(layout, inner.states_of("maze", SIZE, 30, 2000, 0, seed=3))
     sites = inner._grid_sites(layout, SIZE.rows, SIZE.columns)
@@ -2119,7 +2157,21 @@ def test_the_spare_neurons_leave_in_the_training(written, monkeypatch):
     for some in (soft, whole):
         assert all(torch.equal(some[name], tie.first_of(some[name])) for name, tie in ties.items())
     assert tables is not None and all(count <= 4 * cells for count in facts["in_use"].values())
-    assert {fact["part"] for fact in reports} >= {"grow", "round"}
+    assert {fact["part"] for fact in reports} >= {"grow", "round", "leave"}
+    # The training is not right in 100 steps. The neurons can leave from the step 60 on,
+    # when the cost has its whole size, and they must have left at the step 90: there 4
+    # kinds of option neurons and 4 kinds of move neurons leave, and no kind before it.
+    forced = {"at_once": 0, "slowly": 0, "back": 0, "forced": 8, "first": 90, "last": 90}
+    assert facts["left"] == forced
+    out = [fact for fact in reports if fact["part"] == "leave"]
+    assert collections.Counter(fact["block"] for fact in out) == {"option": 4, "move": 4}
+    assert {fact["step"] for fact in out} == {90} and not any(fact["at_once"] for fact in out)
+    # A fact has the error of some examples with no neuron of the kind, and the first line
+    # of the kind.
+    assert all(fact["error"] > 0.01 and fact["line"] % cells == 0 for fact in out)
+    # With `fade` 1, the end of the time is the last step: the kinds leave there.
+    last = inner.learn(layout, given, targets, **options | {"fade": 1.0})[1]["left"]
+    assert last == forced | {"first": 99, "last": 99}
     # Without it, each kind has weights at the end of the steps with fractions.
     early.clear()
     inner.learn(layout, given, targets, **options | {"fade": 0.0})
@@ -2131,26 +2183,32 @@ def test_the_spare_neurons_leave_in_the_training(written, monkeypatch):
     def mistakes(layout, tables, *more):
         """No example is wrong before the neurons leave, and each one after it."""
         far = real(layout, tables, *more)
-        return torch.ones_like(far) if early else torch.zeros_like(far)
+        gone = any(fact["part"] == "leave" for fact in reports)
+        return torch.ones_like(far) if gone else torch.zeros_like(far)
 
     monkeypatch.setattr(inner, "_mistakes", mistakes)
-    early.clear()
-    monkeypatch.setattr(inner, "_revive", lambda *given, **named: early.append(None))
     reports.clear()
     stopped, facts = inner.learn(
         layout, given, targets, report=reports.append, **options | {"give_up": 0.5, "check": 5}
     )
     assert stopped is None and facts["stopped"] == "the fade" and facts["mistakes"] == count
+    assert facts["left"] == forced
     # The check is at the end of the part, and not at the step in which the neurons have
     # left (90): the training still looks for its mistakes at the step 95.
     assert max(fact["step"] for fact in reports) == 95
-    # Idle neurons get no new weights after the choice: the weights of a neuron that leaves
-    # stay. Here each 10 steps before the choice at the step 60, and one time at the choice.
+    # Idle neurons get no new weights from the step on at which the neurons can leave: the
+    # weights of a neuron that leaves stay. Here each 10 steps before the step 60.
     fresh = []
     monkeypatch.setattr(inner, "_revive", lambda *given, **named: fresh.append(None))
     short = options | {"again": 10, "calm": 0, "harden": 0}
     inner.learn(layout, given, targets, **short)
-    assert len(fresh) == 5 + 1
+    assert len(fresh) == 5
+    # The numbers of steps of the leaving are 1 or more, and the cost grows in some steps.
+    for change in ({"pace": 0}, {"patience": 0}):
+        with pytest.raises(ValueError, match="`pace` and `patience` are numbers of steps"):
+            inner.learn(layout, given, targets, **options | change)
+    with pytest.raises(ValueError, match="The cost grows in a share of the steps above 0"):
+        inner.learn(layout, given, targets, **options | {"ramp": 0.0})
     # The neurons need one step or more to leave.
     with pytest.raises(ValueError, match="too few steps for the spare neurons to leave"):
         inner.learn(layout, given, targets, **options | {"steps": 3, "fade": 0.61})
@@ -2166,6 +2224,261 @@ def test_the_spare_neurons_leave_in_the_training(written, monkeypatch):
     few = {"steps": 100, "calm": 10, "harden": 10, "batch": 256, "device": "cpu", "cycles": 0}
     tables, facts = inner.learn(plain, *states, fade=0.9, **few)
     assert tables is not None and facts["in_use"]["free"] <= plain.places(("free",))
+
+
+# The blocks of the chain `guess` that read the same groups in a training.
+LOOSE = ("pick_pair", "pick_open")
+
+
+def loosened(layout, hand, places):
+    """Return hand-written tables in the form of the training of a chain with `loose`.
+    `places` has the group of the training and the number of the kind in it for inner groups
+    of the model: each other group has the first kind of its own group. A kind with no
+    group of the model has no weight."""
+    narrow, cells = layout.narrow(), 16
+    home = {
+        part.name: block
+        for block in layout.blocks
+        for part in layout.parts.get(block.name, [block])
+    }
+    tables = {block.name: np.zeros(layout.shape(block)) for block in layout.blocks}
+
+    def index(spans, names):
+        found = []
+        for name in names:
+            group, kind = places.get(name, (name, 0))
+            first = spans[group][0] + kind * cells
+            found += range(first, first + narrow.width[name])
+        return np.array(found)
+
+    for block in narrow.blocks:
+        old = home[block.name]
+        lines = index(layout.rows(old), block.targets)
+        columns = index(layout.columns(old), block.sources)
+        if block.bias:
+            columns = np.append(columns, layout.shape(old)[1] - 1)
+        tables[old.name][np.ix_(lines, columns)] = hand[block.name]
+    return tables
+
+
+def test_blocks_can_read_the_same_groups_in_a_training(written):
+    """The blocks of `loose` of a chain read each group that one of them reads in the model.
+    They then learn as one block, and the groups that they read are one pool: a neuron of
+    the training has no group of the model yet."""
+    strict = shared_layout(written, "sudoku", loose=())
+    layout = shared_layout(written, "sudoku")
+    assert layout.chain.loose == LOOSE and inner.SHARED_CHAINS["maze"][0].loose == ()
+    names = ["counters", "kinds", "pick_pair", "pick_open", "branch"]
+    assert [block.name for block in strict.blocks] == names
+    assert strict.pools["kinds"] == [("pair",), ("open",)]
+    assert block_of("sudoku", "pick_pair").sources == ("pair",)
+    assert block_of("sudoku", "pick_open").sources == ("open", "pair")
+    picks = layout.blocks[2]
+    assert [block.name for block in layout.blocks] == [*names[:2], "pick_pair+pick_open", "branch"]
+    assert picks.targets == ("pick_pair", "pick_open") and picks.sources == ("pair", "open")
+    assert [part.name for part in layout.parts[picks.name]] == list(LOOSE)
+    assert layout.pools["kinds"] == [("pair", "open")]
+    assert layout.pools[picks.name] == [("pick_pair", "pick_open")]
+    assert layout.pools["counters"] == strict.pools["counters"] == [("two_up", "three_up")]
+    assert layout.width == strict.width and layout.shape(picks) == (64, 64)
+    # A block that learns as a part of another one keeps the settings of its name.
+    assert layout.chain.wide == LOOSE and layout.among(picks, layout.chain.wide)
+    assert not layout.among(picks, layout.chain.alike)
+    assert layout.among(layout.blocks[0], layout.chain.alike)
+    assert not layout.among(layout.blocks[0], layout.chain.wide)
+    # The layout of the model has the blocks of the model, with or without spare neurons.
+    for model in (layout.narrow(), layout.model()):
+        assert [block.name for block in model.blocks] == names and model.pools == strict.pools
+        assert model.width == strict.narrow().width and model.chain.loose == ()
+    assert layout.model(2).width == strict.width and layout.model(2).pools == strict.pools
+    # The obstacles of a chain are those of its blocks of the model.
+    loose = inner.SHARED_CHAINS["sudoku"][0]
+    chain = dataclasses.replace(loose, loose=())
+    assert inner.obstacles(written, "sudoku", loose) == inner.obstacles(written, "sudoku", chain)
+    # A block of `loose` is an inner block of the chain.
+    for names in (("branch",), ("pick_pair", "hidden")):
+        with pytest.raises(ValueError, match="`loose` of the chain guess must be inner blocks"):
+            shared_layout(written, "sudoku", loose=names)
+
+
+def test_the_kinds_of_a_training_get_their_groups_of_the_model(guess, written):
+    """After the training of a chain with `loose`, each kind of neuron in use gets a group
+    of the model. A choice of groups fits if no weight is one that the model does not have:
+    the neurons then go to the places of the model."""
+    layout = shared_layout(written, "sudoku", loose=LOOSE)
+    narrow, cells = layout.narrow(), 16
+    hand = by_hand(written, "sudoku", shared_layout(written, "sudoku", loose=()).chain)
+    # The hand-written neurons in other places of their pools of the training: the open
+    # cells are the first kind of the pool of `pair` and `open` and the pairs are its last
+    # kind, and the two picks are the last two kinds of their pool.
+    places = {"two_up": ("three_up", 1), "three_up": ("two_up", 1), "pair": ("open", 1)}
+    places |= {"open": ("pair", 0), "pick_pair": ("pick_open", 0), "pick_open": ("pick_open", 1)}
+    wide = loosened(layout, hand, places)
+    counters, kinds, picks = ("two_up", "three_up"), ("pair", "open"), ("pick_pair", "pick_open")
+    live = {counters: [1, 3], kinds: [0, 3], picks: [2, 3]}
+    choices = inner._roles(layout, wide, cells, live)
+    assert [one[2] for one in choices] == [0, 136, 136, 256]
+    groups, bad, _ = choices[0]
+    # The pool of the counters is a pool of the model: its neurons need no group.
+    assert groups == {kinds: {0: "open", 3: "pair"}, picks: {2: "pick_pair", 3: "pick_open"}}
+    # The masks have the places of the weights that the model does not have: those of the
+    # neurons of `pick_pair` from the open cells. Each of them is 0 here.
+    assert {name: int(mask.sum()) for name, mask in bad.items()} == {
+        "counters": 0, "kinds": 0, "pick_pair+pick_open": 16 * 16, "branch": 0
+    }
+    assert all(np.abs(wide[name][mask]).sum() == 0 for name, mask in bad.items())
+    # With the two picks the other way round, the neuron of `pick_pair` reads the open
+    # cells: the model has no such weight.
+    groups, bad, _ = choices[1]
+    assert groups == {kinds: {0: "open", 3: "pair"}, picks: {2: "pick_open", 3: "pick_pair"}}
+    assert [name for name, mask in bad.items() if mask.any()] == ["pick_pair+pick_open"]
+    line, column = np.nonzero(bad["pick_pair+pick_open"])
+    assert set(line // cells) == {3} and set(column // cells) == {0}
+    assert np.abs(wide["pick_pair+pick_open"][bad["pick_pair+pick_open"]]).sum() == 136
+    tables, in_use = inner._tighten(layout, wide, cells)
+    one = {"pair": 16, "open": 16, "pick_pair": 16, "pick_open": 16}
+    assert in_use == one | {"two_up+three_up": 32}
+    assert {name: table.shape for name, table in tables.items()} == {
+        name: table.shape for name, table in hand.items()
+    }
+    assert all((tables[name] == hand[name]).all() for name in ("pick_pair", "pick_open", "branch"))
+    assert inner.wrong(narrow, tables, guess.given, guess.targets, "cpu") == 0
+    # A neuron of `pick_pair` that reads the open cells of another cell: each choice of
+    # groups then has a weight that the model does not have, and the tables are None.
+    spoiled = {name: table.copy() for name, table in wide.items()}
+    block = layout.blocks[2]
+    line = layout.rows(block)["pick_open"][0]
+    spoiled[block.name][line, layout.columns(block)["pair"][0] + 1] = -1
+    assert [one[2] for one in inner._roles(layout, spoiled, cells, live)] == [1, 136, 136, 256]
+    loose = {"two_up+three_up": 32, "pair+open": 32, "pick_pair+pick_open": 32}
+    assert inner._tighten(layout, spoiled, cells) == (None, loose)
+    # A third kind of pick neuron in use: the model has 2 places for them in a cell.
+    third = {name: table.copy() for name, table in wide.items()}
+    rows, columns = layout.rows(block), layout.columns(layout.blocks[3])
+    first, other = rows["pick_open"][0], rows["pick_pair"][0]
+    third[block.name][other : other + cells] = third[block.name][first : first + cells]
+    first, other = columns["pick_open"][0], columns["pick_pair"][0]
+    third["branch"][:, other : other + cells] = third["branch"][:, first : first + cells]
+    assert inner._roles(layout, third, cells, live | {picks: [0, 2, 3]}) is None
+    assert inner._tighten(layout, third, cells) == (None, loose | {"pick_pair+pick_open": 48})
+    # A pool with many kinds has too many choices of groups.
+    sizes = inner.sizes_of(written, "sudoku") | {"pair": 64, "open": 64}
+    large = inner.Layout("sudoku", layout.chain, sizes)
+    with pytest.raises(ValueError, match="too many kinds for a choice of groups"):
+        inner._roles(large, None, cells, live | {kinds: list(range(8))})
+
+
+def test_the_kinds_of_a_training_leave_one_after_the_other(guess, written, monkeypatch):
+    """The spare kinds of neurons leave when the training is right, one after the other.
+    The kind that the others miss the least is the next one. A kind that the others do not
+    miss leaves at once. The output of another kind falls while the training stays right,
+    and the others learn its work: a kind whose work they do not learn comes back. In a
+    chain with `loose`, each kind that stays then gets its group of the model, and the
+    weights that the model does not have leave in the same way."""
+    layout = shared_layout(written, "sudoku", loose=LOOSE)
+    narrow, cells = layout.narrow(), 16
+    sites = inner._found_sites(guess.layout, guess.given, guess.targets, guess.ask)[0]
+    ties = inner._ties(layout, sites, "cpu")[0]
+    hand = by_hand(written, "sudoku", shared_layout(written, "sudoku", loose=()).chain)
+    places = {"two_up": ("three_up", 1), "three_up": ("two_up", 1), "pair": ("open", 1)}
+    places |= {"open": ("pair", 0), "pick_pair": ("pick_open", 0), "pick_open": ("pick_open", 1)}
+    first = {}
+
+    def start(layout, init, device, generator):
+        """The weights of the start of a training. `learn` multiplies them by the factor of
+        `_Tie.fan`."""
+        return {
+            name: (torch.tensor(table, dtype=torch.float32) / ties[name].fan[:, None])
+            .clone()
+            .requires_grad_()
+            for name, table in first.items()
+        }
+
+    monkeypatch.setattr(inner, "_start", start)
+    options = {name: value for name, value in inner.SHARED.items() if name != "tries"}
+    options |= {"steps": 100, "calm": 10, "harden": 10, "batch": 256, "check": 20}
+    options |= {"device": "cpu", "sites": sites, "give_up": 0.0, "fade": 0.9}
+
+    def learn(**more):
+        seen = []
+        tables, facts = inner.learn(
+            layout, guess.given, guess.targets, report=seen.append, **options | more
+        )
+        return tables, facts, [fact for fact in seen if fact["part"] == "leave"]
+
+    # A training that starts with the hand-written weights, with steps so small that the
+    # weights stay near them. It is right from its start, so the neurons leave at the first
+    # step at which they can: when the cost has its whole size. 2 of the 4 kinds of each of
+    # the 3 pools have no weight: they leave at once. The choice of the groups with no
+    # weight that the model does not have costs nothing: it is done at once too.
+    first |= loosened(layout, hand, places)
+    tables, facts, out = learn(rate=1e-5)
+    at_once = {"at_once": 7, "slowly": 0, "back": 0, "forced": 0, "first": 60, "last": 60}
+    assert facts["left"] == at_once and facts["rounds"] == [0]
+    blocks = ["counters"] * 2 + ["kinds"] * 2 + ["pick_pair+pick_open"] * 3
+    assert [fact["block"] for fact in out] == blocks
+    assert all(fact["step"] == 60 and fact["at_once"] and fact["error"] < 1e-4 for fact in out)
+    # The choice of the groups has no line of a neuron.
+    assert [fact.get("line") for fact in out] == [0, 32, 16, 32, 0, 16, None]
+    one = {"pair": 16, "open": 16, "pick_pair": 16, "pick_open": 16}
+    assert facts["in_use"] == one | {"two_up+three_up": 32}
+    assert {name: table.shape for name, table in tables.items()} == {
+        name: table.shape for name, table in hand.items()
+    }
+    assert inner.wrong(narrow, tables, guess.given, guess.targets, "cpu") == 0
+    # The cost starts at the share `late` of the steps and grows in the share `ramp`: the
+    # neurons can leave when it has its whole size. `eps` is the one of the optimizer, in
+    # the search and in each stage of the whole numbers.
+    made, adam = [], torch.optim.Adam
+
+    def optimizer(weights, **named):
+        made.append(named)
+        return adam(weights, **named)
+
+    monkeypatch.setattr(torch.optim, "Adam", optimizer)
+    assert learn(rate=1e-5, late=0.05, ramp=0.25, eps=1e-3)[1]["left"] == at_once | {
+        "first": 30,
+        "last": 30,
+    }
+    assert made[0] == {"lr": 1e-5, "eps": 1e-3} and len(made) > 1
+    assert {named["eps"] for named in made} == {1e-3}
+    made.clear()
+    assert learn(rate=1e-5, late=0.2)[1]["left"] == at_once | {"first": 40, "last": 40}
+    assert made[0] == {"lr": 1e-5, "eps": 1e-8} and {named["eps"] for named in made} == {1e-8}
+    monkeypatch.setattr(torch.optim, "Adam", adam)
+    # A chain with `loose` needs the sites, spare neurons that leave, and tables in the
+    # form of the model.
+    for change in ({"sites": None}, {"fade": 0.0}, {"narrow": False}):
+        with pytest.raises(ValueError, match="A chain with `loose` needs shared weights"):
+            learn(rate=1e-5, **change)
+    # The neuron of `pick_open` two times, each with a half of its output weights: the pool
+    # of the picks then has 3 kinds in use, and 2 places in a cell.
+    block, reader = layout.blocks[2], layout.blocks[3]
+    rows, columns = layout.rows(block), layout.columns(reader)
+    here, there = rows["pick_open"][0] + cells, rows["pick_pair"][0]
+    first[block.name][there : there + cells] = first[block.name][here : here + cells]
+    here, there = columns["pick_open"][0] + cells, columns["pick_pair"][0]
+    first["branch"][:, here : here + cells] /= 2
+    first["branch"][:, there : there + cells] = first["branch"][:, here : here + cells]
+    # With the small steps, the other one does not learn the work of the one that leaves:
+    # its output falls until the training is wrong, and it comes back after `patience`
+    # steps. At the end of the time, the kinds that are still spare leave.
+    slow = {"steps": 1000, "check": 50, "pace": 100, "patience": 100}
+    tables, facts, out = learn(rate=1e-5, **slow)
+    left = facts["left"]
+    assert (left["at_once"], left["slowly"], left["first"], left["last"]) == (5, 0, 600, 900)
+    assert left["back"] >= 1 and left["forced"] >= 1 and facts["rounds"][-1] > 0
+    assert [fact["at_once"] for fact in out[:6]] == [True] * 5 + [False]
+    assert out[5]["block"] == "pick_pair+pick_open" and out[5]["line"] == 0
+    assert out[5]["error"] > 0.01 > out[4]["error"]
+    # With larger steps it learns the work: the kind leaves slowly, and then the weights
+    # that the model does not have. The result is right.
+    tables, facts, out = learn(**slow | {"steps": 3000, "patience": 300})
+    left = facts["left"]
+    assert (left["at_once"], left["slowly"], left["back"], left["forced"]) == (5, 2, 0, 0)
+    assert left["first"] == 1800 < left["last"] < 2700 and facts["rounds"] == [0]
+    assert facts["in_use"] == one | {"two_up+three_up": 32}
+    assert inner.wrong(narrow, tables, guess.given, guess.targets, "cpu") == 0
 
 
 def test_a_result_with_a_wrong_example_is_a_failure(guess, monkeypatch):

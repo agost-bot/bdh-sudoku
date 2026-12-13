@@ -131,15 +131,19 @@ The training of a chain with the method "shared" (`learn` with `sites`, and `tra
    of its own site only. A block of `Chain.alike` has one weight for the given neurons of a
    site: a counter of Sudoku counts the candidates of its cell.
 3. Gradient descent on the whole chain at one time, as in `learn`. The gradient of a weight is
-   the mean of the gradients of its class. The options are those of `SHARED`. The cost of
-   the size of a weight starts late: with the cost from the first step, the inner neurons
-   lose their weights before they have a use. A weight from an inner neuron to a neuron with
-   a target stays from 0 to 1: this gives the last inner neurons their size.
-4. A chain can have two more parts in these steps. With `Chain.rest`, each inner neuron rests
+   the mean of the gradients of its class. The options are those of `SHARED`, and a chain
+   can have its own (`Chain.options`). The cost of the size of a weight starts late: with
+   the cost from the first step, the inner neurons lose their weights before they have a
+   use. A weight from an inner neuron to a neuron with a target stays from 0 to 1: this
+   gives the last inner neurons their size.
+4. A chain can have more parts in these steps. With `Chain.rest`, each inner neuron rests
    in a share of the examples: the training then makes copies of a neuron, and not neurons
    that do one work in parts with fractions. With `Chain.fade`, the training starts with
-   spare neurons, and they leave before the whole numbers: each pool keeps as many kinds of
-   neurons as the model has places in a site (`fade` of `learn`).
+   spare neurons, and they leave before the whole numbers: one kind of neuron after the
+   other, while the training is right, until each pool has as many kinds of neurons as the
+   model has places in a site (`fade` of `learn`). With `Chain.loose`, some blocks read
+   the same groups in the training, and their neurons are one pool: a neuron gets its
+   group of the model when the spare neurons have left, and not before the training.
 5. The whole numbers come for one block after the other, in the order of the rounds. The
    blocks that are not yet whole numbers go on with the training (`stages` of `learn`). The
    unit of a neuron comes from its outputs (`_scale_out`). Neurons that do one work in parts
@@ -282,8 +286,8 @@ METHODS = ("descent", "build", "derive", "shared")
 # cycle: a training that is wrong in more than 10% of the examples stops, and the next one of
 # up to 8 trainings starts with other random weights (`tries` is for `train`, each other
 # option is for `learn`). The spare neurons stay to the end. A chain can have its own numbers
-# for `rest`, `fade` and `tries` (`Chain`). They come from tries
-# (`experiments/shared_weights`).
+# for `rest`, `fade` and `tries`, and its own options of `learn` (`Chain`). They come from
+# tries (`experiments/shared_weights`).
 SHARED = {"late": 0.3, "excite": True, "init": 1.0, "rest": 0.0, "units": "outputs"}
 SHARED |= {"again": 0, "stages": True, "cycles": 0, "give_up": 0.1, "tries": 8, "fade": 0.0}
 
@@ -306,7 +310,8 @@ class Chain:
     other block reads the neurons of its own site only. An inner block of `tight` has no
     spare neurons: the training uses only as many of its neurons in a site as the model has
     places for them. A block of `alike` has one weight for the given neurons of a site: its
-    neuron does not see which of them fires, it counts them. `rest` is the share of the
+    neuron does not see which of them fires, it counts them. This weight is not below 0: the
+    output of the neuron does not fall with their number. `rest` is the share of the
     examples in which an inner neuron rests in the part "grow", and `fade` is the share of
     the steps of this part at which the spare neurons have left (see `learn`): None is the
     number of the method. `small` has the sizes of a smaller model: the chain then trains
@@ -315,6 +320,15 @@ class Chain:
     some rounds after the first block of the chain: the chain then also trains with examples
     of two states (`two_states`). `tries` is the largest number of trainings of the chain:
     None is the number of the method.
+
+    The inner blocks of `loose` read the same groups in the training: each group that one
+    of them reads in the model. Blocks that then have the same wires learn as one block,
+    and the groups that they read are one pool (`Layout`). So the training chooses which of
+    its neurons does the work of which group of the model. Each kind of neuron gets its
+    group when the spare neurons have left, and the weights that the model does not have
+    leave then (`fade` of `learn`): such a chain needs `fade`, and it cannot have `small`.
+    `options` has more options of `learn` for the chain, as pairs of a name and a value:
+    they come after those of the method.
     """
 
     name: str
@@ -332,6 +346,8 @@ class Chain:
     small: shared.Sizes | None = None
     late: tuple[str, ...] = ()
     tries: int | None = None
+    loose: tuple[str, ...] = ()
+    options: tuple[tuple[str, object], ...] = ()
 
 
 # The chains of each task. Each block that only learned neurons read is the inner block of a
@@ -363,8 +379,22 @@ CHAINS = {
 # spare neurons to the end, the whole numbers that were right had more neurons in use than
 # the model has places. The block `branch` reads the candidates 3 rounds after the counters:
 # with examples of one state only, a training gave weights that are right in each example,
-# and the model with them made guesses while the candidates still changed. Most trainings
-# of `guess` fail: the chain has up to 24 of them. An option neuron of the maze reads its
+# and the model with them made guesses while the candidates still changed. The two pick
+# blocks of `guess` read the same groups in the training (`loose`): with the groups of the
+# model from the start, most trainings made the rule with the neurons of other groups than
+# the model has, and lost it when the spare neurons left. The chain has its own options.
+# With smaller first weights (`init`), the pick neurons learn from the first step: with
+# those of the method, each of them stopped to fire in the first steps, and the training
+# was wrong in each example until the cost started. The cost starts after 5% of the steps
+# and grows in 25% of them. It is a tenth of the cost of the method, and the optimizer has
+# a larger `eps`: with the cost of the method, the trainings at 81 cells found the rule and
+# lost it again while the cost grew. A cell there has up to 9 candidates, and a small
+# change of the weight of a counter is a large change of a sum. A part of the trainings of
+# `guess` still fails: in the runs of `experiments/shared_weights`, 8 of 18 solved the chain
+# in the small model, and 5 of 6 at 81 cells. So the chain has up to 24 trainings. Before
+# `loose` and the options, 3 of 24 and 2 of 34 did. The cost is the one for 81 cells: with
+# the cost of the method, 13 of 18 trainings solved the chain in the small model, and none
+# of 14 at 81 cells. An option neuron of the maze reads its
 # cell and the cells next to it, and a neuron of `enters` reads the moves of the cells next
 # to its cell. The chain of the maze trains with the sizes of the small model: a weight
 # between two cells next to each other is the same in a maze of each size. Its inner
@@ -377,6 +407,7 @@ SHARED_CHAINS = {
             "guess",
             ("counters", "kinds", "pick_pair", "pick_open"),
             ("branch",),
+            cost=1e-4,
             steps=40_000,
             method="shared",
             wide=("pick_pair", "pick_open"),
@@ -384,6 +415,8 @@ SHARED_CHAINS = {
             fade=0.85,
             late=("branch",),
             tries=24,
+            loose=("pick_pair", "pick_open"),
+            options=(("late", 0.05), ("ramp", 0.25), ("init", 0.3), ("eps", 1e-3)),
         ),
     ),
     "maze": (
@@ -438,11 +471,25 @@ class Layout:
     places of both are then one pool: a neuron that learns can go to each of them. `parts`
     has the blocks of the model of such a block, and `split` and `join` change tables between
     the blocks of the layout and the blocks of the model.
+
+    The blocks of `Chain.loose` have more sources here than in the model: each group that
+    one of them reads. With the same sources they can be one block, and the groups that
+    they read can be one pool. A neuron of such a pool has no group of the model: `_roles`
+    gives it one after the training. `model` returns the layout with the blocks of the
+    model, and `split` and `join` are not for a layout with such blocks.
     """
 
     def __init__(self, task, chain, sizes, spare=1):
         by_name = {block.name: block for block in trained.BLOCKS[task]}
         self.task, self.chain, self.spare = task, chain, spare
+        if not set(chain.loose) <= set(chain.inner):
+            text = f"The blocks of `loose` of the chain {chain.name} must be inner blocks of it"
+            raise ValueError(f"{text}: {sorted(set(chain.loose) - set(chain.inner))} are not.")
+        # The blocks of `loose` read the same groups in the training: each group that one of
+        # them reads in the model.
+        wider = tuple(dict.fromkeys(name for one in chain.loose for name in by_name[one].sources))
+        for one in chain.loose:
+            by_name[one] = dataclasses.replace(by_name[one], sources=wider)
         every = [by_name[name] for name in (*chain.inner, *chain.taught)]
 
         def read_by(block):
@@ -489,8 +536,20 @@ class Layout:
                 self.pools[block.name] = [tuple(names) for names in same.values()]
 
     def narrow(self):
-        """Return the layout with the number of neurons of the model."""
-        return Layout(self.task, self.chain, self.slots)
+        """Return the layout of the model: with its number of neurons, and with no block
+        that reads more groups than in the model (`Chain.loose`)."""
+        return self.model()
+
+    def among(self, block, names):
+        """Return if a block of the layout is among some names of blocks of the model: the
+        block itself, or one of the blocks of the model that learn as this block."""
+        return any(part.name in names for part in self.parts.get(block.name, [block]))
+
+    def model(self, spare=1):
+        """Return the layout with the blocks of the model: no block reads more groups than
+        in the model (`Chain.loose`). `spare` is its factor for the inner groups."""
+        chain = dataclasses.replace(self.chain, loose=())
+        return Layout(self.task, chain, self.slots, spare)
 
     def split(self, tables):
         """Return the table of each block of the model for the tables of the blocks of the
@@ -575,7 +634,7 @@ def obstacles(model, task, chain):
     weight 1. Then its output is its input in each round of the search, as in the training,
     and the neurons of a pool can swap their places.
     """
-    layout = Layout(task, chain, sizes_of(model, task))
+    layout = Layout(task, dataclasses.replace(chain, loose=()), sizes_of(model, task))
     mine = np.zeros(model.count, dtype=bool)
     for block in layout.blocks:
         mine[trained.neurons(model, task, block)[0]] = True
@@ -1601,10 +1660,15 @@ def _about(layout, sites, name, block=None):
     `block`, the kind is the one that this block sees when it reads the group: a block of
     `alike` of the chain sees one kind of given neuron in a site."""
     chain, count, width = layout.chain, len(sites.spots), layout.width[name]
-    if block is not None and block.name in chain.alike and name in sites.site:
+    if block is not None and layout.among(block, chain.alike) and name in sites.site:
         site, kind = _about(layout, sites, name)
         return site, np.where((kind >= 0) & (name not in layout.made), 0, kind)
-    tight = {name for block in layout.blocks if block.name in chain.tight for name in block.targets}
+    tight = {
+        target
+        for block in layout.blocks
+        if layout.among(block, chain.tight)
+        for target in block.targets
+    }
     if name in layout.made:
         if not count or width % count:
             text = f"The group {name} has {width} neurons: this is no whole number of"
@@ -1685,7 +1749,7 @@ def _ties(layout, sites, device):
             there = spots[np.maximum(s_site, 0), dimension][None, :]
             here = spots[np.maximum(t_site, 0), dimension][:, None]
             offset = np.where(both, there - here, 0)
-            if block.name not in chain.wide:
+            if not layout.among(block, chain.wide):
                 allowed &= offset == 0
             elif chain.reach is not None:
                 allowed &= np.abs(offset) <= chain.reach
@@ -2489,20 +2553,9 @@ def _settle(layout, tables, apart=None):
     return joined
 
 
-def _narrow(layout, tables):
-    """Put the inner neurons that are in use into the places of the model. `tables` has whole
-    numbers. An inner neuron is in use if it can fire, and if it has an output weight to a
-    neuron with a target or to an inner neuron in use. It can fire if it has an input weight
-    above 0 from a given neuron, from the threshold, or from an inner neuron that can fire: no
-    input of a neuron is below 0. A neuron that is not in use changes no sum. Return the
-    tables with the form of the model and the number of inner neurons in use of each pool.
-    The tables are None if a pool has more neurons in use than places.
-
-    The check of "can fire" reads the signs of the weights only. A neuron with a weight above
-    0 and a threshold that no input gets over counts as in use. The number is then too
-    large, and a pool can seem too small for weights that fit it: the error is to the safe
-    side.
-    """
+def _in_use(layout, tables):
+    """Return which inner neurons are in use (see `_narrow`): a dictionary from each pool to
+    a mask of its lines (`Layout.lines_of`). `tables` has whole numbers."""
     tables = {name: np.asarray(table) for name, table in tables.items()}
     able, heard = {}, {}
     for block in layout.blocks:
@@ -2514,7 +2567,7 @@ def _narrow(layout, tables):
                 able[block.name] |= part[:, heard.get(name, slice(None))].any(axis=1)
             for name, (begin, end) in layout.rows(block).items():
                 heard[name] = able[block.name][begin:end]
-    kept, live, in_use = {}, {}, {}
+    result, live = {}, {}
     for block in reversed(layout.blocks):
         table = tables[block.name]
         live[block.name] = np.ones(len(table), dtype=bool)
@@ -2531,10 +2584,157 @@ def _narrow(layout, tables):
                     part = tables[reader.name][live[reader.name]][:, columns]
                     used |= np.abs(part).sum(axis=0) > 0
             used &= fires[lines]
-            in_use["+".join(pool)] = int(used.sum())
-            order = np.concatenate([np.flatnonzero(used), np.flatnonzero(~used)])
-            kept[pool] = order[: layout.places(pool)], used
+            result[pool] = used
             live[block.name][lines] = used
+    return result
+
+
+def _roles(layout, tables, count, live):
+    """Give kinds of inner neurons of a chain with `loose` their groups of the model.
+
+    In the training of such a chain, some blocks read more groups than in the model, and
+    some groups of the model are one pool. A neuron of such a pool then needs a group of
+    the model, and a weight can be one that the model does not have: the reader has a group
+    whose block of the model does not read the group of the neuron that it reads.
+
+    `count` is the number of sites: the line `i` of a pool (`Layout.lines_of`) has the kind
+    `i // count`. `live` has the kinds of each pool that need a group. Each group has as
+    many of them as the model has places for it in a site. Return each choice of the
+    groups, the one with the smallest sum of the sizes of the weights that the model does
+    not have first: a dictionary from each such pool to the group of each of its kinds, the
+    mask of these weights in each table, and their sum. Return None if a pool has more
+    kinds than places. More than 10,000 choices are a `ValueError`.
+    """
+    strict = layout.model()
+    names = list(layout.width)
+    # If the model has weights from the neurons of a group to those of another one.
+    allowed = np.zeros((len(names), len(names)), dtype=bool)
+    for block in strict.blocks:
+        for name in block.targets:
+            for source in block.sources:
+                allowed[names.index(name), names.index(source)] = True
+    fixed = {pool for pools in strict.pools.values() for pool in pools}
+    free = [pool for pools in layout.pools.values() for pool in pools if pool not in fixed]
+    moving = {name for pool in free for name in pool}
+    options, number = [], 1
+    for pool in free:
+        kinds = sorted(live[pool])
+        slots = [name for name in pool for _ in range(layout.slots[name] // count)]
+        if len(kinds) > len(slots):
+            return None
+        number *= math.perm(len(slots), len(kinds))
+        if number > 10_000:
+            raise ValueError("The pools of the chain have too many kinds for a choice of groups.")
+        some = sorted(set(itertools.permutations(slots, len(kinds))))
+        options.append([dict(zip(kinds, one)) for one in some])
+
+    def groups(spans, size, given):
+        """Return the number of the group of each line or column of a table, or -1 for one
+        with no group: `spans` has the first one and the end of each group."""
+        found = np.full(size, -1)
+        for name, (begin, end) in spans.items():
+            if name not in moving:
+                found[begin:end] = names.index(name)
+        for pool, chosen in given.items():
+            if pool[0] in spans:
+                index = np.concatenate([np.arange(*spans[name]) for name in pool])
+                for kind, name in chosen.items():
+                    found[index[kind * count : (kind + 1) * count]] = names.index(name)
+        return found
+
+    result = []
+    for choice in itertools.product(*options):
+        given = dict(zip(free, choice))
+        bad, total = {}, 0.0
+        for block in layout.blocks:
+            table = np.asarray(tables[block.name])
+            line = groups(layout.rows(block), table.shape[0], given)
+            column = groups(layout.columns(block), table.shape[1], given)
+            both = (line >= 0)[:, None] & (column >= 0)[None, :]
+            bad[block.name] = both & ~allowed[np.maximum(line, 0)][:, np.maximum(column, 0)]
+            total += float(np.abs(table)[bad[block.name]].sum())
+        result.append((given, bad, total))
+    return sorted(result, key=lambda one: one[2])
+
+
+def _tighten(layout, tables, count):
+    """Put the inner neurons of a chain with `loose` that are in use into the places of the
+    model, as `_narrow` does for another chain. `tables` has whole numbers, and `count` is
+    the number of sites. Each kind of neuron in use gets a group of the model (`_roles`).
+    The tables are None if the neurons in use do not fit, or if each choice of groups has a
+    weight that the model does not have: the numbers of the neurons in use are then those
+    of the pools of the training."""
+    found = _in_use(layout, tables)
+    live = {
+        pool: sorted({int(line) // count for line in np.flatnonzero(used)})
+        for pool, used in found.items()
+    }
+    choices = _roles(layout, tables, count, live)
+    if choices is None or choices[0][2] > 0:
+        return None, {"+".join(pool): int(used.sum()) for pool, used in found.items()}
+    # The neuron of the training in each place of each inner group: its group and its
+    # number in the group, or None for a place with no neuron.
+    origin = {name: [(name, place) for place in range(layout.width[name])] for name in layout.made}
+    for pool, chosen in choices[0][0].items():
+        old = [(name, place) for name in pool for place in range(layout.width[name])]
+        new = {name: [] for name in pool}
+        for kind, name in sorted(chosen.items()):
+            new[name] += old[kind * count : (kind + 1) * count]
+        for name in pool:
+            origin[name] = new[name] + [None] * (layout.width[name] - len(new[name]))
+
+    def index(names, spans):
+        """Return the line or the column of a table of the training for each one of a
+        table of the model: -1 is none. `spans` has the first one and the end of each
+        group in the table of the training."""
+        result = []
+        for name in names:
+            if name in layout.made:
+                result += [-1 if one is None else spans[one[0]][0] + one[1] for one in origin[name]]
+            else:
+                result += range(*spans[name])
+        return np.array(result, dtype=np.int64)
+
+    strict = layout.model(layout.spare)
+    home = {
+        part.name: block
+        for block in layout.blocks
+        for part in layout.parts.get(block.name, [block])
+    }
+    result = {}
+    for block in strict.blocks:
+        for part in strict.parts.get(block.name, [block]):
+            old = home[part.name]
+            table = np.asarray(tables[old.name])
+            lines = index(part.targets, layout.rows(old))
+            columns = index(part.sources, layout.columns(old))
+            if part.bias:
+                columns = np.append(columns, table.shape[1] - 1)
+            new = table[np.maximum(lines, 0)][:, np.maximum(columns, 0)]
+            result[part.name] = new * (lines >= 0)[:, None] * (columns >= 0)[None, :]
+    return _narrow(strict, strict.join(result))
+
+
+def _narrow(layout, tables):
+    """Put the inner neurons that are in use into the places of the model. `tables` has whole
+    numbers. An inner neuron is in use if it can fire, and if it has an output weight to a
+    neuron with a target or to an inner neuron in use. It can fire if it has an input weight
+    above 0 from a given neuron, from the threshold, or from an inner neuron that can fire: no
+    input of a neuron is below 0. A neuron that is not in use changes no sum. Return the
+    tables with the form of the model and the number of inner neurons in use of each pool.
+    The tables are None if a pool has more neurons in use than places.
+
+    The check of "can fire" reads the signs of the weights only. A neuron with a weight above
+    0 and a threshold that no input gets over counts as in use. The number is then too
+    large, and a pool can seem too small for weights that fit it: the error is to the safe
+    side.
+    """
+    tables = {name: np.asarray(table) for name, table in tables.items()}
+    kept, in_use = {}, {}
+    for pool, used in _in_use(layout, tables).items():
+        in_use["+".join(pool)] = int(used.sum())
+        order = np.concatenate([np.flatnonzero(used), np.flatnonzero(~used)])
+        kept[pool] = order[: layout.places(pool)], used
     if any(in_use["+".join(pool)] > layout.places(pool) for pool in kept):
         return None, in_use
     narrow, result = layout.narrow(), {}
@@ -2589,6 +2789,11 @@ def learn(
     give_up=0.0,
     narrow=True,
     fade=0.0,
+    ramp=None,
+    quiet=0.01,
+    pace=500,
+    patience=3000,
+    eps=1e-8,
 ):
     """Train the blocks of a chain. Return the tables of whole numbers in the form of the model
     (a dictionary from the name of a block to its table), and facts of the training.
@@ -2598,8 +2803,8 @@ def learn(
 
     1. Grow: `steps` steps with the cost `cost` of the size of a weight. In each example, each
        inner neuron rests with the probability `rest`. Each `again` steps, in the first 70% of
-       the steps, the inner neurons with no output weight get new random weights: none in
-       the rest of the part after the choice of the neurons that leave (`fade`).
+       the steps, the inner neurons with no output weight get new random weights: none
+       from the step on at which the spare neurons can leave (`fade`).
     2. Calm: `calm` steps with the cost, and no neuron rests.
     3. Harden: `harden` steps with a pull of each weight to the nearest whole number, and no
        cost. The pull grows from a ten-thousandth of `pull`, by the same factor in each
@@ -2618,10 +2823,15 @@ def learn(
     gradients of its class, so the weights of a class stay the same in each step, and a class
     learns from each of its sites. The cost of the size of a weight and the pull count a
     class one time. New random weights are those of the first weight of each class, and
-    only neurons of the same site become one neuron.
+    only neurons of the same site become one neuron. The weight of a block of `Chain.alike`
+    for the given neurons of a site stays at 0 or above: in tries with the chain `guess`
+    of Sudoku, a training often made its rule with a counter whose output falls with the
+    number of the candidates, and the two counters of the model cannot do the work of such
+    a rule.
 
     With `late`, the first part 1 has no cost in this share of its steps: the cost then
-    grows to `cost` in the same number of steps. With `excite`, a weight from an inner neuron
+    grows to `cost` in the share `ramp` of the steps, and None is the share of `late`
+    again. With `excite`, a weight from an inner neuron
     to a neuron with a target stays from 0 to 1 in the parts 1 and 2, from the end of the
     first step on: a first random weight can be above 1. The cost then makes this weight 1
     and the input weights of the inner neuron small, and not the other way round: the output
@@ -2652,23 +2862,53 @@ def learn(
     last stage. The tables are then None, and the fact `stopped` says where it stopped: such
     a training seldom ends with whole numbers that are right. The first check is not at the
     end of the steps with no cost: in tries with the Sudoku of 81 cells, a training was
-    wrong in most examples until the cost started. The check of `fade` is not at the step in
-    which the neurons have left: in tries, a training with 12% of wrong examples at this
-    step had none at the end of the part.
+    wrong in most examples until the cost started. With `fade`, it is in the middle of the
+    steps in which the spare neurons can leave: in a try with 81 cells, a training that
+    was wrong in more examples when the cost had its whole size was right in each one
+    4,000 steps later. The check of `fade` is not at the step in which the neurons have
+    left: in tries, a training with 12% of wrong examples at this step had none at the end
+    of the part.
 
     With `fade`, the spare neurons leave in the first part 1: the training starts with more
-    neurons than the model has places for, and ends with those that fit. The neurons that
-    leave are chosen when the cost has its whole size (`late`), or after 40% of the steps:
-    at a whole step, so with few steps the cost can have its whole size one step later.
-    Each pool keeps as many neurons as the model has places for: those with the largest
-    product of the sizes of the input weights and of the output weights. With shared
-    weights, a pool keeps kinds of neurons: as many as the model has places for in a site.
-    On a graphics card, the sum of the scores of the neurons of a kind has no fixed order:
-    two kinds with nearly the same score can change places between two runs.
-    An idle neuron gets new random weights before the choice. The output of each neuron that
-    leaves is then multiplied by a factor that falls from 1 to 0 at the share `fade` of the
-    steps, and its weights do not change: the neurons that stay learn its work. Then each
-    weight of a neuron that left is 0.
+    neurons than the model has places for, and ends with those that fit. With shared
+    weights, a kind of neuron leaves: the neurons of each site with the same weights. Else
+    a kind is one neuron. The kinds can leave from the step on at which the cost has its
+    whole size (`late` and `ramp`), or from 40% of the steps on: at a whole step, so with
+    few steps the cost can have its whole size one step later. They leave one after the
+    other, and only while the training is right: while the mean error of the last batches
+    is `quiet` at most.
+
+    The next kind to leave is one of a pool with more kinds than the model has places for:
+    the one that the others miss the least. This is the kind with the smallest error of a
+    part of the examples (one of each few, 50,000 to 100,000 of them) when each of its
+    weights is 0. If this error is `quiet` at most, the kind leaves at once. Else its
+    output is multiplied by a factor, and its weights do not change: the neurons that stay
+    learn its work. The factor falls from 1 by 1/`pace` in each step in which the training
+    is right, and it rises as fast in each step with a mean error above 2 `quiet`. At 0
+    the kind has left: each of its weights is 0 from then on. A kind whose factor has no
+    new lowest value in `patience` steps comes back, with the output that it then has, and
+    another kind leaves in its place. A kind that came back can leave again when a kind
+    has left, or when each kind came back. At the share `fade` of the steps, each kind
+    that is still spare leaves at once: with `fade` 1, at the last of these steps.
+
+    In a chain with `Chain.loose`, each kind that stays then gets its group of the model.
+    Each choice of the groups has weights that the model does not have (`_roles`). The
+    choice with the smallest error of the part of the examples when these weights are 0 is
+    taken, and these weights leave as a kind does. They do not come back, and no other
+    choice is taken: if the training does not stay right with a smaller factor, they leave
+    at the end of the time. From the first step on at which a kind can leave, no idle
+    neuron gets new random weights. The fact `left` has the number of the kinds that left
+    at once (`at_once`: the weights of the choice of the groups count as a kind), with a
+    factor (`slowly`) and at the end of the time (`forced`), how many times a kind came
+    back (`back`), and the steps at which the first kind could leave and at which each
+    kind had left (`first` and `last`, or None). The first kind can leave at the first
+    step of this time at which the training is right, or at the end of the time.
+
+    `eps` is the number of this name of the optimizer, Adam. It divides the step of a
+    weight by the size of the last gradients of this weight: a weight with small gradients
+    then moves as far as one with large gradients. With a larger `eps`, a weight with
+    gradients below it moves less. The cost of the size of a weight has a small gradient:
+    it then changes a weight more slowly than the error of the examples does.
 
     With `narrow` False, the tables are those of the training, with its spare neurons, and
     not those of the model: the whole numbers before the neurons with the same input weights
@@ -2702,9 +2942,17 @@ def learn(
         # of one site.
         text = "With shared weights, the unit of a neuron comes from its outputs"
         raise ValueError(f"{text}, the whole numbers come in stages, and there is no cycle.")
-    if fade and not (2 * late if late else 0.4) < fade <= 1:
+    if layout.chain.loose and (sites is None or not fade or not narrow):
+        text = "A chain with `loose` needs shared weights, spare neurons that leave (`fade`)"
+        raise ValueError(f"{text}, and tables in the form of the model.")
+    ramp = late if ramp is None else ramp
+    if late and not ramp > 0:
+        raise ValueError("The cost grows in a share of the steps above 0 (`ramp`).")
+    if fade and not (pace >= 1 and patience >= 1):
+        raise ValueError("`pace` and `patience` are numbers of steps: 1 or more.")
+    if fade and not (late + ramp if late else 0.4) < fade <= 1:
         raise ValueError("The spare neurons must leave after the cost has its whole size.")
-    if fade and int(fade * steps) <= int((min(1.0, 2 * late) if late else 0.4) * steps):
+    if fade and int(fade * steps) <= int((min(1.0, late + ramp) if late else 0.4) * steps):
         raise ValueError("The training has too few steps for the spare neurons to leave.")
     ties, apart, same = (None, None, None) if sites is None else _ties(layout, sites, device)
     # The groups that an inner block reads. An inner block that only blocks with a target
@@ -2729,6 +2977,16 @@ def learn(
         if name in layout.made
     ]
 
+    # The columns of the weights of a block of `alike` from the given neurons of a site: such
+    # a neuron counts them, so the weight is not below 0.
+    counting = [
+        (block.name, span)
+        for block in layout.blocks
+        if sites is not None and layout.among(block, layout.chain.alike)
+        for name, span in layout.columns(block).items()
+        if name not in layout.made and name in sites.site
+    ]
+
     def share():
         """Make one value of each class of shared weights again: the first one. The weights
         that have a limit of 0 start above it. A sum of the output weights of neurons that
@@ -2736,6 +2994,8 @@ def learn(
         weight of a neuron that left stays 0 (`fade`)."""
         with torch.no_grad():
             for name, (begin, end) in limited:
+                tables[name][:, begin:end].abs_()
+            for name, (begin, end) in counting:
                 tables[name][:, begin:end].abs_()
             if ties is not None:
                 for name, tie in ties.items():
@@ -2769,62 +3029,196 @@ def learn(
             for name, tie in ties.items():
                 tables[name] *= tie.fan[:, None]
     share()
-    # The inner neurons of each inner block that leave (`fade`), while they leave.
-    gone = {}
+    inside = [block for block in layout.blocks if block.name in layout.inner]
+    whole = len(sites.spots) if sites is not None else 1
+    # The leaving of the spare neurons (`fade`). `gone` has the lines of each inner block that
+    # leave now, and `left` those that have left. `fading` has the weights of each table that
+    # leave now: those of the neurons that leave, or weights that the model does not have
+    # (`Chain.loose`).
+    gone, fading = {}, {}
+    left = {
+        block.name: torch.zeros(len(tables[block.name]), dtype=torch.bool, device=device)
+        for block in inside
+    }
+    # The state of the leaving: the factor of the outputs that leave now, its lowest value
+    # and the steps since it had this value first, the kind that leaves now, the kinds that
+    # came back since a kind left, if each pool has its places (`done`), and if each neuron
+    # has its group of the model (`roles`).
+    leaving = {"factor": 1.0, "low": 1.0, "since": 0, "kind": None, "tried": set()}
+    leaving |= {"done": False, "roles": not layout.chain.loose}
+    # The facts of the leaving: the kinds that left at once, that left slowly, that came
+    # back, and that left at the end of the time, and the first and the last step of it.
+    told = {"at_once": 0, "slowly": 0, "back": 0, "forced": 0, "first": None, "last": None}
+    probe = None
+    if fade:
+        some = torch.arange(0, count, max(1, count // 50_000), device=device)
+        probe = _batch(given, targets, some, torch.float32)
 
-    def choose():
-        """Choose the inner neurons that leave (`fade`), and keep their weights as they
-        are."""
+    def trial(masks):
+        """Return the error of some examples with some weights at 0: `masks` has these
+        weights of each table. The examples are one of each few, 50,000 to 100,000 of them."""
         with torch.no_grad():
-            _revive(layout, tables, init, generator, ties=ties, kinds=same)
-        share()
+            used = {
+                name: table.masked_fill(masks[name], 0.0) if name in masks else table
+                for name, table in tables.items()
+            }
+            values, goals, ones = probe
+            error = _errors(layout, _sums(layout, used, values, ones), goals) ** 2
+            return float(error.sum() / len(ones))
+
+    def spare():
+        """Return each kind of inner neuron that can leave now: its block, its lines and its
+        name. It is a kind of a pool with more kinds than places that did not come back
+        since a kind left."""
+        result = []
+        for block in inside:
+            kinds = torch.arange(len(tables[block.name]), device=device)
+            if same is not None:
+                kinds = same[block.name]
+            for pool in layout.pools[block.name]:
+                lines = torch.as_tensor(layout.lines_of(block, pool), device=device)
+                alive = torch.unique(kinds[lines][~left[block.name][lines]])
+                if len(alive) > layout.places(pool) // whole:
+                    for kind in alive.tolist():
+                        result.append((block, kinds == kind, (block.name, kind)))
+        if result and all(name in leaving["tried"] for _, _, name in result):
+            # Each kind came back. The others have changed since: each can leave again.
+            leaving["tried"].clear()
+        return [one for one in result if one[2] not in leaving["tried"]]
+
+    def roles():
+        """Return each choice of the groups of the model for the kinds that stay
+        (`Chain.loose`): the weights of each table that the model does not have with it."""
+        plain = {name: table.detach().cpu().numpy() for name, table in tables.items()}
+        live = {}
+        for block in inside:
+            for pool in layout.pools[block.name]:
+                lines = torch.as_tensor(layout.lines_of(block, pool), device=device)
+                kept = torch.nonzero(~left[block.name][lines]).ravel() // whole
+                live[pool] = sorted(set(kept.tolist()))
+        return [
+            {name: torch.as_tensor(mask, device=device) for name, mask in bad.items()}
+            for _, bad, _ in _roles(layout, plain, whole, live)
+        ]
+
+    def start(rows, more):
+        """Let some neurons and some weights start to leave: `rows` has the lines of inner
+        blocks, and `more` has weights of tables. These weights stay as they are."""
         masks = {name: torch.zeros_like(table, dtype=torch.bool) for name, table in tables.items()}
         with torch.no_grad():
-            for block in layout.blocks:
-                if block.name not in layout.inner:
-                    continue
-                table = tables[block.name]
-                score = table.abs().sum(dim=1) * _use(layout, tables, block)
-                kinds = torch.arange(len(table), device=device)
-                if same is not None:
-                    kinds = same[block.name]
-                leave = torch.zeros(len(table), dtype=torch.bool, device=device)
-                for pool in layout.pools[block.name]:
-                    lines = torch.as_tensor(layout.lines_of(block, pool), device=device)
-                    places = layout.places(pool)
-                    if sites is not None:
-                        places //= max(1, len(sites.spots))
-                    # The score of a kind is the sum of the scores of its neurons.
-                    found, kind = torch.unique(kinds[lines], return_inverse=True)
-                    total = torch.zeros(len(found), device=device).index_add_(0, kind, score[lines])
-                    stay = torch.argsort(total, descending=True)[:places]
-                    leave[lines] = ~torch.isin(kind, stay)
-                gone[block.name] = leave
-                masks[block.name][leave] = True
-                for _, lines, reader, columns in _readers(layout, block):
-                    chosen = torch.as_tensor(columns, device=device)[leave[lines]]
-                    masks[reader.name][:, chosen] = True
+            for block in inside:
+                if block.name in rows:
+                    out = rows[block.name]
+                    gone[block.name] = out
+                    masks[block.name][out] = True
+                    for _, lines, reader, columns in _readers(layout, block):
+                        chosen = torch.as_tensor(columns, device=device)[out[lines]]
+                        masks[reader.name][:, chosen] = True
+                    fading[block.name] = out[:, None].expand_as(tables[block.name]).clone()
+            for name, mask in more.items():
+                masks[name] |= mask
+                fading[name] = fading[name] | mask if name in fading else mask.clone()
             hold["frozen"] = masks
             hold["fixed"] = {name: table.detach().clone() for name, table in tables.items()}
+        leaving["factor"], leaving["low"], leaving["since"] = 1.0, 1.0, 0
 
     def faded(factor):
         """Return the tables with the output of each neuron that leaves times a factor:
-        relu(a * f) is relu(a) * f for a factor that is not below 0."""
+        relu(a * f) is relu(a) * f for a factor that is not below 0. A weight that leaves
+        with no neuron has the factor too."""
         return {
-            name: table * torch.where(gone[name], factor, 1.0)[:, None] if name in gone else table
+            name: table * torch.where(fading[name], factor, 1.0) if name in fading else table
             for name, table in tables.items()
         }
 
     def drop():
-        """Make each weight of the neurons that left 0. These weights stay 0 from here on:
-        the optimizer still has a direction for them."""
+        """Make each weight that leaves now 0. These weights stay 0 from here on: the
+        optimizer still has a direction for them."""
         with torch.no_grad():
-            for block in layout.blocks:
+            for block in inside:
                 if block.name in gone:
                     _clear(layout, tables, block, gone[block.name])
+                    left[block.name] |= gone[block.name]
+            for name, mask in hold["frozen"].items():
+                hold["out"][name] = mask | hold["out"][name] if name in hold["out"] else mask
         gone.clear()
-        hold["out"], hold["frozen"], hold["fixed"] = hold["frozen"], {}, {}
+        fading.clear()
+        hold["frozen"], hold["fixed"] = {}, {}
+        leaving["tried"].clear()
         share()
+
+    def release():
+        """Let the neurons that leave now come back: the others did not learn their work in
+        time. Their outputs keep the size that they have now, and they learn again."""
+        with torch.no_grad():
+            for name, mask in fading.items():
+                tables[name].mul_(torch.where(mask, leaving["factor"], 1.0))
+        gone.clear()
+        fading.clear()
+        hold["frozen"], hold["fixed"] = {}, {}
+        leaving["tried"].add(leaving["kind"])
+        share()
+
+    def advance(force=False):
+        """Do one step of the leaving of the spare neurons (see `fade`). With `force`, each
+        neuron that is still spare leaves now."""
+        if fading:
+            # The outputs that leave fall while the others do the work, and they come back
+            # while the others are far from it.
+            leaving["since"] += 1
+            if state["mean"] <= quiet:
+                leaving["factor"] -= 1.0 / pace
+            elif state["mean"] > 2 * quiet:
+                leaving["factor"] = min(1.0, leaving["factor"] + 1.0 / pace)
+            if leaving["factor"] < leaving["low"]:
+                leaving["low"], leaving["since"] = leaving["factor"], 0
+            if leaving["factor"] <= 0.0 or force:
+                told["slowly" if leaving["factor"] <= 0.0 else "forced"] += 1
+                drop()
+            elif leaving["since"] > patience and leaving["kind"] is not None:
+                # Another kind leaves in its place.
+                told["back"] += 1
+                release()
+            if not force:
+                return
+        if state["mean"] > quiet and not force:
+            # The training is not yet right with the neurons that it has.
+            return
+        if told["first"] is None:
+            told["first"] = state["step"]
+        while not leaving["done"]:
+            some = spare()
+            fact = {"step": state["step"], "part": "leave"}
+            if some:
+                # The kind that the others miss the least leaves first.
+                costs = [
+                    trial({block.name: lines[:, None].expand_as(tables[block.name])})
+                    for block, lines, _ in some
+                ]
+                best = min(range(len(some)), key=costs.__getitem__)
+                block, lines, leaving["kind"] = some[best]
+                start({block.name: lines}, {})
+                fact |= {"block": block.name, "line": int(torch.nonzero(lines)[0])}
+            elif not leaving["roles"]:
+                # Each pool has its places: each kind that stays gets its group of the
+                # model, and the weights that the model does not have leave.
+                choices = roles()
+                costs = [trial(masks) for masks in choices]
+                best = min(range(len(choices)), key=costs.__getitem__)
+                start({}, choices[best])
+                leaving["roles"], leaving["kind"] = True, None
+                fact |= {"block": "+".join(layout.chain.loose)}
+            else:
+                leaving["done"], told["last"] = True, state["step"]
+                return
+            at_once = costs[best] <= quiet
+            if report is not None:
+                report(fact | {"error": round(costs[best], 5), "at_once": at_once})
+            if not at_once and not force:
+                return
+            # The others do not miss it: it leaves at once.
+            told["at_once" if at_once else "forced"] += 1
+            drop()
 
     def run(part, number, first, last, wait=0.0, leave=0.0):
         """Do `number` steps of a part. The rate goes from `first` to `last`. With `wait`,
@@ -2832,27 +3226,31 @@ def learn(
         the spare neurons leave until this share of the steps (`fade`)."""
         if not number:
             return
-        optimizer = torch.optim.Adam(list(tables.values()), lr=first)
+        optimizer = torch.optim.Adam(list(tables.values()), lr=first, eps=eps)
         schedule = torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, number, eta_min=last)
         # The steps in which the spare neurons leave.
-        first_out, last_out = int((min(1.0, 2 * wait) if wait else 0.4) * number), 0
+        first_out, last_out = int((min(1.0, wait + ramp) if wait else 0.4) * number), 0
+        seek = first_out
         if leave:
             last_out = int(leave * number)
+            # The search has the first half of the time in which the neurons can leave.
+            seek = (first_out + last_out) // 2
         for step in range(number):
             fresh = part == "grow" and again and step and step % again == 0
             # No new weights after the choice of the neurons that leave: their weights stay.
             if fresh and step <= 0.7 * number and not (last_out and step >= first_out):
                 _revive(layout, tables, init, generator, ties=ties, kinds=same)
                 share()
-            if wait and step == int(min(1.0, 2 * wait) * number):
-                check_up("the search")
             used = tables
-            if first_out <= step < last_out:
-                if step == first_out:
-                    choose()
-                used = faded(1.0 - (step - first_out) / (last_out - first_out))
-            elif gone:
-                drop()
+            if last_out and step >= first_out and not leaving["done"]:
+                # At the end of their time, the neurons that are still spare leave at once:
+                # with `fade` 1, at the last step.
+                advance(force=step >= min(last_out, number - 1))
+            if fading:
+                used = faded(leaving["factor"])
+            if wait and step == seek:
+                # A kind that leaves now has the output of this step.
+                check_up("the search", used)
             if state["step"] and state["step"] % check == 0:
                 far = _mistakes(layout, used, given, targets, FAR, torch.float32, _part(tables))
                 state["mistakes"] = torch.nonzero(far).ravel()
@@ -2876,7 +3274,11 @@ def learn(
             elif part == "adapt":
                 loss = error
             else:
-                now = cost * min(1.0, max(0.0, step / (wait * number) - 1.0)) if wait else cost
+                now = cost
+                if wait:
+                    # With `ramp` as `late`, this is the same number as before `ramp`.
+                    grown = (step / (wait * number) - 1.0) * (wait / ramp)
+                    now = cost * min(1.0, max(0.0, grown))
                 loss = error + now * sum(mass(table, name) for name, table in tables.items())
             optimizer.zero_grad()
             loss.backward()
@@ -2889,23 +3291,25 @@ def learn(
                 if part != "harden" or stages:
                     for name, (begin, end) in limited:
                         tables[name][:, begin:end].clamp_(0.0, 1.0)
+                for name, (begin, end) in counting:
+                    tables[name][:, begin:end].clamp_(min=0.0)
                 for name, mask in hold["frozen"].items():
                     tables[name].copy_(torch.where(mask, hold["fixed"][name], tables[name]))
                 for name, mask in hold["out"].items():
                     tables[name].masked_fill_(mask, 0.0)
             state["mean"] = 0.98 * state["mean"] + 0.02 * float(error.detach())
             state["step"] += 1
-        if gone:
-            drop()
         if last_out:
             # The neurons that stay had the last steps of the part to learn the work.
             check_up("the fade")
 
-    def check_up(where):
+    def check_up(where, used=None):
         """Stop the training if too many examples are wrong (`give_up`). A weight that is no
-        number is a `ValueError` here too: the next training would not help."""
+        number is a `ValueError` here too: the next training would not help. `used` has
+        the tables of the step, if they are not those of the weights (`faded`)."""
         if give_up:
-            far = _mistakes(layout, tables, given, targets, FAR, torch.float32, _part(tables))
+            used = tables if used is None else used
+            far = _mistakes(layout, used, given, targets, FAR, torch.float32, _part(tables))
             if int(far.sum()) > give_up * count:
                 if not all(bool(torch.isfinite(table).all()) for table in tables.values()):
                     raise ValueError("The training gave a weight that is no number.")
@@ -3044,13 +3448,18 @@ def learn(
     except _GiveUp as stop:
         where, mistakes = stop.args
         facts |= {"stopped": where, "mistakes": mistakes, "loss": round(state["mean"], 4)}
+        facts |= {"left": told} if fade else {}
         return None, facts | {"in_use": {}}
     facts["loss"] = round(state["mean"], 4)
+    facts |= {"left": told} if fade else {}
     if not narrow:
         return state["whole"], facts | {"in_use": {}}
     wide = {name: table.detach().cpu().numpy().astype(np.int64) for name, table in tables.items()}
     del tables
-    narrow, facts["in_use"] = _narrow(layout, wide)
+    if layout.chain.loose:
+        narrow, facts["in_use"] = _tighten(layout, wide, len(sites.spots))
+    else:
+        narrow, facts["in_use"] = _narrow(layout, wide)
     return narrow, facts
 
 
@@ -3393,12 +3802,15 @@ def train(
                 own |= {} if chain.rest is None else {"rest": chain.rest}
                 own |= {} if chain.fade is None else {"fade": chain.fade}
                 own |= {} if chain.tries is None else {"tries": chain.tries}
-                own |= options
+                own |= dict(chain.options) | options
                 tries = own.pop("tries")
                 fact |= {"cost": own["cost"], "steps": own["steps"]}
                 if chain.late and chain.small is not None and chain.small != size:
                     text = f"The chain {chain.name} of {task} has `small` and `late`"
                     raise ValueError(f"{text}: there are no examples of two states for both.")
+                if chain.loose and chain.small is not None and chain.small != size:
+                    text = f"The chain {chain.name} of {task} has `small` and `loose`"
+                    raise ValueError(f"{text}: a class of weights needs the blocks of the model.")
                 # A chain with `small` trains with the sizes of a smaller model. `low` is the
                 # layout of the training, and `tight` the one of the model: with the sites
                 # `places`, it gets the weights of each class.
@@ -3490,11 +3902,18 @@ def train(
                 tables, more = learn(layout, given, targets, seed=seed, report=progress, **own)
                 fact |= {"cost": own["cost"], "steps": own["steps"]}
             fact |= {"examples": len(next(iter(given.values()))), **more}
-            fact["places"] = {
-                "+".join(pool): layout.places(pool)
-                for pools in layout.pools.values()
-                for pool in pools
-            }
+            # A training of a chain with `loose` that has no groups of the model for its
+            # neurons has the numbers of the neurons in use of the pools of the training.
+            model_places, training_places = (
+                {
+                    "+".join(pool): layout.places(pool)
+                    for pools in kind.pools.values()
+                    for pool in pools
+                }
+                for kind in (layout.narrow(), layout)
+            )
+            fits = set(fact.get("in_use", ())) <= set(model_places)
+            fact["places"] = model_places if fits else training_places
             fact["exact"] = False
             if tables is not None:
                 narrow, device = layout.narrow(), options.get("device")
