@@ -3,12 +3,23 @@
 
     python module_run.py sudoku
     python module_run.py maze size=full seeds=0,1 tries=4
+    python module_run.py sat chain=conflict
 
-The first argument is the task: sudoku (the chain `guess`) or maze (the chain `moves`). Then
-key=value: `size` (small or full), `seeds`, `spare`, `tight` (names of blocks with a plus
-between them, or none), and the options of `inner.SHARED` and of `inner.learn` that `train`
-does not set itself, as `tries`, `give_up`, `steps` or `device`. A value is a number, True,
-False, or a text (`device=cpu`).
+The first argument is the task: sudoku, maze or sat. Then key=value: `chain` (the name of a
+chain of the task in `inner.SHARED_CHAINS`: with none, the first one, which is `guess` for
+sudoku, `moves` for maze and `values` for sat), `size` (small or full), `seeds`, `spare`,
+`tight` and `plain` (names of blocks with a plus between them; `tight=none` is no block),
+`sites` (a name of `inner.Chain.sites`, as `one` for a training with no shared weights),
+`small` (True: the training has the sizes of the small model, `inner.Chain.small`), and
+the options of
+`inner.SHARED` and of `inner.learn` that `train` does not set itself, as `tries`, `give_up`,
+`steps` or `device`. A value is a number, True, False, or a text (`device=cpu`).
+
+A chain of the task that is not in `inner.SHARED_CHAINS` runs as a try: the blocks of the
+chain of `inner.CHAINS` with this name, the method "shared", and no numbers of its own. It
+needs `sites`:
+
+    python module_run.py sudoku chain=conflict sites=one excite=False cost=1e-4
 """
 
 import dataclasses
@@ -38,7 +49,22 @@ def main():
     training = dict(inner.TRAINING if full else inner.SMALL_TRAINING)
     training.pop("seed", None)
     training["spare"] = int(options.pop("spare", training["spare"]))
-    (chain,) = inner.SHARED_CHAINS[task]
+    chains = {chain.name: chain for chain in inner.SHARED_CHAINS[task]}
+    name = options.pop("chain", next(iter(chains)))
+    if name in chains:
+        chain = chains[name]
+    else:
+        # A try: a chain of the task with no settings for the method.
+        base = next(one for one in inner.CHAINS[task] if one.name == name)
+        chain = inner.Chain(base.name, base.inner, base.taught, method="shared")
+    if "sites" in options:
+        chain = dataclasses.replace(chain, sites=options.pop("sites"))
+    if "small" in options:
+        # The training has the sizes of the small model, for a model of each size.
+        small = inner.SMALL_SIZES if value_of(options.pop("small")) else None
+        chain = dataclasses.replace(chain, small=small)
+    if "plain" in options:
+        chain = dataclasses.replace(chain, plain=tuple(options.pop("plain").split("+")))
     if "tight" in options:
         names = options.pop("tight")
         tight = () if names == "none" else tuple(names.split("+"))

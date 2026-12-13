@@ -1079,9 +1079,19 @@ def test_the_states_of_step_3_must_fit_the_groups(guess):
     assert all(not table.any() for table in tables.values())
 
 
-def shared_layout(model, task, spare=2, **changes):
-    """Return the layout of the chain of a task with the method `shared`."""
-    chain = dataclasses.replace(inner.SHARED_CHAINS[task][0], **changes)
+# The first chain of the method `shared` of each task: `guess`, `moves` and `values`.
+FIRST = {task: chains[:1] for task, chains in inner.SHARED_CHAINS.items()}
+
+
+def shared_chain(task, name):
+    return next(chain for chain in inner.SHARED_CHAINS[task] if chain.name == name)
+
+
+def shared_layout(model, task, spare=2, name=None, **changes):
+    """Return the layout of a chain of a task with the method `shared`: the first chain of
+    the task, or the one with a name."""
+    chain = FIRST[task][0] if name is None else shared_chain(task, name)
+    chain = dataclasses.replace(chain, **changes)
     return inner.Layout(task, chain, inner.sizes_of(model, task), spare)
 
 
@@ -1098,9 +1108,26 @@ def test_the_chains_of_the_method_shared_are_chains_of_the_tasks():
             assert set(chain.loose) <= set(chain.inner)
             # The own options of a chain are options of `learn`.
             assert {name for name, _ in chain.options} <= set(names)
-    assert [chain.name for chain in inner.SHARED_CHAINS["sudoku"]] == ["guess"]
-    assert [chain.name for chain in inner.SHARED_CHAINS["maze"]] == ["moves"]
-    assert inner.SHARED_CHAINS["sat"] == ()
+            # The sites of a chain have a name of the task, or the way of the task.
+            known = {"sudoku": (None, "digits"), "maze": (None,), "sat": ("variables", "clauses")}
+            assert chain.sites in known[task]
+            assert chain.sites is None or (task, chain.sites) in inner.COUNTED
+    names = {task: [one.name for one in chains] for task, chains in inner.SHARED_CHAINS.items()}
+    assert names["sudoku"] == ["guess", "writes"] and names["maze"] == ["moves"]
+    assert names["sat"] == ["values", "conflict"]
+    # Sudoku has one chain with no run of the method: no sites fit its inner neurons.
+    assert [chain.name for chain in inner.CHAINS["sudoku"]] == ["writes", "conflict", "guess"]
+    assert [chain[0].name for chain in FIRST.values()] == ["guess", "moves", "values"]
+    # A weight from an inner neuron to a neuron with a target has no limit in the new
+    # chains: a `pick` neuron and a `sound` neuron need weights below 0, and an inner neuron
+    # of `writes` has more readers than inputs.
+    for task, name in (("sudoku", "writes"), ("sat", "values"), ("sat", "conflict")):
+        fold = {"fold": True} if (task, name) == ("sat", "conflict") else {}
+        assert dict(shared_chain(task, name).options) == {"excite": False} | fold
+        # The chain `conflict` of SAT trains with the sizes of the small model.
+        small = inner.SMALL_SIZES if (task, name) == ("sat", "conflict") else None
+        assert shared_chain(task, name).small == small
+    assert inner.SHARED["excite"] is True
 
 
 def test_the_weights_of_a_class_have_one_value():
@@ -1204,6 +1231,304 @@ def test_the_sites_of_the_maze_are_the_cells_of_the_grid(written):
             inner._ties(layout, dataclasses.replace(sites, spots=spots), "cpu")
     with pytest.raises(ValueError, match="The task sat has no sites"):
         inner.sites_of("sat", SIZE, layout, {}, {})
+
+
+def classes(ties, name):
+    return ties[name].ids.reshape(ties[name].shape).numpy()
+
+
+def test_the_order_of_the_neurons_gives_the_sites_of_a_chain(written, roles):
+    """The new chains of the method `shared` have sites that the order of the neurons of
+    the model gives: the digits of the Sudoku, and the variables and the clauses of SAT."""
+    # SAT, the chain `values`: a site is a variable, with its 2 literals side by side.
+    layout = shared_layout(written, "sat", name="values")
+    given, targets = inner.examples(layout, roles["sat"])
+    sites, same, goals, facts = inner.sites_of("sat", SIZE, layout, given, targets)
+    assert facts == {"sites": 5} and same is given and goals is targets
+    assert sites.spots.tolist() == [[0], [1], [2], [3], [4]]
+    assert set(sites.site) == set(sites.kind) == {"alive", "force", "pick"}
+    for name in ("alive", "force"):
+        assert sites.site[name].tolist() == [0, 0, 1, 1, 2, 2, 3, 3, 4, 4]
+        assert sites.kind[name].tolist() == [0, 1] * 5
+    assert sites.site["pick"].tolist() == [0, 1, 2, 3, 4] and not sites.kind["pick"].any()
+    ties, apart, kinds = inner._ties(layout, sites, "cpu")
+    # A `free` neuron reads the 2 literals of its variable and the threshold. A `force`
+    # neuron reads the `free` neurons of its variable, and a `pick` neuron those of each
+    # variable: a weight of `pick` depends on the offset between two variables.
+    free, force, pick = (classes(ties, name) for name in ("free", "force", "pick"))
+    assert ties["free"].classes == 2 * 3 and ties["force"].classes == 2 * 2
+    assert ties["pick"].classes == 2 * 9
+    assert (free[0, :2] != 6).all() and (free[0, 2:10] == 6).all() and free[0, 10] != 6
+    assert free[0, 0] == free[3, 6] != free[0, 1] and free[0, 0] != free[5, 0]
+    assert (force != 4).sum(axis=1).tolist() == [2] * 10 and (pick != 18).all()
+    assert pick[1, 0] == pick[4, 3] != pick[1, 2] and pick[1, 0] != pick[1, 5]
+    # The hand-written weights have one value in each class: the rule fits these sites.
+    hand = by_hand(written, "sat", shared_chain("sat", "values"))
+    tight = inner._ties(shared_layout(written, "sat", 1, "values"), sites, "cpu")[0]
+    for name, table in hand.items():
+        table = torch.as_tensor(table, dtype=torch.float32)
+        assert torch.equal(tight[name].first_of(table), table)
+    assert hand["pick"][3].tolist() == [-1, -1, -1, 1, 0]
+
+    # SAT, the chain `conflict`: a site is a clause. `sound` is one neuron with no site.
+    layout = shared_layout(written, "sat", name="conflict")
+    sites = inner.sites_of("sat", SIZE, layout, {}, {})[0]
+    assert len(sites.spots) == 8 and set(sites.site) == {"tight"}
+    assert sites.site["tight"].tolist() == list(range(8)) and not sites.kind["tight"].any()
+    ties = inner._ties(layout, sites, "cpu")[0]
+    assert ties["empty"].classes == 2 * 2 and ties["sound"].classes == 2 + 1
+    hand = by_hand(written, "sat", shared_chain("sat", "conflict"))
+    tight = inner._ties(shared_layout(written, "sat", 1, "conflict"), sites, "cpu")[0]
+    for name, table in hand.items():
+        table = torch.as_tensor(table, dtype=torch.float32)
+        assert torch.equal(tight[name].first_of(table), table)
+
+    # Sudoku, the chain `writes`: a site is a digit. The digits repeat in each group: the
+    # neuron i is the digit i % 4 of the cell i // 4.
+    layout = shared_layout(written, "sudoku", name="writes")
+    sites = inner.sites_of("sudoku", SIZE, layout, {}, {})[0]
+    assert sites.spots.tolist() == [[0], [1], [2], [3]]
+    assert set(sites.site) == {"cand", "naked", "recall", "decide", "elim", "trail"}
+    for name in sites.site:
+        assert sites.site[name].tolist() == [0, 1, 2, 3] * 16
+        assert sites.kind[name].tolist() == [cell for cell in range(16) for _ in range(4)]
+    ties, apart, kinds = inner._ties(layout, sites, "cpu")
+    # A hidden single reads the candidates of its digit only: 16 cells.
+    hidden = classes(ties, "hidden")
+    none = ties["hidden"].classes
+    assert none == 3 * 2 * 16 * 16 and (hidden != none).sum(axis=1).tolist() == [16] * 384
+    assert apart["hidden"][:6].tolist() == [0, 1, 2, 3, 0, 1]
+    assert np.flatnonzero(hidden[1] != none).tolist() == list(range(1, 64, 4))
+    assert hidden[0, 0] == hidden[1, 1] != hidden[0, 4] and hidden[0, 0] != hidden[4, 4]
+    # `writes` is a block of `wide`: a candidate also leaves when its cell gets another
+    # digit. The weight depends on the offset between the two digits.
+    writes = classes(ties, "writes")
+    assert (writes != ties["writes"].classes).all()
+    assert writes[0, 1] == writes[1, 2] == writes[2, 3] != writes[0, 2]
+    assert writes[1, 0] == writes[3, 2] != writes[0, 1] and writes[0, 0] == writes[3, 3]
+    hand = by_hand(written, "sudoku", shared_chain("sudoku", "writes"))
+    tight = inner._ties(shared_layout(written, "sudoku", 1, "writes"), sites, "cpu")[0]
+    for name, table in hand.items():
+        table = torch.as_tensor(table, dtype=torch.float32)
+        assert torch.equal(tight[name].first_of(table), table)
+
+    # A group whose number of neurons is no whole number of times the sites has no sites.
+    lone = inner._counted_sites(layout, 3, False)
+    assert lone.site == {} and lone.spots.tolist() == [[0], [1], [2]]
+    side = inner._counted_sites(layout, 4, False)
+    assert side.site["cand"].tolist() == [cell for cell in range(4) for _ in range(16)]
+    assert side.kind["cand"].tolist() == list(range(16)) * 4
+    with pytest.raises(ValueError, match="A chain has 1 site or more"):
+        inner._counted_sites(layout, 0, True)
+    # One site: each neuron is a kind of its own, and no two weights are one class.
+    alone = dataclasses.replace(layout.chain, sites="one")
+    layout = inner.Layout("sudoku", alone, inner.sizes_of(written, "sudoku"), 2)
+    sites, _, _, facts = inner.sites_of("sudoku", SIZE, layout, {}, {})
+    assert facts == {"sites": 1} and sites.site == {} and sites.spots.tolist() == [[0]]
+    ties = inner._ties(layout, sites, "cpu")[0]
+    for block in layout.blocks:
+        rows, columns = layout.shape(block)
+        assert ties[block.name].classes == rows * columns
+        assert len(set(classes(ties, block.name).ravel().tolist())) == rows * columns
+    # The sites of a chain are sites of its task.
+    for task, name in (("sudoku", "variables"), ("sat", "digits"), ("maze", "found")):
+        other = dataclasses.replace(layout.chain, sites=name)
+        layout = inner.Layout("sudoku", other, inner.sizes_of(written, "sudoku"), 2)
+        with pytest.raises(ValueError, match=f"The task {task} has no sites `{name}`"):
+            inner.sites_of(task, SIZE, layout, {}, {})
+
+
+def test_the_method_shared_solves_the_chains_of_sat(written):
+    """The two chains of SAT, trained on the CPU with shared weights: the same numbers as
+    in the test of gradient descent with no shared weights."""
+    few = {"searches": 300, "random": 20_000, "few": 0, "steps": 3000, "calm": 500}
+    few |= {"harden": 1500, "batch": 1024, "device": "cpu", "seed": 2}
+    learned, facts = inner.train(SIZE, written, ("sat",), inner.SHARED_CHAINS, **few)
+    assert [(fact["chain"], fact["method"]) for fact in facts] == [
+        ("values", "shared"),
+        ("conflict", "shared"),
+    ]
+    assert set(learned) == {("sat", name) for name in ("free", "force", "pick", "empty", "sound")}
+    for fact, sites, places in zip(facts, (5, 8), ({"free": 5}, {"empty": 8}), strict=True):
+        assert fact["exact"] and fact["wrong_examples"] == fact["test_wrong_examples"] == 0
+        assert fact["sites"] == sites and fact["in_use"] == fact["places"] == places
+        assert fact["examples"] > 20_000 and fact["test_examples"] > 4_000
+        # A training can fail: the next one has other first weights.
+        assert 1 <= len(fact["tried"]) <= inner.SHARED["tries"]
+        assert fact["tried"][-1] == {"seed": fact["tried"][-1]["seed"], "fits": True, "wrong": 0}
+        assert not any(one["fits"] and one.get("wrong") == 0 for one in fact["tried"][:-1])
+    assert (facts[0]["cost"], facts[1]["cost"]) == (1e-4, 1e-3)
+    # The tables are those of the hand-written model: with the inner neurons of the method
+    # in the places of the model, each line is the hand-written one.
+    for name in ("free", "force", "pick", "empty", "sound"):
+        hand = trained.hand(written, "sat", block_of("sat", name))
+        assert (learned["sat", name] == hand).all()
+
+
+def test_the_chain_conflict_of_sat_trains_with_the_clauses_of_the_small_model():
+    """The model has 12 clauses and 6 variables. The training has 8 clauses, and its whole
+    numbers go to the 12 clauses: a weight does not depend on the number of clauses."""
+    size = shared.Sizes(2, 3, 4, 6, 12)
+    model = build(size)
+    chain = shared_chain("sat", "conflict")
+    assert chain.small == SIZE != size
+    few = {"searches": 300, "random": 20_000, "few": 0, "steps": 3000, "calm": 500}
+    few |= {"harden": 1500, "batch": 1024, "device": "cpu", "seed": 2}
+    learned, (fact,) = inner.train(size, model, ("sat",), {"sat": (chain,)}, **few)
+    assert fact["exact"] and fact["wrong_examples"] == fact["test_wrong_examples"] == 0
+    assert fact["small"] == dataclasses.asdict(SIZE) and fact["small_examples"] > 20_000
+    assert fact["sites"] == 8 and fact["in_use"] == fact["places"] == {"empty": 12}
+    assert fact["tried"][-1] == {"seed": fact["tried"][-1]["seed"], "fits": True, "wrong": 0}
+    for name in ("empty", "sound"):
+        hand = trained.hand(model, "sat", block_of("sat", name))
+        assert learned["sat", name].shape == hand.shape and (learned["sat", name] == hand).all()
+
+
+def test_the_neurons_of_a_block_of_plain_have_no_sites(written):
+    """`Chain.plain`: with digits as the sites, an `empty_cell` neuron of Sudoku is not the
+    neuron of one digit. It has one weight for the candidates of a cell."""
+    base = next(chain for chain in inner.CHAINS["sudoku"] if chain.name == "conflict")
+    whole = inner.Chain("conflict", base.inner, base.taught, method="shared", sites="digits")
+    chain = dataclasses.replace(whole, plain=("empty_cell",))
+    sizes = inner.sizes_of(written, "sudoku")
+    # Without `plain`, the two inner blocks learn as one block, and the hand-written weights
+    # of `empty_cell` do not have one value in each class: no neuron of the digit 1 reads a
+    # candidate of the digit 2.
+    layout = inner.Layout("sudoku", whole, sizes)
+    assert [block.name for block in layout.blocks] == ["empty_cell+no_place", "sound"]
+    assert layout.plain == frozenset()
+    sites = inner.sites_of("sudoku", SIZE, layout, {}, {})[0]
+    tie = inner._ties(layout, sites, "cpu")[0]["empty_cell+no_place"]
+    names = ("empty_cell", "no_place", "sound")
+    hand = {name: trained.hand(written, "sudoku", block_of("sudoku", name)) for name in names}
+    table = torch.as_tensor(layout.join(hand)["empty_cell+no_place"], dtype=torch.float32)
+    assert not torch.equal(tie.first_of(table)[:16], table[:16])
+    assert torch.equal(tie.first_of(table)[16:], table[16:])
+    # With `plain`, `empty_cell` is a block of its own, and the hand-written weights of
+    # each block have one value in each class.
+    layout = inner.Layout("sudoku", chain, sizes)
+    assert [block.name for block in layout.blocks] == ["empty_cell", "no_place", "sound"]
+    assert layout.plain == {"empty_cell"} and layout.made == {"empty_cell", "no_place"}
+    assert layout.pools == {"empty_cell": [("empty_cell",)], "no_place": [("no_place",)]}
+    sites = inner.sites_of("sudoku", SIZE, layout, {}, {})[0]
+    assert set(sites.site) == {"cand"} and sites.site["cand"].tolist() == [0, 1, 2, 3] * 16
+    site, kind = inner._about(layout, sites, "empty_cell")
+    assert site.tolist() == [-1] * 16 and kind.tolist() == list(range(16))
+    site, kind = inner._about(layout, sites, "no_place")
+    assert site.tolist() == [0, 1, 2, 3] * 12 and kind.tolist() == [n // 4 for n in range(48)]
+    sited = [name for name in layout.width if inner._sited(layout, sites, name)]
+    assert sited == ["cand", "no_place"]
+    ties, apart, same = inner._ties(layout, sites, "cpu")
+    # An `empty_cell` neuron has a weight for each of the 16 cells and for the threshold. A
+    # `no_place` neuron reads the candidates of its digit: 16 cells. `sound` has a weight
+    # for each `empty_cell` neuron and one for the 4 `no_place` neurons of a unit.
+    assert {name: tie.classes for name, tie in ties.items()} == {
+        "empty_cell": 16 * 17,
+        "no_place": 12 * 17,
+        "sound": 16 + 12 + 1,
+    }
+    empty, place, sound = (classes(ties, name) for name in ("empty_cell", "no_place", "sound"))
+    assert (empty != 16 * 17).all() and len(set(empty[3, 20:24])) == 1
+    assert empty[3, 20] != empty[3, 24] and empty[3, 20] != empty[4, 20]
+    assert (place != 12 * 17).sum(axis=1).tolist() == [17] * 48
+    assert place[5, 1] == place[6, 2] != place[5, 5] and place[5, 2] == 12 * 17
+    assert len(set(sound[0, 16:20])) == 1 and len(set(sound[0, :16])) == 16
+    # For the choices of the rounding, the neurons with no sites count as those of one site.
+    assert apart["empty_cell"].tolist() == [0] * 16
+    assert same["empty_cell"].tolist() == list(range(16))
+    assert apart["no_place"].tolist() == [0, 1, 2, 3] * 12
+    for block in layout.blocks:
+        table = torch.as_tensor(trained.hand(written, "sudoku", block), dtype=torch.float32)
+        assert torch.equal(ties[block.name].first_of(table), table)
+    # The spare neurons of a block of `plain` are kinds of their own too.
+    wide = inner.Layout("sudoku", chain, sizes, 2)
+    more = inner._ties(wide, sites, "cpu")[0]
+    assert more["empty_cell"].classes == 32 * 17 and more["no_place"].classes == 24 * 17
+    assert more["sound"].classes == 32 + 24 + 1
+    # A block of `plain` is an inner block with no other role, and its chain has no `fade`
+    # and no `small`.
+    for changes in ({"plain": ("sound",)}, {"plain": ("empty_cell",), "wide": ("empty_cell",)}):
+        with pytest.raises(ValueError, match="The blocks of `plain` of the chain conflict"):
+            inner.Layout("sudoku", dataclasses.replace(whole, **changes), sizes)
+    for changes in ({"fade": 0.85}, {"small": SIZE}):
+        with pytest.raises(ValueError, match="cannot have `fade` or `small`"):
+            inner.Layout("sudoku", dataclasses.replace(chain, **changes), sizes)
+    assert all(not one.plain for chains in inner.CHAINS.values() for one in chains)
+
+
+def test_a_neuron_with_the_same_output_in_each_state_goes_to_the_thresholds(written):
+    """`_fold`: an inner neuron with a threshold weight above 0 and no other input weight is
+    a second threshold of the neurons that read it."""
+    layout = shared_layout(written, "sat", name="conflict")
+    sites = inner.sites_of("sat", SIZE, layout, {}, {})[0]
+    ties = inner._ties(layout, sites, "cpu")[0]
+    empty, sound = block_of("sat", "empty"), block_of("sat", "sound")
+
+    def tables():
+        """The first `empty` neuron of each clause is the hand-written one. The second one
+        has the output 2 in each state, and `sound` reads each with a sixteenth: 8 of them
+        are its threshold of 1."""
+        first = torch.zeros(layout.shape(empty))
+        first[torch.arange(8), torch.arange(8)] = 1.0
+        first[:8, -1] = -1.0
+        first[8:, -1] = 2.0
+        second = torch.zeros(layout.shape(sound))
+        second[0, :8], second[0, 8:16] = -1.0, 1 / 16
+        return {"empty": first, "sound": second}
+
+    some = tables()
+    assert all(torch.equal(ties[name].first_of(table), table) for name, table in some.items())
+    assert inner._fold(layout, some, empty, ties) == 8
+    assert not some["empty"][8:].any() and torch.equal(some["empty"][:8], tables()["empty"][:8])
+    assert some["sound"][0].tolist() == [-1.0] * 8 + [0.0] * 8 + [1.0]
+    # No neuron of this kind is left: nothing changes.
+    assert inner._fold(layout, some, empty, ties) == 0
+    assert some["sound"][0].tolist() == [-1.0] * 8 + [0.0] * 8 + [1.0]
+    # A stage keeps the threshold weight of `sound`, or one of the weights that would
+    # leave: nothing changes.
+    for column in (-1, 9):
+        some, kept = tables(), torch.zeros(layout.shape(sound), dtype=torch.bool)
+        kept[0, column] = True
+        assert inner._fold(layout, some, empty, ties, {"sound": kept}) == 0
+        assert all(torch.equal(some[name], table) for name, table in tables().items())
+    some, kept = tables(), torch.zeros(layout.shape(sound), dtype=torch.bool)
+    kept[0, 3] = True
+    assert inner._fold(layout, some, empty, ties, {"sound": kept}) == 8
+    # A neuron with another input weight, or with a threshold weight that is not above 0,
+    # does not have the same output in each state.
+    some = tables()
+    some["empty"][8:, -1] = 0.0
+    some["empty"][12, 4] = 1.0
+    assert inner._fold(layout, some, empty, ties) == 0
+    # A reader with no threshold: the `pick` neurons of the chain `values`.
+    values = shared_layout(written, "sat", name="values")
+    free = block_of("sat", "free")
+    some = {block.name: torch.zeros(values.shape(block)) for block in values.blocks}
+    some["free"][:, -1] = 1.0
+    some["force"][:] = 0.5
+    assert inner._fold(values, some, free) == 0 and bool((some["free"][:, -1] == 1).all())
+
+    # With shared weights, the readers of one class of threshold weights must get one
+    # value. Here the sharing is made up: the threshold weight of `sound` has no class, so
+    # it is 0, and nothing changes.
+    ids = classes(ties, "sound").copy()
+    ids[0, -1] = -1
+    ids[ids == ties["sound"].classes] = -1
+    odd = ties | {"sound": inner._Tie(ids, ties["sound"].classes, "cpu")}
+    some = tables()
+    assert inner._fold(layout, some, empty, odd) == 0
+    assert all(torch.equal(some[name], table) for name, table in tables().items())
+    assert inner._fold(layout, some, empty) == 8
+
+    # The maze: only the `option` neurons have a threshold, and the `move` neurons that read
+    # them have none.
+    maze = shared_layout(written, "maze")
+    option = next(block for block in maze.blocks if block.name == "option")
+    some = {block.name: torch.zeros(maze.shape(block)) for block in maze.blocks}
+    some["option"][:, -1] = 1.0
+    some["move"][:] = 0.25
+    assert option.bias and inner._fold(maze, some, option) == 0
+    assert bool((some["option"][:, -1] == 1).all()) and bool((some["move"] == 0.25).all())
 
 
 def test_the_sites_of_the_chain_guess_come_from_the_examples(guess, written):
@@ -1408,9 +1733,7 @@ def test_the_method_shared_does_some_trainings(written, monkeypatch):
     """`train` does up to `tries` trainings of a chain, each with other random weights."""
     few = {"searches": 30, "random": 2000, "few": 500, "spare": 2}
     few |= {"steps": 60, "calm": 10, "harden": 10, "batch": 256, "device": "cpu"}
-    learned, facts = inner.train(
-        SIZE, written, ("sudoku", "maze"), inner.SHARED_CHAINS, tries=3, seed=4, **few
-    )
+    learned, facts = inner.train(SIZE, written, ("sudoku", "maze"), FIRST, tries=3, seed=4, **few)
     assert learned == {} and [fact["chain"] for fact in facts] == ["guess", "moves"]
     for fact, sites, cost in zip(facts, (16, 12), (1e-4, 1e-3), strict=True):
         assert fact["method"] == "shared" and not fact["exact"] and fact["sites"] == sites
@@ -2040,7 +2363,7 @@ def test_a_block_that_reads_later_trains_with_examples_of_two_states(
     monkeypatch.setattr(inner, "learn", learn)
     few = {"searches": 30, "random": 6000, "few": 2000, "spare": 2, "device": "cpu"}
     seen["tables"] = hand
-    learned, (fact,) = inner.train(SIZE, written, ("sudoku",), inner.SHARED_CHAINS, **few)
+    learned, (fact,) = inner.train(SIZE, written, ("sudoku",), FIRST, **few)
     count, made = fact["examples"], fact["made"]
     assert fact["two_states"] == count and set(seen["given"]) == {"cand", inner.later("cand")}
     assert (seen["sites"].kind["branch"].reshape(16, 4) == np.arange(4)).all()
@@ -2064,7 +2387,7 @@ def test_a_block_that_reads_later_trains_with_examples_of_two_states(
     assert set(learned) == {("sudoku", name) for name in (*chain.inner, *chain.taught)}
     # The rule that is right in each state only: the test examples of two states show it.
     seen["tables"] = short
-    _, (fact,) = inner.train(SIZE, written, ("sudoku",), inner.SHARED_CHAINS, **few)
+    _, (fact,) = inner.train(SIZE, written, ("sudoku",), FIRST, **few)
     assert fact["test_wrong_examples"] == 0 and fact["test_two_states_wrong"] > 0
     # The chain has its own number of trainings: most of them fail.
     calls = []
@@ -2076,7 +2399,7 @@ def test_a_block_that_reads_later_trains_with_examples_of_two_states(
         return None, facts | {"loss": 0.5, "in_use": {}}
 
     monkeypatch.setattr(inner, "learn", never)
-    _, (fact,) = inner.train(SIZE, written, ("sudoku",), inner.SHARED_CHAINS, seed=3, **few)
+    _, (fact,) = inner.train(SIZE, written, ("sudoku",), FIRST, seed=3, **few)
     assert chain.tries == 24 and inner.SHARED["tries"] == 8
     assert calls == [3 + 1000 * number for number in range(24)] and len(fact["tried"]) == 24
     assert inner.SHARED_CHAINS["maze"][0].tries is None
@@ -2089,20 +2412,20 @@ def test_a_block_that_reads_later_trains_with_examples_of_two_states(
     assert (seen["options"]["cost"], seen["options"]["fade"]) == (chain.cost, 0.85) == (1e-4, 0.85)
     assert [block.name for block in seen["layout"].blocks][2:] == ["pick_pair+pick_open", "branch"]
     one = {"tries": 1, "late": 0.2}
-    inner.train(SIZE, written, ("sudoku",), inner.SHARED_CHAINS, **few | one)
+    inner.train(SIZE, written, ("sudoku",), FIRST, **few | one)
     assert (seen["options"]["late"], seen["options"]["ramp"]) == (0.2, 0.25)
     # A training with no groups of the model for its neurons has the numbers of the
     # neurons in use of the pools of the training: the line has the places of these pools.
     loose = {"pick_pair+pick_open": 32, "pair+open": 32, "two_up+three_up": 32}
     none = (None, {"rounds": [0], "in_use": loose})
     monkeypatch.setattr(inner, "learn", lambda *more, **named: none)
-    _, (fact,) = inner.train(SIZE, written, ("sudoku",), inner.SHARED_CHAINS, **few | one)
+    _, (fact,) = inner.train(SIZE, written, ("sudoku",), FIRST, **few | one)
     assert fact["places"] == loose and not fact["exact"]
     assert "1 gave whole numbers that are right" in inner._line(fact)
     # Examples of two states that give a neuron no site: no training.
     monkeypatch.setattr(inner, "late_sites", lambda *more: None)
     monkeypatch.setattr(inner, "learn", None)
-    learned, (fact,) = inner.train(SIZE, written, ("sudoku",), inner.SHARED_CHAINS, **few)
+    learned, (fact,) = inner.train(SIZE, written, ("sudoku",), FIRST, **few)
     text = "A neuron with a target in examples of two states only has no site."
     assert learned == {} and fact["failed"] == text and "tried" not in fact
 
@@ -3531,15 +3854,22 @@ def test_the_check_of_the_method_shared_runs_the_weights_of_its_training(written
     monkeypatch.setattr(trained, "load", lambda path: base)
     monkeypatch.setattr(script, "FastKernel", lambda model: model)
     model = script.kernel_of("maze", SIZE, 7)
-    assert calls == [(SIZE, ("maze",), inner.SHARED_CHAINS, 7)]
+    assert calls == [(SIZE, ("maze",), {"maze": inner.SHARED_CHAINS["maze"]}, 7)]
     same = inner.inner_model({"maze-3x4": moved}, base, 3, 4, 5, 8, order=2)
     for name in ("gx_target", "gx_source", "gx_weight"):
         assert (getattr(model, name) == getattr(same, name)).all()
     assert shared.sizes(model) == SIZE and (model.gx_source != written.gx_source).any()
     # No solved chain: no model.
     learned.clear()
-    with pytest.raises(SystemExit, match="The chain is not solved"):
+    with pytest.raises(SystemExit, match="A chain is not solved"):
         script.kernel_of("maze", SIZE, 7)
+    # A chain by its name: the task must have it.
+    calls.clear()
+    with pytest.raises(SystemExit, match="A chain is not solved"):
+        script.kernel_of("sat", SIZE, 7, ["conflict"])
+    assert calls == [(SIZE, ("sat",), {"sat": (shared_chain("sat", "conflict"),)}, 7)]
+    with pytest.raises(SystemExit, match="The task sat has the chains values, conflict"):
+        script.kernel_of("sat", SIZE, 7, ["moves"])
 
 
 def test_the_saved_experiment_with_a_small_model():

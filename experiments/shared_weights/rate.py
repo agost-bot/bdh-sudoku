@@ -56,7 +56,7 @@ def main():
     training = dict(inner.TRAINING if full else inner.SMALL_TRAINING)
     training.pop("seed", None)
     training["spare"] = int(options.pop("spare", training["spare"]))
-    (chain,) = inner.SHARED_CHAINS["sudoku"]
+    chain = next(one for one in inner.SHARED_CHAINS["sudoku"] if one.name == "guess")
     changes = {
         name[len("chain.") :]: value_of(value)
         for name, value in options.items()
