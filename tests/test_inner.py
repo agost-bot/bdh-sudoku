@@ -1192,6 +1192,10 @@ def test_the_sites_of_the_maze_are_the_cells_of_the_grid(written):
     wrong = dataclasses.replace(sites, site=sites.site | {"here": np.arange(3)})
     with pytest.raises(ValueError, match="do not have a number for each neuron of here"):
         inner._ties(layout, wrong, "cpu")
+    # The offset between two sites must say which sites they are.
+    for spots in (np.zeros_like(sites.spots), sites.spots / 2):
+        with pytest.raises(ValueError, match="whole numbers, and no two sites can have one"):
+            inner._ties(layout, dataclasses.replace(sites, spots=spots), "cpu")
     with pytest.raises(ValueError, match="The task sat has no sites"):
         inner.sites_of("sat", SIZE, layout, {}, {})
 
@@ -1244,6 +1248,14 @@ def test_the_sites_of_the_chain_guess_come_from_the_examples(guess, written):
     hidden = find(guess.layout, mixed, goals, ask)[0]
     cells = [set(order[hidden.site["cand"] == site] // 4) for site in range(16)]
     assert all(len(cell) == 1 for cell in cells) and len(set.union(*cells)) == 16
+    # Examples with a guess in the first 3 cells only give 3 groups: these are not the
+    # sites, because the candidates of the other cells would get no weight.
+    cells = np.asarray(guess.targets["branch"]).reshape(-1, 16, 4).any(axis=2)
+    some = ~cells[:, 3:].any(axis=1)
+    assert cells[some].any(axis=0).tolist() == [True] * 3 + [False] * 13
+    part = {"cand": guess.given["cand"][some]}, {"branch": guess.targets["branch"][some]}
+    part = find(guess.layout, *part, guess.ask)
+    assert part[0] is None and part[3]["failed"] == "A given neuron is the input of no group."
     # A search with no group says why, and it has no sites.
     silent = {"branch": np.zeros_like(guess.targets["branch"])}
     nothing = find(guess.layout, guess.given, silent, lambda values: silent)
@@ -1360,6 +1372,23 @@ def test_gradient_descent_with_shared_weights(written, monkeypatch):
     assert facts["mistakes"] > 0.1 * len(given["here"])
     with pytest.raises(ValueError, match="There is no unit `sums`"):
         inner.learn(layout, given, targets, **options | {"units": "sums"})
+    # The unit of `_scale` is one for a neuron, and not for a kind.
+    with pytest.raises(ValueError, match="With shared weights, the unit of a neuron comes"):
+        inner.learn(layout, given, targets, **options | {"units": "weights"})
+    # With `narrow` False, the result is the whole numbers before `_settle`: the count of
+    # the wrong examples is theirs, and not the one of the tables after it.
+    def spoil(layout, tables, apart=None):
+        with torch.no_grad():
+            for table in tables.values():
+                table.fill_(1.0)
+        return 0
+
+    monkeypatch.setattr(inner, "_settle", spoil)
+    wide = options | {"give_up": 0.0, "narrow": False}
+    tables, facts = inner.learn(layout, given, targets, **wide)
+    assert facts["rounds"] == [inner.wrong(layout, tables, given, targets, "cpu")]
+    ones = {name: np.ones_like(table) for name, table in tables.items()}
+    assert facts["rounds"] != [inner.wrong(layout, ones, given, targets, "cpu")]
 
 
 def test_the_method_shared_does_some_trainings(written, monkeypatch):
@@ -1415,7 +1444,18 @@ def test_the_method_shared_does_some_trainings(written, monkeypatch):
     )
     learned, (fact,) = inner.train(SIZE, written, ("sat",), chains, tries=2, **few)
     assert learned == {} and not fact["exact"] and len(fact["tried"]) == 2
-    assert fact["failed"] == "The inner neurons in use do not fit the places."
+    text = "whole numbers that are right in each example and that fit the places"
+    assert fact["failed"] == f"None of 2 trainings gave {text}: 2 gave {text[:28]}."
+    # The text is for each training, and not for the last one: here the first one gave
+    # whole numbers that are right, and the second one stopped.
+    results = [
+        (None, {"rounds": [0], "in_use": {"empty": 9}}),
+        (None, {"rounds": [], "stopped": "the search", "mistakes": 3, "in_use": {}}),
+    ]
+    monkeypatch.setattr(inner, "learn", lambda *more, **options: results.pop(0))
+    learned, (fact,) = inner.train(SIZE, written, ("sat",), chains, tries=2, **few)
+    assert [one.get("wrong") for one in fact["tried"]] == [0, None] and learned == {}
+    assert fact["failed"] == f"None of 2 trainings gave {text}: 1 gave {text[:28]}."
     # A search for sites that fails: no training.
     monkeypatch.setattr(inner, "learn", None)
     lost = {"sites": 0, "failed": "No groups."}
@@ -1510,6 +1550,20 @@ def test_the_weights_of_a_class_go_to_a_model_of_another_size(written, roles):
     assert inner.widen(low, sites, more, tight, places) is None
     assert inner.widen(low, sites, more, inner.Layout(
         "maze", low.chain, inner.sizes_of(build(size), "maze"), 2), places) is not None
+    # A kind with no input weight above 0 never fires: it needs no place.
+    dead = {name: table.copy() for name, table in small.items()}
+    dead["option"][np.arange(12), -1] = -1
+    dead["move"][7 * 12 + np.arange(12), np.arange(12)] = 1
+    again = inner.widen(low, sites, dead, tight, places)
+    assert all((again[name] == large[name]).all() for name in large)
+    # A weight with an offset that the chain does not allow: a move neuron reads its own
+    # cell only, and an option neuron the cells next to its cell.
+    for name, line, column in (("move", 5 * 12, 3 * 12 + 1), ("option", 3 * 12, 2)):
+        far = {name: table.copy() for name, table in small.items()}
+        assert far[name][line, column] == 0
+        far[name][line, column] = 1
+        with pytest.raises(ValueError, match=f"A weight of {name} has an offset between two"):
+            inner.widen(low, sites, far, tight, places)
     # Tables with no shared weights: two values for a class, and a value in a part of it.
     bad = {name: table.copy() for name, table in small.items()}
     line, column = (part[0] for part in np.nonzero(bad["option"]))
@@ -1672,7 +1726,7 @@ def test_a_chain_trains_with_the_sizes_of_a_smaller_model(written, monkeypatch):
     assert all(0 < fact["in_use"][name] <= places[name] for name in places)
     assert json.loads(json.dumps(fact)) == fact
     assert "trained with the sizes of a smaller model" in inner._line(fact)
-    # The model with these weights makes the moves of the program in a maze of 5 by 6.
+    # The tables are right in new examples of a maze of 5 by 6: other states of the program.
     narrow = inner.Layout("maze", chain, inner.sizes_of(model, "maze"))
     states = inner.states_of("maze", size, 20, 1000, 0, seed=9)
     tables = narrow.join({name: learned["maze", name] for _, name in learned})
@@ -1696,10 +1750,28 @@ def test_a_chain_trains_with_the_sizes_of_a_smaller_model(written, monkeypatch):
     # More kinds in use than the model has places in a cell: the weights do not fit.
     monkeypatch.setattr(inner, "widen", lambda *given: None)
     learned, (fact,) = inner.train(size, model, ("maze",), inner.SHARED_CHAINS, tries=2, **few)
-    assert learned == {} and fact["failed"] == "The inner neurons in use do not fit the places."
+    assert learned == {} and fact["failed"].endswith("2 gave whole numbers that are right.")
+    assert "and that fit the places" in fact["failed"]
     assert fact["tried"][-1] == {"seed": 1000, "fits": False, "wrong": 0}
-    # No sites for the sizes of the model: no training, and the facts say why.
+    # The examples that check the weights are those of the search for the sites of the
+    # model: here one more than the examples of the chain, with wrong targets.
     real_sites = inner.sites_of
+
+    def one_more(task, size_, *more):
+        sites, given, targets, found = real_sites(task, size_, *more)
+        if size_ != SIZE:
+            given = {name: np.concatenate([value, value[:1]]) for name, value in given.items()}
+            targets = {name: np.concatenate([t, 1 - t[:1]]) for name, t in targets.items()}
+        return sites, given, targets, found
+
+    monkeypatch.setattr(inner, "sites_of", one_more)
+    monkeypatch.setattr(inner, "widen", real)
+    learned, (fact,) = inner.train(size, model, ("maze",), inner.SHARED_CHAINS, tries=1, **few)
+    assert learned == {} and fact["widened"] == 1 and fact["tried"] == [
+        {"seed": 0, "fits": True, "wrong": 1}
+    ]
+    monkeypatch.setattr(inner, "sites_of", real_sites)
+    # No sites for the sizes of the model: no training, and the facts say why.
 
     def no_places(task, size_, *more):
         found = real_sites(task, size_, *more)
@@ -1810,8 +1882,24 @@ def test_a_block_that_reads_later_trains_with_examples_of_two_states(
     # A neuron that needs a candidate with no site: no sites.
     lost = dataclasses.replace(sites, site=sites.site | {"cand": np.full(64, -1)})
     assert inner.late_sites("sudoku", layout, lost, mine, given, targets, SIZE) is None
-    # Only a block with a target and with a rule for two states can be in `late`.
-    for task, name in (("sudoku", "kinds"), ("sat", "sound")):
+    # The new kind of a neuron comes from the candidate that it needs. Here the first cell
+    # has no neuron for the first digit, and each other cell has none for the last one:
+    # the same number of new neurons, for two works. They do not get one kind.
+    places = {name: value.copy() for name, value in more.site.items()}
+    kinds = {name: value.copy() for name, value in more.kind.items()}
+    for cell in range(16):
+        gone = 4 * cell + (0 if cell == 0 else 3)
+        places["branch"][gone] = kinds["branch"][gone] = -1
+    uneven = dataclasses.replace(sites, site=places, kind=kinds)
+    assert inner.late_sites("sudoku", layout, uneven, mine, given, targets, SIZE) is None
+    # The bound of the sums of a block of `late` is the one of the outputs that it reads.
+    only = {name: torch.zeros(table.shape) for name, table in hand.items()}
+    only["branch"] = torch.as_tensor(hand["branch"])
+    quiet = {"cand": torch.zeros(1, 64), inner.later("cand"): torch.ones(1, 64)}
+    assert inner._bound(layout, only, quiet) > inner._bound(plain, only, quiet)
+    # Only a block with a target and with a rule for two states can be in `late`: a name
+    # that is no block of the chain would give examples of one state.
+    for task, name in (("sudoku", "kinds"), ("sat", "sound"), ("sudoku", "brnach")):
         one = chain if task == "sudoku" else chain_of("sat", "conflict")
         one = dataclasses.replace(one, late=(name,))
         other = inner.Layout(task, one, inner.sizes_of(written, task))
@@ -1932,8 +2020,24 @@ def test_the_spare_neurons_leave_in_the_training(written, monkeypatch):
     monkeypatch.setattr(inner, "_mistakes", mistakes)
     early.clear()
     monkeypatch.setattr(inner, "_revive", lambda *given, **named: early.append(None))
-    stopped, facts = inner.learn(layout, given, targets, **options | {"give_up": 0.5})
+    reports.clear()
+    stopped, facts = inner.learn(
+        layout, given, targets, report=reports.append, **options | {"give_up": 0.5, "check": 5}
+    )
     assert stopped is None and facts["stopped"] == "the fade" and facts["mistakes"] == count
+    # The check is at the end of the part, and not at the step in which the neurons have
+    # left (90): the training still looks for its mistakes at the step 95.
+    assert max(fact["step"] for fact in reports) == 95
+    # Idle neurons get no new weights after the choice: the weights of a neuron that leaves
+    # stay. Here each 10 steps before the choice at the step 60, and one time at the choice.
+    fresh = []
+    monkeypatch.setattr(inner, "_revive", lambda *given, **named: fresh.append(None))
+    short = options | {"again": 10, "calm": 0, "harden": 0}
+    inner.learn(layout, given, targets, **short)
+    assert len(fresh) == 5 + 1
+    # The neurons need one step or more to leave.
+    with pytest.raises(ValueError, match="too few steps for the spare neurons to leave"):
+        inner.learn(layout, given, targets, **options | {"steps": 3, "fade": 0.61})
     # The neurons leave after the cost has its whole size: here after 60% of the steps.
     for share in (0.5, 0.6, 1.1):
         with pytest.raises(ValueError, match="must leave after the cost has its whole size"):

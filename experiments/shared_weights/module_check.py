@@ -6,7 +6,9 @@ into the model, and compare the model with the programs.
     python module_check.py maze 31 31 500
 
 The first argument is the task: sudoku (the chain `guess`) or maze (the chain `moves`). The
-other blocks of the model have the weights of `trained.py` (`results/trained/weights.npz`).
+other blocks of the model have the weights of `trained.py` (`results/trained/weights.npz`):
+this file has the weights of a maze of 16 by 16 and of 31 by 31 cells. A grid of another
+size is an error before the training.
 
 - sudoku: the next arguments are the share of the puzzles of `data/train.csv` (0.05) and the
   seed of the training (0). The puzzles are the random sample of the script of the module
@@ -33,6 +35,9 @@ from bdh_sudoku.paths import REPO_DIR
 def kernel_of(task, size, seed):
     """Train the chain of a task and return the kernel of the model with its weights."""
     model = shared.build(size.rows, size.columns, size.variables, size.clauses, size.order)
+    base = trained.load(REPO_DIR / trained.WEIGHTS_FILE)
+    # Before the training: the other blocks of a model of these sizes need trained weights.
+    trained.weights_of(base, size)
     training = dict(inner.TRAINING)
     training.pop("seed")
     learned, (fact,) = inner.train(
@@ -44,9 +49,10 @@ def kernel_of(task, size, seed):
     if not learned:
         sys.exit("The chain is not solved: no weights for the model.")
     store = {trained.key(task, size): {block: table for (_, block), table in learned.items()}}
-    base = trained.load(REPO_DIR / trained.WEIGHTS_FILE)
     return FastKernel(
-        inner.inner_model(store, base, size.rows, size.columns, size.variables, size.clauses)
+        inner.inner_model(
+            store, base, size.rows, size.columns, size.variables, size.clauses, size.order
+        )
     )
 
 
@@ -81,7 +87,8 @@ def mazes(arguments):
         if set_rows > rows or set_columns > columns:
             continue
         make = maze.corridor_mazes if kind == "corridors" else maze.random_mazes
-        grids = make(count, set_rows, set_columns, maze.SEED)[:most]
+        # The first mazes of the set: a set makes one maze after the other.
+        grids = make(min(count, most), set_rows, set_columns, maze.SEED)
         grids = np.stack([maze.fit(grid, rows, columns) for grid in grids])
         counts = shared.compare_mazes(kernel, grids, shared.ROUNDS)
         print(f"{set_rows} by {set_columns}, {kind}: {counts}", flush=True)
