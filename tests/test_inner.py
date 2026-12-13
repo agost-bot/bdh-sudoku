@@ -1336,6 +1336,14 @@ def test_the_order_of_the_neurons_gives_the_sites_of_a_chain(written, roles):
         layout = inner.Layout("sudoku", other, inner.sizes_of(written, "sudoku"), 2)
         with pytest.raises(ValueError, match=f"The task {task} has no sites `{name}`"):
             inner.sites_of(task, SIZE, layout, {}, {})
+    # A name with no letter is no name: only None is the way of the task.
+    with pytest.raises(ValueError, match="The task sudoku has no sites ``"):
+        inner.sites_of("sudoku", SIZE, shared_layout(written, "sudoku", sites=""), {}, {})
+    # Each neuron of one site is a kind of its own: a chain that chooses the kinds of its
+    # neurons (`loose`) has no training with one site.
+    assert shared_chain("sudoku", "guess").loose
+    with pytest.raises(ValueError, match="has no training with one site"):
+        inner.sites_of("sudoku", SIZE, shared_layout(written, "sudoku", sites="one"), {}, {})
 
 
 def test_the_method_shared_solves_the_chains_of_sat(written):
@@ -1382,6 +1390,25 @@ def test_the_chain_conflict_of_sat_trains_with_the_clauses_of_the_small_model():
     for name in ("empty", "sound"):
         hand = trained.hand(model, "sat", block_of("sat", name))
         assert learned["sat", name].shape == hand.shape and (learned["sat", name] == hand).all()
+
+
+def test_the_two_sizes_of_widen_have_the_same_groups_with_sites(written):
+    """With 1 clause, the one `sound` neuron counts as the neuron of the clause
+    (`_counted_sites`). With 8 clauses it has no site: the weights of the 8 clauses do not
+    go to a model with 1 clause."""
+    chain = dataclasses.replace(shared_chain("sat", "conflict"), small=None)
+    sizes = inner.sizes_of(written, "sat")
+    layout = inner.Layout("sat", chain, sizes)
+    sites = inner.sites_of("sat", SIZE, layout, {}, {})[0]
+    assert set(sites.site) == {"tight"} and not inner._sited(layout, sites, "sound")
+    hand = by_hand(written, "sat", chain)
+    same = inner.widen(layout, sites, hand, layout, sites)
+    assert all((same[name] == hand[name]).all() for name in hand)
+    one = inner.Layout("sat", chain, sizes | {"tight": 1, "empty": 1})
+    places = inner.sites_of("sat", shared.Sizes(2, 3, 4, 5, 1), one, {}, {})[0]
+    assert set(places.site) == {"tight", "sound"} and inner._sited(one, places, "sound")
+    with pytest.raises(ValueError, match="The group sound has sites in one of the two sizes"):
+        inner.widen(layout, sites, hand, one, places)
 
 
 def test_the_neurons_of_a_block_of_plain_have_no_sites(written):
@@ -1454,6 +1481,15 @@ def test_the_neurons_of_a_block_of_plain_have_no_sites(written):
         with pytest.raises(ValueError, match="cannot have `fade` or `small`"):
             inner.Layout("sudoku", dataclasses.replace(chain, **changes), sizes)
     assert all(not one.plain for chains in inner.CHAINS.values() for one in chains)
+    # `fade` as an option of `learn`, and a call of `widen`, are errors too.
+    given = {name: np.zeros((2, layout.width[name]), dtype=np.float32) for name in layout.given}
+    targets = {"sound": np.zeros((2, 1), dtype=np.float32)}
+    options = {"sites": sites, "units": "outputs", "stages": True, "cycles": 0, "device": "cpu"}
+    with pytest.raises(ValueError, match="`plain`.* has no `fade`"):
+        inner.learn(layout, given, targets, fade=0.85, **options)
+    hand = {block.name: trained.hand(written, "sudoku", block) for block in layout.blocks}
+    with pytest.raises(ValueError, match="`plain`.* has one size only"):
+        inner.widen(layout, sites, hand, layout, sites)
 
 
 def test_a_neuron_with_the_same_output_in_each_state_goes_to_the_thresholds(written):
@@ -1494,13 +1530,46 @@ def test_a_neuron_with_the_same_output_in_each_state_goes_to_the_thresholds(writ
     some, kept = tables(), torch.zeros(layout.shape(sound), dtype=torch.bool)
     kept[0, 3] = True
     assert inner._fold(layout, some, empty, ties, {"sound": kept}) == 8
-    # A neuron with another input weight, or with a threshold weight that is not above 0,
-    # does not have the same output in each state.
+    # A neuron with another input weight does not have the same output in each state. Nor
+    # does one with a threshold weight that is not above 0: its output is 0.
+    for change in ("input", "none", "below"):
+        some = tables()
+        if change == "input":
+            some["empty"][torch.arange(8, 16), torch.arange(8)] = 1.0
+        else:
+            some["empty"][8:, -1] = 0.0 if change == "none" else -2.0
+        before = {name: table.clone() for name, table in some.items()}
+        assert all(torch.equal(ties[name].first_of(table), table) for name, table in some.items())
+        assert inner._fold(layout, some, empty, ties) == 0, change
+        assert all(torch.equal(some[name], table) for name, table in before.items())
+    # A part of the neurons of one class of threshold weights of the block would lose the
+    # weight: nothing changes. Here the sharing of `empty` is made up (each other weight is
+    # a class of its own), and `sound` does not read these neurons: no reader says no.
+    ids = np.arange(some["empty"].numel()).reshape(some["empty"].shape)
+    ids[8:, -1] = ids[8, -1]
+    own = ties | {"empty": inner._Tie(ids, ids.size, "cpu")}
     some = tables()
-    some["empty"][8:, -1] = 0.0
+    some["sound"][0, 8:16] = 0.0
     some["empty"][12, 4] = 1.0
-    assert inner._fold(layout, some, empty, ties) == 0
-    # A reader with no threshold: the `pick` neurons of the chain `values`.
+    before = {name: table.clone() for name, table in some.items()}
+    assert torch.equal(own["empty"].first_of(some["empty"]), some["empty"])
+    assert inner._fold(layout, some, empty, own) == 0
+    assert all(torch.equal(some[name], table) for name, table in before.items())
+    assert inner._fold(layout, some, empty) == 7 and bool(some["empty"][12].any())
+    # A second reader with no threshold says no after the first one: nothing changes.
+    real = inner._readers
+
+    def two(layout, block):
+        ((pool, lines, reader, columns),) = real(layout, block)
+        other = dataclasses.replace(reader, name="other", bias=False)
+        return [(pool, lines, reader, columns), (pool, lines, other, columns)]
+
+    some = tables()
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(inner, "_readers", two)
+        assert inner._fold(layout, some, empty, ties) == 0
+    assert all(torch.equal(some[name], table) for name, table in tables().items())
+    # A reader with no threshold: the `force` and `pick` neurons of the chain `values`.
     values = shared_layout(written, "sat", name="values")
     free = block_of("sat", "free")
     some = {block.name: torch.zeros(values.shape(block)) for block in values.blocks}
@@ -1519,6 +1588,14 @@ def test_a_neuron_with_the_same_output_in_each_state_goes_to_the_thresholds(writ
     assert inner._fold(layout, some, empty, odd) == 0
     assert all(torch.equal(some[name], table) for name, table in tables().items())
     assert inner._fold(layout, some, empty) == 8
+    # A very small weight of no class is a weight too.
+    some = tables()
+    some["sound"][0, 8:16] = 2.0**-18
+    before = {name: table.clone() for name, table in some.items()}
+    assert inner._fold(layout, some, empty, odd) == 0
+    assert all(torch.equal(some[name], table) for name, table in before.items())
+    assert inner._fold(layout, some, empty, ties) == 8
+    assert some["sound"][0, -1] == 2.0**-14 and not some["sound"][0, 8:16].any()
 
     # The maze: only the `option` neurons have a threshold, and the `move` neurons that read
     # them have none.

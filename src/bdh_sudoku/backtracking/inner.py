@@ -203,10 +203,11 @@ Limits of the methods:
   `empty_cell` reads each digit of its cell. With digits as the sites and `empty_cell` as
   a block with no sites (`Chain.plain`), the tries solved the chain for a part of the
   example sets of the small model, and for none at 81 cells
-  (`experiments/shared_weights/README.md`): each cell and each row, column and box needs a
-  neuron of its own, and these sites do not share the weights of two of them. The sites of
-  the chains `writes`, `values` and `conflict` of SAT, and of `moves`, do not come from the
-  examples: the order of the neurons of the model, or the grid, is given.
+  (`experiments/shared_weights/README.md` has the runs). A reason that fits, and that no
+  run tested: each cell and each row, column and box needs a neuron of its own, and with
+  these sites the neurons of two cells, or of two rows, columns or boxes, share no weight.
+  The sites of the chains `writes`, `values` and `conflict` of SAT, and of `moves`, do not
+  come from the examples: the order of the neurons of the model, or the grid, is given.
 - The method "shared" does not solve the chain `guess` of Sudoku in each run: most of its
   trainings stop in the search, or when the spare neurons have left.
   `experiments/shared_weights/README.md` has the counts of the runs. The order of the sites
@@ -2710,14 +2711,22 @@ def _fold(layout, tables, block, ties=None, frozen=None):
     of the block are whole numbers, and those of its readers are not yet.
 
     Such a neuron is a second threshold of its readers. With shared weights it is one in
-    each site, and a reader with no site reads all of them: with 8 sites, each has an
-    eighth of the threshold as its output weight, and an eighth rounds to 0. The cost of
-    the size of a weight counts a class of weights one time, so this way to a threshold of
-    1 costs less than the threshold weight itself.
+    each site, and a reader with no site reads all of them: with 8 sites, each gives an
+    eighth of this threshold. After the stage of the block, the threshold weight of the
+    neuron is a whole number, and its output weight has the rest: with a threshold weight
+    of 1, an eighth. The stage of the reader rounds an eighth to 0.
+
+    The cost of the size of a weight counts a class of weights one time. With n sites and
+    the output b of the neuron, a threshold of 1 costs b + 1 / (n b) this way: 2 / sqrt(n)
+    at the least, which is 0.71 with 8 sites, and 1 as a threshold weight. In the training
+    of the chain `conflict` of SAT that was looked at, b was 0.36 and the output weight
+    0.347 (`experiments/shared_weights/README.md`).
 
     Nothing changes if a reader has no threshold, if a stage keeps a weight that would
-    change (`frozen`), or if the readers of one class of threshold weights (`ties`) would
-    get two values: a reader at the border of a grid reads fewer of these neurons. Return
+    change (`frozen`), or if the weights would not be shared weights any more (`ties`): the
+    readers of one class of threshold weights would get two values (a reader at the border
+    of a grid reads fewer of these neurons), a threshold weight of a reader has no class, or
+    a part of the neurons of a class of the block would lose their threshold weight. Return
     the number of neurons that lost their weights."""
     import torch
 
@@ -2742,12 +2751,24 @@ def _fold(layout, tables, block, ties=None, frozen=None):
             new[:, -1] += new[:, columns] @ value
             new[:, columns] = 0
             changed[reader.name] = new
-        for name, new in changed.items():
-            if ties is not None and not torch.allclose(ties[name].first_of(new), new, atol=1e-4):
+        cleared = table.clone()
+        cleared[same] = 0
+        if ties is not None:
+            if not torch.equal(ties[block.name].first_of(cleared), cleared):
                 return 0
+            for name, new in changed.items():
+                tied = ties[name].first_of(new)
+                # A weight of no class stays 0. The sums of one class differ in their last
+                # digits only: each weight of a class gets its first one.
+                none = (ties[name].ids == ties[name].classes).reshape(new.shape)
+                if bool((new[none] != 0).any()):
+                    return 0
+                if not torch.allclose(tied, new, rtol=1e-5, atol=1e-6):
+                    return 0
+                changed[name] = tied
         for name, new in changed.items():
             tables[name].copy_(new)
-        table[same] = 0
+        table.copy_(cleared)
         return int(same.sum())
 
 
@@ -3058,9 +3079,11 @@ def learn(
     With `fold`, after the stage of an inner block that is not one of these last blocks, the
     output of each of its neurons that has the same output in each state goes to the
     thresholds of the neurons that read it (`_fold`). Such a neuron is a second threshold.
-    With shared weights, a reader with no site reads one of them in each site, and its
-    weight for each is the threshold divided by the number of sites: it rounds to 0. The
-    facts then have the number of the stages with such neurons (`folded`).
+    With shared weights, a reader with no site reads one of them in each site, and each
+    gives a part of the threshold: an eighth with 8 sites. With a threshold weight of 1
+    after its stage, the output weight of the neuron is this eighth, and the stage of the
+    reader rounds it to 0. The facts then have the number of the stages with such neurons
+    (`folded`).
 
     With `give_up`, the training stops if more than this share of the examples is wrong at
     one of these times: when the cost has its whole size (`late`), at the end of a part 1
@@ -3151,6 +3174,9 @@ def learn(
     if layout.chain.loose and (sites is None or not fade or not narrow):
         text = "A chain with `loose` needs shared weights, spare neurons that leave (`fade`)"
         raise ValueError(f"{text}, and tables in the form of the model.")
+    if layout.plain and fade:
+        # `fade` counts the kinds of a site, and such a neuron is a kind of its own.
+        raise ValueError("A chain with a block with no sites (`plain`) has no `fade`.")
     ramp = late if ramp is None else ramp
     if late and not ramp > 0:
         raise ValueError("The cost grows in a share of the steps above 0 (`ramp`).")
@@ -3695,10 +3721,21 @@ def widen(layout, sites, tables, other, places):
 
     A class with two values in `tables`, or with a value in a part of its weights only, is a
     `ValueError`: the tables do not have shared weights. So is a weight with an offset that
-    the chain does not allow (`wide` and `reach`): `_ties` gives such a weight no class.
+    the chain does not allow (`wide` and `reach`): `_ties` gives such a weight no class. So
+    is a chain with a block with no sites (`Chain.plain`): the number of its kinds comes
+    from the size. And so is a group that has sites in one of the two sizes only: the two
+    sizes then do not have the same classes. With the sites that the order of the neurons
+    gives (`_counted_sites`), this is a model with 1 clause: its one `sound` neuron counts
+    as the neuron of the clause.
     """
     tables = {name: np.asarray(table) for name, table in tables.items()}
     chain = layout.chain
+    if layout.plain or other.plain:
+        raise ValueError("A chain with a block with no sites (`plain`) has one size only.")
+    for name in sorted({name for b in layout.blocks for name in (*b.sources, *b.targets)}):
+        if _sited(layout, sites, name) != _sited(other, places, name):
+            text = f"The group {name} has sites in one of the two sizes only"
+            raise ValueError(f"{text}: the two sizes do not have the same classes of weights.")
 
     def maps(layout, sites, groups, bias, block=None):
         """Return the neurons of some groups side by side: for each one its group, its kind
@@ -3843,10 +3880,17 @@ def sites_of(task, size, layout, given, targets, seed=0, device=None):
       of the model gives the sites (`COUNTED`, `_counted_sites`). It is given too.
     - "one": the chain is one site. Each neuron is then a kind of its own, and no two
       weights are shared: the training is gradient descent with the options of the method.
+      A chain with blocks of `loose` has no such training: a `ValueError`.
 
     A name that the task does not have is a `ValueError`, and so is a task with no name.
     """
-    name = layout.chain.sites or {"sudoku": "found", "maze": "grid"}.get(task)
+    name = layout.chain.sites
+    if name is None:
+        name = {"sudoku": "found", "maze": "grid"}.get(task)
+    if name == "one" and layout.chain.loose:
+        # Each neuron is a kind of its own: the choice of the kinds has too many cases
+        # (`_roles`).
+        raise ValueError("A chain with blocks of `loose` has no training with one site.")
     if name == "one":
         sites = Sites(np.zeros((1, 1), dtype=np.int64), {}, {})
     elif (task, name) in COUNTED:

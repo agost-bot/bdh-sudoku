@@ -9,11 +9,11 @@ The first argument is the task: sudoku, maze or sat. Then key=value: `chain` (th
 chain of the task in `inner.SHARED_CHAINS`: with none, the first one, which is `guess` for
 sudoku, `moves` for maze and `values` for sat), `size` (small or full), `seeds`, `spare`,
 `tight` and `plain` (names of blocks with a plus between them; `tight=none` is no block),
-`sites` (a name of `inner.Chain.sites`, as `one` for a training with no shared weights),
-`small` (True: the training has the sizes of the small model, `inner.Chain.small`), and
-the options of
-`inner.SHARED` and of `inner.learn` that `train` does not set itself, as `tries`, `give_up`,
-`steps` or `device`. A value is a number, True, False, or a text (`device=cpu`).
+`sites` (a name of `inner.Chain.sites`, as `one` for a training with no shared weights:
+the chain `guess` has no such training), `small` (True: the training has the sizes of the
+small model, `inner.Chain.small`), and the options of `inner.SHARED` and of `inner.learn`
+that `train` does not set itself, as `tries`, `give_up`, `steps` or `device`. A value is a
+number, True, False, or a text (`device=cpu`).
 
 A chain of the task that is not in `inner.SHARED_CHAINS` runs as a try: the blocks of the
 chain of `inner.CHAINS` with this name, the method "shared", and no numbers of its own. It
