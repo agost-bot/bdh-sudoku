@@ -301,7 +301,12 @@ What is not known:
   cells: a cost that reads the largest sum of the inputs of a neuron has no run.
 - No run at 81 cells has the cost of the chain with the first weights of the method, or
   with its `eps`: it is not known if 81 cells need these two options.
-- The chains `conflict` have no run.
+- The four other chains of the model have runs of their own
+  ([The four other chains](#the-four-other-chains)). The method did not solve `conflict`
+  of Sudoku in the 8 trainings of the one seed that ran at 81 cells, and it solved it with
+  1 of 3 seeds in the small model: no run tested why. It is not known why trainings of
+  `conflict` of SAT with 240 clauses stop in the search, and the option `fold` does not
+  end each failure of this chain after the rounding of `sound`.
 - No weight of this method is in the saved results: the script of the module, its saved
   weights and the notebook do not use the method.
 - The examples of two states have a second state with random changes: it is not a state
@@ -371,6 +376,282 @@ of one state only, and their trainings printed to the screen: they have no log.
   place of 10%: 5 trainings, none solved. The 2 that then passed the search were wrong in
   more than 70% of the examples after the rounding of the counters.
 
+### The four other chains
+
+The runs above have two chains, `guess` and `moves`. The model has four more chains, and
+this part has the runs of the method with them.
+
+Three words of this part:
+
+- A **site** is the place that the first part of this text calls a group: a place where
+  the same work is done, with the same weights. The module has this word, and its "group"
+  is a group of neurons of the model, as the candidates `cand`: such a group has neurons
+  of each site.
+- The **threshold weight** of a neuron is its weight for an input that is 1 in each state.
+  The neuron adds it to the sum of its other inputs. A neuron with this weight alone has
+  the same output in each state.
+- A formula of **SAT** is a list of clauses. A clause is a list of literals, and a literal
+  is a variable or its negation. The task is a value for each variable with which each
+  clause has a true literal.
+
+The four chains:
+
+- `writes` of Sudoku. Its inner neurons are the hidden singles (`hidden`): a digit has one
+  place in a row, a column or a box. Its neurons with a target count the causes that
+  remove a candidate (`elim` and `trail`): a peer cell gets the digit, or the own cell
+  gets another digit.
+- `conflict` of Sudoku. Its inner neurons find a cell with no candidate (`empty_cell`) and
+  a digit with no place in a row, a column or a box (`no_place`). Its neuron with a target
+  says that there is no conflict (`sound`).
+- `values` of SAT. Its inner neurons find the variables with no value (`free`). Its neurons
+  with a target are the two literals of each variable with no value (`force`: a clause can
+  force such a literal, and which clause does is another part of the model) and the first
+  variable with no value, for the next guess (`pick`).
+- `conflict` of SAT. Its inner neurons find a clause in which each literal is false
+  (`empty`). Its neuron with a target says that there is no conflict (`sound`).
+
+The method solves three of them with each of 3 seeds, in the small model and in the model
+of the comparison: `writes`, and the two chains of SAT. They are chains of
+`inner.SHARED_CHAINS` now. It did not solve `conflict` of Sudoku in the 8 trainings of the
+one seed that ran at 81 cells, and in the small model it solves it with 1 of 3 seeds: this
+chain is not in the list ([`conflict` of Sudoku](#conflict-of-sudoku)).
+
+What these chains have that `guess` and `moves` do not have:
+
+- **The order of the neurons gives the sites** (`Chain.sites`). A site of `writes` is a
+  digit. A group with a neuron for each candidate has the 9 digits of a cell side by side:
+  its neuron `i` is the digit `i % 9` (4 digits and `i % 4` in the small model). A hidden
+  single of a digit reads the candidates of this digit only, with the same weights for
+  each digit. A `writes` neuron of a candidate also reads the neurons of the other digits
+  of its cell. A site of `values` is a variable, and a site of `conflict` of SAT is a
+  clause. These sites do not come from the examples, as the cells of `guess` do. They are
+  given, as the grid of the maze is.
+- **A weight from an inner neuron to a neuron with a target has no limit** (`excite` is
+  False). In `guess` and `moves`, such a weight stays from 0 to 1. A `pick` neuron and a
+  `sound` neuron need weights below 0. With the limit, a training of `writes` of the small
+  model stopped after the rounding of `writes`: each output weight of an inner neuron
+  above 0.05 was from 0.3 to 0.7 before, and 9 of 10 were from 0.52 to 0.58. This run
+  printed to the screen.
+- **A neuron with the same output in each state goes to the thresholds** (`fold`, for
+  `conflict` of SAT). See [The option `fold`](#the-option-fold).
+- **`conflict` of SAT trains with 8 clauses** (`Chain.small`, as `moves`). The rule of this
+  chain does not depend on the number of clauses: the whole numbers of the small model go
+  to the 240 clauses of the model of the comparison, and its examples check them.
+
+#### Results of the three chains
+
+The table has the form of the one above. "No fit" is a training with whole numbers that
+are right in each example, with more inner neurons in use than the model has places. The
+"stage" of `values` is the one of its two blocks with a target, `force` and `pick`.
+
+| Chain | Size | Seed | Result | The trainings |
+|---|---|---|---|---|
+| `writes` | 16 cells | 0 | solved: 0 of 315,483 examples wrong | 1 |
+| `writes` | 16 cells | 1 | solved: 0 of 315,601 examples wrong | 1 |
+| `writes` | 16 cells | 2 | solved: 0 of 315,469 examples wrong | 1 |
+| `writes` | 81 cells | 0 | solved: 0 of 965,874 examples wrong | 1 |
+| `writes` | 81 cells | 1 | solved: 0 of 964,758 examples wrong | 1 |
+| `writes` | 81 cells | 2 | solved: 0 of 965,122 examples wrong | 1 |
+| `values` | 5 variables | 0 | solved: 0 of 319,935 examples wrong | 3: stage 1, no fit 1 |
+| `values` | 5 variables | 1 | solved: 0 of 319,994 examples wrong | 1 |
+| `values` | 5 variables | 2 | solved: 0 of 320,155 examples wrong | 3: stage 1, no fit 1 |
+| `values` | 50 variables | 0 | solved: 0 of 967,814 examples wrong | 1 |
+| `values` | 50 variables | 1 | solved: 0 of 967,339 examples wrong | 1 |
+| `values` | 50 variables | 2 | solved: 0 of 967,517 examples wrong | 2: stage 1 |
+| `conflict` of SAT | 8 clauses | 0 | solved: 0 of 319,935 examples wrong | 1 |
+| `conflict` of SAT | 8 clauses | 1 | solved: 0 of 319,994 examples wrong | 1 |
+| `conflict` of SAT | 8 clauses | 2 | solved: 0 of 320,155 examples wrong | 1 |
+| `conflict` of SAT | 240 clauses | 0 | solved: 0 of 967,814 examples wrong | 1 |
+| `conflict` of SAT | 240 clauses | 1 | solved: 0 of 967,339 examples wrong | 1 |
+| `conflict` of SAT | 240 clauses | 2 | solved: 0 of 967,517 examples wrong | 1 |
+
+A solved chain is also right in each of its test examples: 63,059 to 64,090 of them in
+the small model, and 192,566 to 193,899 in the model of the comparison. The trainings of
+`conflict` of SAT with 240 clauses are trainings with 8 clauses. The lines come from
+`logs/module_writes_small.log`, `logs/module_values_small.log`,
+`logs/module_sat_conflict_small.log`, `logs/module_check_writes_seed0.log` (and `seed1`,
+`seed2`) and `logs/module_check_sat_seed0.log` (and `seed1`, `seed2`).
+
+A training of `writes` at 81 cells takes about 30 minutes. Its count of wrong examples
+does not fall step by step. In a training of the seed 0, it was 0 after 5,750 steps,
+782,113 after 6,500 steps, 0 after 9,500 steps and 578,150 after 10,000 steps. From the
+step 22,750 to the step 30,000, each count was from 2 to 389. It was 4,999 at the step
+30,250, and 0 from the step 30,500 on, also after the rounding. These counts are in
+`logs/trial_writes_full_seed0.log`: a run of a trial script, which is not in the
+repository, with the examples and the settings of the chain. Its result is the one of
+`logs/module_check_writes_seed0.log`.
+
+`module_check.py` puts the weights of the trainings into the model of the comparison and
+runs the model: 81 cells, 50 variables and 240 clauses. Each other block has the weights
+of `trained.py`.
+
+| Chains | Seed | Problems | Result |
+|---|---|---|---|
+| the two of SAT | 0 | 2,000 formulas of each of 5 sets | the program: 10,000 of 10,000 |
+| the two of SAT | 1 | 2,000 formulas of each of 5 sets | the program: 10,000 of 10,000 |
+| the two of SAT | 2 | 2,000 formulas of each of 5 sets | the program: 10,000 of 10,000 |
+| `writes` | 0 | 191,600 puzzles of `train.csv` | solved: 191,600 |
+| `writes` | 1 | 191,600 puzzles of `train.csv` | solved: 191,600 |
+| `writes` | 2 | 191,600 puzzles of `train.csv` | solved: 191,600 |
+
+The sets of the formulas are those of the comparison: 10, 20, 30 and 50 variables with 3
+literals in a clause, and 12 variables with clauses of mixed lengths. 6,837 of the 10,000
+formulas have a solution. "The program" in the table means: the model stops, its answer
+is the one of the program, its values make each clause true if there is a solution, and
+its guesses are those of the program. The puzzles are the sample of 5% of `train.csv` of
+the table above. Each run of the model with the weights of `writes` ends as the run of
+the model for Sudoku alone, and its guesses are those of the program in each of the 2,000
+puzzles whose guesses the comparison reads. The script does not read `test.csv`.
+
+#### With no shared weights
+
+With `sites=one`, the chain is one site: no two weights are shared, and each other
+setting is the one of the chain. The numbers are the trainings of the seeds 0, 1 and 2
+until the chain is solved.
+
+| Chain | Size | With the sites | With one site |
+|---|---|---|---|
+| `writes` | 16 cells | 1, 1, 1 | 1, 1, 1 |
+| `values` | 5 variables | 3, 1, 3 | 7, 6, 2 |
+| `conflict` of SAT | 8 clauses | 1, 1, 1 | 2, 1, 1 |
+| `values` | 50 variables | 1, 1, 2 | 1, 1, 1 |
+| `conflict` of SAT | 240 clauses | 1, 1, 1 | not solved after 8, 8, 8 |
+
+With no shared weights, `conflict` of SAT is not solved with 240 clauses: each of the 24
+trainings stopped in the search. This run trains with 240 clauses (`small=False`): with no
+shared weights, a training with 8 clauses has no weights for the other clauses. With the
+sites and a training with 240 clauses, the seeds needed 4, 2 and 1 trainings
+([The option `fold`](#the-option-fold)).
+
+`values` does not need the shared weights at 50 variables: 1 training with each seed. In
+the small model, it needed fewer trainings with the sites for 2 of the 3 seeds. `writes`
+is solved at the first try both ways in the small model, and it has no run with one site
+at 81 cells.
+
+The lines of one site come from `logs/module_writes_small_one.log`,
+`logs/module_values_small_one.log`, `logs/module_sat_conflict_small_one.log`,
+`logs/module_values_full_one.log` and `logs/module_sat_conflict_full_one.log`. With one
+site and without `fold`, `conflict` of SAT with 8 clauses has the same numbers of
+trainings: 2, 1 and 1 (`logs/module_sat_conflict_small_one_no_fold.log`).
+
+#### The option `fold`
+
+Without this option, 5 of the 8 trainings of `conflict` of SAT in the small model failed,
+and the seed 2 was not solved with 240 clauses:
+
+| `conflict` of SAT | Without `fold` | With `fold` |
+|---|---|---|
+| 8 clauses: the trainings of the seeds 0, 1, 2 | 2, 1, 5 | 1, 1, 1 |
+| 8 clauses, on the CPU: the seeds 0 to 5 | no run | 1, 2, 2, 1, 1, 1 |
+| 240 clauses, a training with 240 clauses | 4, 2, not solved after 8 | 4, 2, 1 |
+| 240 clauses, a training with 8 clauses | no run | 1, 1, 1 |
+
+Each of the 5 trainings of the small model that failed stopped after the rounding of
+`sound`. One of them was looked at (the first one of the seed 2, with a script that
+printed to the screen). What it printed, before the whole numbers: one `empty` neuron of
+each clause had no input weight but its threshold weight of 0.36, so its output was 0.36
+in each state. `sound` read each of these 8 neurons with the weight 0.347, and its own
+threshold weight was 0. After the rounding of `sound`, 125,097 examples were wrong.
+
+What follows from these numbers, and was not measured step by step: the 8 neurons together
+were the threshold of `sound`, since 8 times 0.36 times 0.347 is 1. The stage of `empty`
+gives a neuron its unit, which is its output: the threshold weight of such a neuron is
+then 1, and its output weight an eighth. The stage of `sound` rounds an eighth to 0. The
+runs with `fold` fit this: on the graphics card, each of the 3 seeds then needs 1 training.
+
+The cost of the size of a weight can prefer this form. It counts a class of shared weights
+one time. The threshold weight of 1 costs 1. The two shared weights of 0.36 and 0.347
+cost 0.71. With n clauses and the output b of the neuron, the cost is b + 1 / (n b): it
+is 2 / sqrt(n) at the least, which is 0.13 with 240 clauses.
+
+With `fold`, when the input weights of an inner block are whole numbers, the output of
+each such neuron goes to the threshold weights of the neurons that read it
+(`inner._fold`). The neuron then has no weights. Nothing changes if a reader has no
+threshold, or if the weights would not be shared weights any more.
+The chains `guess` and `moves` do not have the option: their runs are from before it.
+In the maze, no reader of a neuron with a threshold has a threshold itself, so the option
+would change nothing there.
+
+`fold` does not end each failure after the rounding of `sound`. The runs above are runs
+on the graphics card. On the CPU the random numbers are others, and 2 of 8 trainings of 6
+seeds stopped there (`logs/module_sat_conflict_small_cpu.log`: the first trainings of the
+seeds 1 and 2). A script printed their weights to the screen. They had learned another
+rule: each clause with a literal that is not false adds the same fraction to the sum of
+`sound` (0.56 in one training, 0.12 in the other), and the sum is 1 with 8 such clauses.
+Such a rule fits a model with 8 clauses only, and its weights are no whole numbers. One
+of the two had a neuron with the same output in each state too: `fold` moved it, and the
+fractions stayed. On the graphics card, each first training with `fold` solved the chain:
+the 3 seeds of `logs/module_sat_conflict_small.log`, the 3 seeds of the checks, and the
+seeds 3 to 5 in a trial run that printed to the screen.
+
+A training with 240 clauses can stop in the search, with `fold` and without it: 4 of 7
+trainings with `fold` did. The reason is not known. A training with 8 clauses solved the
+chain at the first try with each seed. The lines come from
+`logs/module_sat_conflict_small_no_fold.log`,
+`logs/module_check_sat_no_fold_seed0.log` (and `seed1`, `seed2`),
+`logs/module_sat_conflict_small.log`, `logs/module_check_sat_direct_seed0.log` (and
+`seed1`, `seed2`: with `fold` and a training with 240 clauses) and
+`logs/module_check_sat_seed0.log` (and `seed1`, `seed2`).
+
+#### `conflict` of Sudoku
+
+No one set of sites fits the two inner blocks of this chain. A `no_place` neuron does the
+same work for each digit: with digits as the sites, the neurons of a row, a column or a
+box share their weights (4 neurons in the small model, 9 at 81 cells). An `empty_cell`
+neuron reads each digit of its cell: it is not the neuron of one digit. With cells as the
+sites, it is the other way round.
+
+The tries here have digits as the sites, and `empty_cell` as a block with no sites
+(`Chain.plain`): such a neuron has one weight for the candidates of a cell. They have
+`fold`, a tenth of the cost (0.0001), 30,000 steps, a rate of 0.003 in place of 0.01, and
+`again` 1,000: each 1,000 steps until the step 21,000, the inner neurons with almost no
+output weight get new random weights. In the method, `again` is 0, which is off.
+
+| Try | Size | Seed | Result | The trainings |
+|---|---|---|---|---|
+| digits and `plain` | 16 cells | 0 | solved: 0 of 315,483 examples wrong | 3: stage 2 |
+| digits and `plain` | 16 cells | 1 | not solved | 8: stage 5, wrong 3 |
+| digits and `plain` | 16 cells | 2 | not solved | 8: stage 3, wrong 5 |
+| digits and `plain` | 81 cells | 0 | not solved | 8: stage 8 |
+| digits and `plain`, no `fold` | 16 cells | 0 | solved: 0 of 315,483 examples wrong | 3: stage 2 |
+| one site | 16 cells | 0 | not solved | 8: stage 4, wrong 4 |
+
+"Wrong" is a training with whole numbers that are wrong in a part of the examples: in 779
+to 1,812 of them with digits as the sites, of 315,469 or 315,601, and in 10,874 to 17,005
+of 315,483 with one site. A "stage" with digits as the sites in the small model is the
+one of `sound`. At 81 cells it is the one of `no_place` in 6 trainings, of `sound` in 1
+and of `empty_cell` in 1. With one site, the two inner blocks learn as one block, and the
+stage is the one of this block.
+
+The two last lines have the seed 0 only. Without `fold`, this seed has the same result as
+with it: for this seed, the option changes nothing. The run with one site had the 3 seeds:
+it was stopped after the seed 0, which took 15 minutes, to give the graphics card to the
+checks of `writes`. The lines come from
+`logs/module_sudoku_conflict_small.log`, `logs/module_sudoku_conflict_full.log`,
+`logs/module_sudoku_conflict_small_no_fold.log` and
+`logs/module_sudoku_conflict_small_one.log`.
+
+In the last training of the seed 2, 14 of the 16 `empty_cell` neurons are in use, and
+1,491 of its 315,469 examples are wrong. The log does not say what each neuron finds.
+
+A reason that fits, and that no run here tested: each cell needs an `empty_cell` neuron of
+its own, and each row, column and box a group of `no_place` neurons of its own. With these
+sites, the neurons of two cells share no weight, and nor do those of two rows, columns or
+boxes. So the training has to find each of them alone, and the chain has one neuron with
+a target for all of them. In `conflict` of SAT, each clause has the same weights: a neuron
+that finds one clause in which each literal is false finds each such clause.
+
+More settings ran for the seed 0 of the small model, with scripts that printed to the
+screen. No training of them solved the chain: without `again`, with `again` and 8 neurons
+for each place of the model in place of 4 (`spare`), and with `rest` 0.1 (with and
+without `again`). With `rest` 0.1 and no `again`, each of 4 trainings gave whole numbers,
+wrong in 2,356 to 6,351 examples. The weights of one of them were printed: 4 cells and
+one of the 12 rows, columns and boxes had no neuron that finds them. The threshold weight
+of `sound` was 1, and its other weights were -1.
+
+Not tried: sites of two forms in one chain, cells for `empty_cell` and rows, columns and
+boxes for `no_place`. Almost each weight of the chain would then be given by the sites.
+
 ## Files
 
 - `tied_lib.py`: the examples and the groups of `guess`, the shared weights, the training.
@@ -378,10 +659,10 @@ of one state only, and their trainings printed to the screen: they have no log.
 - `grid5.py`: runs `guess` for some seeds and settings.
 - `maze_lib.py`, `maze1.py`: the same for `moves`.
 - `try1.py` to `try4.py`, `diag1.py`: older tries.
-- `module_run.py`: runs the method "shared" of the module.
+- `module_run.py`: runs the method "shared" of the module, for a chain of a task.
 - `rate.py`: counts the trainings of `guess` with the method that solve the chain.
-- `module_check.py`: trains a chain with the method, and compares the model that has its
-  weights with the programs.
+- `module_check.py`: trains one chain or more with the method, and compares the model that
+  has their weights with the programs.
 
 ## Run
 
@@ -437,4 +718,41 @@ The last arguments of the check of Sudoku are the share of the puzzles and the s
 
 ```bash
 PYTHONPATH=../../src python module_check.py sudoku 0.05 1
+```
+
+The other chains have a name. `sites=one` is a run with no shared weights:
+
+```bash
+PYTHONPATH=../../src python module_run.py sudoku chain=writes seeds=0,1,2
+```
+
+```bash
+PYTHONPATH=../../src python module_run.py sat chain=values seeds=0,1,2
+```
+
+```bash
+PYTHONPATH=../../src python module_run.py sat chain=conflict seeds=0,1,2
+```
+
+```bash
+PYTHONPATH=../../src python module_run.py sat chain=values sites=one seeds=0,1,2
+```
+
+The models with their weights. The arguments of the check of SAT are the number of the
+formulas of each set and the seed:
+
+```bash
+PYTHONPATH=../../src python module_check.py sat 2000 0 chains=values+conflict
+```
+
+```bash
+PYTHONPATH=../../src python module_check.py sudoku 0.05 0 chains=writes
+```
+
+A try of `conflict` of Sudoku, which is no chain of `inner.SHARED_CHAINS`:
+
+```bash
+PYTHONPATH=../../src python module_run.py sudoku chain=conflict sites=digits \
+    plain=empty_cell excite=False fold=True rate=0.003 steps=30000 cost=1e-4 again=1000 \
+    seeds=0,1,2
 ```

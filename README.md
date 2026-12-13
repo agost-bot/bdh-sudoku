@@ -731,8 +731,17 @@ of the rule neurons gets no target (`bdh_sudoku.backtracking.inner`).
   against the programs: the same moves on each of 6,000 mazes, for each of the 3 sets of
   examples, and, for each of the 3 sets of Sudoku, each of 191,600 puzzles of `train.csv`
   solved, with the guesses of the program in each of the 2,000 that the comparison reads.
-  The saved results of the script do not use the method
-  (`experiments/shared_weights/README.md`).
+  The method also has three of the four other chains of the model: the hidden singles of
+  Sudoku and the two chains of SAT. For these chains, each digit, each variable or each
+  clause has the same weights: the order of the neurons says which neuron is of which
+  digit, variable or clause. It solves each of the three with each of 3 sets of examples,
+  in the small model and at the full size. The chain for a conflict of SAT trains with 8
+  clauses, and its weights go to 240 clauses. Models with these weights ran against the
+  programs, for each of the 3 sets: the answer and the guesses of the program in each of
+  10,000 formulas, and each of 191,600 puzzles of `train.csv` solved. The fourth chain,
+  the conflict of Sudoku, is not in the method: it was not solved in the 8 trainings of
+  the one set that ran at 81 cells, and with 1 of 3 sets in the small model. The saved
+  results of the script do not use the method (`experiments/shared_weights/README.md`).
 - **A small model.** The script trains each chain of a model for a Sudoku of 4 by 4, a maze of
   3 by 4, and formulas with 5 variables, 3 times with different random numbers at the start.
   Each of the 6 chains is solved each time: the hidden singles, the conflict and the cell of a
