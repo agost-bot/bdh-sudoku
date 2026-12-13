@@ -9,8 +9,9 @@ idea is now one of them: the method "shared" (see
 
 A chain is a set of blocks of rule neurons that learn together: its inner blocks have no
 targets, and only the blocks after them have targets (see `inner.py`). `guess` has one such
-block, and `moves` has two. Plain gradient descent does not solve the chain `guess` of
-Sudoku, and it does not solve the chain `moves` of the maze at 16 by 16.
+block, and `moves` has two. In the runs of the module, plain gradient descent did not solve
+the chain `guess` of Sudoku. The script of the module does not train the chain `moves` of
+the maze at 16 by 16: it has no weights for it at this size.
 
 Here the weights are shared. A group is a set of neurons that does the same work at another
 place: a cell of the Sudoku, or a cell of the maze. Each group has the same weights. Then
@@ -58,8 +59,9 @@ It differs from the tries above:
 - A counter of Sudoku has one weight for the candidates of its cell (`Chain.alike`): it
   counts them, and it does not see the digits. With a weight for each digit, trainings gave
   counters that fit no whole numbers.
-- Each block of `guess` starts with spare neurons, and they leave in the training
-  (`Chain.fade`). When the cost of the size of a weight has its whole size, each pool keeps
+- Each inner block of `guess` starts with spare neurons, and they leave in the training
+  (`Chain.fade`). The block `branch` has targets: it has the neurons of the model only, and
+  none of them leaves. When the cost of the size of a weight has its whole size, each pool keeps
   as many kinds of neurons as the model has places in a cell. The output of each other
   neuron falls to 0 until 85% of the steps, and the neurons that stay learn its work.
 - `guess` also trains with examples of two states (`Chain.late`, see
@@ -127,8 +129,9 @@ seed is not in the list.
 | `guess` | 16 cells | 0 | solved: 0 of 315,483 examples wrong | 14: fade 10, search 3 |
 | `guess` | 16 cells | 1 | solved: 0 of 315,601 examples wrong | 1 |
 | `guess` | 16 cells | 2 | solved: 0 of 315,469 examples wrong | 9: fade 4, search 4 |
-| `guess` | 81 cells | 0 | not solved, with 8 trainings at most | 8: fade 4, search 4 |
+| `guess` | 81 cells | 0 | not solved | 24: fade 16, search 8 |
 | `guess` | 81 cells | 1 | solved: 0 of 964,758 examples wrong | 6: fade 3, search 2 |
+| `guess` | 81 cells | 2 | solved: 0 of 965,122 examples wrong | 4: fade 1, search 2 |
 | `moves` | 3 by 4 | 0 | solved: 0 of 209,104 examples wrong | 3: stage of `move` 1, of `option` 1 |
 | `moves` | 3 by 4 | 1 | solved: 0 of 208,973 examples wrong | 3: stage of `move` 2 |
 | `moves` | 3 by 4 | 2 | solved: 0 of 208,941 examples wrong | 2: stage of the targets 1 |
@@ -139,13 +142,15 @@ seed is not in the list.
 The examples of `guess` in the table are the examples of one state. A training of `guess`
 also has as many examples of two states, and the states that the search for the sites made
 (2,048 with 16 cells, 263,898 with 81 cells): the whole numbers of a solved seed are right
-in each of them. A solved chain is also right in each of its test examples: for `guess`, a
-fifth as many test examples of one state as examples, and as many of two states. The
+in each of them. A solved chain is also right in each of its test examples. For `guess`,
+the test examples of one state come from a fifth as many searches as the examples: 193,101
+test examples for 964,758 examples with the seed 1 at 81 cells. There are as many test
+examples of two states. The
 trainings of `moves` at 16 by 16 are trainings with 3 by 4 cells: their whole numbers then
 have no wrong example of the 16 by 16 model. The lines come from
 `logs/module_guess_small.log`,
 `logs/module_maze_small.log` and `logs/module_maze_full.log`, and those of `guess` at 81
-cells from `logs/module_check_sudoku_seed0.log` and `logs/module_check_sudoku_seed1.log`.
+cells from `logs/module_check_sudoku_seed0.log` (and `seed1`, `seed2`).
 The runs of `guess` of the small model and of `moves` ran two times: the second run gave
 the same trainings and the same counts.
 
@@ -159,18 +164,20 @@ the model. Each other block has the weights of `trained.py`.
 | `moves` | 16 by 16 | 2 | 2,000 mazes of each of 3 sets | the moves of the program: 6,000 |
 | `moves` | 31 by 31 | 0 | 500 mazes of each of 4 sets | the moves of the program: 2,000 |
 | `guess` | 81 cells | 1 | 191,600 puzzles of `train.csv` | solved: 191,600 (see below) |
+| `guess` | 81 cells | 2 | 191,600 puzzles of `train.csv` | solved: 191,600 (see below) |
 
 The sets of the mazes are those of the comparison that fit the grid: 8 by 8 and 16 by 16
 with random walls, 15 by 15 and 31 by 31 with corridors. The 31 by 31 model has 0 wrong
 examples of 374,952 with the weights of a training with 3 by 4 cells. The puzzles are a
-random sample of 5% of `train.csv`: the model solves each one, and each run ends as the run
-of the model for Sudoku alone. The comparison reads the guesses and the steps back of the
-first 2,000 puzzles only: they are those of the program in each of them. It does not read
-the `branch` neurons in each round. In this model, `can_branch` has the weights of
-`trained.py`: they read the `branch` neurons of the digits 1 to 8, and not the one of the
-digit 9, which fires in no example of one state. The lines come from
+random sample of 5% of `train.csv`, the same one for both seeds: the model solves each one,
+and each run ends as the run of the model for Sudoku alone. The comparison reads the
+guesses and the steps back of the first 2,000 puzzles only: they are those of the program
+in each of them. It does not read the `branch` neurons in each round. In this model,
+`can_branch` has the weights of `trained.py`: they read the `branch` neurons of the digits
+1 to 8, and not the one of the digit 9, which fires in no example of one state. The part
+that writes the digit of a guess reads each `branch` neuron. The lines come from
 `logs/module_check_maze_16_seed0.log` (and `seed1`, `seed2`), `logs/module_check_maze_31.log`
-and `logs/module_check_sudoku_seed1.log`.
+and `logs/module_check_sudoku_seed1.log` (and `seed2`).
 
 What the runs show:
 
@@ -181,15 +188,18 @@ What the runs show:
 - The method solves `guess` of the small model with each of the 3 seeds, after 14, 1 and 9
   trainings. The first version of the method, with 8 trainings at most and examples of one
   state, solved 1 of 3 seeds.
-- At 81 cells, it solves the seed 1 after 6 trainings. The model with these weights solves
-  each of 191,600 puzzles of `train.csv`, a random sample of 5%. Each run ends as the run of
-  the model for Sudoku alone, and the model makes the guesses of the program in each of the
-  2,000 puzzles whose guesses the comparison reads. The script does not read `test.csv`.
-- The seed 0 at 81 cells is not solved: its run had 8 trainings at most, before the chain
-  got 24.
+- At 81 cells, it solves the seed 1 after 6 trainings and the seed 2 after 4. The model
+  with the weights of each of the two solves each of 191,600 puzzles of `train.csv`, a
+  random sample of 5%. Each run ends as the run of the model for Sudoku alone, and the model
+  makes the guesses of the program in each of the 2,000 puzzles whose guesses the
+  comparison reads. The script does not read `test.csv`.
+- The seed 0 at 81 cells is not solved: none of its 24 trainings gave whole numbers that
+  are right.
 - Most trainings of `guess` fail: 3 of the 24 trainings of the small model solved the chain,
-  and 1 of 14 at 81 cells. So the chain has up to 24 trainings for a seed. At 81 cells, a
-  training took 4 to 7 minutes on a graphics card that other runs used too.
+  and 2 of 34 at 81 cells. So the chain has up to 24 trainings for a seed, and this is not
+  enough for each seed. At 81 cells, a training took 4.1 minutes (seed 0), 6.8 minutes
+  (seed 1) and 4.3 minutes (seed 2) on average: the time of the run of the chain divided by
+  the number of its trainings. Other runs used the graphics card at the same time.
 
 Why a training of `guess` fails, from the weights of trainings with examples of one state:
 
@@ -223,8 +233,9 @@ of one state only, and their trainings printed to the screen: they have no log.
 
 What is not known:
 
-- No chain has more than 3 seeds, and `guess` at 81 cells has 2. Its seed 0 has no run with
-  24 trainings.
+- No chain has more than 3 seeds. At 81 cells, `guess` is solved with 2 of the 3 seeds, and
+  it is not solved with the third one after 24 trainings: 3 seeds do not give the share of
+  the seeds that the method solves.
 - The chains `conflict` have no run.
 - No weight of this method is in the saved results: the script of the module, its saved
   weights and the notebook do not use the method.
@@ -233,7 +244,9 @@ What is not known:
   guesses and the steps back of 2,000 of them: no run reads the `branch` neurons in each
   round of a search.
 - In the model of the comparison, `can_branch` does not read the `branch` neuron of the
-  digit 9. Only the examples of two states check this neuron.
+  digit 9. The part that writes the digit of a guess reads it (`decide` of `circuit.py`).
+  In an example of one state, the target of this neuron is 0: only the examples of two
+  states need it to fire.
 
 ## Files
 

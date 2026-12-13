@@ -8,6 +8,7 @@ them. Some tests train chains of SAT and the chain `conflict` of Sudoku on the C
 
 import collections
 import dataclasses
+import importlib.util
 import json
 import types
 
@@ -1375,6 +1376,13 @@ def test_gradient_descent_with_shared_weights(written, monkeypatch):
     # The unit of `_scale` is one for a neuron, and not for a kind.
     with pytest.raises(ValueError, match="With shared weights, the unit of a neuron comes"):
         inner.learn(layout, given, targets, **options | {"units": "weights"})
+    # A repair cycle and whole numbers in one step make choices for one neuron too.
+    for more in ({"cycles": 1}, {"stages": False}):
+        with pytest.raises(ValueError, match="come in stages, and there is no cycle."):
+            inner.learn(layout, given, targets, **options | more)
+    # A weight that is no number is an error, and not a training that stops early.
+    with pytest.raises(ValueError, match="The training gave a weight that is no number."):
+        inner.learn(layout, given, targets, **options | {"init": float("inf")})
     # With `narrow` False, the result is the whole numbers before `_settle`: the count of
     # the wrong examples is theirs, and not the one of the tables after it.
     def spoil(layout, tables, apart=None):
@@ -1556,9 +1564,17 @@ def test_the_weights_of_a_class_go_to_a_model_of_another_size(written, roles):
     dead["move"][7 * 12 + np.arange(12), np.arange(12)] = 1
     again = inner.widen(low, sites, dead, tight, places)
     assert all((again[name] == large[name]).all() for name in large)
+    # A kind that reads only a kind that never fires never fires either: it needs no place,
+    # also with a neuron that reads it. Here it would be a fourth kind of move neurons.
+    dead["move"][np.arange(12), np.arange(12)] = 1
+    dead["can_move"][0, np.arange(12)] = 1
+    again = inner.widen(low, sites, dead, tight, places)
+    assert all((again[name] == large[name]).all() for name in large)
     # A weight with an offset that the chain does not allow: a move neuron reads its own
-    # cell only, and an option neuron the cells next to its cell.
-    for name, line, column in (("move", 5 * 12, 3 * 12 + 1), ("option", 3 * 12, 2)):
+    # cell only, and an option neuron the cells next to its cell. The last one is a weight
+    # of a kind with no use.
+    cases = (("move", 5 * 12, 3 * 12 + 1), ("option", 3 * 12, 2), ("move", 1, 3 * 12))
+    for name, line, column in cases:
         far = {name: table.copy() for name, table in small.items()}
         assert far[name][line, column] == 0
         far[name][line, column] = 1
@@ -1573,6 +1589,75 @@ def test_the_weights_of_a_class_go_to_a_model_of_another_size(written, roles):
     bad["option"][line, column] = 0
     with pytest.raises(ValueError, match="has a value in a part of its weights only."):
         inner.widen(low, sites, bad, tight, places)
+    # The positions of the sites of the two sizes have the same number of parts.
+    line = dataclasses.replace(sites, spots=np.arange(12)[:, None])
+    with pytest.raises(ValueError, match="The positions of the sites of the two sizes"):
+        inner.widen(low, line, small, tight, places)
+    # A neuron at the border of a grid has a part of the weights of its kind. Here a move
+    # neuron reads one kind of option neurons in the row below and, with a weight below 0,
+    # another kind in the row above. In a grid of 2 rows, no neuron has both weights, and
+    # each kind of option neurons has a neuron that reads it. Both are in the larger grid.
+    chain = dataclasses.replace(low.chain, wide=(*low.chain.wide, "move"))
+    two = inner.Layout("maze", chain, inner.sizes_of(written, "maze"), 2)
+    edge = {block.name: np.zeros(two.shape(block), dtype=np.int64) for block in two.blocks}
+    edge["option"][:24, -1] = 1
+    cell = np.arange(6)
+    edge["move"][cell, cell + 6] = 1
+    edge["move"][cell + 6, 12 + cell] = -1
+    edge["can_move"][0, :12] = 1
+    roomy = inner.Layout("maze", chain, inner.sizes_of(build(size), "maze"))
+    there = inner._grid_sites(roomy, size.rows, size.columns)
+    grown = inner.widen(two, inner._grid_sites(two, 2, 6), edge, roomy, there)
+    assert (grown["move"] > 0).sum() == (grown["move"] < 0).sum() == 4 * 6
+
+
+def test_a_kind_with_a_reader_in_some_sites_gets_no_new_weights(written):
+    """A neuron at the border of a grid can have no neuron that reads it. With shared weights
+    it gets no new weights: its weights are those of its kind in each other cell."""
+    low = shared_layout(written, "maze", small=None)
+    sites = inner._grid_sites(low, SIZE.rows, SIZE.columns)
+    ties, _, kinds = inner._ties(low, sites, "cpu")
+    rule = maze_rule(low, SIZE.rows, SIZE.columns, first=(3, 5))
+    before = {name: torch.as_tensor(table, dtype=torch.float32) for name, table in rule.items()}
+    # Only the neurons of `enters` read the move neurons: none reads a move out of the grid.
+    before["can_move"].zero_()
+    move = next(block for block in low.blocks if block.name == "move")
+    read = (inner._use(low, before, move).reshape(8, 12) > 0).sum(dim=1)
+    assert read.tolist() == [0, 0, 0, 0, 0, 9, 8, 12]
+    # 4 of the 8 kinds of option neurons and 3 of the 8 kinds of move neurons are in use.
+    generator = torch.Generator().manual_seed(0)
+    soft = {name: table.clone() for name, table in before.items()}
+    assert inner._revive(low, soft, 1.0, generator, ties=ties, kinds=kinds) == (4 + 5) * 12
+    kept = (slice(5 * 12, 8 * 12), slice(3 * 12, 7 * 12))
+    assert torch.equal(soft["move"][kept], before["move"][kept])
+    # With a choice for each neuron, the 7 move neurons at the border get new weights.
+    soft = {name: table.clone() for name, table in before.items()}
+    assert inner._revive(low, soft, 1.0, generator, ties=ties) == (4 + 5) * 12 + 7
+    assert not torch.equal(soft["move"][kept], before["move"][kept])
+    # The number of a class has a limit: positions that are too far apart are an error.
+    far = dataclasses.replace(sites, spots=sites.spots * 2**30)
+    with pytest.raises(ValueError, match="The positions of the sites are too far apart"):
+        inner._ties(low, far, "cpu")
+
+
+def test_the_number_of_trainings_is_for_the_method_shared_only(written, monkeypatch):
+    """`tries` is an option of the chains with the method "shared": in the same call, a chain
+    with gradient descent does not get it."""
+    chain = next(chain for chain in inner.CHAINS["sat"] if chain.method == "descent")
+    seen = {}
+
+    class Stop(Exception):
+        pass
+
+    def learn(layout, given, targets, **options):
+        seen.update(options)
+        raise Stop
+
+    monkeypatch.setattr(inner, "learn", learn)
+    few = {"searches": 30, "random": 2000, "few": 2000, "device": "cpu"}
+    with pytest.raises(Stop):
+        inner.train(SIZE, written, ("sat",), {"sat": (chain,)}, tries=2, **few)
+    assert "tries" not in seen and seen["steps"] == chain.steps
 
 
 def test_neurons_that_do_one_work_in_parts_become_one(written, roles):
@@ -1879,6 +1964,18 @@ def test_a_block_that_reads_later_trains_with_examples_of_two_states(
     assert (more.kind["branch"].reshape(16, 4) == np.arange(4)).all()
     assert (more.site["cand"] == sites.site["cand"]).all() and more.spots is sites.spots
     assert (sites.site["branch"].reshape(16, 4) == old).all()
+    # A new kind has one number in each site, also if the sites have other kinds. Here the
+    # first cell has the kinds 0, 1 and 3, and each other cell has the kinds 0, 1 and 2.
+    kinds = sites.kind | {"branch": sites.kind["branch"].copy()}
+    kinds["branch"][2] = 3
+    odd = dataclasses.replace(sites, kind=kinds)
+    odd = inner.late_sites("sudoku", layout, odd, mine, given, targets, SIZE)
+    assert (odd.kind["branch"].reshape(16, 4)[:, 3] == 4).all()
+    # A group with a target and with no sites stays as it is.
+    bare = {"site": {"cand": sites.site["cand"]}, "kind": {"cand": sites.kind["cand"]}}
+    bare = dataclasses.replace(sites, **bare)
+    bare = inner.late_sites("sudoku", layout, bare, mine, given, targets, SIZE)
+    assert set(bare.site) == set(bare.kind) == {"cand"}
     # A neuron that needs a candidate with no site: no sites.
     lost = dataclasses.replace(sites, site=sites.site | {"cand": np.full(64, -1)})
     assert inner.late_sites("sudoku", layout, lost, mine, given, targets, SIZE) is None
@@ -1905,6 +2002,16 @@ def test_a_block_that_reads_later_trains_with_examples_of_two_states(
         other = inner.Layout(task, one, inner.sizes_of(written, task))
         with pytest.raises(ValueError, match=f"The block {name} of {task} has no rule for two"):
             inner.two_states(task, other, roles[task], SIZE, seed=0)
+    # The rule of `branch` takes the pick neurons from the first state: it is no rule for a
+    # chain in which they are given neurons. The states come in parts of 1 state or more.
+    fewer = tuple(name for name in chain.inner if name != "pick_open")
+    other = dataclasses.replace(chain, inner=fewer)
+    other = inner.Layout("sudoku", other, inner.sizes_of(written, "sudoku"))
+    assert "pick_open" in other.given
+    with pytest.raises(ValueError, match="for a chain with the given groups cand only."):
+        inner.two_states("sudoku", other, mine, SIZE, seed=0)
+    with pytest.raises(ValueError, match="come in parts of 1 state or more."):
+        inner.two_states("sudoku", layout, mine, SIZE, seed=0, part=0)
 
     # `train` gives the training the examples of two states after the examples of one state
     # and the states of the search for sites, and it counts the test examples of two states.
@@ -1925,6 +2032,15 @@ def test_a_block_that_reads_later_trains_with_examples_of_two_states(
     assert len(early) == len(late) == len(seen["targets"]["branch"]) == 2 * count + made
     assert (early[: count + made] == late[: count + made]).all()
     assert (early[count + made :] == early[:count]).all() and (early != late).any()
+    # The targets of the examples of two states are those of the rule for two states. The
+    # hand-written weights are right in each example of the training. The rule that is
+    # right in each state only is wrong in examples of two states, and in no other one.
+    both = (seen["given"], seen["targets"])
+    head = [{name: value[: count + made] for name, value in part.items()} for part in both]
+    tail = [{name: value[count + made :] for name, value in part.items()} for part in both]
+    assert inner.wrong(layout, hand, *both, "cpu") == 0
+    assert inner.wrong(layout, short, *head, "cpu") == 0
+    assert inner.wrong(layout, short, *tail, "cpu") > 0
     assert fact["exact"] and fact["test_two_states"] == fact["test_examples"]
     assert fact["test_two_states_wrong"] == fact["test_wrong_examples"] == 0
     text = f"0 of {fact['test_examples']} test examples of two states wrong, inner neurons"
@@ -3078,6 +3194,39 @@ def test_the_saved_counts_of_the_script():
     table = report.sample_table(summary)
     assert "| Mazes of 31 by 31, corridors | mazes of the set | 2,000 |" in table
     assert "| Formulas with 50 variables, 3 literals | formulas of the set | 2,000 |" in table
+
+
+def test_the_check_of_the_method_shared_runs_the_weights_of_its_training(written, monkeypatch):
+    """`module_check.py` puts the tables of its training into the model. A model with no
+    weights of a chain has the weights of `trained.py`, and it solves the problems too: the
+    counts of the script do not show which weights ran."""
+    path = REPO_DIR / "experiments" / "shared_weights" / "module_check.py"
+    spec = importlib.util.spec_from_file_location("module_check", path)
+    script = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(script)
+    # The tables of a training: the hand-written ones with the inner neurons in other places.
+    moved = shuffled(written, "maze", chain_of("maze", "moves"), seed=0)
+    learned = {("maze", name): table for name, table in moved.items()}
+    base, calls = hand_store(written), []
+
+    def train(size, model, tasks, chains, seed, **options):
+        calls.append((size, tasks, chains, seed))
+        return learned, ({},)
+
+    monkeypatch.setattr(inner, "train", train)
+    monkeypatch.setattr(inner, "_line", lambda fact: "")
+    monkeypatch.setattr(trained, "load", lambda path: base)
+    monkeypatch.setattr(script, "FastKernel", lambda model: model)
+    model = script.kernel_of("maze", SIZE, 7)
+    assert calls == [(SIZE, ("maze",), inner.SHARED_CHAINS, 7)]
+    same = inner.inner_model({"maze-3x4": moved}, base, 3, 4, 5, 8, order=2)
+    for name in ("gx_target", "gx_source", "gx_weight"):
+        assert (getattr(model, name) == getattr(same, name)).all()
+    assert shared.sizes(model) == SIZE and (model.gx_source != written.gx_source).any()
+    # No solved chain: no model.
+    learned.clear()
+    with pytest.raises(SystemExit, match="The chain is not solved"):
+        script.kernel_of("maze", SIZE, 7)
 
 
 def test_the_saved_experiment_with_a_small_model():

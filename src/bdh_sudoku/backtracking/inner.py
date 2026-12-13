@@ -358,7 +358,7 @@ CHAINS = {
 # The chains of the method "shared": the blocks of the chains of `CHAINS` with the same names.
 # A pick neuron of Sudoku reads the kinds of each cell. A counter of Sudoku has one weight for
 # the candidates of its cell: with a weight for each digit, a training gave counters that
-# fit no whole numbers. Each block of `guess` starts with spare neurons, and they leave in
+# fit no whole numbers. Each inner block of `guess` starts with spare neurons, and they leave in
 # the training: with no spare pick neurons most trainings stopped in the search, and with
 # spare neurons to the end, the whole numbers that were right had more neurons in use than
 # the model has places. The block `branch` reads the candidates 3 rounds after the counters:
@@ -1676,6 +1676,9 @@ def _ties(layout, sites, device):
         allowed = (t_kind >= 0)[:, None] & (s_kind >= 0)[None, :]
         both = t_placed[:, None] & s_placed[None, :]
         kinds = int(max(t_kind.max(initial=0), s_kind.max(initial=0))) + 1
+        if ((len(names) + 1) * kinds) ** 2 * (2 * span + 1) ** spots.shape[1] >= 2**62:
+            # Two classes would get one number.
+            raise ValueError("The positions of the sites are too far apart for the classes.")
         code = (t_name * kinds + np.maximum(t_kind, 0))[:, None] * (len(names) + 1)
         code = (code + s_name[None, :]) * kinds + np.maximum(s_kind, 0)[None, :]
         for dimension in range(spots.shape[1]):
@@ -1849,6 +1852,9 @@ def _guess_of_two(first, second, size):
 # the first state, of the outputs of the given groups in the second state, and of the sizes.
 # Only such a block can be in `late` of a chain.
 TWO_STATES = {("sudoku", "branch"): _guess_of_two}
+# The given groups of the chain that the rule of a block is for. The rule of `branch` takes
+# the pick neurons from the first state: they must be inner neurons, and not given ones.
+TWO_GIVEN = {("sudoku", "branch"): ("cand",)}
 
 
 def two_states(task, layout, roles, size, seed, part=50_000):
@@ -1877,7 +1883,12 @@ def two_states(task, layout, roles, size, seed, part=50_000):
         if name not in taught or (task, name) not in TWO_STATES:
             text = f"The block {name} of {task} has no rule for two states"
             raise ValueError(f"{text}: it cannot be in `late` of a chain.")
+        if tuple(layout.given) != TWO_GIVEN[task, name]:
+            text = f"The rule of {name} for two states is for a chain with the given groups"
+            raise ValueError(f"{text} {', '.join(TWO_GIVEN[task, name])} only.")
         rules[name] = TWO_STATES[task, name]
+    if part < 1:
+        raise ValueError("The examples of two states come in parts of 1 state or more.")
     rng = np.random.default_rng([seed, 2])
     given, targets = examples(layout, roles)
     given = {name: np.asarray(value) for name, value in given.items()}
@@ -2110,11 +2121,14 @@ def _flawed(layout, tables, near=0.1):
     return flawed
 
 
-def _revive(layout, tables, init, generator, flawed=None, ties=None):
+def _revive(layout, tables, init, generator, flawed=None, ties=None, kinds=None):
     """Give each inner neuron with no output weight new random weights, and each neuron of
     `flawed`. Return their number. With `ties`, the new weights of a neuron are larger if
     the neuron reads few of its columns (`_Tie.fan`): the caller then makes each class of
-    weights one value again."""
+    weights one value again. `kinds` has the kind of each neuron of each inner block
+    (`_ties`): a neuron then gets new weights only if no neuron of its kind has an output
+    weight. A neuron at the border of a grid can have no neuron that reads it, and its
+    weights are those of its kind in each other site."""
     import torch
 
     count = 0
@@ -2125,6 +2139,11 @@ def _revive(layout, tables, init, generator, flawed=None, ties=None):
             table = tables[block.name]
             readers = _readers(layout, block)
             idle = _use(layout, tables, block) < SMALL
+            if kinds is not None:
+                kind = kinds[block.name]
+                busy = torch.zeros(int(kind.max()) + 1, dtype=torch.bool, device=table.device)
+                busy[kind[~idle]] = True
+                idle = ~busy[kind]
             if flawed is not None:
                 idle |= flawed[block.name]
             count += int(idle.sum())
@@ -2579,8 +2598,8 @@ def learn(
 
     1. Grow: `steps` steps with the cost `cost` of the size of a weight. In each example, each
        inner neuron rests with the probability `rest`. Each `again` steps, in the first 70% of
-       the steps, the inner neurons with no output weight get new random weights: none after
-       the choice of the neurons that leave (`fade`).
+       the steps, the inner neurons with no output weight get new random weights: none in
+       the rest of the part after the choice of the neurons that leave (`fade`).
     2. Calm: `calm` steps with the cost, and no neuron rests.
     3. Harden: `harden` steps with a pull of each weight to the nearest whole number, and no
        cost. The pull grows from a ten-thousandth of `pull`, by the same factor in each
@@ -2639,10 +2658,13 @@ def learn(
 
     With `fade`, the spare neurons leave in the first part 1: the training starts with more
     neurons than the model has places for, and ends with those that fit. The neurons that
-    leave are chosen when the cost has its whole size (`late`), or after 40% of the steps.
+    leave are chosen when the cost has its whole size (`late`), or after 40% of the steps:
+    at a whole step, so with few steps the cost can have its whole size one step later.
     Each pool keeps as many neurons as the model has places for: those with the largest
     product of the sizes of the input weights and of the output weights. With shared
     weights, a pool keeps kinds of neurons: as many as the model has places for in a site.
+    On a graphics card, the sum of the scores of the neurons of a kind has no fixed order:
+    two kinds with nearly the same score can change places between two runs.
     An idle neuron gets new random weights before the choice. The output of each neuron that
     leaves is then multiplied by a factor that falls from 1 to 0 at the share `fade` of the
     steps, and its weights do not change: the neurons that stay learn its work. Then each
@@ -2672,11 +2694,14 @@ def learn(
     state = {"step": 0, "mean": 0.0, "mistakes": torch.zeros(0, dtype=torch.int64, device=device)}
     if units not in ("weights", "outputs"):
         raise ValueError(f"There is no unit `{units}`: `units` is `weights` or `outputs`.")
-    if sites is not None and units != "outputs":
-        # `_scale` gives each neuron a unit of its own, and takes the weights of a neuron
-        # with no input weight above 0: a neuron at the border of a grid has fewer weights,
-        # and the classes of the weights would then get the values of one site.
-        raise ValueError("With shared weights, the unit of a neuron comes from its outputs.")
+    if sites is not None and (units != "outputs" or not stages or cycles):
+        # Else a choice is one for a neuron, and not for a kind: `_scale` gives each neuron
+        # a unit of its own, `_units` takes the weights of a neuron with no output weight,
+        # and `_settle` makes one neuron of two before a repair cycle. A neuron at the border
+        # of a grid has fewer weights: the classes of the weights would then get the values
+        # of one site.
+        text = "With shared weights, the unit of a neuron comes from its outputs"
+        raise ValueError(f"{text}, the whole numbers come in stages, and there is no cycle.")
     if fade and not (2 * late if late else 0.4) < fade <= 1:
         raise ValueError("The spare neurons must leave after the cost has its whole size.")
     if fade and int(fade * steps) <= int((min(1.0, 2 * late) if late else 0.4) * steps):
@@ -2751,7 +2776,7 @@ def learn(
         """Choose the inner neurons that leave (`fade`), and keep their weights as they
         are."""
         with torch.no_grad():
-            _revive(layout, tables, init, generator, ties=ties)
+            _revive(layout, tables, init, generator, ties=ties, kinds=same)
         share()
         masks = {name: torch.zeros_like(table, dtype=torch.bool) for name, table in tables.items()}
         with torch.no_grad():
@@ -2817,7 +2842,7 @@ def learn(
             fresh = part == "grow" and again and step and step % again == 0
             # No new weights after the choice of the neurons that leave: their weights stay.
             if fresh and step <= 0.7 * number and not (last_out and step >= first_out):
-                _revive(layout, tables, init, generator, ties=ties)
+                _revive(layout, tables, init, generator, ties=ties, kinds=same)
                 share()
             if wait and step == int(min(1.0, 2 * wait) * number):
                 check_up("the search")
@@ -2877,10 +2902,13 @@ def learn(
             check_up("the fade")
 
     def check_up(where):
-        """Stop the training if too many examples are wrong (`give_up`)."""
+        """Stop the training if too many examples are wrong (`give_up`). A weight that is no
+        number is a `ValueError` here too: the next training would not help."""
         if give_up:
             far = _mistakes(layout, tables, given, targets, FAR, torch.float32, _part(tables))
             if int(far.sum()) > give_up * count:
+                if not all(bool(torch.isfinite(table).all()) for table in tables.values()):
+                    raise ValueError("The training gave a weight that is no number.")
                 raise _GiveUp(where, int(far.sum()))
 
     def stage(masks):
@@ -2940,7 +2968,8 @@ def learn(
                 note(stage({block.name: None}))
         # The neurons of a block of `pinned` that are near the same whole numbers become one
         # before their output weights are whole numbers: a stage keeps its weights, so a
-        # sum of two output weights could not stay after it.
+        # sum of two output weights could not stay after it. A sum above the limit of 1 does
+        # not stay either: the next step cuts it to 1, and the training can then fail.
         for block in inside:
             if block.name in pinned:
                 _units(layout, tables, apart, sample, same, pinned, only=block.name)
@@ -3036,12 +3065,13 @@ def widen(layout, sites, tables, other, places):
     the offsets (`reach` of a chain), a small grid has each class of a large one.
 
     Only the kinds of inner neurons in use go to the new tables, with the numbers from 0 on:
-    `other` can have fewer spare neurons. A kind is in use if it has an input weight above
-    0, and an output weight to a neuron with a target or to a kind in use: no input of a
-    neuron is below 0, so a neuron with no input weight above 0 never fires. Return None if
-    a group of `other` has fewer neurons in a site than `tables` has kinds in use. The kinds
-    of a group stay in their group: a pool of two groups can have a free place in the other
-    group, and the result is None then too.
+    `other` can have fewer spare neurons. A kind is in use if it can fire, and if it has an
+    output weight to a neuron with a target or to a kind in use. A kind can fire if one of
+    its neurons has an input weight above 0 from a given neuron, from the threshold or from
+    a kind that can fire: no input of a neuron is below 0. Return None if a group of `other`
+    has fewer neurons in a site than `tables` has kinds in use. The kinds of a group stay in
+    their group: a pool of two groups can have a free place in the other group, and the
+    result is None then too.
 
     A class with two values in `tables`, or with a value in a part of its weights only, is a
     `ValueError`: the tables do not have shared weights. So is a weight with an offset that
@@ -3066,7 +3096,22 @@ def widen(layout, sites, tables, other, places):
             about.append((None, 0, -1))
         return about, place
 
+    # The kinds that can fire, from the first block to the last: a kind needs an input
+    # weight above 0 from a given neuron, from the threshold or from a kind that can fire. A
+    # neuron at the border of a grid can have no such weight: one neuron of the kind is
+    # enough.
+    able = {name: set() for name in layout.made}
+    for block in layout.blocks:
+        if block.name in layout.inner:
+            lines, _ = maps(layout, sites, block.targets, False)
+            columns, _ = maps(layout, sites, block.sources, block.bias, block)
+            live = [name not in layout.made or sort in able[name] for name, sort, _ in columns]
+            fires = ((tables[block.name] > 0) & np.array(live)[None, :]).any(axis=1)
+            for (name, sort, _), one in zip(lines, fires, strict=True):
+                if one and sort >= 0:
+                    able[name].add(sort)
     # The kinds in use of each group of inner neurons, from the last block to the first.
+    # Each neuron of a kind in use counts: also one that cannot fire in this grid.
     used = {name: set() for name in layout.made}
     for block in reversed(layout.blocks):
         table = tables[block.name]
@@ -3074,10 +3119,7 @@ def widen(layout, sites, tables, other, places):
         columns, _ = maps(layout, sites, block.sources, block.bias, block)
         keep = np.ones(len(table), dtype=bool)
         if block.name in layout.inner:
-            fed = (table > 0).any(axis=1)
-            keep = np.array(
-                [fed[line] and sort in used[name] for line, (name, sort, _) in enumerate(lines)]
-            )
+            keep = np.array([sort in able[name] and sort in used[name] for name, sort, _ in lines])
             for name in block.targets:
                 used[name] = {sort for (n, sort, _), k in zip(lines, keep) if k and n == name}
         heard = np.abs(table[keep]).sum(axis=0) > 0
@@ -3097,6 +3139,8 @@ def widen(layout, sites, tables, other, places):
         return spots, {tuple(spot): index for index, spot in enumerate(spots.tolist())}
 
     (old_spots, old_where), (new_spots, new_where) = spots_of(sites), spots_of(places)
+    if old_spots.shape[1] != new_spots.shape[1]:
+        raise ValueError("The positions of the sites of the two sizes are not of one form.")
 
     def pairs(spots, where, line_of, column_of, key):
         """Return each (line, column) of a class in a layout."""
@@ -3126,9 +3170,7 @@ def widen(layout, sites, tables, other, places):
         values, seen = {}, {}
         for line, column in zip(*(part.tolist() for part in np.nonzero(table))):
             (reader, kind, here), (source, sort, there) = lines[line], columns[column]
-            if kind < 0 or sort < 0 or kind not in number.get(reader, {kind: 0}):
-                continue
-            if sort not in number.get(source, {sort: 0}):
+            if kind < 0 or sort < 0:
                 continue
             both = placed(layout, sites, reader) and source is not None
             both = both and placed(layout, sites, source)
@@ -3138,6 +3180,10 @@ def widen(layout, sites, tables, other, places):
             if far and (block.name not in chain.wide or far > most):
                 text = f"A weight of {block.name} has an offset between two sites"
                 raise ValueError(f"{text} that the chain does not allow.")
+            if kind not in number.get(reader, {kind: 0}):
+                continue
+            if sort not in number.get(source, {sort: 0}):
+                continue
             sited = source is not None and placed(layout, sites, source)
             key = ((reader, placed(layout, sites, reader)), kind, (source, sited), sort, offset)
             if values.setdefault(key, int(table[line, column])) != table[line, column]:
@@ -3197,10 +3243,11 @@ def late_sites(task, layout, sites, roles, given, targets, size):
     goes to 0, one at a time, and the rule of the program (`TWO_STATES`) says if the neuron
     keeps its target. The neurons without which it loses its target must have one site.
 
-    The kind of the neuron is new. The new neurons of a site get the next kinds in the order
-    of the kinds of the given neurons that they need. Each site must get new neurons that
-    need the same kinds, and no two of a site can need the same: else two neurons with one
-    kind could have two works, and the result is None.
+    The kind of the neuron is new. The new neurons of a site get the kinds after the
+    largest kind of the group, in the order of the kinds of the given neurons that they
+    need. Each site must get new neurons that need the same kinds, and no two of a site can
+    need the same: else two neurons with one kind could have two works, and the result is
+    None. A group with a target and with no sites stays as it is.
     """
     site = {name: np.array(value) for name, value in sites.site.items()}
     kind = {name: np.array(value) for name, value in sites.kind.items()}
@@ -3210,7 +3257,11 @@ def late_sites(task, layout, sites, roles, given, targets, size):
         rule = TWO_STATES[task, block.name]
         goal, begin = np.asarray(targets[block.name]) > 0, 0
         for aim in block.targets:
-            lost = [] if aim not in site else np.flatnonzero(site[aim] < 0).tolist()
+            if aim not in site:
+                # A group with no sites: each of its neurons is one for all sites.
+                begin += layout.width[aim]
+                continue
+            lost = np.flatnonzero(site[aim] < 0).tolist()
             needs = {}
             for neuron in lost:
                 rows = np.flatnonzero(goal[:, begin + neuron])
@@ -3239,11 +3290,12 @@ def late_sites(task, layout, sites, roles, given, targets, size):
                     return None
                 site[aim][neuron], needs[neuron] = owners.pop(), tuple(sorted(needed))
             forms = set()
+            # One number for a new kind in each site: after each kind that the group has.
+            free = int(kind[aim].max(initial=-1)) + 1
             for number in range(len(sites.spots)):
                 new = sorted((needs[n], n) for n in needs if site[aim][n] == number)
-                old = kind[aim][(site[aim] == number) & (kind[aim] >= 0)]
                 for place, (_, neuron) in enumerate(new):
-                    kind[aim][neuron] = old.max(initial=-1) + 1 + place
+                    kind[aim][neuron] = free + place
                 form = tuple(needed for needed, _ in new)
                 if len(set(form)) < len(form):
                     return None
@@ -3432,7 +3484,9 @@ def train(
                         text = f"{text} in each example and that fit the places"
                         more["failed"] = f"{text}: {right} gave whole numbers that are right."
             else:
-                own = {"cost": chain.cost, "steps": chain.steps} | options
+                # `tries` is for the chains with the method "shared".
+                own = {name: value for name, value in options.items() if name != "tries"}
+                own = {"cost": chain.cost, "steps": chain.steps} | own
                 tables, more = learn(layout, given, targets, seed=seed, report=progress, **own)
                 fact |= {"cost": own["cost"], "steps": own["steps"]}
             fact |= {"examples": len(next(iter(given.values()))), **more}
