@@ -1590,12 +1590,37 @@ def test_a_neuron_with_the_same_output_in_each_state_goes_to_the_thresholds(writ
     assert inner._fold(layout, some, empty) == 8
     # A very small weight of no class is a weight too.
     some = tables()
-    some["sound"][0, 8:16] = 2.0**-18
+    some["sound"][0, 8:16] = 2.0**-25
     before = {name: table.clone() for name, table in some.items()}
     assert inner._fold(layout, some, empty, odd) == 0
     assert all(torch.equal(some[name], table) for name, table in before.items())
     assert inner._fold(layout, some, empty, ties) == 8
-    assert some["sound"][0, -1] == 2.0**-14 and not some["sound"][0, 8:16].any()
+    assert some["sound"][0, -1] == 2.0**-21 and not some["sound"][0, 8:16].any()
+    # Two readers of one class of threshold weights (made up: a block `two` with 2 neurons
+    # that read the 8 neurons). With the same weights they get the same threshold weight.
+    # With one weight that is a little larger, they would get two values: nothing changes.
+    ids = np.arange(2 * 17).reshape(2, 17)
+    ids[1, -1] = ids[0, -1]
+    more = ties | {"two": inner._Tie(ids, ids.size, "cpu")}
+
+    def other(layout, block):
+        ((pool, lines, reader, columns),) = real(layout, block)
+        return [(pool, lines, dataclasses.replace(reader, name="two"), columns)]
+
+    for extra, count in ((0.0, 8), (2.0**-18, 0)):
+        some = tables() | {"two": torch.zeros(2, 17)}
+        some["two"][:, 8:16] = torch.tensor([0.3, 0.1, 0.7, 0.2, 0.9, 0.4, 0.6, 0.5]) / 16
+        some["two"][:, -1] = 0.5
+        some["two"][1, 11] += extra
+        before = {name: table.clone() for name, table in some.items()}
+        with pytest.MonkeyPatch.context() as patch:
+            patch.setattr(inner, "_readers", other)
+            assert inner._fold(layout, some, empty, more) == count
+        if count:
+            assert some["two"][0, -1] == some["two"][1, -1] and not some["two"][:, 8:16].any()
+            assert abs(float(some["two"][0, -1]) - (0.5 + 3.7 / 8)) < 1e-6
+        else:
+            assert all(torch.equal(some[name], table) for name, table in before.items())
 
     # The maze: only the `option` neurons have a threshold, and the `move` neurons that read
     # them have none.

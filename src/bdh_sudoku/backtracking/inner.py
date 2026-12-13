@@ -202,7 +202,7 @@ Limits of the methods:
   inner blocks: the neurons of `no_place` do the same work for each digit, and a neuron of
   `empty_cell` reads each digit of its cell. With digits as the sites and `empty_cell` as
   a block with no sites (`Chain.plain`), the tries solved the chain for a part of the
-  example sets of the small model, and for none at 81 cells
+  example sets of the small model, and not for the one set that ran at 81 cells
   (`experiments/shared_weights/README.md` has the runs). A reason that fits, and that no
   run tested: each cell and each row, column and box needs a neuron of its own, and with
   these sites the neurons of two cells, or of two rows, columns or boxes, share no weight.
@@ -440,17 +440,19 @@ CHAINS = {
 # chains have no limit of the weights from an inner neuron to a neuron with a target
 # (`excite`): `pick` and `sound` need weights below 0. With the limit, a training of
 # `writes` of the small model stopped in the stage of `writes`: each output weight of an
-# inner neuron was from 0.3 to 0.7 before the rounding. The cost and the steps of
+# inner neuron above 0.05 was from 0.3 to 0.7 before the rounding. The cost and the steps of
 # `writes` and of `values` are those of their chains of `CHAINS`. The chain `conflict` of
 # SAT has the option `fold`. Without it, 5 of 8 trainings of the small model, and each of
 # 8 trainings of the example set 2 with 240 clauses, did not give whole numbers that are
 # right. In a training of the small model that failed, an `empty` neuron of each clause had
 # the same output in each state, and each was an eighth of the threshold of `sound`. The
-# chains `guess` and `moves` do not have the option: their runs are from before it. This
-# chain also trains with the sizes of the small model, as `moves` does (`small`): a weight
-# does not depend on the number of clauses. With 240 clauses and the option `fold`, 4 of 7
-# trainings stopped in the search. The chain `conflict` of Sudoku has no entry (see the
-# limits in the text of the module).
+# option does not end each such failure: on the CPU, 2 of 8 trainings learned to count the
+# clauses that are not empty, with fractions that fit 8 clauses only. The chains `guess`
+# and `moves` do not have the option: their runs are from before it. This chain also
+# trains with the sizes of the small model, as `moves` does (`small`): a weight of the
+# hand-written rule does not depend on the number of clauses. With 240 clauses and the
+# option `fold`, 4 of 7 trainings stopped in the search. The chain `conflict` of Sudoku has
+# no entry (see the limits in the text of the module).
 # `train(size, model, chains=SHARED_CHAINS)` trains them.
 SHARED_CHAINS = {
     "sudoku": (
@@ -2748,24 +2750,21 @@ def _fold(layout, tables, block, ties=None, frozen=None):
             kept = None if frozen is None else frozen.get(reader.name)
             if kept is not None and bool(kept[:, columns].any() | kept[:, -1].any()):
                 return 0
-            new[:, -1] += new[:, columns] @ value
+            # The products in one order: two readers with the same weights get the same
+            # sum, to the last digit.
+            new[:, -1] += (new[:, columns] * value).sort(dim=1).values.sum(dim=1)
             new[:, columns] = 0
             changed[reader.name] = new
         cleared = table.clone()
         cleared[same] = 0
         if ties is not None:
+            # Each weight of a class has one value, and a weight of no class is 0: this is
+            # exact, and a small difference between two readers is a difference.
             if not torch.equal(ties[block.name].first_of(cleared), cleared):
                 return 0
             for name, new in changed.items():
-                tied = ties[name].first_of(new)
-                # A weight of no class stays 0. The sums of one class differ in their last
-                # digits only: each weight of a class gets its first one.
-                none = (ties[name].ids == ties[name].classes).reshape(new.shape)
-                if bool((new[none] != 0).any()):
+                if not torch.equal(ties[name].first_of(new), new):
                     return 0
-                if not torch.allclose(tied, new, rtol=1e-5, atol=1e-6):
-                    return 0
-                changed[name] = tied
         for name, new in changed.items():
             tables[name].copy_(new)
         table.copy_(cleared)
