@@ -718,10 +718,15 @@ of the rule neurons gets no target (`bdh_sudoku.backtracking.inner`).
   the method adds up from the targets at the end of the chain.
 - **A fourth method, in no chain of the model.** The module also has the method `shared`:
   gradient descent on a whole chain, in which each cell has the same weights. It takes no
-  chain apart and has no list of settings. It is not reliable. In the small model, it solves
-  the chain for the cell of a guess with 1 of 3 sets of examples, and the chain of the maze
-  with none of 1. At the full size, it solves the chain for the cell of a guess with none
-  of 1 (`experiments/shared_weights/README.md`).
+  chain apart and has no list of settings. It solves the chain of the maze with each of 3
+  sets of examples, in the small model and at 16 by 16: the training has 3 by 4 cells, and
+  its weights go to a grid of each size. It solves the chain for the cell of a guess with
+  each of 3 sets of examples in the small model, and with 1 of 2 at the full size. Most of
+  its trainings of this chain fail: a set of examples has up to 24 of them. Models with
+  these weights ran against the programs: the same moves on each of 6,000 mazes, for each
+  of the 3 sets of examples, and each of 191,600 puzzles of `train.csv` solved, with the
+  guesses of the program in each of 2,000. The saved results of the script do not use the
+  method (`experiments/shared_weights/README.md`).
 - **A small model.** The script trains each chain of a model for a Sudoku of 4 by 4, a maze of
   3 by 4, and formulas with 5 variables, 3 times with different random numbers at the start.
   Each of the 6 chains is solved each time: the hidden singles, the conflict and the cell of a

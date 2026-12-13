@@ -1,0 +1,9 @@
+sudoku guess (shared): not solved, the method failed: None of 8 trainings gave whole numbers that are right in each example., 2176.9 s
+    {'seed': 0, 'fits': False, 'stopped': 'the fade'}
+    {'seed': 1000, 'fits': False, 'stopped': 'the search'}
+    {'seed': 2000, 'fits': False, 'stopped': 'the search'}
+    {'seed': 3000, 'fits': False, 'stopped': 'the search'}
+    {'seed': 4000, 'fits': False, 'stopped': 'the fade'}
+    {'seed': 5000, 'fits': False, 'stopped': 'the fade'}
+    {'seed': 6000, 'fits': False, 'stopped': 'the search'}
+    {'seed': 7000, 'fits': False, 'stopped': 'the fade'}
