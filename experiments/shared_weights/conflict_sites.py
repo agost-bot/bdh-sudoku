@@ -16,11 +16,13 @@ with no place for a digit. Here each cause is a site, and each site has the same
   the order of their numbers.
 - The weight of `sound` for an inner neuron is the same in each site.
 
-The module has no such sites: a candidate is in 4 sites here (its cell, and its row, its
-column and its box with its digit), and a neuron of `inner.Sites` is in one. So the script
-puts a function of its own in the place of `inner._ties`, which makes the classes of the
-weights. The sites do not come from the examples: the script knows the rows, the columns
-and the boxes.
+When this try ran, the module had no such sites: a candidate is in 4 sites here (its cell,
+and its row, its column and its box with its digit), and a neuron of `inner.Sites` was in
+one. So the script puts a function of its own in the place of `inner._ties`, which makes the
+classes of the weights. The sites do not come from the examples: the script knows the rows,
+the columns and the boxes. The module has the chain now, with sites that it finds itself
+(`inner._cause_sites`, `rate.py chain=conflict`): this script is the try before it, and it
+runs the chain with no settings of the method (`bare=1` of `rate.py`).
 
 With `below` (True if not given), a weight of an inner neuron for a candidate stays at 0 or
 below: a candidate can only turn the neuron off. The script sets this limit after each step
@@ -47,6 +49,7 @@ from conflict_look import units_of
 # The arguments of `rate.py` for the try. An argument of the command comes after them.
 TRY = (
     "chain=conflict",
+    "bare=1",
     "chain.sites=digits",
     "chain.plain=empty_cell",
     "chain.cost=1e-4",

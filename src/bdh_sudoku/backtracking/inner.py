@@ -29,8 +29,9 @@ A chain has one of four methods (`Chain.method`):
   and it gives each group its inner neurons. It asks the teacher for the targets of states
   that it makes itself.
 - "shared". Gradient descent in which each place of the same work has the same weights: each
-  cell or each digit of the Sudoku, each cell of the maze, each variable or each clause of
-  SAT. No chain of `CHAINS` has this method: `SHARED_CHAINS` has its chains.
+  cell, each digit or each cause of a conflict of the Sudoku, each cell of the maze, each
+  variable or each clause of SAT. No chain of `CHAINS` has this method: `SHARED_CHAINS` has
+  its chains.
 
 The examples of a task are the states of the searches of made-up problems, the random states
 of `trained.py`, and states with few causes (`sudoku_few`, `sat_few`). In most random states,
@@ -170,8 +171,9 @@ The training of a chain with the method "shared" (`learn` with `sites`, and `tra
    the rule of the program for both as its target.
 
 The method uses more than the examples, as `derive` does: the teacher answers the states of
-the search for sites, and these states join the examples. It learns each weight of each
-block: it has no settings for the counters and the kinds.
+the search for sites, and these states join the examples (of the search for the causes of
+`conflict` of Sudoku, the states with one cause alone join them). It learns each weight of
+each block: it has no settings for the counters and the kinds.
 
 A chain is **solved** if its inner neurons in use fit into the places of the model, and its
 whole numbers give each training example exactly. The weights of a solved chain have the form
@@ -198,21 +200,25 @@ Limits of the methods:
   The method "shared" has examples of two states for one block only: `branch` of Sudoku
   (`TWO_STATES`). With examples of one state, it gave weights for `guess` that are right in
   each example, and the model with them did not solve puzzles.
-- The method "shared" has no chain `conflict` of Sudoku. No one set of sites fits its two
-  inner blocks: the neurons of `no_place` do the same work for each digit, and a neuron of
-  `empty_cell` reads each digit of its cell. With digits as the sites and `empty_cell` as
-  a block with no sites (`Chain.plain`), 1 of 18 trainings of the small model solved the
+- The chain `conflict` of Sudoku of the method "shared" gets a large part of its rule
+  from the search for its sites, and not from gradient descent. A site is a cause of a
+  conflict: the candidates of a cell, or those of a digit in a row, a column or a box.
+  The search finds these sets with the teacher (`_cause_sites`), and an inner neuron
+  reads the candidates of its own cause only. So the training does not find which
+  candidates belong together. It finds the values of the weights, and which of the
+  neurons of a site does the work: at 81 cells, 45 classes of weights. The weights for
+  the candidates stay at 0 or below (`below` of `learn`): the form of the rule that the
+  search checked says that a candidate makes no conflict. The search is for one form of
+  rule: one neuron with a target that is 0 if each given neuron of a set is 0. It does
+  not prove that it has each cause. The two inner blocks are one pool: a place of
+  `empty_cell` can get the neuron of a row with a digit, so the names of the two blocks
+  say nothing about the neurons that this training puts there.
+  Before the causes were the sites, the tries had digits as the sites and `empty_cell` as
+  a block with no sites (`Chain.plain`): 1 of 18 trainings of the small model solved the
   chain, and 14 of 18 with the options `inhibit` and `per_weight` of `learn`. At 81 cells
   no training did, with the options or without them: in the trainings that were looked
   into, the search ended with a neuron for a part of the cells and of the rows, columns
-  and boxes only. A reason that fits, and that the runs do not isolate: each of them
-  needs a neuron of its own, and with these sites the neurons of two cells, or of two
-  rows, columns or boxes, share no weight. In a try with other sites, 5 of 6 trainings
-  solved the chain at 81 cells: each cell, and each row, column and box with a digit, is
-  a site, and each site has the same weights. This try also says which candidates a
-  neuron reads, and it keeps the weights for them at 0 or below. A candidate is in 4 such
-  sites, and `Sites` has one site for a neuron. So the try is a script, and it is not in
-  the module (`experiments/shared_weights/README.md` has the runs).
+  and boxes only (`experiments/shared_weights/README.md` has the runs).
   The sites of the chains `writes`, `values` and `conflict` of SAT, and of `moves`, do not
   come from the examples: the order of the neurons of the model, or the grid, is given.
 - The method "shared" does not solve the chain `guess` of Sudoku in each run: a part of
@@ -356,7 +362,10 @@ class Chain:
     they come after those of the method.
 
     `sites` says where the sites of the chain come from, for "shared" (`sites_of`). "found":
-    from the examples and from the teacher. "grid": the cells of the grid of the maze.
+    from the examples and from the teacher. "causes": from the examples and from the
+    teacher too, for a chain with one neuron with a target: a site is a set of given
+    neurons, and the target is 0 if each of them is 0. "grid": the cells of the grid of the
+    maze.
     "digits": the digits of the Sudoku. "variables" and "clauses": those of the formula of
     SAT. "one": the chain is one site, and no two weights are shared. None is "found" for
     Sudoku and "grid" for the maze.
@@ -465,8 +474,22 @@ CHAINS = {
 # the later runs of `guess` have it off. This chain also
 # trains with the sizes of the small model, as `moves` does (`small`): a weight of the
 # hand-written rule does not depend on the number of clauses. With 240 clauses and the
-# option `fold`, 4 of 7 trainings stopped in the search. The chain `conflict` of Sudoku has
-# no entry (see the limits in the text of the module).
+# option `fold`, 4 of 7 trainings stopped in the search.
+# The chain `conflict` of Sudoku has the causes of a conflict as its sites: the candidates of
+# a cell, and those of a digit in a row, a column or a box. The search finds them with the
+# teacher (`_cause_sites`), and an inner neuron reads the candidates of its own cause only.
+# Its two inner blocks learn as one block. With 4 neurons for each place of the model
+# (`spare`), a cause has 4 inner neurons in a training: 1 of `empty_cell` and 3 of
+# `no_place`. Another number must give each inner group a whole number of neurons for each
+# cause, or the search says that the causes do not fit. A weight from an inner neuron to
+# `sound` is from -1 to 1 (`inhibit`), and a weight of an inner neuron for a candidate is at
+# 0 or below (`below`). The rate is 0.003, and each 1,000 steps the idle inner neurons get
+# new weights (`again`): these two numbers, the cost and the steps are those of the tries
+# with digits as the sites, and no run compares them with other numbers for these sites.
+# In the runs of `experiments/shared_weights`, 18 of 18 trainings solved the chain in the
+# small model, and 12 of 12 at 81 cells. Without `below`, 5 of 6 and 4 of 6 did. With
+# digits as the sites, no training did at 81 cells (see the limits in the text of the
+# module).
 # `train(size, model, chains=SHARED_CHAINS)` trains them.
 SHARED_CHAINS = {
     "sudoku": (
@@ -495,6 +518,16 @@ SHARED_CHAINS = {
             wide=("writes",),
             options=(("excite", False),),
             sites="digits",
+        ),
+        Chain(
+            "conflict",
+            ("empty_cell", "no_place"),
+            ("sound",),
+            cost=1e-4,
+            steps=30_000,
+            method="shared",
+            options=(("rate", 0.003), ("again", 1000), ("inhibit", True), ("below", True)),
+            sites="causes",
         ),
     ),
     "maze": (
@@ -1699,6 +1732,14 @@ class Sites:
     neurons is one for all sites (`can_move` of the maze). A group of inner neurons is in
     neither: `_ties` gives each site the same number of its neurons, and no site to the
     neurons of a block of `Chain.plain`.
+
+    A neuron of a given group can be in more than one site: a candidate of a Sudoku is in
+    its cell, and in its row, its column and its box with its digit (`_cause_sites`).
+    `site` and `kind` of such a group are tables (neurons, the most sites of a neuron): a
+    line has the sites of a neuron and its kind in each of them, and -1 in both where the
+    neuron has fewer sites. An inner neuron then reads the neurons of its own site, and a
+    weight has the kind that the neuron that it reads has in this site. Only a block whose
+    neurons have one site each reads such a group, and no block of `wide` or of `alike`.
     """
 
     spots: np.ndarray
@@ -1784,11 +1825,15 @@ def _sited(layout, sites, name):
     return (name in layout.made and name not in layout.plain) or name in sites.site
 
 
-def _about(layout, sites, name, block=None):
+def _about(layout, sites, name, block=None, many=False):
     """Return the site and the kind of each neuron of a group (see `_ties`): -1 in both for a
     neuron with no weight, and -1 as the site of each neuron of a group with no sites. With
     `block`, the kind is the one that this block sees when it reads the group: a block of
-    `alike` of the chain sees one kind of given neuron in a site."""
+    `alike` of the chain sees one kind of given neuron in a site.
+
+    A given group whose neurons are in more than one site (`Sites`) has two tables (neurons,
+    sites of a neuron). `many` says that the caller reads such tables: else this group is a
+    `ValueError`."""
     chain, count, width = layout.chain, len(sites.spots), layout.width[name]
     if block is not None and layout.among(block, chain.alike) and name in sites.site:
         site, kind = _about(layout, sites, name)
@@ -1816,7 +1861,14 @@ def _about(layout, sites, name, block=None):
     if name not in sites.site:
         return np.full(width, -1), np.arange(width)
     site, kind = np.asarray(sites.site[name]), np.asarray(sites.kind[name])
-    if site.shape != (width,) or kind.shape != (width,):
+    if site.ndim == 2 and site.shape == kind.shape and len(site) == width:
+        if not many or name not in layout.given:
+            text = f"The neurons of the group {name} are in more than one site: only a block"
+            raise ValueError(f"{text} with sites that is no block of `wide` or `alike` reads it.")
+        ranked = np.sort(site, axis=1)
+        if ((ranked[:, 1:] == ranked[:, :-1]) & (ranked[:, 1:] >= 0)).any():
+            raise ValueError(f"A neuron of the group {name} is in one site two times.")
+    elif site.shape != (width,) or kind.shape != (width,):
         raise ValueError(f"The sites do not have a number for each neuron of {name}.")
     if ((site < 0) != (kind < 0)).any() or site.max(initial=-1) >= count:
         raise ValueError(f"The sites of the group {name} are not sites of the chain.")
@@ -1835,6 +1887,11 @@ def _ties(layout, sites, device):
     the chain is 0. A neuron with no sites has the offset 0 to each neuron. For a block of
     `alike` of the chain, each given neuron of a site has the same kind.
 
+    A given neuron can be in more than one site (`Sites`). A neuron that reads it has a
+    weight for it if one of these sites is its own, and the kind of the given neuron is
+    the one of this site. A block of `wide`, and a block with a neuron of no site, cannot
+    read such a group: a `ValueError`.
+
     A group of inner neurons with a width of `kinds` times the number of sites has `kinds`
     neurons in each site: the neuron `i` is in the site `i % sites` and has the kind
     `i // sites`. Another width is a `ValueError`. In a block of `tight` of the chain, only
@@ -1849,11 +1906,16 @@ def _ties(layout, sites, device):
     span = 2 * int(np.abs(spots).max()) + 1 if spots.size else 1
     names = list(layout.width)
 
-    def joined(groups, bias, block=None):
+    def joined(groups, bias, block=None, many=False):
         """Return the number of the group, the site, the kind, and if it has sites, for
         each neuron of some groups side by side. The threshold is one more neuron. With
-        `block`, the kinds are those that the block sees."""
-        parts = [(names.index(name), *_about(layout, sites, name, block), name) for name in groups]
+        `block`, the kinds are those that the block sees. With `many`, the site and the
+        kind are tables (neurons, the most sites of a neuron), with -1 in both where a
+        neuron has fewer sites."""
+        parts = [
+            (names.index(name), *_about(layout, sites, name, block, many), name)
+            for name in groups
+        ]
         number = [np.full(len(site), index) for index, site, _, _ in parts]
         site = [site for _, site, _, _ in parts]
         kind = [kind for _, _, kind, _ in parts]
@@ -1863,29 +1925,51 @@ def _ties(layout, sites, device):
             site.append(np.array([-1]))
             kind.append(np.array([0]))
             placed.append(np.array([False]))
+        if many:
+            most = max(1 if part.ndim == 1 else part.shape[1] for part in site)
+
+            def table(part):
+                part = part.reshape(len(part), -1)
+                return np.pad(part, ((0, 0), (0, most - part.shape[1])), constant_values=-1)
+
+            site, kind = [table(part) for part in site], [table(part) for part in kind]
         return tuple(np.concatenate(part) for part in (number, site, kind, placed))
 
     ties, apart, same = {}, {}, {}
     for block in layout.blocks:
         t_name, t_site, t_kind, t_placed = joined(block.targets, False)
-        s_name, s_site, s_kind, s_placed = joined(block.sources, block.bias, block)
-        allowed = (t_kind >= 0)[:, None] & (s_kind >= 0)[None, :]
+        s_name, s_sites, s_kinds, s_placed = joined(block.sources, block.bias, block, True)
+        if (s_kinds[:, 1:] >= 0).any() and (
+            layout.among(block, chain.wide) or not t_placed.all()
+        ):
+            text = f"The block {block.name} reads a group whose neurons are in more than one"
+            text = f"{text} site: it is a block of `wide`, or a neuron of it has no site."
+            raise ValueError(text)
         both = t_placed[:, None] & s_placed[None, :]
-        kinds = int(max(t_kind.max(initial=0), s_kind.max(initial=0))) + 1
+        kinds = int(max(t_kind.max(initial=0), s_kinds.max(initial=0))) + 1
         if ((len(names) + 1) * kinds) ** 2 * (2 * span + 1) ** spots.shape[1] >= 2**62:
             # Two classes would get one number.
             raise ValueError("The positions of the sites are too far apart for the classes.")
-        code = (t_name * kinds + np.maximum(t_kind, 0))[:, None] * (len(names) + 1)
-        code = (code + s_name[None, :]) * kinds + np.maximum(s_kind, 0)[None, :]
-        for dimension in range(spots.shape[1]):
-            there = spots[np.maximum(s_site, 0), dimension][None, :]
-            here = spots[np.maximum(t_site, 0), dimension][:, None]
-            offset = np.where(both, there - here, 0)
-            if not layout.among(block, chain.wide):
-                allowed &= offset == 0
-            elif chain.reach is not None:
-                allowed &= np.abs(offset) <= chain.reach
-            code = code * (2 * span + 1) + (offset + span)
+        allowed = np.zeros((len(t_name), len(s_name)), dtype=bool)
+        code = np.zeros(allowed.shape, dtype=np.int64)
+        # One turn for each site that a neuron of a source can have: one turn if each
+        # neuron is in one site. A reader has a weight for a neuron in the turn of the site
+        # that is its own, so no weight has two turns.
+        for s_site, s_kind in zip(s_sites.T, s_kinds.T, strict=True):
+            fits = (t_kind >= 0)[:, None] & (s_kind >= 0)[None, :]
+            mine = (t_name * kinds + np.maximum(t_kind, 0))[:, None] * (len(names) + 1)
+            mine = (mine + s_name[None, :]) * kinds + np.maximum(s_kind, 0)[None, :]
+            for dimension in range(spots.shape[1]):
+                there = spots[np.maximum(s_site, 0), dimension][None, :]
+                here = spots[np.maximum(t_site, 0), dimension][:, None]
+                offset = np.where(both, there - here, 0)
+                if not layout.among(block, chain.wide):
+                    fits &= offset == 0
+                elif chain.reach is not None:
+                    fits &= np.abs(offset) <= chain.reach
+                mine = mine * (2 * span + 1) + (offset + span)
+            code = np.where(fits, mine, code)
+            allowed |= fits
         ids = np.full(code.shape, -1, dtype=np.int64)
         values, inverse = np.unique(code[allowed], return_inverse=True)
         ids[allowed] = inverse.ravel()
@@ -1981,21 +2065,13 @@ def _found_sites(layout, given, targets, ask, seed=0, device=None, samples=2):
     generator = torch.Generator(device=device).manual_seed(seed)
     rng = np.random.default_rng(seed)
 
-    def binary(values, part=65_536):
-        values = np.asarray(values)
-        for begin in range(0, len(values), part):
-            piece = values[begin : begin + part]
-            if not ((piece == 0) | (piece == 1)).all():
-                raise ValueError("The search for sites needs outputs and targets of 0 and 1.")
-        return torch.as_tensor(values.astype(np.int8, copy=False), device=device)
-
-    inputs, goal = binary(given[source]), binary(targets[top.name])
+    inputs, goal = _zero_one(given[source], device), _zero_one(targets[top.name], device)
     facts = {"sites": 0, "asked": 0, "made": 0}
 
     def answer(states):
         states = states.cpu().numpy() if torch.is_tensor(states) else states
         facts["asked"] += len(states)
-        return binary(ask({source: states})[top.name])
+        return _zero_one(ask({source: states})[top.name], device)
 
     def end(failed):
         return None, given, targets, facts | {"failed": failed}
@@ -2040,6 +2116,177 @@ def _found_sites(layout, given, targets, ask, seed=0, device=None, samples=2):
     sites = Sites(np.arange(len(groups))[:, None], site, kind)
     more = {source: np.concatenate([np.asarray(given[source]), states.cpu().numpy()])}
     goals = {top.name: np.concatenate([np.asarray(targets[top.name]), asked.cpu().numpy()])}
+    return sites, more, goals, facts
+
+
+def _zero_one(values, device, part=65_536):
+    """Return outputs or targets of 0 and 1 as a table of small whole numbers on a device.
+    Another value is a `ValueError`: the searches for sites need outputs and targets of 0
+    and 1."""
+    import torch
+
+    values = np.asarray(values)
+    for begin in range(0, len(values), part):
+        piece = values[begin : begin + part]
+        if not ((piece == 0) | (piece == 1)).all():
+            raise ValueError("The search for sites needs outputs and targets of 0 and 1.")
+    return torch.as_tensor(values.astype(np.int8, copy=False), device=device)
+
+
+def _cause_sites(
+    layout, given, targets, ask, seed=0, device=None, walks=256, random=65_536
+):
+    """Find the sites of a chain with one neuron with a target that is 0 if each given neuron
+    of some set is 0, and 1 else. Such a set is a **cause**, and each cause is a site. The
+    neuron `sound` of Sudoku is 0 if a cell has no candidate, or if a row, a column or a box
+    has no place for a digit: the candidates of the cell, and those of the digit in the
+    cells of the row, the column or the box, are a cause.
+
+    `ask` is the teacher (`teacher`). The search:
+
+    1. The teacher must give 1 for the state with each given neuron at 1, and 0 for the
+       state with each at 0. It also gives the targets of `random` random states: each
+       has its own share of neurons at 1, from none to all. A cause that is 0 in no
+       example, or only together with another cause, can be 0 alone in such a state.
+    2. A walk starts at a state with a target of 0 in which no cause that is known so far
+       is 0: an example or a random state. It goes through the given neurons that are 0 in
+       a random order, and makes each of them 1 if the teacher still gives 0 then. The
+       neurons that are 0 at the end are a cause: with one more of them at 1, the target
+       is 1. This cause is new, because the walk makes no neuron 0. `walks` walks go at
+       one time, and new walks start until each such state has a cause that is 0.
+    3. The causes must give the target of each example and of each random state: 0 if a
+       cause is 0 in it, and 1 else. The teacher must give 0 for the state with one cause
+       at 0 and each other given neuron at 1, and 1 for this state with one neuron of the
+       cause at 1.
+
+    The number of a site is the number of its cause in the order of the neurons of the
+    causes, and the kind of a given neuron in a site is its number among the neurons of
+    the cause, in the order of the model. A given neuron can be in more than one cause
+    (`Sites`).
+
+    The chain must have one given group and one block with a target, with one neuron and
+    with outputs and targets of 0 and 1: another chain is a `ValueError`.
+
+    Return the sites, the examples with the states of step 3 at their end (the given outputs
+    and the targets), and facts: `sites`, `asked` and `made`. If a step fails, the sites are
+    None and the fact `failed` says why. The search also fails if the causes do not have
+    the same number of neurons, if a given neuron is in no cause, if there are more causes
+    than places for inner neurons, or if an inner group does not have a whole number of
+    neurons for each cause (`_ties`): the sites would not fit the model. The random states
+    do not join the examples. A cause can stay unknown if it is 0 alone in no example and
+    in no random state: the search does not prove that it has each cause.
+    """
+    import torch
+
+    taught = [block for block in layout.blocks if block.name not in layout.inner]
+    if len(taught) != 1 or len(taught[0].targets) != 1 or len(layout.given) != 1:
+        text = f"The chain {layout.chain.name} of {layout.task} does not have one given group"
+        raise ValueError(f"{text} and one group with a target: its causes cannot be found.")
+    (top,), source = taught, layout.given[0]
+    if layout.width[top.targets[0]] != 1:
+        text = f"The chain {layout.chain.name} of {layout.task} does not have one neuron"
+        raise ValueError(f"{text} with a target: its causes cannot be found.")
+    device = trained._device(device)
+    generator = torch.Generator(device=device).manual_seed(seed)
+    inputs = _zero_one(given[source], device)
+    goal = _zero_one(targets[top.name], device).reshape(-1)
+    width = inputs.shape[1]
+    facts = {"sites": 0, "asked": 0, "made": 0}
+    places = sum(layout.places(pool) for pools in layout.pools.values() for pool in pools)
+
+    def answer(states):
+        states = states.cpu().numpy() if torch.is_tensor(states) else states
+        facts["asked"] += len(states)
+        return _zero_one(ask({source: states})[top.name], device).reshape(-1)
+
+    def end(failed):
+        return None, given, targets, facts | {"failed": failed}
+
+    def off(states, causes, part=65_536):
+        """Return, for each state, if a cause is 0 in it: each neuron of the cause is 0."""
+        result = torch.zeros(len(states), dtype=torch.bool, device=device)
+        members = causes.float()
+        for begin in range(0, len(states) if len(causes) else 0, part):
+            ones = states[begin : begin + part].float() @ members.T
+            result[begin : begin + part] = (ones == 0).any(dim=1)
+        return result
+
+    ends = torch.ones((2, width), dtype=torch.int8, device=device)
+    ends[1] = 0
+    if answer(ends).tolist() != [1, 0]:
+        text = "The neuron with a target is not 1 with each given neuron at 1"
+        return end(f"{text}, and 0 with each at 0.")
+    share = torch.rand((random, 1), device=device, generator=generator)
+    probes = torch.rand((random, width), device=device, generator=generator) < share
+    probes = probes.to(torch.int8)
+    seen = answer(probes) if random else goal[:0]
+    causes = torch.zeros((0, width), dtype=torch.bool, device=device)
+    while True:
+        first = torch.nonzero((goal == 0) & ~off(inputs, causes)).ravel()
+        second = torch.nonzero((seen == 0) & ~off(probes, causes)).ravel()
+        if not len(first) + len(second):
+            break
+        order = torch.randperm(len(first) + len(second), device=device, generator=generator)
+        order = order[:walks]
+        mine, other = order[order < len(first)], order[order >= len(first)] - len(first)
+        states = torch.cat([inputs[first[mine]], probes[second[other]]])
+        place = torch.arange(len(states), device=device)
+        turns = torch.rand(states.shape, device=device, generator=generator).argsort(dim=1)
+        for step in range(width):
+            column = turns[:, step]
+            rows = place[states[place, column] == 0]
+            if len(rows):
+                trial = states[rows].clone()
+                trial[torch.arange(len(rows), device=device), column[rows]] = 1
+                keep = answer(trial) == 0
+                states[rows[keep], column[rows][keep]] = 1
+        known = len(causes)
+        causes = torch.unique(torch.cat([causes, states == 0]), dim=0)
+        if len(causes) == known:
+            # The target is not the one of the rule of the causes: a walk ends at a cause
+            # that is 0 in its first state.
+            return end("A walk gave no new cause.")
+        if len(causes) > places:
+            return end("There are more causes than places for inner neurons.")
+    if not len(causes):
+        return end("No state has a target of 0: there is no cause.")
+    right = (off(inputs, causes) == (goal == 0)).all() & (off(probes, causes) == (seen == 0)).all()
+    if not bool(right):
+        return end("A cause is 0 in a state with a target of 1.")
+    # The causes in the order of their neurons.
+    found = sorted(np.flatnonzero(cause).tolist() for cause in causes.cpu().numpy())
+    if len({len(cause) for cause in found}) > 1:
+        return end("The causes do not have the same number of neurons.")
+    members = np.array(found)
+    if len(np.unique(members)) < width:
+        return end("A given neuron is in no cause.")
+    if any(layout.width[name] % len(members) for name in layout.made):
+        return end("An inner group does not have a whole number of neurons for each cause.")
+    # Step 3: one cause alone, and this state with one neuron of the cause at 1.
+    alone = np.ones((len(members), 1 + members.shape[1], width), dtype=np.int8)
+    alone[np.arange(len(members))[:, None], :, members] = 0
+    one = np.arange(members.shape[1])
+    alone[np.arange(len(members))[:, None], 1 + one[None, :], members] = 1
+    alone = alone.reshape(-1, width)
+    expected = np.ones((len(members), 1 + members.shape[1]), dtype=np.int8)
+    expected[:, 0] = 0
+    asked = answer(alone).cpu().numpy()
+    if (asked != expected.reshape(-1)).any():
+        return end("A state with one cause alone does not have the target of the causes.")
+    most = int(np.bincount(members.ravel(), minlength=width).max())
+    site = np.full((width, most), -1, dtype=np.int64)
+    kind = np.full((width, most), -1, dtype=np.int64)
+    filled = np.zeros(width, dtype=np.int64)
+    for number, cause in enumerate(members):
+        site[cause, filled[cause]] = number
+        kind[cause, filled[cause]] = np.arange(len(cause))
+        filled[cause] += 1
+    facts |= {"sites": len(members), "made": len(alone)}
+    sites = Sites(np.arange(len(members))[:, None], {source: site}, {source: kind})
+    more = np.asarray(given[source])
+    more = {source: np.concatenate([more, alone.astype(more.dtype)])}
+    goals = np.asarray(targets[top.name])
+    goals = {top.name: np.concatenate([goals, asked.reshape(-1, 1).astype(goals.dtype)])}
     return sites, more, goals, facts
 
 
@@ -3038,6 +3285,7 @@ def learn(
     fold=False,
     inhibit=False,
     per_weight=False,
+    below=False,
 ):
     """Train the blocks of a chain. Return the tables of whole numbers in the form of the model
     (a dictionary from the name of a block to its table), and facts of the training.
@@ -3107,6 +3355,14 @@ def learn(
     run tested: these small weights did a part of the work of the threshold, and they were
     cheap. Each of them was one of the 4 weights of a class, and the threshold weight is a
     class of its own.
+
+    With `below`, a weight of an inner neuron from a given neuron stays at 0 or below: a
+    given neuron can only turn the inner neuron off. A first random weight, and a new one
+    of an idle neuron (`again`), gets its size with the sign below 0, and the limit is set
+    again at the end of each step. This is for a chain whose rule falls with no given
+    neuron: `sound` of Sudoku is 0 if each candidate of a cause is 0 (`_cause_sites`), so a
+    candidate that is 1 never makes a conflict. A block of `alike` has the opposite limit:
+    `below` with such a block is a `ValueError`.
 
     `units` says where the unit of a neuron of the part 3 comes from: "weights" is the unit
     of `_scale`, and "outputs" is the unit of `_scale_out`, from the outputs of the neuron in
@@ -3274,10 +3530,22 @@ def learn(
         if name not in layout.made and name in sites.site
     ]
 
+    # The columns of the weights of an inner block from a given neuron: with `below`, such a
+    # weight is not above 0.
+    lowered = [
+        (block.name, span)
+        for block in layout.blocks
+        if below and block.name in layout.inner
+        for name, span in layout.columns(block).items()
+        if name not in layout.made
+    ]
+    if lowered and counting:
+        raise ValueError("A chain with a block of `alike` has no `below`: the limits differ.")
+
     def share():
         """Make one value of each class of shared weights again: the first one. The weights
-        that have a limit of 0 start above it: with `inhibit`, their limit is -1. A sum of
-        the output weights of neurons that
+        that have a limit of 0 start above it: with `inhibit`, their limit is -1. Those of
+        `below` start below 0. A sum of the output weights of neurons that
         become one has no fixed order on a GPU: two sites can then differ a little. Each
         weight of a neuron that left stays 0 (`fade`)."""
         with torch.no_grad():
@@ -3286,6 +3554,8 @@ def learn(
                     tables[name][:, begin:end].abs_()
             for name, (begin, end) in counting:
                 tables[name][:, begin:end].abs_()
+            for name, (begin, end) in lowered:
+                tables[name][:, begin:end].abs_().neg_()
             if ties is not None:
                 for name, tie in ties.items():
                     tables[name].copy_(tie.first_of(tables[name]))
@@ -3582,6 +3852,8 @@ def learn(
                         tables[name][:, begin:end].clamp_(low, 1.0)
                 for name, (begin, end) in counting:
                     tables[name][:, begin:end].clamp_(min=0.0)
+                for name, (begin, end) in lowered:
+                    tables[name][:, begin:end].clamp_(max=0.0)
                 for name, mask in hold["frozen"].items():
                     tables[name].copy_(torch.where(mask, hold["fixed"][name], tables[name]))
                 for name, mask in hold["out"].items():
@@ -3932,6 +4204,10 @@ def sites_of(task, size, layout, given, targets, seed=0, device=None):
       (`_found_sites`). The states that the search for sites makes join the examples. The
       facts say how many states the teacher got. If the search fails, the sites are None
       and the fact `failed` says why.
+    - "causes", for Sudoku: the sites come from the examples and from the teacher too
+      (`_cause_sites`), for a chain with one neuron with a target. A site is a set of given
+      neurons: the target is 0 if each of them is 0. The states of the search join the
+      examples, and a search that fails has no sites, as with "found".
     - "grid", for the maze: a site is a cell of the grid (`_grid_sites`). The grid is given.
     - "digits" for Sudoku, and "variables" and "clauses" for SAT: the order of the neurons
       of the model gives the sites (`COUNTED`, `_counted_sites`). It is given too.
@@ -3956,6 +4232,9 @@ def sites_of(task, size, layout, given, targets, seed=0, device=None):
     elif (task, name) == ("sudoku", "found"):
         ask = teacher(task, size, layout)
         return _found_sites(layout, given, targets, ask, seed, device)
+    elif (task, name) == ("sudoku", "causes"):
+        ask = teacher(task, size, layout)
+        return _cause_sites(layout, given, targets, ask, seed, device)
     elif (task, name) == ("maze", "grid"):
         sites = _grid_sites(layout, size.rows, size.columns)
     elif name is None:
@@ -3984,8 +4263,11 @@ def late_sites(task, layout, sites, roles, given, targets, size):
     largest kind of the group, in the order of the kinds of the given neurons that they
     need. Each site must get new neurons that need the same kinds, and no two of a site can
     need the same: else two neurons with one kind could have two works, and the result is
-    None. A group with a target and with no sites stays as it is.
+    None. A group with a target and with no sites stays as it is. Sites with a neuron in
+    more than one site (`Sites`) are a `ValueError`: a new neuron gets one site.
     """
+    if any(np.ndim(value) > 1 for value in sites.site.values()):
+        raise ValueError("A chain with `late` has no neuron in more than one site.")
     site = {name: np.array(value) for name, value in sites.site.items()}
     kind = {name: np.array(value) for name, value in sites.kind.items()}
     for block in layout.blocks:

@@ -2,8 +2,9 @@
 
     python rate.py
     python rate.py size=full seeds=0,1,2 trainings=2
-    python rate.py chain=conflict chain.sites=digits chain.plain=empty_cell chain.cost=1e-4 \
-        chain.steps=30000 rate=0.003 again=1000 inhibit=True per_weight=True
+    python rate.py chain=conflict size=full
+    python rate.py chain=conflict bare=1 chain.sites=digits chain.plain=empty_cell \
+        chain.cost=1e-4 chain.steps=30000 rate=0.003 again=1000 inhibit=True per_weight=True
 
 `inner.train` ends the trainings of a seed with the first one that solves the chain. Here each
 training of a seed runs to its end, so the counts say how often a training solves the chain.
@@ -21,7 +22,10 @@ neurons in use fit the places of the model.
 
 A chain that is not in `inner.SHARED_CHAINS` runs as a try, as in `module_run.py`: the
 blocks of the chain of `inner.CHAINS` with this name, the method "shared", and no numbers
-of its own. The keys with `chain.` give them: the try needs `chain.sites`.
+of its own. The keys with `chain.` give them: the try needs `chain.sites`. With `bare=1`, a
+chain of `inner.SHARED_CHAINS` runs as a try too. The logs of the tries of `conflict` are
+from before this chain was in `inner.SHARED_CHAINS`: their commands have no `bare=1`, and
+they need it now.
 
 A line has the result of one training. `solved` says that the whole numbers are right in
 each example of the training (`wrong` is 0) and that they fit the places of the model
@@ -64,9 +68,9 @@ def main():
     training = dict(inner.TRAINING if full else inner.SMALL_TRAINING)
     training.pop("seed", None)
     training["spare"] = int(options.pop("spare", training["spare"]))
-    name = options.pop("chain", "guess")
+    name, bare = options.pop("chain", "guess"), options.pop("bare", "0") == "1"
     chains = {chain.name: chain for chain in inner.SHARED_CHAINS["sudoku"]}
-    if name in chains:
+    if name in chains and not bare:
         chain = chains[name]
     else:
         # A try: a chain of the task with no settings for the method.

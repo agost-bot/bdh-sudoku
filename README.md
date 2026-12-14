@@ -731,20 +731,26 @@ of the rule neurons gets no target (`bdh_sudoku.backtracking.inner`).
   against the programs: the same moves on each of 6,000 mazes, for each of the 3 sets of
   examples, and, for each of the 3 sets of Sudoku, each of 191,600 puzzles of `train.csv`
   solved, with the guesses of the program in each of the 2,000 that the comparison reads.
-  The method also has three of the four other chains of the model: the hidden singles of
-  Sudoku and the two chains of SAT. For these chains, each digit, each variable or each
-  clause has the same weights: the order of the neurons says which neuron is of which
-  digit, variable or clause. It solves each of the three with each of 3 sets of examples,
-  in the small model and at the full size. The chain for a conflict of SAT trains with 8
+  The method also has the four other chains of the model. Three of them are the hidden
+  singles of Sudoku and the two chains of SAT. For these chains, each digit, each variable
+  or each clause has the same weights: the order of the neurons says which neuron is of
+  which digit, variable or clause. It solves each of the three with each of 3 sets of
+  examples, in the small model and at the full size. The chain for a conflict of SAT trains with 8
   clauses, and its weights go to 240 clauses. Models with these weights ran against the
   programs, for each of the 3 sets: the answer and the guesses of the program in each of
-  10,000 formulas, and each of 191,600 puzzles of `train.csv` solved. The fourth chain,
-  the conflict of Sudoku, is not in the method. With a digit as the place that has the
-  same weights, no training solved it at 81 cells, and 14 of 18 trainings solved it in
-  the small model (1 of 18 before two changes of the training). In a try in which each
-  cell, and each row, column and box with a digit, has the same weights, 5 of 6 trainings
-  solved it at 81 cells. This try is a script: the method does not have such places, and
-  no model has its weights. The saved results of the script do not use the method
+  10,000 formulas, and each of 191,600 puzzles of `train.csv` solved. The fourth chain
+  is the conflict of Sudoku. With a digit as the place that has the same weights, no
+  training solved it at 81 cells, and 14 of 18 trainings solved it in the small model (1
+  of 18 before two changes of the training). Its places are now the causes of a conflict:
+  the candidates of a cell, and those of a digit in a row, a column or a box. A state has
+  a conflict if each candidate of one cause is gone. The method is not told the causes.
+  It finds them by asking the teacher, as it does for the cell of a guess: about 380,000
+  states at 81 cells. With these places, 18 of 18 trainings solved the chain in the small
+  model, and 12 of 12 at 81 cells. For each of 3 sets of examples, a model with these
+  weights solved each of 191,600 puzzles of `train.csv`, with the guesses of the program
+  in each of the 2,000 that the comparison reads. In this chain, the search gives a large
+  part of the rule, which candidates belong together, and gradient descent gives the
+  values of 45 kinds of weights. The saved results of the script do not use the method
   (`experiments/shared_weights/README.md`).
 - **A small model.** The script trains each chain of a model for a Sudoku of 4 by 4, a maze of
   3 by 4, and formulas with 5 variables, 3 times with different random numbers at the start.
