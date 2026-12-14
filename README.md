@@ -749,8 +749,8 @@ of the rule neurons gets no target (`bdh_sudoku.backtracking.inner`).
   model, and 12 of 12 at 81 cells. For each of 3 sets of examples, a model with these
   weights solved each of 191,600 puzzles of `train.csv`, with the guesses of the program
   in each of the 2,000 that the comparison reads. In this chain, the search gives a large
-  part of the rule, which candidates belong together, and gradient descent gives the
-  values of 45 kinds of weights. The saved results of the script do not use the method
+  part of the rule, which candidates belong together, and the training gives the values
+  of 45 kinds of weights. The saved results of the script do not use the method
   (`experiments/shared_weights/README.md`).
 - **A small model.** The script trains each chain of a model for a Sudoku of 4 by 4, a maze of
   3 by 4, and formulas with 5 variables, 3 times with different random numbers at the start.

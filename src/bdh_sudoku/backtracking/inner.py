@@ -125,7 +125,10 @@ The training of a chain with the method "shared" (`learn` with `sites`, and `tra
 
 1. A **site** is a place where the same work is done (`Chain.sites`, `sites_of`). For the
    chain `guess` of Sudoku the sites come from the examples and from the teacher, with the
-   steps 1 to 3 of `derive`: a site is a cell. The sites of each other chain are given. For
+   steps 1 to 3 of `derive`: a site is a cell. For the chain `conflict` of Sudoku they
+   come from the examples and from the teacher too, with another search (`_cause_sites`):
+   a site is a cause of a conflict, and a candidate is in 4 of them. The sites of each
+   other chain are given. For
    the maze a site is a cell of the grid. For the chain `writes` of Sudoku a site is a
    digit, for the chain `values` of SAT a variable, and for the chain `conflict` of SAT a
    clause: the order of the neurons of the model gives these sites (`COUNTED`).
@@ -139,7 +142,9 @@ The training of a chain with the method "shared" (`learn` with `sites`, and `tra
    can have its own (`Chain.options`). The cost of the size of a weight starts late: with
    the cost from the first step, the inner neurons lose their weights before they have a
    use. In the chains `guess` and `moves`, a weight from an inner neuron to a neuron with
-   a target stays from 0 to 1: this gives the last inner neurons their size. The other
+   a target stays from 0 to 1: this gives the last inner neurons their size. In the chain
+   `conflict` of Sudoku it stays from -1 to 1 (`inhibit` in `Chain.options`): `sound` needs
+   weights below 0. The three other
    chains have no such limit (`excite` False in `Chain.options`): a `pick` neuron and a
    `sound` neuron of SAT need weights below 0, and with the limit, the output weights of
    the inner neurons of `writes` stayed near a half in a training. The size of an inner
@@ -172,8 +177,9 @@ The training of a chain with the method "shared" (`learn` with `sites`, and `tra
 
 The method uses more than the examples, as `derive` does: the teacher answers the states of
 the search for sites, and these states join the examples (of the search for the causes of
-`conflict` of Sudoku, the states with one cause alone join them). It learns each weight of
-each block: it has no settings for the counters and the kinds.
+`conflict` of Sudoku, only the states of its last check join them: the states with one
+cause alone). It learns each weight of each block: it has no settings for the counters and
+the kinds.
 
 A chain is **solved** if its inner neurons in use fit into the places of the model, and its
 whole numbers give each training example exactly. The weights of a solved chain have the form
@@ -205,8 +211,9 @@ Limits of the methods:
   conflict: the candidates of a cell, or those of a digit in a row, a column or a box.
   The search finds these sets with the teacher (`_cause_sites`), and an inner neuron
   reads the candidates of its own cause only. So the training does not find which
-  candidates belong together. It finds the values of the weights, and which of the
-  neurons of a site does the work: at 81 cells, 45 classes of weights. The weights for
+  candidates belong together. It finds the values of the weights, at 81 cells those of
+  45 classes, and it ends with one neuron in use for each site: gradient descent, the
+  stages of the whole numbers and the joining of neurons do this together. The weights for
   the candidates stay at 0 or below (`below` of `learn`): the form of the rule that the
   search checked says that a candidate makes no conflict. The search is for one form of
   rule: one neuron with a target that is 0 if each given neuron of a set is 0. It does
@@ -481,10 +488,11 @@ CHAINS = {
 # Its two inner blocks learn as one block. With 4 neurons for each place of the model
 # (`spare`), a cause has 4 inner neurons in a training: 1 of `empty_cell` and 3 of
 # `no_place`. Another number must give each inner group a whole number of neurons for each
-# cause, or the search says that the causes do not fit. A weight from an inner neuron to
-# `sound` is from -1 to 1 (`inhibit`), and a weight of an inner neuron for a candidate is at
-# 0 or below (`below`). The rate is 0.003, and each 1,000 steps the idle inner neurons get
-# new weights (`again`): these two numbers, the cost and the steps are those of the tries
+# cause, or the search says that the causes do not fit. After each step of the gradient
+# descent, a weight from an inner neuron to `sound` is set to the range from -1 to 1
+# (`inhibit`), and a weight of an inner neuron for a candidate to 0 or below (`below`). The
+# rate is 0.003, and each 1,000 steps the idle inner neurons get new weights, until 70% of
+# the steps (`again`): these two numbers, the cost and the steps are those of the tries
 # with digits as the sites, and no run compares them with other numbers for these sites.
 # In the runs of `experiments/shared_weights`, 18 of 18 trainings solved the chain in the
 # small model, and 12 of 12 at 81 cells. Without `below`, 5 of 6 and 4 of 6 did. With
@@ -1854,6 +1862,10 @@ def _about(layout, sites, name, block=None, many=False):
         index = np.arange(width)
         site, kind = index % count, index // count
         if name in tight:
+            if layout.slots[name] < count:
+                # No neuron of the group would have a weight.
+                text = f"The group {name} of a block of `tight` has {layout.slots[name]}"
+                raise ValueError(f"{text} places in the model: fewer than the {count} sites.")
             # A spare neuron of a block of `tight` has no weight.
             spare = kind >= layout.slots[name] // count
             site, kind = np.where(spare, -1, site), np.where(spare, -1, kind)
@@ -2151,13 +2163,14 @@ def _cause_sites(
     2. A walk starts at a state with a target of 0 in which no cause that is known so far
        is 0: an example or a random state. It goes through the given neurons that are 0 in
        a random order, and makes each of them 1 if the teacher still gives 0 then. The
-       neurons that are 0 at the end are a cause: with one more of them at 1, the target
-       is 1. This cause is new, because the walk makes no neuron 0. `walks` walks go at
-       one time, and new walks start until each such state has a cause that is 0.
-    3. The causes must give the target of each example and of each random state: 0 if a
-       cause is 0 in it, and 1 else. The teacher must give 0 for the state with one cause
-       at 0 and each other given neuron at 1, and 1 for this state with one neuron of the
-       cause at 1.
+       neurons that are 0 at the end are a cause, if the target has this form of rule:
+       with one more of them at 1, the target is 1. This set is new, because the walk
+       makes no neuron 0. `walks` walks go at one time (one or more: else a
+       `ValueError`), and new walks start until each such state has a cause that is 0.
+    3. The causes must give the target of each example and of each state that the teacher
+       got in the steps 1 and 2, the states of the walks too: 0 if a cause is 0 in it, and
+       1 else. The teacher must give 0 for the state with one cause at 0 and each other
+       given neuron at 1, and 1 for this state with one neuron of the cause at 1.
 
     The number of a site is the number of its cause in the order of the neurons of the
     causes, and the kind of a given neuron in a site is its number among the neurons of
@@ -2165,16 +2178,21 @@ def _cause_sites(
     (`Sites`).
 
     The chain must have one given group and one block with a target, with one neuron and
-    with outputs and targets of 0 and 1: another chain is a `ValueError`.
+    with outputs and targets of 0 and 1: another chain is a `ValueError`. The examples are
+    arrays of numpy, as `examples` gives them.
 
-    Return the sites, the examples with the states of step 3 at their end (the given outputs
-    and the targets), and facts: `sites`, `asked` and `made`. If a step fails, the sites are
-    None and the fact `failed` says why. The search also fails if the causes do not have
+    Return the sites, the examples with the states of the last check of step 3 at their end
+    (the given outputs and the targets), and facts: `sites`, `asked` and `made`. If a step
+    fails, the sites are None and the fact `failed` says why. The search also fails if no
+    example and no random state has a target of 0, if the causes do not have
     the same number of neurons, if a given neuron is in no cause, if there are more causes
     than places for inner neurons, or if an inner group does not have a whole number of
     neurons for each cause (`_ties`): the sites would not fit the model. The random states
-    do not join the examples. A cause can stay unknown if it is 0 alone in no example and
-    in no random state: the search does not prove that it has each cause.
+    and the states of the walks do not join the examples. A cause can stay unknown if it
+    is 0 alone in no example and in no random state: the search does not prove that it has
+    each cause. For a target of another form, it has no sites if a state that the teacher
+    got does not fit the sets that it found: it does not prove that the target has the
+    form of the rule in the states that the teacher did not get.
     """
     import torch
 
@@ -2186,6 +2204,8 @@ def _cause_sites(
     if layout.width[top.targets[0]] != 1:
         text = f"The chain {layout.chain.name} of {layout.task} does not have one neuron"
         raise ValueError(f"{text} with a target: its causes cannot be found.")
+    if walks < 1:
+        raise ValueError("The search for causes needs one walk or more at a time.")
     device = trained._device(device)
     generator = torch.Generator(device=device).manual_seed(seed)
     inputs = _zero_one(given[source], device)
@@ -2193,11 +2213,15 @@ def _cause_sites(
     width = inputs.shape[1]
     facts = {"sites": 0, "asked": 0, "made": 0}
     places = sum(layout.places(pool) for pools in layout.pools.values() for pool in pools)
+    # Each state that the teacher got, with its answer: the check of step 3 reads them.
+    told = []
 
     def answer(states):
-        states = states.cpu().numpy() if torch.is_tensor(states) else states
+        states = torch.as_tensor(states, device=device)
         facts["asked"] += len(states)
-        return _zero_one(ask({source: states})[top.name], device).reshape(-1)
+        result = _zero_one(ask({source: states.cpu().numpy()})[top.name], device).reshape(-1)
+        told.append((states, result))
+        return result
 
     def end(failed):
         return None, given, targets, facts | {"failed": failed}
@@ -2240,18 +2264,20 @@ def _cause_sites(
                 trial[torch.arange(len(rows), device=device), column[rows]] = 1
                 keep = answer(trial) == 0
                 states[rows[keep], column[rows][keep]] = 1
-        known = len(causes)
+        # Each round has a new set: the neurons that are 0 at the end of a walk are 0 at
+        # its start, where no known cause is 0. So the limit of the places ends the rounds.
         causes = torch.unique(torch.cat([causes, states == 0]), dim=0)
-        if len(causes) == known:
-            # The target is not the one of the rule of the causes: a walk ends at a cause
-            # that is 0 in its first state.
-            return end("A walk gave no new cause.")
         if len(causes) > places:
             return end("There are more causes than places for inner neurons.")
     if not len(causes):
-        return end("No state has a target of 0: there is no cause.")
-    right = (off(inputs, causes) == (goal == 0)).all() & (off(probes, causes) == (seen == 0)).all()
-    if not bool(right):
+        return end("No example and no random state has a target of 0: no walk can start.")
+    # A state with a target of 0 has a cause that is 0: an example and a random state
+    # after the last round, and a state of a walk because its walk ends at a set of
+    # neurons that are 0 in it. So a state that does not fit has a target of 1.
+    if not all(
+        bool((off(states, causes) == (aim == 0)).all())
+        for states, aim in [(inputs, goal), *told]
+    ):
         return end("A cause is 0 in a state with a target of 1.")
     # The causes in the order of their neurons.
     found = sorted(np.flatnonzero(cause).tolist() for cause in causes.cpu().numpy())
@@ -3361,8 +3387,9 @@ def learn(
     of an idle neuron (`again`), gets its size with the sign below 0, and the limit is set
     again at the end of each step. This is for a chain whose rule falls with no given
     neuron: `sound` of Sudoku is 0 if each candidate of a cause is 0 (`_cause_sites`), so a
-    candidate that is 1 never makes a conflict. A block of `alike` has the opposite limit:
-    `below` with such a block is a `ValueError`.
+    candidate that is 1 never makes a conflict. A block of `alike` that reads a given group
+    with sites has the opposite limit for these weights, 0 or above: `below` in a chain
+    with such a block is a `ValueError`.
 
     `units` says where the unit of a neuron of the part 3 comes from: "weights" is the unit
     of `_scale`, and "outputs" is the unit of `_scale_out`, from the outputs of the neuron in
@@ -4206,8 +4233,10 @@ def sites_of(task, size, layout, given, targets, seed=0, device=None):
       and the fact `failed` says why.
     - "causes", for Sudoku: the sites come from the examples and from the teacher too
       (`_cause_sites`), for a chain with one neuron with a target. A site is a set of given
-      neurons: the target is 0 if each of them is 0. The states of the search join the
-      examples, and a search that fails has no sites, as with "found".
+      neurons: the target is 0 if each of them is 0. Of the states of this search, only
+      those of its last check join the examples (a cause alone, and with one of its
+      neurons at 1): the random states and the states of the walks do not. A search that
+      fails has no sites, as with "found".
     - "grid", for the maze: a site is a cell of the grid (`_grid_sites`). The grid is given.
     - "digits" for Sudoku, and "variables" and "clauses" for SAT: the order of the neurons
       of the model gives the sites (`COUNTED`, `_counted_sites`). It is given too.

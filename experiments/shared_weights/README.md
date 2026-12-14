@@ -573,7 +573,10 @@ chain in the small model, and 12 of 12 at 81 cells
 ([`conflict` of Sudoku](#conflict-of-sudoku), which has the tries in the order of the
 work).
 
-What these chains have that `guess` and `moves` do not have:
+What `writes` and the two chains of SAT have that `guess` and `moves` do not have.
+`conflict` of Sudoku differs in both points: its sites come from the teacher, and its
+weights from an inner neuron to `sound` stay from -1 to 1
+([its part](#the-chain-of-the-module-the-search-finds-the-causes)).
 
 - **The order of the neurons gives the sites** (`Chain.sites`). A site of `writes` is a
   digit. A group with a neuron for each candidate has the 9 digits of a cell side by side:
@@ -758,7 +761,8 @@ This chain is in the module now, with the sites of the last part below:
 parts before it have the tries that led there, in the order of the work. They start with
 digits as the sites.
 
-No one set of sites fits the two inner blocks of this chain. A `no_place` neuron does the
+With one site for each neuron, as the tries of these parts have it, no one set of sites
+fits the two inner blocks of this chain. A `no_place` neuron does the
 same work for each digit: with digits as the sites, the neurons of a row, a column or a
 box share their weights (4 neurons in the small model, 9 at 81 cells). An `empty_cell`
 neuron reads each digit of its cell: it is not the neuron of one digit. With cells as the
@@ -1041,12 +1045,20 @@ The lines come from `logs/conflict_sites_full.log`,
 ##### The chain of the module: the search finds the causes
 
 `conflict` of Sudoku is a chain of `inner.SHARED_CHAINS` now, with a cause as a site, as in
-the try above. Two things differ from the try:
+the try above. These things differ from the try:
 
 - The module is not told the rows, the columns and the boxes. It finds the causes itself,
   with the teacher.
-- A cell and a unit with a digit have the same weights. The try had weights for the cells
-  and other weights for the units.
+- The two inner blocks are one block with one pool of places, and a cell and a unit with a
+  digit have the same weights. The try had two blocks, each with its own places, with
+  weights for the cells and other weights for the units.
+- States of the search join the examples: those of its last check, 320 in the small model
+  and 3,240 at 81 cells. The try had the examples only.
+- The limit `below` is there from the first weights on. The try set it after each step of
+  the optimizer only.
+
+No run has one of these changes alone: the counts of the try and those of the chain do not
+say which of them makes the difference.
 
 **The search for the causes** (`inner._cause_sites`, the sites "causes" of `Chain.sites`).
 The teacher is the rule of the normal program: it gets a table of candidates, and it says
@@ -1064,21 +1076,22 @@ some set is 0. Such a set is a cause.
    is known so far is 0: examples of the training, and 65,536 random states that the
    search makes, each with its own share of candidates. New walks start until no such
    state is left.
-4. A check. The causes must give the target of each example and of each random state.
-   The teacher gets each cause alone, which must be a conflict, and each cause with one
-   of its candidates at 1, which must be none. These states join the examples of the
-   training: 5 for a cause in the small model, and 10 at 81 cells.
+4. A check. The causes must give the target of each example and of each state that the
+   teacher got: the random states, and the states of the walks. Then the teacher gets
+   each cause alone, which must be a conflict, and each cause with one of its candidates
+   at 1, which must be none. These last states join the examples of the training: 5 for
+   a cause in the small model, and 10 at 81 cells.
 
 | Size | Causes | States for the teacher | Time |
 |---|---|---|---|
-| 16 cells | 64: 16 cells, and 12 units with 4 digits | 81,936 to 82,740 | 1 to 2 s |
-| 81 cells | 324: 81 cells, and 27 units with 9 digits | 377,438 to 380,650 | 23 to 25 s |
+| 16 cells | 64: 16 cells, and 12 units with 4 digits | 81,936 to 82,740 | below 1 s |
+| 81 cells | 324: 81 cells, and 27 units with 9 digits | 377,438 to 380,650 | 6 to 7 s |
 
-The lines have 3 seeds each, and the times are from runs next to other runs on the same
-machine. For each seed, the causes are the candidates of each cell, and those of each
-digit in each row, each column and each box: `conflict_causes.py` knows the units for
-this comparison only. With the examples with no conflict only, the search finds the same
-causes, for each seed and at both sizes: the random states then give each of them
+The lines have 3 seeds each. For each seed, the causes are the candidates of each cell,
+and those of each digit in each row, each column and each box: `conflict_causes.py` knows
+the units for this comparison only. With the examples with no conflict only, the search
+finds the same causes, for each seed and at both sizes: the random states then give each
+of them
 (`logs/conflict_causes_small.log`, `logs/conflict_causes_full.log`,
 `logs/conflict_causes_small_calm.log`, `logs/conflict_causes_full_calm.log`).
 
@@ -1122,12 +1135,17 @@ trainings, this does not show that the chain needs the limit
 `inner.train` ends with the first training that solves the chain. For each of 3 seeds, at
 both sizes, this was the first training:
 
-| Size | Examples of the training | Test examples | Wrong | The hand-written tables |
+| Size | Examples | Test examples | Wrong | The hand-written tables |
 |---|---|---|---|---|
 | 16 cells | 315,469 to 315,601 | 63,059 to 63,109 | 0 | 3 of 3 |
 | 81 cells | 964,758 to 965,874 | 192,566 to 193,355 | 0 | 3 of 3 |
 
-The test examples are a second set, with another seed, that the training did not see.
+The examples are those of the task: a training also has the 320 or 3,240 states of the
+last check of the search, which the column does not count, and its whole numbers are
+right in them too. The test examples are a second set, made in the same way with another
+seed. The two sets are not apart, and a state can be in both: each search of a puzzle
+starts with each candidate there.
+
 The last column says in how many of the 3 trainings the tables are those of the
 hand-written model with the inner neurons in other places (`same_as_hand` of
 `module_run.py`). In the hand-written model, an inner neuron has a weight of -1 for each
@@ -1158,8 +1176,12 @@ in which the model makes the guesses of the normal program
 - The search gives a large part of the rule, and gradient descent does not. The search
   says which candidates belong together, and an inner neuron reads the candidates of its
   own cause only. So gradient descent does not find the rows, the columns and the boxes.
-  It finds the values of 45 classes of weights, and which of the 4 neurons of a cause
-  does the work.
+  The training finds the values of 45 classes of weights, and it ends with one of the 4
+  neurons of a cause in use. Gradient descent, the stages of the whole numbers and the
+  joining of neurons do this together: no run says which part of the training does what.
+- The search does not prove that the target has the form of its rule. It has no sites if
+  a state that the teacher got does not fit the causes. A state that the teacher did not
+  get can still differ.
 - The search needs the teacher: about 380,000 answers at 81 cells. The chain `guess` of
   the method needs it too. The method "build" solves this chain from the examples alone.
 - The search is for one form of rule: one neuron with a target that is 0 if each given
@@ -1329,8 +1351,10 @@ PYTHONPATH=../../src python module_check.py sudoku 0.05 0 chains=conflict
 ```
 
 The tries of `conflict` of Sudoku from before it was a chain of `inner.SHARED_CHAINS`.
-`bare=1` takes the chain with no settings of the method, as it was then: the logs of
-these tries have commands without it, and they need it now.
+`bare=1` takes the chain with no settings of the method, as it was then. The 10 logs of
+`rate.py` of these tries (`rate_conflict_*` with no `causes` in the name) have commands
+without it: such a command needs it now, or it gets the settings of the chain of the
+module. `conflict_sites.py` adds it itself.
 
 ```bash
 PYTHONPATH=../../src python module_run.py sudoku chain=conflict bare=1 sites=digits \
@@ -1372,6 +1396,6 @@ PYTHONPATH=../../src python conflict_sites.py size=full seeds=0,1,2 trainings=2
 PYTHONPATH=../../src python conflict_sites.py seeds=0,1,2
 ```
 
-The first line of a log of `rate.py`, `conflict_look.py`, `conflict_sites.py` and
-`conflict_causes.py` is its command, and so is that of the logs of `conflict` with
-`causes` or `check_conflict` in their names.
+The first line of a log is its command if its name starts with `conflict_`,
+`rate_conflict_`, `module_check_conflict_` or `module_sudoku_conflict_causes_`. An older
+log starts with the settings of its run.

@@ -1587,7 +1587,7 @@ def test_the_causes_of_a_conflict_come_from_the_teacher(conflict, written):
     hidden = find(layout, {"cand": given["cand"][:, order]}, targets, secret, device="cpu")[0]
     assert sorted(sorted(order[cause].tolist()) for cause in members_of(hidden)) == expected
     # The random states give the causes too. With the examples with no conflict only, the
-    # search finds each cause. With no random states, it finds none.
+    # search finds each cause. With no random states, no walk can start.
     calm = np.asarray(targets["sound"]).ravel() == 1
     part = {"cand": given["cand"][calm]}, {"sound": targets["sound"][calm]}
     assert 100 < calm.sum() < len(calm)
@@ -1595,7 +1595,8 @@ def test_the_causes_of_a_conflict_come_from_the_teacher(conflict, written):
     assert (alone[0].site["cand"] == site).all() and alone[3]["sites"] == 64
     none = find(layout, *part, ask, device="cpu", random=0)
     assert none[0] is None and none[1] is part[0] and none[2] is part[1]
-    assert none[3]["failed"] == "No state has a target of 0: there is no cause."
+    text = "No example and no random state has a target of 0: no walk can start."
+    assert none[3]["failed"] == text
     assert none[3]["asked"] == 2
     # With the examples and no random states, the search finds each cause too.
     plain = find(layout, given, targets, ask, device="cpu", random=0)
@@ -1630,8 +1631,8 @@ def test_a_search_for_causes_that_fails_says_why(conflict, written):
     text = "There are more causes than places for inner neurons."
     assert failed(layout, given, half(given), half) == text
 
-    # A target that is 0 if the first candidate is 0, or if the first two cells are both
-    # empty: the causes have 1 and 7 candidates.
+    # A target that is 0 if the first candidate is 0, or if each of the 7 candidates after
+    # it is 0: the causes have 1 and 7 candidates.
     def two(values):
         there = np.asarray(values["cand"])
         both = there[:, 0] * there[:, 1:8].any(axis=1)
@@ -1648,20 +1649,45 @@ def test_a_search_for_causes_that_fails_says_why(conflict, written):
     assert failed(layout, given, first(given), first) == "A given neuron is in no cause."
 
     # A target that is 0 if a candidate that is not the last one is 0 while the last one is
-    # there: no rule of causes, because a candidate that comes makes a conflict. A walk
-    # then ends at a state with no cause of this form.
+    # there: no rule of causes, because a candidate that comes makes a conflict. The sets
+    # at the ends of the walks then do not fit the states, or they do not fit the model.
     def odd(values):
         there = np.asarray(values["cand"])
         fine = there[:, :63].all(axis=1) | (there[:, 63] == 0) & there.any(axis=1)
         return {"sound": fine.reshape(-1, 1).astype(np.int8)}
 
     assert failed(layout, given, odd(given), odd) in (
-        "A walk gave no new cause.",
         "A cause is 0 in a state with a target of 1.",
         "The causes do not have the same number of neurons.",
         "A state with one cause alone does not have the target of the causes.",
         "There are more causes than places for inner neurons.",
     )
+
+    # A target of another form in one state, which only a walk gets. Each candidate alone
+    # is a cause, but the state with the first candidate and no other has no conflict. The
+    # examples are the state with no candidate, 2,000 times, and each state with one
+    # candidate gone. Of 2,000 walks from the first state, one starts with the first
+    # candidate: the answer of the teacher for this state does not fit the causes.
+    def but_one(values):
+        there = np.asarray(values["cand"])
+        count = there.sum(axis=1)
+        fine = (count == 64) | (count == 1) & (there[:, 0] == 1)
+        return {"sound": fine.reshape(-1, 1).astype(np.int8)}
+
+    kind = given["cand"].dtype
+    gone = (~np.eye(64, dtype=bool)).astype(kind)
+    states = {"cand": np.concatenate([np.zeros((2000, 64), dtype=kind), gone])}
+    text = "A cause is 0 in a state with a target of 1."
+    assert failed(layout, states, but_one(states), but_one, random=0, walks=4096) == text
+    # With the states with one candidate gone only, no walk gets this state. The search
+    # then has its 64 sites: it does not prove the form of the target in other states.
+    states = {"cand": gone}
+    found = find(layout, states, but_one(states), but_one, device="cpu", random=0)
+    assert members_of(found[0]) == [[neuron] for neuron in range(64)]
+    assert found[3] == {"sites": 64, "asked": 2 + 64 + 64 * 2, "made": 64 * 2}
+    # The walks go one or more at a time.
+    with pytest.raises(ValueError, match="needs one walk or more at a time"):
+        find(layout, given, targets, ask, device="cpu", walks=0)
     # The inner groups of the training must have a whole number of neurons for each cause:
     # with 2 times the places, `empty_cell` has 32 neurons for 64 causes.
     small = shared_layout(written, "sudoku", spare=2, name="conflict")
@@ -1692,6 +1718,12 @@ def test_a_given_neuron_can_be_in_more_than_one_site(conflict, written):
     assert inner._about(layout, sites, "empty_cell")[0].tolist() == list(range(64))
     assert inner._about(layout, sites, "no_place")[1].tolist() == [n // 64 for n in range(192)]
     ties, apart, same = inner._ties(layout, sites, "cpu")
+    # A block of `tight` has neurons with weights for the places of the model only. The
+    # model has fewer places of a group than sites here: no neuron would have a weight.
+    names = ("empty_cell", "no_place")
+    narrow = shared_layout(written, "sudoku", spare=4, name="conflict", tight=names)
+    with pytest.raises(ValueError, match="places in the model: fewer than the 64 sites"):
+        inner._ties(narrow, sites, "cpu")
     # A kind has a weight for each of the 4 candidates of a cause and one for the threshold.
     # `sound` has a weight for each kind, and its threshold.
     assert {name: tie.classes for name, tie in ties.items()} == {
@@ -4433,6 +4465,57 @@ def test_the_saved_counts_of_the_script():
     table = report.sample_table(summary)
     assert "| Mazes of 31 by 31, corridors | mazes of the set | 2,000 |" in table
     assert "| Formulas with 50 variables, 3 literals | formulas of the set | 2,000 |" in table
+
+
+def test_the_run_of_the_method_shared_says_if_tables_are_the_hand_written_ones(written):
+    """`same_as_hand` of `module_run.py`: an inner neuron is its line of weights and its
+    column in each table that reads it. Tables with the inner neurons in other places are
+    the hand-written ones. Tables with only the lines, or only the columns, in another
+    order are not, and tables with one other weight are not."""
+    path = REPO_DIR / "experiments" / "shared_weights" / "module_run.py"
+    spec = importlib.util.spec_from_file_location("module_run", path)
+    script = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(script)
+    rng = np.random.default_rng(0)
+    for task, name in (("sudoku", "writes"), ("sat", "values"), ("sudoku", "conflict")):
+        chain = shared_chain(task, name)
+        layout = inner.Layout(task, chain, inner.sizes_of(written, task))
+        (inside,) = [block for block in layout.blocks if block.name in layout.inner]
+        hand = by_hand(written, task, chain)
+
+        def same(tables, layout=layout, task=task, chain=chain):
+            learned = {(task, part): table for part, table in layout.split(tables).items()}
+            return script.same_as_hand(written, task, chain, learned)
+
+        assert same(hand) is True
+        moved = shuffled(written, task, chain, seed=3)
+        learned = {(task, part): table for part, table in moved.items()}
+        assert any((moved[part] != table).any() for part, table in layout.split(hand).items())
+        assert script.same_as_hand(written, task, chain, learned) is True
+        # Only the lines of the inner neurons, or only their columns, in another order. Each
+        # inner neuron of `conflict` has the same weight in `sound`: there, each order of
+        # the lines is an order of the neurons.
+        for lines in (True, False):
+            tables = {part: np.array(table) for part, table in hand.items()}
+            for pool in layout.pools[inside.name]:
+                here = layout.lines_of(inside, pool)
+                order = rng.permutation(len(here))
+                if lines:
+                    tables[inside.name][here] = hand[inside.name][here[order]]
+                for reader in layout.blocks:
+                    there = layout.columns_of(reader, pool)
+                    if there is not None and not lines:
+                        tables[reader.name][:, there] = hand[reader.name][:, there[order]]
+            assert same(tables) is (name == "conflict")
+        # One other weight: of an inner neuron, and of a neuron with a target.
+        for block in layout.blocks:
+            tables = {part: np.array(table) for part, table in hand.items()}
+            tables[block.name][0, -1] += 1
+            assert same(tables) is False
+    # A chain with more than one inner block in its training has no answer.
+    chain = shared_chain("sudoku", "guess")
+    learned = {("sudoku", part): table for part, table in by_hand(written, "sudoku", chain).items()}
+    assert script.same_as_hand(written, "sudoku", chain, learned) is None
 
 
 def test_the_check_of_the_method_shared_runs_the_weights_of_its_training(written, monkeypatch):

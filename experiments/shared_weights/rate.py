@@ -32,6 +32,10 @@ each example of the training (`wrong` is 0) and that they fit the places of the 
 (`fits`). `train` does not see the tables here: no line has a count of the test examples.
 `stopped` says where a training stopped (`inner.learn`), and `left` how the spare neurons
 left.
+
+The last line of a seed has the number of trainings that ran. If the search for the sites
+of the chain fails, no training runs, and the line says why: `chain=conflict spare=2` is
+such a run.
 """
 
 import dataclasses
@@ -92,7 +96,7 @@ def main():
         # `fits` is the check of `learn` that the neurons in use fit the places of the model.
         raise SystemExit("`narrow` is no option here: `solved` needs the check of the places.")
     model = shared.build(size.rows, size.columns, size.variables, size.clauses, size.order)
-    learn, state = inner.learn, {"seed": 0, "solved": 0}
+    learn, state = inner.learn, {"seed": 0, "solved": 0, "ran": 0}
 
     def progress(fact):
         if show:
@@ -108,6 +112,7 @@ def main():
         wrong = (facts.get("rounds") or [None])[-1]
         solved = tables is not None and wrong == 0
         state["solved"] += solved
+        state["ran"] += 1
         line = {"seed": state["seed"], "training": number, "solved": solved}
         line |= {"fits": tables is not None, "wrong": wrong, "stopped": facts.get("stopped")}
         line |= {"mistakes": facts.get("mistakes"), "in_use": facts.get("in_use")}
@@ -118,8 +123,8 @@ def main():
     inner.learn = one
     print(f"{'full' if full else 'small'} size, {chain}, {training}, {more}", flush=True)
     for seed in seeds:
-        state.update(seed=seed, solved=0)
-        inner.train(
+        state.update(seed=seed, solved=0, ran=0)
+        _, (fact,) = inner.train(
             size,
             model,
             ("sudoku",),
@@ -129,7 +134,12 @@ def main():
             progress=progress,
             **training,
         )
-        print(f"seed {seed}: {state['solved']} of {count} trainings solved the chain", flush=True)
+        if state["ran"]:
+            text = f"{state['solved']} of {state['ran']} trainings solved the chain"
+        else:
+            # The trainings start after the search for the sites of the chain.
+            text = f"no training ran: {fact.get('failed')}"
+        print(f"seed {seed}: {text}", flush=True)
 
 
 if __name__ == "__main__":
