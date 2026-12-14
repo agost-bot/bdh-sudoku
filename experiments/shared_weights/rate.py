@@ -1,19 +1,26 @@
-"""Count the trainings of the chain `guess` with the method `shared` that solve it.
+"""Count the trainings of a chain of Sudoku with the method `shared` that solve it.
 
     python rate.py
     python rate.py size=full seeds=0,1,2 trainings=2
+    python rate.py chain=conflict chain.sites=digits chain.plain=empty_cell chain.cost=1e-4 \
+        chain.steps=30000 rate=0.003 again=1000 inhibit=True per_weight=True
 
 `inner.train` ends the trainings of a seed with the first one that solves the chain. Here each
 training of a seed runs to its end, so the counts say how often a training solves the chain.
 A training is one call of `inner.learn`: the script puts a function in its place that runs
 it, prints its result, and returns no tables. `train` then goes on with the next training.
 
-The arguments are key=value: `size` (small or full), `seeds`, `trainings` (the number of
-trainings of a seed: 6), `first` (the number of the first training of a seed: 0), and `show`
-(1 prints the state of each training from time to time). A key with `chain.` changes a
-number of the chain: `chain.cost=1e-3`, or `chain.loose=none` for no blocks. Each other key
-is an option of `inner.learn`, and it comes after those of the chain. A value is a number,
-True, False, None, or a text.
+The arguments are key=value: `chain` (the name of a chain of Sudoku: `guess` with none),
+`size` (small or full), `seeds`, `trainings` (the number of trainings of a seed: 6), `first`
+(the number of the first training of a seed: 0), and `show` (1 prints the state of each
+training from time to time). A key with `chain.` changes a number of the chain:
+`chain.cost=1e-3`, or `chain.loose=none` for no blocks. Each other key is an option of
+`inner.learn`, and it comes after those of the chain. A value is a number, True, False,
+None, or a text.
+
+A chain that is not in `inner.SHARED_CHAINS` runs as a try, as in `module_run.py`: the
+blocks of the chain of `inner.CHAINS` with this name, the method "shared", and no numbers
+of its own. The keys with `chain.` give them: the try needs `chain.sites`.
 
 A line has the result of one training. `solved` says that the whole numbers are right in
 each example of the training (`wrong` is 0) and that they fit the places of the model
@@ -30,7 +37,7 @@ import time
 from bdh_sudoku.backtracking import inner, shared
 
 # The numbers of a chain that are names of blocks, with a plus between them.
-BLOCKS = ("loose", "tight", "wide", "alike", "late")
+BLOCKS = ("loose", "tight", "wide", "alike", "late", "plain")
 
 
 def value_of(text):
@@ -56,7 +63,14 @@ def main():
     training = dict(inner.TRAINING if full else inner.SMALL_TRAINING)
     training.pop("seed", None)
     training["spare"] = int(options.pop("spare", training["spare"]))
-    chain = next(one for one in inner.SHARED_CHAINS["sudoku"] if one.name == "guess")
+    name = options.pop("chain", "guess")
+    chains = {chain.name: chain for chain in inner.SHARED_CHAINS["sudoku"]}
+    if name in chains:
+        chain = chains[name]
+    else:
+        # A try: a chain of the task with no settings for the method.
+        base = next(one for one in inner.CHAINS["sudoku"] if one.name == name)
+        chain = inner.Chain(base.name, base.inner, base.taught, method="shared")
     changes = {
         name[len("chain.") :]: value_of(value)
         for name, value in options.items()

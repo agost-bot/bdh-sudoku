@@ -739,9 +739,13 @@ of the rule neurons gets no target (`bdh_sudoku.backtracking.inner`).
   clauses, and its weights go to 240 clauses. Models with these weights ran against the
   programs, for each of the 3 sets: the answer and the guesses of the program in each of
   10,000 formulas, and each of 191,600 puzzles of `train.csv` solved. The fourth chain,
-  the conflict of Sudoku, is not in the method: it was not solved in the 8 trainings of
-  the one set that ran at 81 cells, and with 1 of 3 sets in the small model. The saved
-  results of the script do not use the method (`experiments/shared_weights/README.md`).
+  the conflict of Sudoku, is not in the method. With a digit as the place that has the
+  same weights, no training solved it at 81 cells, and 14 of 18 trainings solved it in
+  the small model (1 of 18 before two changes of the training). In a try in which each
+  cell, and each row, column and box with a digit, has the same weights, 5 of 6 trainings
+  solved it at 81 cells. This try is a script: the method does not have such places, and
+  no model has its weights. The saved results of the script do not use the method
+  (`experiments/shared_weights/README.md`).
 - **A small model.** The script trains each chain of a model for a Sudoku of 4 by 4, a maze of
   3 by 4, and formulas with 5 variables, 3 times with different random numbers at the start.
   Each of the 6 chains is solved each time: the hidden singles, the conflict and the cell of a

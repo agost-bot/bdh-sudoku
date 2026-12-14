@@ -1831,6 +1831,68 @@ def test_gradient_descent_with_shared_weights(written, monkeypatch):
     assert facts["rounds"] != [inner.wrong(layout, ones, given, targets, "cpu")]
 
 
+def test_a_limit_from_minus_one_and_a_cost_for_each_weight(written, monkeypatch):
+    """With `inhibit`, a weight from an inner neuron to a neuron with a target stays from -1
+    to 1: it can be below 0. With `per_weight`, the cost of the size of a weight counts
+    each weight of a class, and not a class one time."""
+    layout = shared_layout(written, "maze")
+    given, targets = inner.examples(layout, inner.states_of("maze", SIZE, 30, 2000, 0, seed=3))
+    sites = inner._grid_sites(layout, SIZE.rows, SIZE.columns)
+    early, units, mass, counted, reports = [], inner._units, inner._mass, [], []
+
+    def first(layout, tables, *more, **named):
+        early.append({name: table.detach().clone() for name, table in tables.items()})
+        return units(layout, tables, *more, **named)
+
+    def count(table, tie=None, per_weight=False):
+        counted.append((tie is not None, per_weight))
+        return mass(table, tie, per_weight)
+
+    monkeypatch.setattr(inner, "_units", first)
+    monkeypatch.setattr(inner, "_mass", count)
+    options = {name: value for name, value in inner.SHARED.items() if name != "tries"}
+    options |= {"steps": 60, "calm": 10, "harden": 10, "batch": 256, "check": 20}
+    options |= {"device": "cpu", "sites": sites, "give_up": 0.0}
+    # The columns of the weights from an inner neuron, in the blocks with a target.
+    limited = [
+        (block.name, span)
+        for block in layout.blocks
+        if block.name not in layout.inner
+        for name, span in layout.columns(block).items()
+        if name in layout.made
+    ]
+    assert {name for name, _ in limited} == {"can_move", "enters"}
+    tables, facts = inner.learn(layout, given, targets, **options | {"inhibit": True})
+    soft = early[0]
+    parts = [soft[name][:, begin:end] for name, (begin, end) in limited]
+    assert all(part.min() >= -1 and part.max() <= 1 for part in parts)
+    # The first random weights have both signs, and the limit keeps both.
+    assert all(part.min() < 0 < part.max() for part in parts)
+    assert len(facts["rounds"]) == 1 and "stopped" not in facts
+    # With the limit of `excite` alone, no such weight is below 0.
+    early.clear()
+    inner.learn(layout, given, targets, **options)
+    assert all(early[0][name][:, begin:end].min() >= 0 for name, (begin, end) in limited)
+    # The stages are those of `excite`: the weights with the limit before the last inner
+    # block.
+    inner.learn(layout, given, targets, **options | {"inhibit": True, "report": reports.append})
+    rounds = [fact["weights"] for fact in reports if fact["part"] == "round"]
+    assert rounds == [["option"], ["can_move", "enters"], ["move"]]
+    with pytest.raises(ValueError, match="`inhibit` is a limit of `excite`"):
+        inner.learn(layout, given, targets, **options | {"inhibit": True, "excite": False})
+    # The cost: each table has shared weights, and a class counts one time.
+    assert counted and set(counted) == {(True, False)}
+    counted.clear()
+    inner.learn(layout, given, targets, **options | {"per_weight": True})
+    assert counted and set(counted) == {(True, True)}
+    # A class of 2 weights, a class of 1 weight, and a weight of no class.
+    tie = inner._Tie(np.array([[0, 0, 1, -1]]), 2, "cpu")
+    table = torch.tensor([[2.0, 2.0, -3.0, 0.0]])
+    assert float(inner._mass(table, tie)) == 5.0
+    assert float(inner._mass(table, tie, per_weight=True)) == 7.0
+    assert float(inner._mass(table)) == 7.0
+
+
 def test_the_method_shared_does_some_trainings(written, monkeypatch):
     """`train` does up to `tries` trainings of a chain, each with other random weights."""
     few = {"searches": 30, "random": 2000, "few": 500, "spare": 2}

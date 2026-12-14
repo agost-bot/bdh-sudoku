@@ -201,11 +201,16 @@ Limits of the methods:
 - The method "shared" has no chain `conflict` of Sudoku. No one set of sites fits its two
   inner blocks: the neurons of `no_place` do the same work for each digit, and a neuron of
   `empty_cell` reads each digit of its cell. With digits as the sites and `empty_cell` as
-  a block with no sites (`Chain.plain`), the tries solved the chain for a part of the
-  example sets of the small model, and not for the one set that ran at 81 cells
-  (`experiments/shared_weights/README.md` has the runs). A reason that fits, and that no
-  run tested: each cell and each row, column and box needs a neuron of its own, and with
-  these sites the neurons of two cells, or of two rows, columns or boxes, share no weight.
+  a block with no sites (`Chain.plain`), 1 of 18 trainings of the small model solved the
+  chain, and 14 of 18 with the options `inhibit` and `per_weight` of `learn`. At 81 cells
+  no training did, with the options or without them. Each cell and each row, column and
+  box needs a neuron of its own, and with these sites the neurons of two cells, or of two
+  rows, columns or boxes, share no weight: at 81 cells, the search found such a neuron
+  for a part of them only. In a try with other sites, 5 of 6 trainings solved the chain
+  at 81 cells: each cell, and each row, column and box with a digit, is a site, and each
+  site has the same weights. A candidate is in 4 such sites, and `Sites` has one site for
+  a neuron. So the try is a script, and it is not in the module
+  (`experiments/shared_weights/README.md` has the runs).
   The sites of the chains `writes`, `values` and `conflict` of SAT, and of `moves`, do not
   come from the examples: the order of the neurons of the model, or the grid, is given.
 - The method "shared" does not solve the chain `guess` of Sudoku in each run: a part of
@@ -1762,6 +1767,15 @@ class _Tie:
         return chosen[self.ids].reshape(self.shape)
 
 
+def _mass(table, tie=None, per_weight=False):
+    """Return the sum of the sizes of the weights of a table, for the cost of the size of a
+    weight. With shared weights (`tie`), a class counts one time: its weights have one value.
+    With `per_weight`, each weight of a class counts. A weight of no class is 0."""
+    if tie is None or per_weight:
+        return table.abs().sum()
+    return (table.abs() * tie.part).sum()
+
+
 def _sited(layout, sites, name):
     """Return if the neurons of a group have sites: an inner group that is no group of a
     block of `Chain.plain`, or a group of the sites."""
@@ -3009,6 +3023,8 @@ def learn(
     sites=None,
     late=0.0,
     excite=False,
+    inhibit=False,
+    per_weight=False,
     units="weights",
     stages=False,
     give_up=0.0,
@@ -3048,7 +3064,8 @@ def learn(
     class of `_ties` has the same value. The gradient of a weight is then the mean of the
     gradients of its class, so the weights of a class stay the same in each step, and a class
     learns from each of its sites. The cost of the size of a weight and the pull count a
-    class one time. New random weights are those of the first weight of each class, and
+    class one time (see `per_weight` for the cost). New random weights are those of the
+    first weight of each class, and
     only neurons of the same site become one neuron. The weight of a block of `Chain.alike`
     for the given neurons of a site stays at 0 or above: in tries with the chain `guess`
     of Sudoku, a training often made its rule with a counter whose output falls with the
@@ -3062,6 +3079,26 @@ def learn(
     first step on: a first random weight can be above 1. The cost then makes this weight 1
     and the input weights of the inner neuron small, and not the other way round: the output
     of the inner neuron gets the size that its reader needs.
+
+    With `inhibit` too, this weight stays from -1 to 1. A reader that an inner neuron turns
+    off needs a weight below 0: `sound` of Sudoku is such a reader. The cost then makes the
+    size of this weight 1, and the stages are those of `excite`. Without the limit, the
+    whole numbers of the inner neurons come first and those of their reader last, with no
+    weight that still learns. In tries with the chain `conflict` of Sudoku, the stage of an
+    inner block then gave some neurons an output of 2 to 4 when they fire. Their weights
+    in `sound` were from -0.67 to -0.27, and the last stage made 0 of those above -0.5:
+    such a neuron was lost. In other trainings the threshold weight of `sound` was near
+    0.3 before the last stage, which made 0 of it
+    (`experiments/shared_weights/README.md`). `inhibit` without `excite` is a `ValueError`.
+
+    With `per_weight`, the cost of the size of a weight counts each weight of a class, and
+    not a class one time: a weight that n sites share costs n times as much, as n weights
+    with no sharing do. Else a class with many weights is cheap for what it does. In the
+    tries with `conflict` of Sudoku, a neuron that finds a cell with no candidate had a
+    small threshold weight, and many small weights above 0 from the candidates of the
+    other cells: most of these candidates are 1 in a state, so their sum was the rest of
+    its threshold. The rounding took these weights away. A threshold weight is one weight
+    of its class, and each of the other weights was one of 4.
 
     `units` says where the unit of a neuron of the part 3 comes from: "weights" is the unit
     of `_scale`, and "outputs" is the unit of `_scale_out`, from the outputs of the neuron in
@@ -3183,6 +3220,10 @@ def learn(
     if layout.plain and fade:
         # `fade` counts the kinds of a site, and such a neuron is a kind of its own.
         raise ValueError("A chain with a block with no sites (`plain`) has no `fade`.")
+    if inhibit and not excite:
+        raise ValueError("`inhibit` is a limit of `excite`: the training needs `excite` too.")
+    # The lowest value of a weight from an inner neuron to a neuron with a target.
+    low = -1.0 if inhibit else 0.0
     ramp = late if ramp is None else ramp
     if late and not ramp > 0:
         raise ValueError("The cost grows in a share of the steps above 0 (`ramp`).")
@@ -3227,12 +3268,14 @@ def learn(
 
     def share():
         """Make one value of each class of shared weights again: the first one. The weights
-        that have a limit of 0 start above it. A sum of the output weights of neurons that
+        that have a limit of 0 start above it: with `inhibit`, their limit is -1. A sum of
+        the output weights of neurons that
         become one has no fixed order on a GPU: two sites can then differ a little. Each
         weight of a neuron that left stays 0 (`fade`)."""
         with torch.no_grad():
             for name, (begin, end) in limited:
-                tables[name][:, begin:end].abs_()
+                if not inhibit:
+                    tables[name][:, begin:end].abs_()
             for name, (begin, end) in counting:
                 tables[name][:, begin:end].abs_()
             if ties is not None:
@@ -3242,8 +3285,8 @@ def learn(
                 tables[name].masked_fill_(mask, 0.0)
 
     def mass(table, name):
-        """Return the sum of the sizes of the weights of a table: a class counts one time."""
-        return (table.abs() * ties[name].part).sum() if ties is not None else table.abs().sum()
+        """Return the sum of the sizes of the weights of a table (`_mass`)."""
+        return _mass(table, None if ties is None else ties[name], per_weight)
 
     # The weights that a stage keeps (`frozen`, with their values in `fixed`), the weights
     # that the part "harden" pulls (None is each weight), and the weights of the neurons that
@@ -3528,7 +3571,7 @@ def learn(
             with torch.no_grad():
                 if part != "harden" or stages:
                     for name, (begin, end) in limited:
-                        tables[name][:, begin:end].clamp_(0.0, 1.0)
+                        tables[name][:, begin:end].clamp_(low, 1.0)
                 for name, (begin, end) in counting:
                     tables[name][:, begin:end].clamp_(min=0.0)
                 for name, mask in hold["frozen"].items():
