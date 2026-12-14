@@ -16,7 +16,8 @@ The arguments are key=value: `chain` (the name of a chain of Sudoku: `guess` wit
 training from time to time). A key with `chain.` changes a number of the chain:
 `chain.cost=1e-3`, or `chain.loose=none` for no blocks. Each other key is an option of
 `inner.learn`, and it comes after those of the chain. A value is a number, True, False,
-None, or a text.
+None, or a text. `narrow` is no option here: without it, `learn` does not check that the
+neurons in use fit the places of the model.
 
 A chain that is not in `inner.SHARED_CHAINS` runs as a try, as in `module_run.py`: the
 blocks of the chain of `inner.CHAINS` with this name, the method "shared", and no numbers
@@ -83,6 +84,9 @@ def main():
     more = {
         name: value_of(value) for name, value in options.items() if not name.startswith("chain.")
     }
+    if "narrow" in more:
+        # `fits` is the check of `learn` that the neurons in use fit the places of the model.
+        raise SystemExit("`narrow` is no option here: `solved` needs the check of the places.")
     model = shared.build(size.rows, size.columns, size.variables, size.clauses, size.order)
     learn, state = inner.learn, {"seed": 0, "solved": 0}
 

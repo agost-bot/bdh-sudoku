@@ -23,9 +23,11 @@ weights. The sites do not come from the examples: the script knows the rows, the
 and the boxes.
 
 With `below` (True if not given), a weight of an inner neuron for a candidate stays at 0 or
-below: a candidate can only turn the neuron off. The script does this after each step of the
-optimizer. `causes=False` keeps the sites of the try of the module (the digits, and
-`empty_cell` with no sites): a run with `below` alone.
+below: a candidate can only turn the neuron off. The script sets this limit after each step
+of the optimizer. New random weights can be above 0 until the next step: those of the start,
+and those of `again`, which a count of the wrong examples can see before that step.
+`causes=False` keeps the sites of the try of the module (the digits, and `empty_cell` with
+no sites): a run with `below` alone.
 
 The other arguments are those of `rate.py`, which runs the trainings. The script sets the
 chain and the options of the try before them: `chain=conflict`, a cost of 0.0001, 30,000

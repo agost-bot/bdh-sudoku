@@ -203,14 +203,16 @@ Limits of the methods:
   `empty_cell` reads each digit of its cell. With digits as the sites and `empty_cell` as
   a block with no sites (`Chain.plain`), 1 of 18 trainings of the small model solved the
   chain, and 14 of 18 with the options `inhibit` and `per_weight` of `learn`. At 81 cells
-  no training did, with the options or without them. Each cell and each row, column and
-  box needs a neuron of its own, and with these sites the neurons of two cells, or of two
-  rows, columns or boxes, share no weight: at 81 cells, the search found such a neuron
-  for a part of them only. In a try with other sites, 5 of 6 trainings solved the chain
-  at 81 cells: each cell, and each row, column and box with a digit, is a site, and each
-  site has the same weights. A candidate is in 4 such sites, and `Sites` has one site for
-  a neuron. So the try is a script, and it is not in the module
-  (`experiments/shared_weights/README.md` has the runs).
+  no training did, with the options or without them: in the trainings that were looked
+  into, the search ended with a neuron for a part of the cells and of the rows, columns
+  and boxes only. A reason that fits, and that the runs do not isolate: each of them
+  needs a neuron of its own, and with these sites the neurons of two cells, or of two
+  rows, columns or boxes, share no weight. In a try with other sites, 5 of 6 trainings
+  solved the chain at 81 cells: each cell, and each row, column and box with a digit, is
+  a site, and each site has the same weights. This try also says which candidates a
+  neuron reads, and it keeps the weights for them at 0 or below. A candidate is in 4 such
+  sites, and `Sites` has one site for a neuron. So the try is a script, and it is not in
+  the module (`experiments/shared_weights/README.md` has the runs).
   The sites of the chains `writes`, `values` and `conflict` of SAT, and of `moves`, do not
   come from the examples: the order of the neurons of the model, or the grid, is given.
 - The method "shared" does not solve the chain `guess` of Sudoku in each run: a part of
@@ -3023,8 +3025,6 @@ def learn(
     sites=None,
     late=0.0,
     excite=False,
-    inhibit=False,
-    per_weight=False,
     units="weights",
     stages=False,
     give_up=0.0,
@@ -3036,6 +3036,8 @@ def learn(
     patience=3000,
     eps=1e-8,
     fold=False,
+    inhibit=False,
+    per_weight=False,
 ):
     """Train the blocks of a chain. Return the tables of whole numbers in the form of the model
     (a dictionary from the name of a block to its table), and facts of the training.
@@ -3080,25 +3082,31 @@ def learn(
     and the input weights of the inner neuron small, and not the other way round: the output
     of the inner neuron gets the size that its reader needs.
 
-    With `inhibit` too, this weight stays from -1 to 1. A reader that an inner neuron turns
-    off needs a weight below 0: `sound` of Sudoku is such a reader. The cost then makes the
-    size of this weight 1, and the stages are those of `excite`. Without the limit, the
-    whole numbers of the inner neurons come first and those of their reader last, with no
-    weight that still learns. In tries with the chain `conflict` of Sudoku, the stage of an
-    inner block then gave some neurons an output of 2 to 4 when they fire. Their weights
-    in `sound` were from -0.67 to -0.27, and the last stage made 0 of those above -0.5:
-    such a neuron was lost. In other trainings the threshold weight of `sound` was near
-    0.3 before the last stage, which made 0 of it
+    With `inhibit` too, the limit is from -1 to 1. A reader that an inner neuron turns off
+    needs a weight below 0: `sound` of Sudoku is such a reader. The stages are those of
+    `excite`. The limit is set at the end of each step, as that of `excite`: a first random
+    weight, and the sum of the weights of neurons that become one, can be outside it until
+    the next step. The limit says how large the weight can get, and the cost is smaller
+    with a large weight here and small input weights of the inner neuron: in a try with
+    `conflict` of Sudoku, most such weights were at -1 before the whole numbers, and some
+    were nearer to 0. Without the limit, the whole numbers of the inner neurons come first
+    and those of their reader last, with no weight that still learns. Two trainings of
+    `conflict` of Sudoku were right in each example before this last stage and wrong
+    after it. At its start, some inner neurons had a threshold weight of 2 to 4 and
+    a weight in `sound` from -0.67 to -0.27, or the threshold weight of `sound` was near
+    0.3: the nearest whole number of such a weight can be 0
     (`experiments/shared_weights/README.md`). `inhibit` without `excite` is a `ValueError`.
 
     With `per_weight`, the cost of the size of a weight counts each weight of a class, and
     not a class one time: a weight that n sites share costs n times as much, as n weights
-    with no sharing do. Else a class with many weights is cheap for what it does. In the
-    tries with `conflict` of Sudoku, a neuron that finds a cell with no candidate had a
-    small threshold weight, and many small weights above 0 from the candidates of the
-    other cells: most of these candidates are 1 in a state, so their sum was the rest of
-    its threshold. The rounding took these weights away. A threshold weight is one weight
-    of its class, and each of the other weights was one of 4.
+    with no sharing do. In the tries with `conflict` of Sudoku, 6 of 18 trainings of the
+    small model solved the chain with `inhibit` alone, and 14 with both options. In a
+    training with `inhibit` alone, each neuron that finds a cell with no candidate had a
+    threshold weight near 0.5, and small weights above 0 for the candidates of other
+    cells: the whole numbers lost two of these neurons. A reason that fits, and that no
+    run tested: these small weights did a part of the work of the threshold, and they were
+    cheap. Each of them was one of the 4 weights of a class, and the threshold weight is a
+    class of its own.
 
     `units` says where the unit of a neuron of the part 3 comes from: "weights" is the unit
     of `_scale`, and "outputs" is the unit of `_scale_out`, from the outputs of the neuron in

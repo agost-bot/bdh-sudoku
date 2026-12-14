@@ -9,10 +9,10 @@ gets.
 The arguments are key=value: `size` (small or full), `seed`, `training` (the number of the
 training of the seed: its random weights are those of `inner.train`), `spare`, `every` (a
 line each `every` steps, 5000), `most` (only the examples with this number of causes or
-fewer), and options of `inner.learn`. The chain is the try of `module_run.py`: digits as the
-sites, `empty_cell` as a block with no sites, a cost of 0.0001, 30,000 steps, a rate of
-0.003 and `again` 1000. With no `inhibit`, it has `excite=False` and `fold=True`. `give_up`
-is 0: the training runs to its end.
+fewer), and options of `inner.learn` (not `narrow`). The chain is the try of
+`module_run.py`: digits as the sites, `empty_cell` as a block with no sites, a cost of
+0.0001, 30,000 steps, a rate of 0.003 and `again` 1000. With no `inhibit`, it has
+`excite=False` and `fold=True`. `give_up` is 0: the training runs to its end.
 
 A **cause** of a conflict is a cell with no candidate, or a unit (a row, a column or a box)
 with no place for a digit. The script has the causes of each example from the states of the
@@ -21,11 +21,27 @@ wrong: with no conflict, with a conflict, and with one cause. A cause is "not fo
 than a half of the examples with this cause alone are wrong. A **detector** is an inner
 neuron that reads the candidates of one cell alone, or of one digit in one unit alone, with
 weights below -0.2, a threshold weight above 0.2 and an output weight below -0.3: the line
-has the number of cells and of units with a detector.
+has the number of cells and of units with a detector. The count reads the weights only. It
+does not say that the neuron fires for this cause alone, or that its output is enough to
+turn `sound` off.
 
-Before a stage of the whole numbers, the script prints the inner neurons with an output
-weight: their threshold weights, their output weights, and the sum of their input weights
-above 0. The script puts functions of its own in the place of `inner._mistakes` and of
+The script prints the inner neurons with an output weight at some points: their threshold
+weights, their output weights, and the sum of their input weights above 0 (of each such
+weight, and not only of the candidates of a state). The points:
+
+- "before the whole numbers" and "the inner neurons then": at the first count of the part
+  "calm". With the steps of the try, this is the end of the search, before the first step
+  of "calm": the stages come 2,000 steps later.
+- "before the stage of sound": the weights at the start of the pull of a stage of `sound`.
+  The stage then pulls its weights to whole numbers for 5,000 steps and rounds them. The
+  script does not print the weights right before the rounding.
+
+A line "the stage of ..." has the examples that are wrong after the rounding of the stage.
+Until the last stage, a part of the weights are fractions, and an example is wrong if
+`sound` is more than 0.3 away from its target. The last line, "the whole numbers", counts
+the examples in which `sound` is not equal to its target.
+
+The script puts functions of its own in the place of `inner._mistakes` and of
 `torch.optim.Adam` to see the weights: it changes no number of the training.
 """
 
@@ -88,6 +104,9 @@ def main():
     given, targets = inner.examples(layout, roles)
     sites, given, targets, _ = inner.sites_of(task, size, layout, given, targets, seed, None)
     own = {name: value_of(value) for name, value in options.items()}
+    if "narrow" in own:
+        # The last count is for the tables in the form of the model.
+        raise SystemExit("`narrow` is no option of this script.")
     if not own.get("inhibit"):
         own = {"excite": False, "fold": True} | own
     own = {"cost": 1e-4, "steps": 30_000, "rate": 0.003, "again": 1000, "give_up": 0.0} | own

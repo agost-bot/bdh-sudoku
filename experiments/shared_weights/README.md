@@ -451,8 +451,12 @@ What is not known:
   with its `eps`: it is not known if 81 cells need these two options.
 - The four other chains of the model have runs of their own
   ([The four other chains](#the-four-other-chains)). The method did not solve `conflict`
-  of Sudoku in the 8 trainings of the one seed that ran at 81 cells, and it solved it with
-  1 of 3 seeds in the small model: no run tested why. It is not known why trainings of
+  of Sudoku at 81 cells. With two later options of the training, 14 of 18 trainings solve
+  it in the small model, and a try with other sites solves it at 81 cells in 5 of 6
+  trainings ([`conflict` of Sudoku](#conflict-of-sudoku)). It is not known why the search
+  at 81 cells ends with a neuron for a part of the cells, rows, columns and boxes only,
+  and where 4 of the 18 trainings of the small model lose the rule. It is not known why
+  trainings of
   `conflict` of SAT with 240 clauses stop in the search, and the option `fold` does not
   end each failure of this chain after the rounding of `sound`.
 - No weight of this method is in the saved results: the script of the module, its saved
@@ -790,10 +794,12 @@ each row, column and box a group of `no_place` neurons of its own. With these si
 neurons of two cells share no weight, and nor do those of two rows, columns or boxes. So
 the training has to find each of them alone, and the chain has one neuron with a target
 for all of them. In `conflict` of SAT, each clause has the same weights: a neuron that
-finds one clause in which each literal is false finds each such clause. The runs of the
-next parts tested this reason. It is not what stops the trainings of the small model:
-there the search finds each neuron, and the last stage of the whole numbers loses some. It
-is what stops the trainings at 81 cells.
+finds one clause in which each literal is false finds each such clause. The next parts
+have runs that look at this. In the two trainings of the small model that were looked
+into, it is not what happens: the search ends with a neuron for each cell and unit, or
+for each but one cell, and the rule is lost in the last stage of the whole numbers. At 81
+cells, the search ends with such a neuron for a part of the cells and units only. This
+fits the reason. The runs do not show that the missing sharing is the cause.
 
 More settings ran for the seed 0 of the small model, with scripts that printed to the
 screen. No training of them solved the chain: without `again`, with `again` and 8 neurons
@@ -811,43 +817,56 @@ Three words of this part and of the next ones:
 - A **cause** of a conflict is a cell with no candidate, or a unit with no place for a
   digit. The small model has 16 cells, and 12 units with 4 digits each: 64 causes. A
   Sudoku with 81 cells has 27 units with 9 digits each: 324 causes.
-- A **detector** is an inner neuron that finds one cause. It reads the candidates of one
-  cell alone, or those of one digit in one unit alone, with weights below 0. Its threshold
-  weight is above 0, so it fires if none of these candidates is there. Its weight in
-  `sound` is below 0: when it fires, `sound` does not.
+- A **detector** is an inner neuron with the weights of a neuron that finds one cause.
+  It reads the candidates of one cell alone, or those of one digit in one unit alone, with
+  weights below 0. Its threshold weight is above 0, and its weight in `sound` is below 0.
+  With weights of the right sizes, it fires if none of these candidates is there, and
+  `sound` then does not fire.
 
 `conflict_look.py` runs one training of the try above and prints what its inner neurons
 find. The script has the causes of each example from the states of the training: the model
 does not get them. It counts a neuron as a detector if its weights for the candidates of
 the cause are below -0.2 and its other weights for candidates are not, its threshold
-weight is above 0.2, and its weight in `sound` is below -0.3.
+weight is above 0.2, and its weight in `sound` is below -0.3. This count reads the weights
+only. It does not say that the neuron fires for this cause alone, or that its output is
+enough to turn `sound` off: in `logs/conflict_look_small_seed1_both.log`, each cell and
+unit has such a neuron at the end of the search, and 10,295 examples with one cause are
+wrong there.
 
 The first training of two seeds of the table above. Both failed:
 
-| Training | End of the search | Stages of the inner blocks | Stage of `sound` |
-|---|---|---|---|
-| seed 1 | 0 of 315,601 wrong, a detector for each cause | 0 wrong | 1,760 wrong |
-| seed 0 | 60 of 315,483 wrong, a detector for 15 cells and each unit | 0 wrong | 51,321 wrong |
+| Training | End of the search | `empty_cell` | `no_place` | `sound` |
+|---|---|---|---|---|
+| seed 1 | 0 of 315,601 wrong, a detector for each cause | 867 | 0 | 1,760 |
+| seed 0 | 60 of 315,483 wrong, a detector for 15 cells and each unit | 0 | 0 | 51,321 |
 
-The two last columns have the examples that are wrong after the rounding of a stage.
+The three last columns have the examples that are wrong after the rounding of the stage
+of a block. After a rounding, the weights that are not yet whole numbers learn on: the
+867 examples are right again after the next stage. Until the last stage, `sound` is a
+fraction, and an example is wrong if `sound` is more than 0.3 away from its target. After
+the last stage, it is wrong if `sound` is not equal to its target.
 
-In both, the search finds the rule, and the whole numbers of the two inner blocks are
-right in each example. The stage of `sound` is the last stage, and it loses the rule, in
-two ways:
+In both, the search ends with few or no wrong examples, and no example is wrong after the
+stage of `no_place`. The stage of `sound` is the last stage, and the rule is
+lost in it. The logs have the weights at the start of this stage. The stage then pulls
+the weights of `sound` to whole numbers for 5,000 steps and rounds them: the logs do not
+have the weights right before the rounding. What they show:
 
 - **An inner neuron gives more than 1 when it fires.** The stage of an inner block gives
   each neuron a unit of size, so that its input weights are whole numbers (`_scale_out`).
   Most neurons then have a threshold weight of 1 and a weight near -1 in `sound`. Some got
   a finer unit: a threshold weight of 2, 3 or 4, and a weight in `sound` that is smaller
-  by about the same number. In the seed 1, the neuron of one cell had 4 and -0.35, and the 4
-  neurons of one unit had 3 and -0.35. The product is the same, so each example is still
-  right. Then the stage of `sound` rounds -0.35 to 0. The cell and the unit have no neuron
-  any more: the 1,760 wrong examples have a conflict that `sound` does not see.
-- **The threshold weight of `sound` is a fraction.** In the seed 0 it was 0.28 before its
-  stage, and each example was right. So the rest of the 1 that `sound` needs came from
-  inner neurons that fire in a state with no conflict: 5 inner neurons had a weight above
-  0.03 in `sound`, with a sum of 0.45. The stage rounds 0.28 and these weights to 0. Then
-  `sound` is 0 in each state: each of the 51,321 examples with no conflict is wrong.
+  by about the same number. In the seed 1, at the start of the stage of `sound`, one
+  `empty_cell` neuron had 4 and -0.35, and 4 `no_place` neurons had 3 and -0.35. The
+  nearest whole number of -0.35 is 0. After the stage, 15 of the 16 `empty_cell` neurons
+  and 44 of the 48 `no_place` neurons are in use, one cell and 4 units with a digit have
+  no neuron that finds them, and each of the 1,760 wrong examples has a conflict. That
+  the neurons that left are these 5 fits the numbers: the log does not say it.
+- **The threshold weight of `sound` is a fraction.** In the seed 0 it was 0.28 at the
+  start of its stage, and 5 inner neurons had a weight above 0.03 in `sound`, with a sum
+  of 0.45. The nearest whole number of 0.28, and of each of these 5 weights, is 0. After
+  the stage, each of the 51,321 examples with no conflict is wrong, and no example with a
+  conflict is: a `sound` that never fires gives these numbers.
 
 The weights that the last stage rounds have no stage after them: no weight is left that
 still learns and could repair the rounding. The chains `guess` and `moves` do not have
@@ -860,20 +879,23 @@ The lines come from `logs/conflict_look_small_seed1.log` and
 
 ##### Two options: `inhibit` and `per_weight`
 
-`inhibit` of `learn` makes the limit of `excite` from -1 to 1. A weight of `sound` from an
-inner neuron stays in this range. These weights then get their whole numbers before the
-inner blocks, and the inner blocks and the threshold weight of `sound` still learn after
-that.
+`inhibit` of `learn` makes the limit of `excite` from -1 to 1. After each step, a weight
+of `sound` from an inner neuron is set back into this range. When neurons become one,
+the sum of their weights can be outside it until the next step. These weights then get
+their whole numbers before the inner blocks, and the inner blocks and the threshold
+weight of `sound` still learn after that.
 
 With `inhibit` alone, the first training of the seed 1 still fails: 1,526 examples are
-wrong, and 2 cells have no neuron (`logs/conflict_look_small_seed1_inhibit.log`). Before
-the whole numbers, each of the 16 detectors of a cell had a threshold weight near 0.5,
-and small weights above 0 for the candidates of other cells, with a sum of 0.5 to 1.4.
-Most candidates are there in a state, so this sum is the rest of the threshold. The
-rounding takes the small weights away, and two of the neurons got a threshold weight of
-0: they never fire. The cost of the size of a weight makes this form cheap. It counts a
-class of weights one time. A weight of `empty_cell` for the candidates of a cell is a
-class of 4 weights, one for each digit, and the threshold weight is a class of 1 weight.
+wrong, and 2 cells have no neuron that finds them
+(`logs/conflict_look_small_seed1_inhibit.log`). At the end of the search, each of 16
+`empty_cell` neurons had a threshold weight near 0.5, and weights above 0 for candidates,
+with a sum of 0.5 to 1.4. At the start of the last stage, 2 `empty_cell` neurons had a
+threshold weight of 0: such a neuron never fires. A reason that fits, and that no run
+tested: the small weights above 0 did a part of the work of the threshold, the rounding
+took them away, and a threshold weight below a half became 0. The cost of the size of a
+weight would make this form cheap. It counts a class of weights one time. A weight of
+`empty_cell` for the candidates of a cell is a class of 4 weights, one for each digit,
+and the threshold weight is a class of 1 weight.
 
 `per_weight` of `learn` makes the cost count each weight of a class. With both options,
 the same training solves the chain (`logs/conflict_look_small_seed1_both.log`).
@@ -895,10 +917,10 @@ not with none, and 1 the other way round: a sign test of these 15 gives 0.001.
 
 The 4 trainings that fail with both options stop in the stage of an inner block. They are
 not right without the stop either: `conflict_look.py` has no stop (`give_up` is 0), and it
-ends them with 1,524 to 48,773 wrong examples. In each of the 4, the threshold weight of
-`sound` was a fraction before the first stage, from -0.08 to 0.32, and 3 to 31 inner
-neurons had a weight above 0.03 in `sound`: the second way above. The options do not end
-it.
+ends them with 1,524 to 48,773 wrong examples. At the start of the first stage, the
+threshold weight of `sound` was from -0.08 to 0.32 in the 4, and 3 to 31 inner neurons
+had a weight above 0.03 in `sound`. At the start of the last stage, it was 2.16, 0.69,
+0.38 and 2.21. The logs do not say where these trainings lose the rule.
 
 The lines come from `logs/rate_conflict_small_before.log`,
 `logs/rate_conflict_small_per_weight.log`, `logs/rate_conflict_small_inhibit.log` and
@@ -920,7 +942,8 @@ them. The runs have the seed 0, and its 965,874 examples.
 | both, a rate of 0.001 | 2 | 0 | the search |
 | both, a rate of 0.0003 | 2 | 0 | the search |
 
-Here the search fails, and not the last stage. `conflict_look.py`, for the first training:
+Here the search itself ends with many wrong examples. `conflict_look.py`, for the first
+training:
 
 | Run | Wrong at the end of the search | Detectors | Wrong with whole numbers |
 |---|---|---|---|
@@ -929,19 +952,21 @@ Here the search fails, and not the last stage. `conflict_look.py`, for the first
 | the same with `eps` 0.001 and 120,000 steps | 87,771 | 19 cells, 5 units | 53,073 |
 | 30,000 steps, at most one cause in an example | 72,520 of 155,108 | none | 40,112 |
 
-So the first reason above holds at 81 cells: the training finds a detector for a part of
-the causes only. 4 times the steps do not change this. In the run with 120,000 steps, the
-cost starts after a half of them (`late=0.5 ramp=0.2`). The last line has both options, a
+In each of these runs, the search ends with a detector for a part of the causes only,
+also with 4 times the steps. This fits the first reason above. In the run with 120,000
+steps, the cost starts after a half of them (`late=0.5 ramp=0.2`). The last line has both
+options, a
 cost of 0.00001, `eps` 0.001, and the 155,108 examples with no cause or with one cause:
 its 40,112 wrong examples are those with a conflict.
 
-A reason that fits, and that the last line speaks against: 850,878 of the examples have a
-conflict, and only 40,112 of them have one cause, about 124 for each of the 324 causes.
-An example with more causes is right with a detector for any one of them. In the small
-model with the seed 1, 23,721 of 315,601 examples have one cause: about 370 for each of
-64 causes. The
-last line has only the examples with no cause or with one: the search then finds no
-detector. So few examples with one cause are not the whole reason.
+A reason that fits: 850,878 of the examples have a conflict, and only 40,112 of them
+have one cause. That is 124 for each of the 324 causes on average: the examples of each
+cause were not counted. An example with more causes can be right with a detector for one
+of them. In the small model with the seed 1, 23,721 of 315,601 examples have one cause:
+370 on average for each of 64 causes. The last line has the same 40,112 examples with one
+cause, and no example with more: their share is 26% in place of 4%, and their number is
+the same. The search then finds no detector. So a small share of such examples is not
+the whole reason. A small number of them for each cause has no run.
 
 The lines come from `logs/rate_conflict_full_before.log`, `logs/rate_conflict_full.log`,
 `logs/rate_conflict_full_cost_1e-5.log`, `logs/rate_conflict_full_eps.log`,
@@ -967,8 +992,9 @@ which candidates are of one cause: the script says it. What it finds is the valu
 weights, and which of the 4 neurons of a site does the work.
 
 The try has one more limit, `below`: a weight of an inner neuron for a candidate stays at
-0 or below. A candidate can then only turn the neuron off. It has `inhibit`, and not
-`per_weight`.
+0 or below. A candidate can then only turn the neuron off. The script sets this limit
+after each step: new random weights can be above 0 until the next step. The try has
+`inhibit`, and not `per_weight`.
 
 | Run at 81 cells | Trainings | Solved |
 |---|---|---|
@@ -982,7 +1008,9 @@ has places, and whole numbers that are right in each example of its training. Th
 that failed stopped in the search. Without `below`, one of the 2 trainings gave whole
 numbers that are right in each example, with 243 `empty_cell` neurons in use: 3 for each
 cell, where the model has a place for 1. With `per_weight`, a weight that 243 sites share
-costs 243 times as much. With the digits as the sites, `below` does not help.
+costs 243 times as much. With the digits as the sites and `below`, none of 2 trainings
+solved the chain: both stopped in the stage of `sound`. The 4 trainings with these sites
+and no `below`, in the part before this one, stopped in the search.
 
 In the small model, 17 of 18 trainings solve the chain with this try: 6 for each of 3
 seeds. The one that failed stopped in the search.

@@ -1832,9 +1832,9 @@ def test_gradient_descent_with_shared_weights(written, monkeypatch):
 
 
 def test_a_limit_from_minus_one_and_a_cost_for_each_weight(written, monkeypatch):
-    """With `inhibit`, a weight from an inner neuron to a neuron with a target stays from -1
-    to 1: it can be below 0. With `per_weight`, the cost of the size of a weight counts
-    each weight of a class, and not a class one time."""
+    """With `inhibit`, the limit of a weight from an inner neuron to a neuron with a target
+    is from -1 to 1, and from 0 to 1 without it. With `per_weight`, the cost of the size of
+    a weight counts each weight of a class, and not a class one time."""
     layout = shared_layout(written, "maze")
     given, targets = inner.examples(layout, inner.states_of("maze", SIZE, 30, 2000, 0, seed=3))
     sites = inner._grid_sites(layout, SIZE.rows, SIZE.columns)
@@ -1862,17 +1862,57 @@ def test_a_limit_from_minus_one_and_a_cost_for_each_weight(written, monkeypatch)
         if name in layout.made
     ]
     assert {name for name, _ in limited} == {"can_move", "enters"}
+    thrown, kept, mistakes = [], [], inner._mistakes
+
+    class Far(torch.optim.Adam):
+        """An optimizer that throws each weight far out of each limit: after a step, the
+        weights of a line of a table are -5 and 5 by turns."""
+
+        def step(self, *given, **named):
+            result = super().step(*given, **named)
+            with torch.no_grad():
+                for group in self.param_groups:
+                    for table in group["params"]:
+                        table.fill_(5.0)
+                        table[:, ::2] = -5.0
+            thrown.append(True)
+            return result
+
+    class Stop(Exception):
+        """The end of the search: the stages do not run with such weights."""
+
+    def watch(layout, tables, *more):
+        if thrown:
+            kept.append({name: table.detach().clone() for name, table in tables.items()})
+        return mistakes(layout, tables, *more)
+
+    def stop(*given, **named):
+        raise Stop
+
+    # The limit after a step, at each count of the wrong examples of the search: the
+    # weights that were thrown out are at the two ends of the limit. Each weight of the two
+    # tables with a target has the limit, and the tables of the inner blocks have none:
+    # their weights are as the optimizer left them.
+    for inhibit, low in ((True, -1.0), (False, 0.0)):
+        thrown.clear(), kept.clear()
+        with monkeypatch.context() as patch:
+            patch.setattr(torch.optim, "Adam", Far)
+            patch.setattr(inner, "_mistakes", watch)
+            patch.setattr(inner, "_units", stop)
+            with pytest.raises(Stop):
+                inner.learn(layout, given, targets, **options | {"inhibit": inhibit})
+        assert len(kept) > 1
+        for name in layout.inner:
+            assert set(kept[0][name].unique().tolist()) == {-5.0, 5.0}
+        for name, (begin, end) in limited:
+            for tables in kept:
+                part = tables[name][:, begin:end]
+                assert part.min() >= low and part.max() <= 1.0
+            first = kept[0][name]
+            assert first[:, begin:end].min() == low and first[:, begin:end].max() == 1.0
+    # A training with the limit from -1 to 1 gives whole numbers.
     tables, facts = inner.learn(layout, given, targets, **options | {"inhibit": True})
-    soft = early[0]
-    parts = [soft[name][:, begin:end] for name, (begin, end) in limited]
-    assert all(part.min() >= -1 and part.max() <= 1 for part in parts)
-    # The first random weights have both signs, and the limit keeps both.
-    assert all(part.min() < 0 < part.max() for part in parts)
     assert len(facts["rounds"]) == 1 and "stopped" not in facts
-    # With the limit of `excite` alone, no such weight is below 0.
-    early.clear()
-    inner.learn(layout, given, targets, **options)
-    assert all(early[0][name][:, begin:end].min() >= 0 for name, (begin, end) in limited)
     # The stages are those of `excite`: the weights with the limit before the last inner
     # block.
     inner.learn(layout, given, targets, **options | {"inhibit": True, "report": reports.append})
