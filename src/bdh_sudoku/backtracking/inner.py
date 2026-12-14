@@ -208,8 +208,9 @@ Limits of the methods:
   these sites the neurons of two cells, or of two rows, columns or boxes, share no weight.
   The sites of the chains `writes`, `values` and `conflict` of SAT, and of `moves`, do not
   come from the examples: the order of the neurons of the model, or the grid, is given.
-- The method "shared" does not solve the chain `guess` of Sudoku in each run: most of its
-  trainings stop in the search, or when the spare neurons have left.
+- The method "shared" does not solve the chain `guess` of Sudoku in each run: a part of
+  its trainings fails, and most of these stop in the search, or when the spare neurons
+  have left.
   `experiments/shared_weights/README.md` has the counts of the runs. The order of the sites
   must be the order of the work: the rule of `guess` is "the first cell", and a weight of a
   pick neuron depends on the offset between two cells. The sites of Sudoku have the order
@@ -427,11 +428,12 @@ CHAINS = {
 # in the small model, and 7 of 12 at 81 cells. So the chain has up to 24 trainings. Before
 # `loose` and the options, 3 of 24 and 2 of 34 did. The cost is the one for 81 cells: with
 # the cost of the method, 24 of 36 trainings solved the chain in the small model, and none
-# of 14 at 81 cells. Two tries for one setting of both sizes are not in the code: a cost
-# divided by the number of the cells solved 4 of 12 trainings at 81 cells, and a cost that
-# grows only while the training is right solved 8 of 18 in the small model and did not
-# start in the one training at 81 cells (see the README there). An option neuron of the
-# maze reads its
+# of 14 at 81 cells. Two tries for one setting of both sizes are not in the code (see the
+# README there). A cost divided by the number of the cells is the cost of the method in the
+# small model: the runs at 81 cells with 0.0002, near this cost, solved 4 of 12 trainings.
+# A cost that grows only while the training is right solved 8 of 18 in the small model, and
+# its one training at 81 cells was stopped early, with a cost of 0 at each count. An option
+# neuron of the maze reads its
 # cell and the cells next to it, and a neuron of `enters` reads the moves of the cells next
 # to its cell. The chain of the maze trains with the sizes of the small model: a weight
 # between two cells next to each other is the same in a maze of each size. Its inner
@@ -452,7 +454,8 @@ CHAINS = {
 # the same output in each state, and each was an eighth of the threshold of `sound`. The
 # option does not end each such failure: on the CPU, 2 of 8 trainings learned to count the
 # clauses that are not empty, with fractions that fit 8 clauses only. The chains `guess`
-# and `moves` do not have the option: their runs are from before it. This chain also
+# and `moves` do not have the option: their runs of the results are from before it, and
+# the later runs of `guess` have it off. This chain also
 # trains with the sizes of the small model, as `moves` does (`small`): a weight of the
 # hand-written rule does not depend on the number of clauses. With 240 clauses and the
 # option `fold`, 4 of 7 trainings stopped in the search. The chain `conflict` of Sudoku has

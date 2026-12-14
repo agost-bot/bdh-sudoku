@@ -1,7 +1,8 @@
-diff -ru a/experiments/shared_weights/rate.py b/experiments/shared_weights/rate.py
+diff --git a/experiments/shared_weights/rate.py b/experiments/shared_weights/rate.py
+index 8c831f9..c45f279 100644
 --- a/experiments/shared_weights/rate.py
 +++ b/experiments/shared_weights/rate.py
-@@ -89,7 +89,9 @@
+@@ -89,7 +89,9 @@ def main():
          line = {"seed": state["seed"], "training": number, "solved": solved}
          line |= {"fits": tables is not None, "wrong": wrong, "stopped": facts.get("stopped")}
          line |= {"mistakes": facts.get("mistakes"), "in_use": facts.get("in_use")}
@@ -12,10 +13,11 @@ diff -ru a/experiments/shared_weights/rate.py b/experiments/shared_weights/rate.
          print(json.dumps(line), flush=True)
          return None, facts
  
-diff -ru a/src/bdh_sudoku/backtracking/inner.py b/src/bdh_sudoku/backtracking/inner.py
+diff --git a/src/bdh_sudoku/backtracking/inner.py b/src/bdh_sudoku/backtracking/inner.py
+index c44aa18..7894c0e 100644
 --- a/src/bdh_sudoku/backtracking/inner.py
 +++ b/src/bdh_sudoku/backtracking/inner.py
-@@ -460,7 +460,7 @@
+@@ -464,7 +464,7 @@ SHARED_CHAINS = {
              "guess",
              ("counters", "kinds", "pick_pair", "pick_open"),
              ("branch",),
@@ -24,7 +26,7 @@ diff -ru a/src/bdh_sudoku/backtracking/inner.py b/src/bdh_sudoku/backtracking/in
              steps=40_000,
              method="shared",
              wide=("pick_pair", "pick_open"),
-@@ -469,7 +469,13 @@
+@@ -473,7 +473,13 @@ SHARED_CHAINS = {
              late=("branch",),
              tries=24,
              loose=("pick_pair", "pick_open"),
@@ -39,7 +41,7 @@ diff -ru a/src/bdh_sudoku/backtracking/inner.py b/src/bdh_sudoku/backtracking/in
          ),
          Chain(
              "writes",
-@@ -2979,6 +2985,15 @@
+@@ -2983,6 +2989,15 @@ def _narrow(layout, tables):
      return result, in_use
  
  
@@ -55,7 +57,7 @@ diff -ru a/src/bdh_sudoku/backtracking/inner.py b/src/bdh_sudoku/backtracking/in
  def learn(
      layout,
      given,
-@@ -3013,6 +3028,8 @@
+@@ -3017,6 +3032,8 @@ def learn(
      patience=3000,
      eps=1e-8,
      fold=False,
@@ -64,7 +66,7 @@ diff -ru a/src/bdh_sudoku/backtracking/inner.py b/src/bdh_sudoku/backtracking/in
  ):
      """Train the blocks of a chain. Return the tables of whole numbers in the form of the model
      (a dictionary from the name of a block to its table), and facts of the training.
-@@ -3048,9 +3065,22 @@
+@@ -3052,9 +3069,23 @@ def learn(
      number of the candidates, and the two counters of the model cannot do the work of such
      a rule.
  
@@ -72,23 +74,24 @@ diff -ru a/src/bdh_sudoku/backtracking/inner.py b/src/bdh_sudoku/backtracking/in
 +    sites: `cost` is then the cost for the sites together. A block of `Chain.wide` has a
 +    weight for each offset between two sites. A rule in which a neuron reads each other site
 +    then has as many weights as there are sites, and the sum of their sizes grows with the
-+    model. The error of a wrong example does not grow with it. So with one cost of a weight
-+    for each size, such a rule costs more against a wrong example in a larger model (see
-+    the chain `guess` of `SHARED_CHAINS`). The facts of the training then have the cost of
-+    a weight (`cost`).
++    model. With one cost of a weight for each size, the weights of such a rule then cost
++    more in a larger model (see the chain `guess` of `SHARED_CHAINS`). The facts of the
++    training then have the cost of a weight (`cost`).
 +
      With `late`, the first part 1 has no cost in this share of its steps: the cost then
      grows to `cost` in the share `ramp` of the steps, and None is the share of `late`
 -    again. With `excite`, a weight from an inner neuron
-+    again. With `bear`, the cost grows only in the steps in which the mean error of the
-+    last steps is not above `bear`, and it falls as fast in the steps in which this error
-+    is above 2 times `bear`. It stays as it is while a spare neuron leaves. `cost` is then
-+    the largest cost, and the facts have the share of it that the training had at its end
-+    (`level`). `bear` needs `late`. With `excite`, a weight from an inner neuron
++    again. With `bear`, the cost of these steps grows only in the steps in which the mean
++    error of the last steps is not above `bear`, and it falls as fast in the steps in which
++    this error is above 2 times `bear`. It stays as it is in a step in which a spare neuron
++    is on its way out: one that leaves at once does not hold it. `cost` is then the largest
++    cost. The facts have the share of it at the end of the first part 1 (`level`): the part
++    2, and a part 1 after it, have this share. `bear` needs `late`. With `excite`, a weight
++    from an inner neuron
      to a neuron with a target stays from 0 to 1 in the parts 1 and 2, from the end of the
      first step on: a first random weight can be above 1. The cost then makes this weight 1
      and the input weights of the inner neuron small, and not the other way round: the output
-@@ -3176,6 +3206,13 @@
+@@ -3180,6 +3211,13 @@ def learn(
      if layout.plain and fade:
          # `fade` counts the kinds of a site, and such a neuron is a kind of its own.
          raise ValueError("A chain with a block with no sites (`plain`) has no `fade`.")
@@ -102,7 +105,7 @@ diff -ru a/src/bdh_sudoku/backtracking/inner.py b/src/bdh_sudoku/backtracking/in
      ramp = late if ramp is None else ramp
      if late and not ramp > 0:
          raise ValueError("The cost grows in a share of the steps above 0 (`ramp`).")
-@@ -3487,6 +3524,7 @@
+@@ -3491,6 +3529,7 @@ def learn(
                  state["mistakes"] = torch.nonzero(far).ravel()
                  if report is not None:
                      fact = {"step": state["step"], "part": part, "loss": round(state["mean"], 4)}
@@ -110,7 +113,7 @@ diff -ru a/src/bdh_sudoku/backtracking/inner.py b/src/bdh_sudoku/backtracking/in
                      report(fact | {"mistakes": len(state["mistakes"])})
              index = torch.randint(count, (batch,), device=device, generator=generator)
              if len(state["mistakes"]):
-@@ -3505,11 +3543,14 @@
+@@ -3509,11 +3548,14 @@ def learn(
              elif part == "adapt":
                  loss = error
              else:
@@ -127,7 +130,7 @@ diff -ru a/src/bdh_sudoku/backtracking/inner.py b/src/bdh_sudoku/backtracking/in
                  loss = error + now * sum(mass(table, name) for name, table in tables.items())
              optimizer.zero_grad()
              loss.backward()
-@@ -3643,7 +3684,7 @@
+@@ -3647,7 +3689,7 @@ def learn(
          hold["fixed"].clear()
          return flawed
  
@@ -136,7 +139,7 @@ diff -ru a/src/bdh_sudoku/backtracking/inner.py b/src/bdh_sudoku/backtracking/in
  
      def cycle_of():
          """Do the parts 2 and 3 of a cycle, and count the wrong examples. Return which
-@@ -3685,9 +3726,11 @@
+@@ -3689,9 +3731,11 @@ def learn(
          where, mistakes = stop.args
          facts |= {"stopped": where, "mistakes": mistakes, "loss": round(state["mean"], 4)}
          facts |= {"left": told} if fade else {}
@@ -148,10 +151,11 @@ diff -ru a/src/bdh_sudoku/backtracking/inner.py b/src/bdh_sudoku/backtracking/in
      if not narrow:
          return state["whole"], facts | {"in_use": {}}
      wide = {name: table.detach().cpu().numpy().astype(np.int64) for name, table in tables.items()}
-diff -ru a/tests/test_inner.py b/tests/test_inner.py
+diff --git a/tests/test_inner.py b/tests/test_inner.py
+index 518b040..32c228a 100644
 --- a/tests/test_inner.py
 +++ b/tests/test_inner.py
-@@ -1744,6 +1744,78 @@
+@@ -1744,6 +1744,78 @@ def test_the_unit_of_a_neuron_from_its_outputs():
      assert torch.allclose(tables["sound"], torch.tensor([[0.6, 1.0, 0.31, 0.31, 0.0, 1.0]]))
  
  
@@ -230,7 +234,17 @@ diff -ru a/tests/test_inner.py b/tests/test_inner.py
  def test_gradient_descent_with_shared_weights(written, monkeypatch):
      """Each class of weights has one value in each step, the weights from an inner neuron to
      a neuron with a target stay from 0 to 1, and the stages make whole numbers."""
-@@ -2507,11 +2579,15 @@
+@@ -1837,7 +1909,8 @@ def test_the_method_shared_does_some_trainings(written, monkeypatch):
+     few |= {"steps": 60, "calm": 10, "harden": 10, "batch": 256, "device": "cpu"}
+     learned, facts = inner.train(SIZE, written, ("sudoku", "maze"), FIRST, tries=3, seed=4, **few)
+     assert learned == {} and [fact["chain"] for fact in facts] == ["guess", "moves"]
+-    for fact, sites, cost in zip(facts, (16, 12), (1e-4, 1e-3), strict=True):
++    # The cost of `guess` is for its 16 cells together: 0.016 / 16.
++    for fact, sites, cost in zip(facts, (16, 12), (1e-3, 1e-3), strict=True):
+         assert fact["method"] == "shared" and not fact["exact"] and fact["sites"] == sites
+         assert (fact["cost"], fact["steps"], fact["spare"]) == (cost, 60, 2)
+         assert [one["seed"] for one in fact["tried"]] == [4, 1004, 2004]
+@@ -2507,11 +2580,15 @@ def test_a_block_that_reads_later_trains_with_examples_of_two_states(
      assert inner.SHARED_CHAINS["maze"][0].tries is None
      # The chain has options of its own for a training: they come after those of the
      # method, and before those of the call. In the training, its two pick blocks are one.
