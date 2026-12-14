@@ -166,17 +166,21 @@ numbers are right in each example of the training and fit the places of the mode
 |---|---|---|---|
 | before the changes | 16 cells | 24 | 3 |
 | before the changes | 81 cells | 34 | 2 |
-| with the changes | 16 cells | 18 | 8 |
-| with the changes | 81 cells | 6 | 5 |
+| with the changes | 16 cells | 36 | 15 |
+| with the changes | 81 cells | 12 | 7 |
 
 The lines with the changes come from `logs/rate_guess_small.log` and
-`logs/rate_guess_full.log`. A seed of the small model has 6 trainings: 4, 2 and 2 of them
-solved the chain with the seeds 0, 1 and 2. A seed at 81 cells has 2: 2, 2 and 1 solved it.
-Of the 10 trainings of the small model that did not solve the chain, 4 stopped in the
-search, 5 when the spare neurons had left, and 1 after the whole numbers of the counters.
-The one at 81 cells stopped in the search. A training that solved the chain took 128 to 169
-seconds in the small model and 578 to 589 seconds at 81 cells. Other runs used the graphics
-card at the same time.
+`logs/rate_guess_small_seeds_3_5.log`, and from `logs/rate_guess_full.log` and
+`logs/rate_guess_full_trainings_2_3.log`. A seed of the small model has 6 trainings: 4, 2,
+2, 2, 4 and 1 of them solved the chain with the seeds 0 to 5. A seed at 81 cells has 4: 3, 3
+and 1 solved it with the seeds 0, 1 and 2. The first two trainings of each seed at 81 cells
+gave 5 of 6, and the next two gave 2 of 6: the first 6 alone said too much. Of the 21
+trainings of the small model that did not solve the chain, 12 stopped in the search, 8 when
+the spare neurons had left, and 1 after the whole numbers of the counters. Of the 5 at 81
+cells, 3 stopped in the search, 1 when the spare neurons had left, and 1 after the whole
+numbers of the counters. A training that solved the chain took 128 to 170 seconds in the
+small model and 578 to 589 seconds at 81 cells. Other runs used the graphics card at the
+same time.
 
 What two of the changes do, from runs of the small model with a trial version of the code.
 Each run had the new way to leave, and the cost from 5% of the steps on. Each one had the
@@ -197,14 +201,120 @@ training with 0.0003 as the cost stopped in the search. The first training with 
 solved the chain. These runs have no log too.
 
 The cost that fits 81 cells is not the best one for the small model.
-`logs/rate_guess_small_cost_1e-3.log` has the 18 trainings of the small model with the cost
-of the method, 0.001, and with each other option of the chain: 13 of 18 solve the chain
-(4, 4 and 5 with the seeds 0, 1 and 2), and 8 of 18 with the cost of the chain. The chain
-has the cost for 81 cells: this is the size of the model of the comparison. The two other
+`logs/rate_guess_small_cost_1e-3.log` and `logs/rate_guess_small_cost_1e-3_seeds_3_5.log`
+have 36 trainings of the small model with the cost of the method, 0.001, and with each
+other option of the chain: 24 of 36 solve the chain (4, 4, 5, 4, 5 and 2 with the seeds 0
+to 5), and 15 of 36 with the cost of the chain. The chain has the cost for 81 cells: this
+is the size of the model of the comparison
+([Tries for one cost at both sizes](#tries-for-one-cost-at-both-sizes-of-guess) has the
+tries for one setting). The two other
 options of the optimizer and of the first weights show no such difference in the small
 model. The seed 2 had 6 trainings with the first weights of the method, and 6 with its
 `eps`: 2 of 6 solved the chain each time, as with the options of the chain. These two runs
 have no log.
+
+### Tries for one cost at both sizes of `guess`
+
+The chain `guess` has the cost of the size of a weight that fits 81 cells: 0.0001. In the
+small model, more trainings solve the chain with 0.001. This part has more trainings with
+some costs, and two tries for one setting that fits both sizes. Neither try is in the code:
+the chain keeps its cost.
+
+**More trainings.** `rate.py` ran three more seeds of the small model, and the trainings 2
+and 3 of each seed at 81 cells. A seed has 6 trainings in the small model and 4 at 81
+cells:
+
+| Size | Cost | Trainings | Solved the chain | For each seed |
+|---|---|---|---|---|
+| 16 cells | 0.0001 | 36 | 15 | 4, 2, 2, 2, 4, 1 |
+| 16 cells | 0.0005 | 18 | 11 | 4, 3, 4 |
+| 16 cells | 0.001 | 36 | 24 | 4, 4, 5, 4, 5, 2 |
+| 81 cells | 0.0001 | 12 | 7 | 3, 3, 1 |
+| 81 cells | 0.0002 | 12 | 4 | 0, 3, 1 |
+
+The lines come from the logs `rate_guess_small`, `rate_guess_small_cost_5e-4`,
+`rate_guess_small_cost_1e-3`, `rate_guess_full` and `rate_guess_full_cost_2e-4` of `logs/`.
+The lines with 36 and with 12 trainings have a second log each: its name ends with
+`_seeds_3_5` or with `_trainings_2_3`. At 81 cells, 0.001 solved none of the 14 trainings
+of the part above: they had a trial version of the code and have no log.
+
+How sure two of these differences are, with the exact test of Fisher for two shares, with
+two sides. It gives the chance of a difference at least this unlikely if both costs solve
+the chain as often. A script that is not in the repository computed the two numbers.
+
+- Small model, 24 of 36 against 15 of 36: 0.06. The larger cost solved more trainings in
+  these runs, and the number is just above the usual limit of 0.05.
+- 81 cells, 7 of 12 against 4 of 12: 0.41. This difference can be chance.
+
+**The first try: a cost for the cells together.** A pick neuron reads the kinds of each
+cell, and its weight depends on the offset between two cells. So a larger model has more
+weights of this kind. The hand-written tables of the two pick blocks (`trained.hand`) have
+528 weights at 16 cells and 13,203 at 81 cells, each of the size 1. With one weight for
+each offset, as in the method, they are 63 at 16 cells and 323 at 81. A training has
+2,116 classes of weights at 16 cells and 10,546 at 81 (`inner._ties`): 1,984 and 10,304 of
+them are in the pick blocks. A script that is not in the repository made these counts.
+With one cost, the weights of the right rule then cost about 5 times more at 81 cells,
+and a wrong example costs the same.
+
+The try divides the cost by the number of the cells. With 0.016 for the cells together,
+this is 0.001 at 16 cells and 0.0002 at 81 (0.000198). The line of the table with 0.0002
+has it: 4 of 12 trainings solved the chain, and 7 of 12 with 0.0001. The runs do not show
+that the larger cost is worse at 81 cells, and they do not show that it is as good. The
+try gives the small model its better cost, and it gives 81 cells no more solved
+trainings. A training at 81 cells takes longer than one of the small model, so the chain
+keeps the cost that has more solved trainings there.
+
+**The second try: a cost that grows while the training is right.** This try has no number
+for a size. The cost is 0 until 5% of the steps. From then on, in each step, it grows by
+a 10,000th of 0.001 if the mean error of the last steps is not above 0.0025, it falls as
+fast if this error is above 0.005, and it stays as it is while a spare neuron leaves. The
+largest cost is 0.001. The mean error is the one that the leaving of the spare neurons
+reads: a neuron leaves while it is not above 0.01. The code of this try is not in the
+module. `cost_tries.diff` has it, as the option `bear` of `inner.learn`, with the option
+`split` of the first try.
+
+- Small model, the 18 trainings of the seeds 0, 1 and 2
+  (`logs/trial_guess_small_bear.log`): 8 solved the chain (4, 2 and 2). In each of them the
+  cost was 0.001 at the end. In each of the 10 others it was 0 at the end: 9 stopped in the
+  search, and 1 when the spare neurons had left. The log has no count for each step. The
+  cost of 0.001 on its fixed plan solved these 8 trainings and 5 more.
+- 81 cells, one training of the seed 0 (`logs/trial_guess_full_bear.log`). It was stopped
+  by hand after the step 19,250. The cost was 0 at each count. The training had 2,774 wrong
+  examples at the step 10,500, with a mean error of 0.0026, and 362,285 at the step 10,750.
+  From the step 11,000 on, it had 311,488 to 332,063 at each of the 34 counts.
+
+So a cost that waits for a right training is not better than the fixed plan. In the small
+model it solved 8 trainings, and the fixed plan with the same largest cost solved 13. A
+reason that fits, and that no run tested: the cost on its fixed plan also helps a training
+that is not yet right. At 81 cells, the one training with no cost was not right in 19,250
+steps: it came near the rule one time, and lost it with no cost.
+
+**How a training goes at each size.** Three logs have the number of the wrong examples
+each 250 steps, for the first training of the seed 0 with the cost on its fixed plan. The
+cost starts at the step 2,000 and has its whole size from the step 12,000 on.
+
+| Size | Cost | First count with no wrong example | The 41 counts while the cost grows | Log |
+|---|---|---|---|---|
+| 16 cells | 0.0001 | step 1,500 | 16 with a wrong example, at most 474,443 | 1 |
+| 16 cells | 0.001 | step 1,500 | 35 with a wrong example, at most 63,719 | 2 |
+| 81 cells | 0.0001 | step 20,750 | each one, 165,281 to 1,544,356 | 3 |
+
+The logs are `logs/rate_guess_small_steps.log` (1), `logs/rate_guess_small_cost_1e-3_steps.log`
+(2) and `logs/rate_guess_full_steps.log` (3). The three trainings solved the chain. In the
+small model, both trainings have the rule before the cost starts, and they lose it for a
+time while the cost grows. The one with 0.0001 has no wrong example from the step 12,250
+on, and the one with 0.001 from the step 20,750 on. At 81 cells, the training has fewer
+than 1,000 wrong examples for the first time at the step 16,000, with 969. This is after
+the cost has its whole size. Its spare neurons leave from the step 15,912 to the step
+19,509, and each count after the step 21,000 has at most 61 wrong examples. These are
+three trainings: no run counted how often a training of each size goes this way.
+
+**What these runs do not say.** A rule that fits the two costs is easy to make: 0.064
+divided by the number of the candidates, 64 and 729, is 0.001 and 0.000088. No run has it.
+The model has two sizes only, so a rule with one number that is free fits the two costs
+by itself, and no third size can test it. It is also not known why a training at 81 cells
+is right so late, and why the training with no cost lost the rule: no run has another
+step of the optimizer with the options of the chain.
 
 ### Results
 
@@ -286,19 +396,23 @@ What the runs show:
   puzzles of `train.csv`, a random sample of 5%. Each run ends as the run of the model for
   Sudoku alone, and the model makes the guesses of the program in each of the 2,000 puzzles
   whose guesses the comparison reads. The script does not read `test.csv`.
-- A part of the trainings of `guess` still fails: 8 of 18 trainings solve the chain in the
-  small model, and 5 of 6 at 81 cells. Before the changes, 3 of 24 and 2 of 34 did. The
+- A part of the trainings of `guess` still fails: 15 of 36 trainings solve the chain in the
+  small model, and 7 of 12 at 81 cells. Before the changes, 3 of 24 and 2 of 34 did. The
   chain still has up to 24 trainings for a seed.
 
 What is not known:
 
-- No chain has more than 3 seeds. The shares of the trainings of `guess` that solve the
-  chain come from 18 trainings of the small model and from 6 at 81 cells.
-- No cost of the size of a weight is good for both sizes of `guess`. The small model does
-  better with 0.001: 13 of 18 trainings solve the chain, and 8 of 18 with 0.0001. At 81
-  cells, 0.001 solved none of 14 trainings. A cost that does not depend on the size of the
-  model is not known. A cell has up to 4 candidates in the small model and up to 9 at 81
-  cells: a cost that reads the largest sum of the inputs of a neuron has no run.
+- No chain has more than 3 seeds in the results below. The shares of the trainings of
+  `guess` that solve the chain come from 36 trainings of the small model, with 6 seeds, and
+  from 12 at 81 cells, with 3 seeds.
+- No one setting of the cost of the size of a weight is known to be good for both sizes of
+  `guess`. The small model does better with 0.001: 24 of 36 trainings solve the chain, and
+  15 of 36 with 0.0001. At 81 cells, 0.001 solved none of 14 trainings, 0.0002 solved 4 of
+  12, and 0.0001 solved 7 of 12. A cost divided by the number of the cells, and a cost that
+  grows while the training is right, gave no more solved trainings
+  ([Tries for one cost at both sizes](#tries-for-one-cost-at-both-sizes-of-guess)). A cell
+  has up to 4 candidates in the small model and up to 9 at 81 cells: a cost that reads the
+  largest sum of the inputs of a neuron has no run.
 - No run at 81 cells has the cost of the chain with the first weights of the method, or
   with its `eps`: it is not known if 81 cells need these two options.
 - The four other chains of the model have runs of their own
@@ -661,6 +775,8 @@ boxes for `no_place`. Almost each weight of the chain would then be given by the
 - `try1.py` to `try4.py`, `diag1.py`: older tries.
 - `module_run.py`: runs the method "shared" of the module, for a chain of a task.
 - `rate.py`: counts the trainings of `guess` with the method that solve the chain.
+- `cost_tries.diff`: the code of two tries for one cost of `guess` at both sizes, as changes
+  of the module, of its tests and of `rate.py`. It is not in the module.
 - `module_check.py`: trains one chain or more with the method, and compares the model that
   has their weights with the programs.
 
@@ -702,6 +818,30 @@ PYTHONPATH=../../src python rate.py seeds=0,1,2
 
 ```bash
 PYTHONPATH=../../src python rate.py size=full seeds=0,1,2 trainings=2
+```
+
+More trainings, another cost, and the wrong examples of one training each 250 steps:
+
+```bash
+PYTHONPATH=../../src python rate.py seeds=3,4,5 chain.cost=1e-3
+```
+
+```bash
+PYTHONPATH=../../src python rate.py size=full seeds=0,1,2 trainings=2 first=2 chain.cost=2e-4
+```
+
+```bash
+PYTHONPATH=../../src python rate.py size=full seeds=0 trainings=1 show=1
+```
+
+The cost that grows while the training is right, with the code of the try:
+
+```bash
+git apply experiments/shared_weights/cost_tries.diff
+```
+
+```bash
+PYTHONPATH=../../src python rate.py seeds=0,1,2 chain.cost=1e-3 split=False bear=0.0025
 ```
 
 A model with the weights of the method, against the programs:

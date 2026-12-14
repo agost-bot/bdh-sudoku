@@ -423,11 +423,15 @@ CHAINS = {
 # a larger `eps`: with the cost of the method, the trainings at 81 cells found the rule and
 # lost it again while the cost grew. A cell there has up to 9 candidates, and a small
 # change of the weight of a counter is a large change of a sum. A part of the trainings of
-# `guess` still fails: in the runs of `experiments/shared_weights`, 8 of 18 solved the chain
-# in the small model, and 5 of 6 at 81 cells. So the chain has up to 24 trainings. Before
+# `guess` still fails: in the runs of `experiments/shared_weights`, 15 of 36 solved the chain
+# in the small model, and 7 of 12 at 81 cells. So the chain has up to 24 trainings. Before
 # `loose` and the options, 3 of 24 and 2 of 34 did. The cost is the one for 81 cells: with
-# the cost of the method, 13 of 18 trainings solved the chain in the small model, and none
-# of 14 at 81 cells. An option neuron of the maze reads its
+# the cost of the method, 24 of 36 trainings solved the chain in the small model, and none
+# of 14 at 81 cells. Two tries for one setting of both sizes are not in the code: a cost
+# divided by the number of the cells solved 4 of 12 trainings at 81 cells, and a cost that
+# grows only while the training is right solved 8 of 18 in the small model and did not
+# start in the one training at 81 cells (see the README there). An option neuron of the
+# maze reads its
 # cell and the cells next to it, and a neuron of `enters` reads the moves of the cells next
 # to its cell. The chain of the maze trains with the sizes of the small model: a weight
 # between two cells next to each other is the same in a maze of each size. Its inner

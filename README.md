@@ -722,7 +722,7 @@ of the rule neurons gets no target (`bdh_sudoku.backtracking.inner`).
   sets of examples, in the small model and at 16 by 16: the training has 3 by 4 cells, and
   its weights go to a grid of each size. It solves the chain for the cell of a guess with
   each of 3 sets of examples, in the small model and at the full size. A part of its
-  trainings of this chain fails: 8 of 18 solve it in the small model, and 5 of 6 at the
+  trainings of this chain fails: 15 of 36 solve it in the small model, and 7 of 12 at the
   full size. In an earlier version, 3 of 24 and 2 of 34 did, and one set at the full size
   was not solved after 24 trainings. Since then, the training chooses which kind of neuron
   does which work, the spare neurons leave one after the other while the training is
