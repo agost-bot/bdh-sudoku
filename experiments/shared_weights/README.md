@@ -464,7 +464,7 @@ What is not known:
 - The script of the module uses the method with the option `--shared` only
   ([One model with the method in each chain](#one-model-with-the-method-in-each-chain)).
   Without the option, the script, its saved weights and the notebook do not use the
-  method. The whole model has one run, on a sample of 5% of the problems.
+  method. The whole model has 3 runs, each on the same sample of 5% of the problems.
 - The examples of two states have a second state with random changes: it is not a state
   that a search gives. The comparison above reads the answers of the puzzles, and the
   guesses and the steps back of 2,000 of them: no run reads the `branch` neurons in each
@@ -1253,30 +1253,44 @@ chain has 7,688 inner neurons there, and 1,923 neurons with a target.
 
 #### Results of the whole model
 
-The run has one seed, the seed 0. A seed gives the examples of each chain and the first
-weights of each training. The numbers of the table are the trainings of a chain until it
-is solved: a chain has up to 8, and `guess` has up to 24.
+The script ran 3 times, with the seeds 0, 1 and 2. A seed gives the examples of each
+chain and the first weights of each training. With each seed, each of the six chains was
+solved. The numbers of the table are the trainings of a chain until it is solved: a
+chain has up to 8, and `guess` has up to 24.
 
 | Seed | `guess` | `writes` | `conflict` | `moves` | `values` | `conflict` of SAT |
 |---|---|---|---|---|---|---|
 | 0 | 1 | 1 | 1 | 2 | 1 | 1 |
+| 1 | 1 | 1 | 1 | 3 | 1 | 1 |
+| 2 | 2 | 1 | 1 | 1 | 2 | 1 |
 
 A solved chain is right in each of its examples, with whole numbers, and its inner
 neurons fit the places of the model. The test examples are a second count, and they do
-not decide if a chain is solved. In this run, each chain is right in each of its test
-examples too, and `guess` in each test example of two states. The chain `moves` trains
-one time for each of its two models. For both, the first training stopped in the stage
-of the whole numbers of `move`, the second of its two inner blocks, and the second
-training, with other first weights, solved the chain.
+not decide if a chain is solved. In these runs, each chain is right in each of its test
+examples too, and `guess` in each test example of two states.
+
+5 trainings did not solve their chain, and the next training of the chain, with other
+first weights, went on. 2 of them stopped in the search, where more than 10% of the
+examples were wrong after 6,000 steps: one of `guess` (seed 2) and one of `moves` (seed
+1). 3 stopped in a stage of the whole numbers: `moves` at `move`, the second of its two
+inner blocks (seed 0), `moves` at `can_move` and `enters` (seed 1), and `values` at
+`force` and `pick` (seed 2). The chain `moves` trains one time for each of its two
+models, with the same result for both.
 
 Each chain was solved, so each of the 8,187 neurons of the six chains has the weights of
-this run. The model has 19 tables of these weights, one for each block of a chain. In 7
-of them, the method gave the table of `trained.py`, number for number: `pick_pair`,
-`branch` and `sound` of Sudoku, `free` and `force` of SAT, and `empty` and `sound` of
-SAT, which are the whole chain `conflict` of SAT. The other 12 tables differ.
+its run. A model has 19 tables of these weights, one for each block of a chain. In 7 of
+them, the method gave the table of `trained.py`, number for number, with each seed:
+`pick_pair`, `branch` and `sound` of Sudoku, `free` and `force` of SAT, and `empty` and
+`sound` of SAT, which are the whole chain `conflict` of SAT. The other 12 tables differ
+from those of `trained.py`. 13 of the 19 tables are the same with each of the 3 seeds:
+these 7, and `counters`, `kinds`, `empty_cell` and `no_place` of Sudoku, `can_move` of
+the maze, and `pick` of SAT. The 3 models are not the same model: they have 270,733,
+270,382 and 271,078 weights between their neurons, and the model of the script without
+the option has 270,683.
 
-In the sample, the comparison finds no difference between the model with these weights
-and the programs. It does not compare the same things for each kind of problem:
+With each seed, the comparison finds no difference in the sample between the model with
+these weights and the programs. It does not compare the same things for each kind of
+problem. The numbers of the table are the same with each seed:
 
 | Problems of the sample | Number | Result |
 |---|---|---|
@@ -1290,9 +1304,9 @@ Each run of a puzzle ends as the run of the hand-written model for Sudoku alone:
 answer, the same numbers of guesses and of guesses taken back, and the same number of
 rounds after the reading. This does not compare each guess with the program. The
 comparison does that for the first 2,000 puzzles of the sample, and for each maze and
-each formula. Each run of a maze or of a formula stops by itself. Each count of this
-comparison is the count of the run without `--shared`, the largest numbers of rounds
-too.
+each formula. Each run of a maze or of a formula stops by itself. With each seed, each
+count of this comparison is the count of the run without `--shared`, the largest numbers
+of rounds too.
 
 The sets of the mazes are those of the comparison: 5,000 mazes of 8 by 8 and 5,000 of 16
 by 16 with random walls, 1,000 of 15 by 15 and 100 of 31 by 31 with corridors. The sets
@@ -1300,19 +1314,26 @@ of the formulas are 5,000 with 10 variables, 2,500 with 20, 500 with 30 and 100 
 each with 3 literals in a clause, and 5,000 with 12 variables and clauses of mixed
 lengths.
 
-The run took 64 minutes: 49 minutes for the trainings on a graphics card, with the making
-of their examples, and 15 minutes for the comparison on the CPU. The training of `writes`
-alone took 27 minutes.
+A run took 58 to 64 minutes: 47 to 49 minutes for the trainings on a graphics card, with
+the making of their examples, and 11 to 15 minutes for the comparison on the CPU, which
+did other work in a part of this time. The training of `writes` alone took 27 minutes.
 
-The files of the run are those of `results/inner/`, and a test reads them
-(`test_the_saved_run_of_the_method_shared`). Its log is `logs/whole_model_seed0.log`.
+The files of the seed 0 are those of `results/inner/`, and a test reads them
+(`test_the_saved_run_of_the_method_shared`). The files of the seeds 1 and 2 are in
+`logs/`: `whole_model_seed1_weights.npz`, `whole_model_seed1_training.json` and
+`whole_model_seed1_summary.json`, and the same three for the seed 2. A second test reads
+them (`test_the_saved_runs_of_the_method_shared_with_other_seeds`). The logs are
+`logs/whole_model_seed0.log`, `whole_model_seed1.log` and `whole_model_seed2.log`. The
+runs of the seeds 1 and 2 wrote their weights to a folder that is not in the repository:
+the first line of their logs has that name, and the files in `logs/` are copies.
 
-What this run does not show:
+What these runs do not show:
 
 - The comparison runs 5% of the problems. It says nothing of a problem that is not in the
   sample.
-- There is one seed. A chain of the method can need more trainings with another seed, or
-  stay unsolved: 7 of 12 trainings of `guess` solved the chain in the runs above.
+- There are 3 seeds. A chain of the method can need more trainings with another seed, or
+  stay unsolved: 5 of the 23 trainings of these runs did not solve their chain, and 7 of
+  12 trainings of `guess` solved the chain in the runs above.
 - The 932 rule neurons in no chain and each hand-written part are as before. The method
   did not learn them.
 - Two chains ask the teacher for more than their examples: `guess` and `conflict` of
@@ -1522,6 +1543,15 @@ writes the files of `results/inner/`:
 
 ```bash
 python -m bdh_sudoku.backtracking.inner --shared --train
+```
+
+The same with another seed, and with files of its own:
+
+```bash
+python -m bdh_sudoku.backtracking.inner --shared --train --seed 1 \
+    --weights-file experiments/shared_weights/logs/whole_model_seed1_weights.npz \
+    --training-file experiments/shared_weights/logs/whole_model_seed1_training.json \
+    --summary-file experiments/shared_weights/logs/whole_model_seed1_summary.json
 ```
 
 The first line of a log is its command if its name starts with `conflict_`,

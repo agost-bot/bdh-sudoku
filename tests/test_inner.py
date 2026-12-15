@@ -4849,6 +4849,83 @@ def test_the_saved_run_of_the_method_shared(tmp_path):
     assert "- 24,200 of the 24,200 runs of a maze or of a formula stop by themselves." in text
 
 
+def test_the_saved_runs_of_the_method_shared_with_other_seeds():
+    """The runs of the script with `--shared` and the seeds 1 and 2: the weights, the facts
+    of the trainings and the counts of each are in the folder of the experiment. With each
+    seed, each chain is solved, the counts are those of the model with the saved weights,
+    and each count of the comparison is the count of the seed 0."""
+    logs = REPO_DIR / "experiments" / "shared_weights" / "logs"
+    first = json.loads((REPO_DIR / inner.SHARED_SUMMARY_FILE).read_text())
+    base = trained.load(REPO_DIR / trained.WEIGHTS_FILE)
+    chains = {task: [chain.name for chain in inner.SHARED_CHAINS[task]] for task in trained.TASKS}
+    graph = {"gx_edges", "x_active", "y_active", "seconds"}
+    stops, edges_of, stores = {}, {0: first["base"]["gx_edges"]}, {}
+    for seed in (1, 2):
+        ends = ("weights.npz", "training.json", "summary.json")
+        files = [logs / f"whole_model_seed{seed}_{end}" for end in ends]
+        store, training = inner._stored(files[0], files[1], inner.SHARED_CHAINS)
+        stores[seed] = store
+        assert training["options"] == inner.TRAINING | {"seed": seed, "chains": chains}
+        assert set(store) == {"sudoku-3", "maze-16x16", "maze-31x31", "sat-50x240"}
+        for name, part in training["weights"].items():
+            assert [fact["chain"] for fact in part["chains"]] == chains[name.split("-")[0]]
+            for fact in part["chains"]:
+                assert fact["method"] == "shared" and fact["exact"] and "failed" not in fact
+                assert fact["wrong_examples"] == fact["test_wrong_examples"] == 0
+                assert fact.get("test_two_states_wrong", 0) == 0
+                assert ("test_two_states" in fact) == (fact["chain"] == "guess")
+                # Each training of a chain has other first weights, and the last one fits.
+                tried, seeds = fact["tried"], range(seed, seed + 8000, 1000)
+                assert [one["seed"] for one in tried] == list(seeds)[: len(tried)]
+                assert tried[-1]["fits"] and tried[-1]["wrong"] == 0
+                stops[seed, name, fact["chain"]] = [one["stopped"] for one in tried[:-1]]
+        # The counts are those of the model with these weights, on the problems of the seed 0.
+        summary = json.loads(files[2].read_text())
+        model = inner.inner_model(store, base, **shared.BASE)
+        assert summary["base"] == shared._facts(model) and summary["sample"] == first["sample"]
+        edges_of[seed] = summary["base"]["gx_edges"]
+        for name in ("mazes", "formulas"):
+            assert summary[name]["seed"] == first[name]["seed"]
+            for part, other in zip(summary[name]["sets"], first[name]["sets"], strict=True):
+                assert {field for field in part if part[field] != other[field]} <= graph
+        part, other = summary["sudoku"], first["sudoku"]
+        assert {field for field in part if part[field] != other[field]} <= graph
+        assert part["puzzles"] == part["solved"] == part["same_as_alone"] == 191_600
+    # The three models are not the same model: the numbers of their weights differ.
+    assert edges_of == {0: 270_733, 1: 270_382, 2: 271_078}
+    # The trainings of the table of the README: a chain that is not here was solved by its
+    # first training. The chain of the maze trains for each of its two models.
+    assert {key: value for key, value in stops.items() if value} == {
+        (1, "maze-16x16", "moves"): ["the stage of can_move, enters", "the search"],
+        (1, "maze-31x31", "moves"): ["the stage of can_move, enters", "the search"],
+        (2, "sudoku-3", "guess"): ["the search"],
+        (2, "sat-50x240", "values"): ["the stage of force, pick"],
+    }
+    # The tables of the model of the comparison that are the tables of `trained.py`: the
+    # same 7 of the 19 with each seed. 13 of the 19 are the same table with each seed.
+    stores[0] = trained.load(REPO_DIR / inner.SHARED_WEIGHTS_FILE)
+    names = ("sudoku-3", "maze-16x16", "sat-50x240")
+    tables = [(name, block) for name in names for block in stores[0][name]]
+    assert len(tables) == 19
+
+    def equal(first, second, name, block):
+        one, two = first[name][block], second[name][block]
+        return one.shape == two.shape and bool((one == two).all())
+
+    as_trained = {
+        *(("sudoku-3", block) for block in ("pick_pair", "branch", "sound")),
+        *(("sat-50x240", block) for block in ("free", "force", "empty", "sound")),
+    }
+    for seed in (0, 1, 2):
+        assert {key for key in tables if equal(stores[seed], base, *key)} == as_trained
+    alike = {key for key in tables if all(equal(stores[0], stores[n], *key) for n in (1, 2))}
+    assert as_trained < alike and alike - as_trained == {
+        *(("sudoku-3", block) for block in ("counters", "kinds", "empty_cell", "no_place")),
+        ("maze-16x16", "can_move"),
+        ("sat-50x240", "pick"),
+    }
+
+
 def test_the_run_of_the_method_shared_says_if_tables_are_the_hand_written_ones(written):
     """`same_as_hand` of `module_run.py`: an inner neuron is its line of weights and its
     column in each table that reads it. Tables with the inner neurons in other places are
