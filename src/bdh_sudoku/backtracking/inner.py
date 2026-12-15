@@ -267,11 +267,14 @@ chain, keep the weights of `trained.py`. The run has its own files:
 `results/inner/shared_summary.json`. As without the option, the script trains the chains
 that the file with the facts does not have: with no files, it trains each chain.
 
-A run with the option and a run without it do not share files. The facts name the method
-of each chain: a run does not read facts of the other kind of run, and with `--train` it
-does not replace them. And a file that a run writes cannot have the name of one of the
-three files of the other run in `results/inner/`. Facts with no chain, facts that cannot
-be read, and a weights file with no facts do not say their run: `--train` replaces them.
+A run with the option and a run without it have files of their own, and the script
+guards them in two ways. A file that a run writes cannot have the name of one of the three
+files of the other run in `results/inner/`. And facts name the method of each chain: a
+run does not read a file with the facts of the other kind of run, and it does not replace
+such a file, also not with `.new` at the end of the name. This is all that the script
+knows. A weights file or a summary with a name of your own, facts with no chain, and a
+file that cannot be read do not say their run: the script replaces them where a run of
+their own kind would. With names of your own, keep the files of the two runs apart.
 
     python -m bdh_sudoku.backtracking.inner --shared
 
@@ -4679,13 +4682,26 @@ def _show(fact):
 def _with_shared(training):
     """Say which run of the script the facts of a training are of: True for a run with
     --shared, False for a run without it, and None for facts with no chain. Each chain of
-    `SHARED_CHAINS` has the method "shared", and no chain of `CHAINS` has it."""
-    methods = {
-        fact.get("method", "descent")
-        for part in training.get("weights", {}).values()
-        for fact in part["chains"]
-    }
+    `SHARED_CHAINS` has the method "shared", and no chain of `CHAINS` has it. A part of
+    the facts that does not have their form says nothing: the other parts still count."""
+    parts = training.get("weights") if isinstance(training, dict) else None
+    methods = set()
+    for part in parts.values() if isinstance(parts, dict) else ():
+        chains = part.get("chains") if isinstance(part, dict) else None
+        for fact in chains if isinstance(chains, list) else ():
+            if isinstance(fact, dict) and "chain" in fact:
+                methods.add(fact.get("method", "descent"))
     return "shared" in methods if methods else None
+
+
+def _run_of(path):
+    """Say which run of the script a file is of, if it is a file with the facts of a
+    training (`_with_shared`). None for each other file, and for a file that cannot be
+    read."""
+    try:
+        return _with_shared(json.loads(path.read_text())) if path.is_file() else None
+    except (OSError, ValueError):
+        return None
 
 
 def _stored(weights_file, training_file, known=None):
@@ -4724,8 +4740,13 @@ def _stored(weights_file, training_file, known=None):
             low = None
             if chain.method == "shared" and chain.small is not None:
                 low = dataclasses.asdict(chain.small)
-            same = low is not None and name == trained.key(task, chain.small)
-            if fact.get("small") != low and not (same and "small" not in fact):
+            if low is None:
+                other = "small" in fact
+            elif "small" in fact:
+                other = fact["small"] != low
+            else:
+                other = name != trained.key(task, chain.small)
+            if other:
                 text = f"The chain {fact['chain']} of `{name}` did not train with the sizes"
                 text += " of the small model that it has in the code."
                 raise shared.WrongArgument(f"{text} Train again with --train.")
@@ -4820,18 +4841,41 @@ def _run(arguments):
         text = "--small trains the chains of `CHAINS` for a small model: it has no run"
         raise shared.WrongArgument(f"{text} with --shared.")
     # A run with --shared and a run without it have files of their own. A file that this
-    # run writes cannot have the name of a file of the other one. The base file is read
-    # only.
+    # run writes cannot have the name of a file of the other one, with one of the ends or
+    # without it: the name as it is given, and the name where a link goes.
+    def named(names):
+        found = set()
+        for name in names:
+            for end in ends:
+                first = REPO_DIR / name
+                found.add(first.with_name(first.name + end).resolve())
+                found.add(first.resolve().with_name(first.resolve().name + end))
+        return found
+
     other = (SHARED_WEIGHTS_FILE, SHARED_TRAINING_FILE, SHARED_SUMMARY_FILE)
     other = (WEIGHTS_FILE, TRAINING_FILE, SUMMARY_FILE) if arguments.shared else other
-    kept = {(REPO_DIR / name).resolve() for name in other}
-    kept = {path.with_name(path.name + end) for path in kept for end in ends}
-    mine = [path for name, path in zip(names, paths, strict=True) if name != "base_file"]
-    if any(path.with_name(path.name + end) in kept for path in mine for end in ends):
+    mine = ("small_file", "small_weights_file")
+    mine = mine if arguments.small else ("weights_file", "training_file", "summary_file")
+    mine = [getattr(arguments, name) for name in mine]
+    if named(mine) & named(other):
         text = "A file of this run has the name of a file of the run"
         text += " without --shared" if arguments.shared else " with --shared"
         text += ", or this name with `.part` or `.new` at its end. The two runs have files"
         raise shared.WrongArgument(f"{text} of their own: give another name.")
+    # Facts say which run they are of. A run does not read the facts of the other kind of
+    # run, and it does not replace them: not as its file with the facts, not as another
+    # file that it writes, and not as one of these with `.new` at its end, which a run with
+    # --train that did not end leaves. Each other file says nothing: a weights file, a
+    # summary, facts with no chain, and a file that cannot be read.
+    for name in mine:
+        for end in ("", ".new"):
+            there = _run_of((REPO_DIR / name).with_name((REPO_DIR / name).name + end))
+            if there is not None and there != arguments.shared:
+                text = f"The file `{name}{end}` has the facts of a run"
+                text += f" {'with' if there else 'without'} --shared. A run"
+                text += f" {'without' if there else 'with'} the option does not read it and"
+                text += " does not replace it: give the files of a run of this kind, or"
+                raise shared.WrongArgument(f"{text} names of files that are not there yet.")
     if arguments.small:
         store, result = small(report=lambda seed, fact: print(f"seed {seed}: {_line(fact)}"))
         _write(REPO_DIR / arguments.small_weights_file, lambda part: trained.save(part, store))
@@ -4853,18 +4897,6 @@ def _run(arguments):
     base = trained.load(base_file)
     files = (REPO_DIR / arguments.weights_file, REPO_DIR / arguments.training_file)
     store, training = {}, {"options": options, "weights": {}}
-    # The facts say which run they are of. A run does not read the files of the other kind
-    # of run, and with --train it does not replace them. Facts that cannot be read, and
-    # facts with no chain, say nothing: the checks below are those of each run.
-    try:
-        there = _with_shared(json.loads(files[1].read_text())) if files[1].exists() else None
-    except (ValueError, KeyError, TypeError, AttributeError):
-        there = None
-    if there is not None and there != arguments.shared:
-        text = f"The file with the facts is of a run {'with' if there else 'without'} --shared."
-        text += f" A run {'without' if there else 'with'} the option does not read it and"
-        text += " does not replace it: give the files of a run of this kind, or names of"
-        raise shared.WrongArgument(f"{text} files that are not there yet.")
     if files[0].exists() and not files[1].exists() and not arguments.train:
         text = "There is a weights file and no file with the facts of its training. The script"
         text += " does not write over these weights: give another weights file, or train each"

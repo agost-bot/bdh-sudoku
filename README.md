@@ -760,8 +760,10 @@ of the rule neurons gets no target (`bdh_sudoku.backtracking.inner`).
   section above, number for number. The model solved each of the 191,600 puzzles of the
   sample of `train.csv`, and each run ended as the run of the hand-written model for
   Sudoku alone. In the 2,000 puzzles whose guesses the comparison reads, each guess was
-  the guess of the program. The model made the moves of the program on each of 11,100
-  mazes, and the guesses of the program on each of 13,100 formulas. Its weights are in
+  the guess of the program. The model made the moves of the program on each of 11,000
+  mazes, and the guesses of the program on each of 13,100 formulas. The 100 mazes of 31
+  by 31 of the sample have a second model, for which the chain of the maze trains again:
+  it made the moves of the program on each of them. The weights are in
   `results/inner/shared_weights.npz`. Without the option, the script, its saved results
   and the notebook do not use the method (`experiments/shared_weights/README.md`).
 - **A small model.** The script trains each chain of a model for a Sudoku of 4 by 4, a maze of

@@ -4246,25 +4246,44 @@ def test_the_script_trains_and_compares(tmp_path, monkeypatch, capsys):
             (run if plain else run_shared)(*arguments)
         assert text in capsys.readouterr().err
 
-    def unchanged():
-        """Say if the files of both runs are as they were, with no new file beside them."""
-        now = (files.weights.read_bytes(), files.training.read_text(), files.summary.read_text())
-        same = now == kept and [(tmp_path / name).read_bytes() for name in mine] == theirs
-        return same and sorted(path.name for path in tmp_path.rglob("*")) == listed
+    def content():
+        """Return the bytes of each file of the folder of the test."""
+        found = sorted(path for path in tmp_path.rglob("*") if path.is_file())
+        return {str(path.relative_to(tmp_path)): path.read_bytes() for path in found}
 
+    # Copies of the files of the run with `--shared` with other names, and a file that a run
+    # with `--train` left beside each file with facts: no refused run takes it away.
     theirs = [(tmp_path / name).read_bytes() for name in mine]
-    copies = ("copy.npz", "copy.json")
-    for name, content in zip(copies, theirs, strict=False):
-        (tmp_path / name).write_bytes(content)
-    listed = sorted(path.name for path in tmp_path.rglob("*"))
-    # The facts of a run say the method of each chain. A run does not read the facts of the
-    # other kind of run. With `--train` it does not replace them: the files stay, and
-    # nothing trains.
-    other = ("--weights-file", copies[0], "--training-file", copies[1])
+    for name, part in zip(("copy.npz", "copy.json"), theirs, strict=False):
+        (tmp_path / name).write_bytes(part)
+    (tmp_path / "left.json.new").write_bytes(theirs[1])
+    (tmp_path / "plain.json.new").write_bytes(files.training.read_bytes())
+    for name in ("training.json.new", "copy.json.new", "weights.npz.new", "copy.npz.new"):
+        (tmp_path / name).write_text("left by a run")
+    whole = content()
+    assert kept[1] == whole["training.json"].decode() and theirs[1] == whole[mine[1]]
+    # Facts say the method of each chain. A run does not read the facts of the other kind
+    # of run. With `--train` it does not replace them: each file stays, and nothing trains.
+    other = ("--weights-file", "copy.npz", "--training-file", "copy.json")
     for more in ((), ("--train",), ("--seed", "5"), ("--train", "--all-chains")):
-        refused("The file with the facts is of a run without --shared.", "--shared", *more)
-        refused("The file with the facts is of a run with --shared.", *other, *more)
-        assert unchanged()
+        text = "The file `training.json` has the facts of a run without --shared. A run with"
+        refused(text, "--shared", *more)
+        text = "The file `copy.json` has the facts of a run with --shared. A run without"
+        refused(text, *other, *more)
+    # Facts that a run with `--train` left, with `.new` at the end of the name.
+    left = ("--weights-file", "left.npz", "--training-file", "left.json", "--train")
+    refused("The file `left.json.new` has the facts of a run with --shared.", *left)
+    left = ("--weights-file", "plain.npz", "--training-file", "plain.json", "--train")
+    text = "The file `plain.json.new` has the facts of a run without --shared."
+    refused(text, *left, plain=False)
+    # Facts of the other kind of run in the place of another file that the run writes.
+    text = "The file `copy.json` has the facts of a run with --shared."
+    refused(text, "--summary-file", "copy.json")
+    refused(text, "--weights-file", "copy.json", "--train")
+    refused(text, "--small", "--small-file", "copy.json")
+    refused(text, "--small", "--small-weights-file", "copy.json")
+    text = "The file `training.json` has the facts of a run without --shared."
+    refused(text, "--summary-file", "training.json", plain=False)
     # A file that a run writes cannot have the name of a file of the other kind of run, or
     # this name with an end that the script gives to a file that is not whole yet.
     text = "A file of this run has the name of a file of the run without --shared"
@@ -4273,18 +4292,63 @@ def test_the_script_trains_and_compares(tmp_path, monkeypatch, capsys):
     refused(text, "--training-file", inner.SUMMARY_FILE + ".part", plain=False)
     text = "A file of this run has the name of a file of the run with --shared"
     refused(text, "--summary-file", mine[0])
+    refused(text, "--summary-file", str(tmp_path / mine[0]))
     refused(text, "--weights-file", mine[1] + ".new.part", "--train")
     refused(text, "--small", "--small-file", mine[1] + ".new")
     refused(text, "--small", "--small-weights-file", mine[2])
+    # A link to a file of the other run, and a link at a name with one of the ends.
+    (tmp_path / "link.json").symlink_to(tmp_path / mine[2])
+    refused(text, "--summary-file", "link.json")
+    (tmp_path / "link.json").unlink()
+    (tmp_path / "out.json.new").symlink_to(tmp_path / mine[0])
+    refused(text, "--summary-file", "out.json")
+    (tmp_path / "out.json.new").unlink()
     # The base file is only read: this name passes, and there is no such file here.
     text = "There is no weights file of the trained rules."
     refused(text, "--base-file", inner.WEIGHTS_FILE, plain=False)
-    assert unchanged()
-    # Facts with no chain do not say their run: `--train` replaces them.
+    assert content() == whole and (len(calls["train"]), calls["compare"]) == (
+        before[0] + 3,
+        before[1] + 2,
+    )
+    # A file that the work of a run does not write has no such check: the comparison does
+    # not write the file of the small model, and the small model has no summary.
+    run("--seed", "5", "--all-chains", "--small-file", mine[1])
+    run("--small", "--summary-file", mine[2])
+    capsys.readouterr()
+    assert (len(calls["train"]), calls["compare"]) == (before[0] + 21, before[1] + 3)
+    for name in ("left.json.new", "plain.json.new", "training.json.new", "copy.json.new"):
+        (tmp_path / name).unlink()
+    assert {name for name in content() if name.endswith(".new")} == {
+        "weights.npz.new",
+        "copy.npz.new",
+    }
+
+    # Which run facts are of: a part that does not have the form of facts says nothing,
+    # and the other parts still count. Facts with no chain say nothing.
     empty = {"options": {}, "weights": {"maze-3x4": {"seconds": 0, "chains": []}}}
     assert inner._with_shared(empty) is None and inner._with_shared({}) is None
+    assert inner._with_shared([1]) is None and inner._with_shared({"weights": [1]}) is None
     assert inner._with_shared(json.loads(files.training.read_text())) is False
-    assert inner._with_shared(json.loads(theirs[1])) is True
+    broken = json.loads(theirs[1])
+    assert inner._with_shared(broken) is True
+    del broken["weights"]["maze-3x4"]["chains"]
+    broken["weights"]["sat-5x8"]["chains"][0] = "values"
+    assert inner._with_shared(broken) is True
+    del broken["weights"]["sudoku-2"], broken["weights"]["sat-5x8"]["chains"][1]
+    assert inner._with_shared(broken) is None
+    for name, part in (("none.json", None), ("text.json", "no facts"), ("facts.json", empty)):
+        if part is not None:
+            (tmp_path / name).write_text(part if isinstance(part, str) else json.dumps(part))
+        assert inner._run_of(tmp_path / name) is None
+    assert inner._run_of(tmp_path) is None and inner._run_of(tmp_path / "copy.npz") is None
+    assert inner._run_of(tmp_path / "copy.json") is True and inner._run_of(files.training) is False
+    # `--train` replaces facts with no chain, and a file that is no facts, as before.
+    for name in ("facts.json", "text.json"):
+        run_shared("--weights-file", "new.npz", "--training-file", name, "--train")
+        assert inner._run_of(tmp_path / name) is True
+        assert json.loads((tmp_path / name).read_text())["options"]["chains"] == names
+    capsys.readouterr()
+    assert (len(calls["train"]), calls["compare"]) == (before[0] + 27, before[1] + 5)
 
     # The facts of a chain with `small` have the sizes of the small model. The model of
     # these sizes itself can have none. Other sizes, and sizes for a chain with no `small`,
@@ -4302,18 +4366,20 @@ def test_the_script_trains_and_compares(tmp_path, monkeypatch, capsys):
     with_small("maze-3x4", low)
     run_shared()
     text = "The chain moves of `maze-3x4` did not train with the sizes of the small model"
-    with_small("maze-3x4", low | {"rows": 2})
-    refused(text, plain=False)
+    for sizes in (low | {"rows": 2}, None, {}):
+        with_small("maze-3x4", sizes)
+        refused(text, plain=False)
     text = "The chain values of `sat-5x8` did not train with the sizes of the small model"
-    with_small("sat-5x8", low)
-    refused(text, plain=False)
+    for sizes in (low, None):
+        with_small("sat-5x8", sizes)
+        refused(text, plain=False)
     (tmp_path / mine[1]).write_bytes(theirs[1])
     run_shared()
     capsys.readouterr()
-    assert (len(calls["train"]), calls["compare"]) == (before[0] + 3, before[1] + 4)
+    assert (len(calls["train"]), calls["compare"]) == (before[0] + 27, before[1] + 7)
     # The experiment with a small model has the chains of `CHAINS`.
     refused("it has no run with --shared.", "--small", plain=False)
-    assert (len(calls["train"]), calls["compare"]) == (before[0] + 3, before[1] + 4)
+    assert (len(calls["train"]), calls["compare"]) == (before[0] + 27, before[1] + 7)
 
 
 def weights(line):
@@ -4674,6 +4740,11 @@ def test_the_saved_run_of_the_method_shared(tmp_path):
                 assert fact["test_two_states"] > 0 and fact["test_two_states_wrong"] == 0
                 given, targets = inner.two_states(task, layout, states, one, seed=72)
                 assert len(next(iter(given.values()))) == count > 3000
+                # The second state is not the first one in most of the examples.
+                later = [name for name in given if name == inner.later("cand")]
+                assert later and set(targets) == set(chain.late)
+                equal = (given["cand"] == given[later[0]]).all(axis=1)
+                assert 0 < equal.sum() < count / 2
                 assert inner.wrong(layout, layout.join(blocks), given, targets, "cpu") == 0
             trainings[name, chain.name] = len(fact["tried"])
     # The trainings of each chain: the chain of the maze needed a second one, for each of

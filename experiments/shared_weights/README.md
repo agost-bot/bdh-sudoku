@@ -1223,10 +1223,14 @@ without the option: on a random sample of 5% of the problems of the comparison. 
 not read `test.csv`. It writes three files to `results/inner/`: `shared_weights.npz`,
 `shared_training.json` and `shared_summary.json`. Without `--train`, the script reads
 the first two files and does the comparison only, on the CPU. It trains what these files
-do not have: with no files, each chain. A run with the option and a run without it do not
-share files: a run does not read the facts of the other kind of run, and it does not
-replace them. A chain that a training does not solve gives no weights to the model: its
-blocks keep the weights of `trained.py`.
+do not have: with no files, each chain. A chain that a training does not solve gives no
+weights to the model: its blocks keep the weights of `trained.py`.
+
+A run with the option and a run without it have files of their own. The script guards
+them in two ways: a file that a run writes cannot have the name of one of the three files
+of the other run in `results/inner/`, and a run does not read or replace a file with the
+facts of the other kind of run. It knows no more than that. A weights file or a summary
+with a name of your own does not say its run: keep such files of the two runs apart.
 
 The model of the comparison has 81 cells, a maze of 16 by 16, 50 variables and 240
 clauses. It has 9,119 rule neurons:
@@ -1278,7 +1282,8 @@ and the programs. It does not compare the same things for each kind of problem:
 |---|---|---|
 | Puzzles of `train.csv` | 191,600 | solved: 191,600 |
 | Puzzles whose guesses the comparison reads | 2,000 | the guesses of the program: 2,000 |
-| Mazes of 4 sets | 11,100 | the moves of the program: 11,100 |
+| Mazes of 3 sets, up to 16 by 16 | 11,000 | the moves of the program: 11,000 |
+| Mazes of 31 by 31, with the second model | 100 | the moves of the program: 100 |
 | Formulas of 5 sets | 13,100 | the answer and the guesses of the program: 13,100 |
 
 Each run of a puzzle ends as the run of the hand-written model for Sudoku alone: the same
@@ -1287,16 +1292,17 @@ rounds after the reading. This does not compare each guess with the program. The
 comparison does that for the first 2,000 puzzles of the sample, and for each maze and
 each formula. Each run of a maze or of a formula stops by itself. Each count of this
 comparison is the count of the run without `--shared`, the largest numbers of rounds
-too. The sets of
-the mazes are those of the comparison: 5,000 mazes of 8 by 8 and 5,000 of 16 by 16 with
-random walls, 1,000 of 15 by 15 and 100 of 31 by 31 with corridors. The sets of the
-formulas are 5,000 with 10 variables, 2,500 with 20, 500 with 30 and 100 with 50, each
-with 3 literals in a clause, and 5,000 with 12 variables and clauses of mixed lengths.
+too.
+
+The sets of the mazes are those of the comparison: 5,000 mazes of 8 by 8 and 5,000 of 16
+by 16 with random walls, 1,000 of 15 by 15 and 100 of 31 by 31 with corridors. The sets
+of the formulas are 5,000 with 10 variables, 2,500 with 20, 500 with 30 and 100 with 50,
+each with 3 literals in a clause, and 5,000 with 12 variables and clauses of mixed
+lengths.
 
 The run took 64 minutes: 49 minutes for the trainings on a graphics card, with the making
 of their examples, and 15 minutes for the comparison on the CPU. The training of `writes`
-alone took 27 minutes. A second run without `--train` did the comparison from the saved
-weights in 15 minutes, with the same counts.
+alone took 27 minutes.
 
 The files of the run are those of `results/inner/`, and a test reads them
 (`test_the_saved_run_of_the_method_shared`). Its log is `logs/whole_model_seed0.log`.
