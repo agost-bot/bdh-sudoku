@@ -738,7 +738,9 @@ of the rule neurons gets no target (`bdh_sudoku.backtracking.inner`).
   or each clause has the same weights: the order of the neurons says which neuron is of
   which digit, variable or clause. It solves each of the three with each of 3 sets of
   examples, in the small model and at the full size. The chain for a conflict of SAT trains with 8
-  clauses, and its weights go to 240 clauses. Models with these weights ran against the
+  clauses, and its weights go to 240 clauses. With the 240 clauses, 14 of 24 trainings
+  solve this chain: the 10 others stop with no neuron that fires for a conflict only, and
+  no change of one setting let each training pass. Models with these weights ran against the
   programs, for each of the 3 sets: the answer and the guesses of the program in each of
   10,000 formulas, and each of 191,600 puzzles of `train.csv` solved. The fourth chain
   is the conflict of Sudoku. With a digit as the place that has the same weights, no
@@ -881,7 +883,8 @@ Most tests use made-up data. Some tests read real files. One test reads the real
 `results/`. One test reads the saved outputs of the data notebook. Two tests read the trained
 weights and the counts in `results/trained/`, and one test reads the saved outputs of the notebook
 of the trained rules. Five tests read the files in `results/inner/`. One of them also reads
-the files of two more runs in `experiments/shared_weights/logs/`. A sixth test reads two
+the files of two more runs in `experiments/shared_weights/logs/`, and one more test reads
+the logs of the trainings of the conflict chain of SAT there. A sixth test reads two
 files of `results/inner/` with the saved outputs of the notebook of the inner neurons. This
 command does the tests that use only the CPU:
 

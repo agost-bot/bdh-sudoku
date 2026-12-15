@@ -6,11 +6,14 @@ tables of a training, with the inner neurons in other places, and check what the
 them. Some tests train chains of SAT and the chain `conflict` of Sudoku on the CPU.
 """
 
+import ast
 import collections
 import dataclasses
 import importlib.util
 import inspect
 import json
+import re
+import sys
 import types
 
 import numpy as np
@@ -4924,6 +4927,174 @@ def test_the_saved_runs_of_the_method_shared_with_other_seeds():
         ("maze-16x16", "can_move"),
         ("sat-50x240", "pick"),
     }
+
+
+def test_the_look_into_conflict_of_sat_prints_the_weights_of_each_kind(monkeypatch, capsys):
+    """`sat_conflict_look.py`, in a short run with the small model on the CPU. A line of a
+    step has the wrong examples of both targets, the sum of `sound`, and where each kind of
+    `empty` neuron fires with its three weights. The last line of a training has what these
+    lines say. The script puts functions of its own into the module and into torch: the
+    test puts the old ones back."""
+    path = REPO_DIR / "experiments" / "shared_weights" / "sat_conflict_look.py"
+    spec = importlib.util.spec_from_file_location("sat_conflict_look", path)
+    script = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(script)
+    # Where a neuron with a weight for `tight` and a threshold weight fires.
+    assert script.fires(1.0, -1.0) == "2" and script.fires(1.0, -0.5) == "12"
+    assert script.fires(0.5, 0.5) == "012" and script.fires(-1.0, 0.5) == "0"
+    assert script.fires(-1.0, 1.5) == "01" and script.fires(-1.0, -0.5) == "-"
+    assert script.value_of("None") is None and script.value_of("True") is True
+    assert script.value_of("3") == 3 and script.value_of("1e-3") == 0.001
+    assert script.value_of("outputs") == "outputs"
+
+    old = (inner.learn, inner._sums, inner._batch, torch.optim.Adam)
+    for name in ("learn", "_sums", "_batch"):
+        monkeypatch.setattr(inner, name, getattr(inner, name))
+    monkeypatch.setattr(torch.optim, "Adam", torch.optim.Adam)
+    keys = "size=small seeds=0,1 trainings=2 steps=200 every=40 points=5 short=1 give_up=0"
+    keys += " searches=20 random=2000 few=1000 device=cpu"
+    monkeypatch.setattr(sys, "argv", ["sat_conflict_look.py", *keys.split()])
+    script.main()
+    assert inner.learn is not old[0] and torch.optim.Adam is not old[3]
+    lines = capsys.readouterr().out.splitlines()
+    sizes = "{'order': 2, 'rows': 3, 'columns': 4, 'variables': 5, 'clauses': 8}"
+    assert lines[0].startswith(sizes)
+    assert "small=None" in lines[0] and "'calm': 0, 'harden': 1" in lines[0]
+    # The examples of each seed, and the two trainings of each seed.
+    examples = [ast.literal_eval(line) for line in lines if line.startswith("{'examples'")]
+    results = [json.loads(line) for line in lines if line.startswith('{"seed"')]
+    assert len(examples) == 2 and len(results) == 4
+    assert [(one["seed"], one["training"]) for one in results] == [(0, 0), (0, 1), (1, 0), (1, 1)]
+    for fact in examples:
+        assert 0 < fact["with a conflict"] < fact["examples"]
+        # An example with no conflict has no clause in which each literal is false.
+        assert fact["clauses with tight 2, no conflict"] == 0
+        assert fact["clauses with tight 2, a conflict"] >= 1
+    steps = [line for line in lines if line.lstrip().startswith("step ")]
+    # A line each 40 steps and at the step 5, until the last step of the search.
+    assert len(steps) == 4 * 7
+    assert [int(line.split()[1][:-1]) for line in steps[:7]] == [0, 5, 40, 80, 120, 160, 200]
+    form = re.compile(
+        r" +step +\d+: wrong +(\d+) \+ +(\d+)  sum ([-+][\d.]+)~([\d.]+) ([-+][\d.]+)~([\d.]+)  "
+        r"((?:\[ *[-012]+ [-+][\d.]+ [-+][\d.]+ \| [-+][\d.]+ \* [\d.]+\] ?){4}) b=[-+][\d.]+"
+    )
+    for line, result in zip(steps[::7], results, strict=True):
+        found = form.fullmatch(line)
+        assert found, line
+        count = examples[result["seed"]]
+        # The first weights: `sound` has no threshold weight yet, and the result has where
+        # each kind fires.
+        assert line.endswith("b=+0.000")
+        assert int(found[1]) <= count["examples"] - count["with a conflict"]
+        assert int(found[2]) <= count["with a conflict"]
+        kinds = re.findall(r"\[ *([-012]+) ([-+][\d.]+) ([-+][\d.]+) \|", found[7])
+        assert result["start"] == [kind for kind, _, _ in kinds]
+        assert [script.fires(float(w), float(a)) for _, w, a in kinds] == result["start"]
+    for result in results:
+        assert set(result) == {
+            *("seed", "training", "solved", "wrong", "stopped", "in_use", "start"),
+            *("at_check", "right_from", "detector", "last_step", "seconds"),
+        }
+        # No stop (`give_up=0`): each training has its 200 steps, and the check of the
+        # search is at the step 120, which has a line.
+        assert result["stopped"] is None and result["last_step"] == 200
+        assert isinstance(result["at_check"], int)
+        assert result["right_from"] in (None, 0, 5, 40, 80, 120, 160, 200)
+    # The two trainings of a seed have other first weights, and the seeds have other examples.
+    assert results[0]["start"] != results[1]["start"] and examples[0] != examples[1]
+    monkeypatch.undo()
+    assert (inner.learn, inner._sums, inner._batch, torch.optim.Adam) == old
+
+
+def test_the_saved_logs_of_the_look_into_conflict_of_sat():
+    """The logs of `sat_conflict_look.py` in the experiment have the counts of its text
+    (`experiments/shared_weights/README.md`): 24 trainings for a run, 8 for each of 3 seeds.
+    With 240 clauses and the stop, 14 trainings solve the chain and 10 stop in the search.
+    With no stop, these 10 are the trainings with more than 10% of the examples wrong at
+    the step of the check, and each training with fewer clauses but 3 passes there."""
+    folder = REPO_DIR / "experiments" / "shared_weights" / "logs"
+
+    def read(name):
+        rows, examples = [], None
+        lines = (folder / f"sat_look_{name}.log").read_text().splitlines()
+        assert lines[0].startswith("$ PYTHONPATH=../../src python sat_conflict_look.py ")
+        for line in lines:
+            if line.startswith("{'examples'"):
+                examples = ast.literal_eval(line)["examples"]
+            elif line.startswith('{"seed"'):
+                rows.append(json.loads(line) | {"examples": examples})
+        assert [(row["seed"], row["training"]) for row in rows] == [
+            (seed, training) for seed in range(3) for training in range(8)
+        ]
+        return lines[0].split()[4:], rows
+
+    def by(rows, step):
+        return sum(row["right_from"] is not None and row["right_from"] <= step for row in rows)
+
+    def passed(rows):
+        return [row["at_check"] <= 0.1 * row["examples"] for row in rows]
+
+    # The trainings as the module runs them, and the same with no stop.
+    keys, stop = read("240_stop")
+    assert "give_up=0" not in keys and "short=1" not in keys
+    assert [row["stopped"] for row in stop].count("the search") == 10
+    assert sum(row["solved"] for row in stop) == 14
+    assert all(row["solved"] or row["stopped"] == "the search" for row in stop)
+    keys, free = read("240_clauses")
+    assert {"give_up=0", "short=1"} <= set(keys)
+    assert all(row["stopped"] is None and row["last_step"] == 10_000 for row in free)
+    assert passed(free) == [row["solved"] for row in stop]
+    for one, other in zip(stop, free, strict=True):
+        assert one["start"] == other["start"] and one["at_check"] == other["at_check"]
+    # The log with a line each 250 steps has the same trainings at the check.
+    keys, steps = read("240_steps")
+    assert "every=250" in keys and passed(steps) == passed(free)
+
+    # By the number of clauses: right before the cost, at the check, and at the end.
+    counts = {}
+    for name in ("8", "30", "60", "120", "240"):
+        keys, rows = read(f"{name}_clauses")
+        assert ("size=small" in keys) == (name == "8")
+        assert (f"clauses={name}" in keys) == (name in ("30", "60", "120"))
+        counts[name] = (by(rows, 3_000), sum(passed(rows)), by(rows, 10_000))
+    assert counts == {
+        "8": (12, 24, 24),
+        "30": (12, 24, 24),
+        "60": (16, 23, 23),
+        "120": (15, 22, 22),
+        "240": (6, 14, 16),
+    }
+
+    # One change at a time: right from a step up to 3,000, 6,000 and 10,000.
+    changes = {
+        "240_no_cost": ("cost=0", (6, 12, 13)),
+        "240_cost_10": ("cost=0.01", (6, 14, 15)),
+        "240_cost_early": ("late=0.1", (11, 15, 18)),
+        "240_rate": ("rate=0.001", (1, 8, 11)),
+        "240_spare_8": ("spare=8", (9, 17, 19)),
+        "240_no_hard": ("check=100000", (10, 16, 19)),
+        "8_no_cost": ("cost=0", (12, 14, 14)),
+        "8_no_hard": ("check=100000", (13, 24, 24)),
+    }
+    assert (by(free, 3_000), by(free, 6_000), by(free, 10_000)) == (6, 14, 16)
+    for name, (key, numbers) in changes.items():
+        keys, rows = read(name)
+        assert key in keys and {"give_up=0", "short=1"} <= set(keys)
+        assert (by(rows, 3_000), by(rows, 6_000), by(rows, 10_000)) == numbers
+    assert sum(passed(read("240_spare_8")[1])) == 19
+    assert sum(passed(read("240_no_hard")[1])) == 17
+    # With the cost from the step 1,000 on, the check is at the step 2,000.
+    assert sum(passed(read("240_cost_early")[1])) == 5
+    assert sum(passed(read("8_no_cost")[1])) == 14
+
+    # The two trainings that are right after the check, as whole trainings with no stop.
+    for seed, training, wrong in ((0, 1, 188_277), (1, 0, 187_637)):
+        text = (folder / f"sat_look_240_late_seed{seed}_training{training}.log").read_text()
+        rows = [json.loads(line) for line in text.splitlines() if line.startswith('{"seed"')]
+        assert len(rows) == 1 and (rows[0]["seed"], rows[0]["training"]) == (seed, training)
+        assert "short=1" not in text.splitlines()[0] and "give_up=0" in text.splitlines()[0]
+        assert not rows[0]["solved"] and rows[0]["stopped"] is None
+        assert rows[0]["wrong"] == wrong
 
 
 def test_the_run_of_the_method_shared_says_if_tables_are_the_hand_written_ones(written):
