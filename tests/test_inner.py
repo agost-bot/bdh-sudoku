@@ -4948,15 +4948,20 @@ def test_the_look_into_conflict_of_sat_prints_the_weights_of_each_kind(monkeypat
     assert script.value_of("outputs") == "outputs"
 
     old = (inner.learn, inner._sums, inner._batch, torch.optim.Adam)
-    for name in ("learn", "_sums", "_batch"):
-        monkeypatch.setattr(inner, name, getattr(inner, name))
-    monkeypatch.setattr(torch.optim, "Adam", torch.optim.Adam)
+
+    def run(keys):
+        """Run the script with the functions of the module, and return its lines."""
+        for name, value in zip(("learn", "_sums", "_batch"), old):
+            monkeypatch.setattr(inner, name, value)
+        monkeypatch.setattr(torch.optim, "Adam", old[3])
+        monkeypatch.setattr(sys, "argv", ["sat_conflict_look.py", *keys.split()])
+        script.main()
+        assert inner.learn is not old[0] and torch.optim.Adam is not old[3]
+        return capsys.readouterr().out.splitlines()
+
+    data = " searches=20 random=2000 few=1000 device=cpu"
     keys = "size=small seeds=0,1 trainings=2 steps=200 every=40 points=5 short=1 give_up=0"
-    keys += " searches=20 random=2000 few=1000 device=cpu"
-    monkeypatch.setattr(sys, "argv", ["sat_conflict_look.py", *keys.split()])
-    script.main()
-    assert inner.learn is not old[0] and torch.optim.Adam is not old[3]
-    lines = capsys.readouterr().out.splitlines()
+    lines = run(keys + data)
     sizes = "{'order': 2, 'rows': 3, 'columns': 4, 'variables': 5, 'clauses': 8}"
     assert lines[0].startswith(sizes)
     assert "small=None" in lines[0] and "'calm': 0, 'harden': 1" in lines[0]
@@ -4990,18 +4995,77 @@ def test_the_look_into_conflict_of_sat_prints_the_weights_of_each_kind(monkeypat
         kinds = re.findall(r"\[ *([-012]+) ([-+][\d.]+) ([-+][\d.]+) \|", found[7])
         assert result["start"] == [kind for kind, _, _ in kinds]
         assert [script.fires(float(w), float(a)) for _, w, a in kinds] == result["start"]
-    for result in results:
-        assert set(result) == {
-            *("seed", "training", "solved", "wrong", "stopped", "in_use", "start"),
-            *("at_check", "right_from", "detector", "last_step", "seconds"),
-        }
+    fields = {
+        *("seed", "training", "solved", "wrong", "stopped", "in_use", "start"),
+        *("at_check", "right_from", "detector", "last_step", "seconds"),
+    }
+    for place, result in enumerate(results):
+        assert set(result) == fields
         # No stop (`give_up=0`): each training has its 200 steps, and the check of the
         # search is at the step 120, which has a line.
         assert result["stopped"] is None and result["last_step"] == 200
-        assert isinstance(result["at_check"], int)
-        assert result["right_from"] in (None, 0, 5, 40, 80, 120, 160, 200)
+        seen = [form.fullmatch(line) for line in steps[7 * place : 7 * place + 7]]
+        wrong = [int(found[1]) + int(found[2]) for found in seen]
+        assert result["at_check"] == wrong[4]
+        # Right from a step: the first line of the last lines with fewer than 10% wrong.
+        most = examples[result["seed"]]["examples"]
+        good = [count < 0.1 * most for count in wrong]
+        last = max((line for line, fine in enumerate(good) if not fine), default=-1)
+        assert result["right_from"] == ((0, 5, 40, 80, 120, 160, 200, None)[last + 1])
+        # A detector: a kind that fires for a conflict only, and its output there times v
+        # is below -0.5. The lines have rounded weights, so the test leaves 0.1 around it.
+        taken = []
+        for number, found in zip((0, 5, 40, 80, 120, 160, 200), seen, strict=True):
+            kinds = re.findall(r"\[ *([-012]+) ([-+][\d.]+) ([-+][\d.]+) \| ([-+][\d.]+)", found[7])
+            for kind, (fires, w, a, v) in enumerate(kinds):
+                taken.append((number, kind, fires, (2 * float(w) + float(a)) * float(v)))
+        if result["detector"] is None:
+            assert not any(fires == "2" and value < -0.6 for _, _, fires, value in taken)
+        else:
+            (value,) = [
+                value
+                for number, kind, fires, value in taken
+                if [number, kind] == result["detector"] and fires == "2"
+            ]
+            assert value < -0.4
+            before = [one for one in taken if (one[0], one[1]) < tuple(result["detector"])]
+            assert not any(fires == "2" and value < -0.6 for _, _, fires, value in before)
     # The two trainings of a seed have other first weights, and the seeds have other examples.
     assert results[0]["start"] != results[1]["start"] and examples[0] != examples[1]
+
+    # The step of the check as `inner.learn` has it: with `fade`, and with none.
+    assert script.check_step(0.3, None, 0.0, 10_000) == 6_000
+    assert script.check_step(0.1, None, 0.0, 10_000) == 2_000
+    assert script.check_step(0.3, 0.1, 0.0, 10_000) == 4_000
+    assert script.check_step(0.3, None, 0.8, 10_000) == 7_000
+    assert script.check_step(0.0, None, 0.0, 10_000) is None
+    assert script.check_step(0.5, None, 0.0, 10_000) is None
+    assert script.check_step(0.3, None, 0.0, 1) == 0
+
+    # A check at a step with no line of `every`: the step has a line, and the count is
+    # the one of the same training above.
+    lines = run("size=small seeds=0 trainings=1 steps=200 every=70 short=1 give_up=0" + data)
+    steps = [form.fullmatch(line) for line in lines if line.lstrip().startswith("step ")]
+    assert [int(found[0].split()[1][:-1]) for found in steps] == [0, 70, 120, 140]
+    (result,) = [json.loads(line) for line in lines if line.startswith('{"seed"')]
+    assert result["at_check"] == int(steps[2][1]) + int(steps[2][2]) == results[0]["at_check"]
+    assert result["last_step"] == 140 and result["start"] == results[0]["start"]
+
+    # A training that stops at the check before its first step has each field: the
+    # count of the check is in the facts of the training, and no line was read.
+    lines = run("size=small seeds=0 trainings=1 steps=1" + data)
+    assert not [line for line in lines if line.lstrip().startswith("step ")]
+    (result,) = [json.loads(line) for line in lines if line.startswith('{"seed"')]
+    assert set(result) == fields and result["stopped"] == "the search"
+    assert result["at_check"] > 0.1 * examples[0]["examples"]
+    for name in ("start", "right_from", "detector", "last_step"):
+        assert result[name] is None
+
+    # Options that the script does not take.
+    for key in ("narrow=2", "sites=None"):
+        monkeypatch.setattr(sys, "argv", ["sat_conflict_look.py", "size=small", key])
+        with pytest.raises(SystemExit, match="is no option here"):
+            script.main()
     monkeypatch.undo()
     assert (inner.learn, inner._sums, inner._batch, torch.optim.Adam) == old
 
@@ -5014,13 +5078,17 @@ def test_the_saved_logs_of_the_look_into_conflict_of_sat():
     the step of the check, and each training with fewer clauses but 3 passes there."""
     folder = REPO_DIR / "experiments" / "shared_weights" / "logs"
 
+    tight = {}
+
     def read(name):
-        rows, examples = [], None
+        rows, examples, tight[name] = [], None, []
         lines = (folder / f"sat_look_{name}.log").read_text().splitlines()
         assert lines[0].startswith("$ PYTHONPATH=../../src python sat_conflict_look.py ")
         for line in lines:
             if line.startswith("{'examples'"):
-                examples = ast.literal_eval(line)["examples"]
+                fact = ast.literal_eval(line)
+                examples = fact["examples"]
+                tight[name].append(fact["clauses with tight 1, no conflict"])
             elif line.startswith('{"seed"'):
                 rows.append(json.loads(line) | {"examples": examples})
         assert [(row["seed"], row["training"]) for row in rows] == [
@@ -5049,6 +5117,50 @@ def test_the_saved_logs_of_the_look_into_conflict_of_sat():
     # The log with a line each 250 steps has the same trainings at the check.
     keys, steps = read("240_steps")
     assert "every=250" in keys and passed(steps) == passed(free)
+    assert [row["at_check"] for row in steps] == [row["at_check"] for row in free]
+    # With a line each 250 steps, a training can be right from a later step.
+    assert (by(steps, 3_000), by(steps, 6_000), by(steps, 10_000)) == (5, 14, 16)
+
+    # A training that passes the check has a detector by then, but one, and no other has.
+    fine = passed(steps)
+    found = [row["detector"] is not None and row["detector"][0] <= 6_000 for row in steps]
+    assert sum(found) == 13 and all(a or not b for a, b in zip(fine, found, strict=True))
+    assert all(row["detector"] is None for row, well in zip(steps, fine) if not well)
+    (other,) = [row for row, a, b in zip(steps, fine, found, strict=True) if a and not b]
+    assert (other["seed"], other["training"], other["detector"][0]) == (2, 3, 9_250)
+    # With 8 clauses, 4 trainings pass with no detector in a line.
+    small = read("8_clauses")[1]
+    assert sum(passed(small)) == 24 and sum(row["detector"] is None for row in small) == 4
+    # The lines of the 10 others: where each kind fires at the step 6,000, and the wrong
+    # examples with no conflict from line to line.
+    text = (folder / "sat_look_240_steps.log").read_text().splitlines()
+    form = re.compile(r" +step +(\d+): wrong +(\d+) \+ +(\d+) .*?((?:\[.*?\] ?)+) b=")
+    lines, plain, groups, swing, late, still = {}, None, [], [0, 0], 0, []
+    for line in text:
+        if line.startswith("{'examples'"):
+            fact = ast.literal_eval(line)
+            plain, most = fact["examples"] - fact["with a conflict"], fact["examples"]
+        elif line.startswith('{"seed"'):
+            row = json.loads(line)
+            if row["at_check"] > 0.1 * most:
+                groups.append(re.findall(r"\[ *([-012]+) ", lines[6_000][2]))
+                for place, first in enumerate((5_000, 9_000)):
+                    part = [lines[step][0] for step in range(first, first + 1_001, 250)]
+                    moves = [b - a for a, b in zip(part, part[1:])]
+                    turns = all(a * b < 0 for a, b in zip(moves, moves[1:]))
+                    swing[place] += turns and all(abs(move) > plain / 2 for move in moves)
+                last = [sum(lines[step][:2]) for step in range(9_000, 10_001, 250)]
+                late += any(wrong > 0.1 * most for wrong in last)
+                # Each example with no conflict is wrong in each line from the step 100 on.
+                if all(lines[step][0] == plain for step in lines if step >= 100):
+                    still.append((row["seed"], row["training"]))
+            lines = {}
+        elif form.match(line):
+            step, none, some, kinds = form.match(line).groups()
+            lines[int(step)] = (int(none), int(some), kinds)
+    assert len(groups) == 10 and swing == [7, 8] and late == 9 and still == [(0, 5)]
+    assert sum(set(kinds) <= {"-", "012", "0", "01"} for kinds in groups) == 6
+    assert sum("12" in kinds and "2" not in kinds for kinds in groups) == 4
 
     # By the number of clauses: right before the cost, at the check, and at the end.
     counts = {}
@@ -5064,6 +5176,29 @@ def test_the_saved_logs_of_the_look_into_conflict_of_sat():
         "120": (15, 22, 22),
         "240": (6, 14, 16),
     }
+    # The two tables of the text have the numbers of the logs.
+    text = (REPO_DIR / "experiments" / "shared_weights" / "README.md").read_text()
+    text = text.split("#### `conflict` of SAT with 240 clauses")[1]
+    text = text.split("#### `conflict` of Sudoku")[0]
+    table = re.findall(r"^\| (\d+) \| ([\d.]+) \| (\d+) \| (\d+) \| (\d+) \|$", text, re.M)
+    assert [row[0] for row in table] == list(counts)
+    for name, mean, *cells in table:
+        assert tuple(map(int, cells)) == counts[name]
+        # The mean number of clauses with `tight` 1 in an example with no conflict.
+        assert mean == f"{sum(tight[f'{name}_clauses']) / 3:.1f}"
+    table = re.findall(
+        r"^\| (.+?) \| (\d+) \| (\d+) \| (\d+) \| `sat_look_(\w+)` \|$", text, re.M
+    )
+    assert [row[4] for row in table] == [
+        *("240_clauses", "240_no_cost", "240_cost_10", "240_cost_early", "240_rate"),
+        *("240_spare_8", "240_no_hard"),
+    ]
+    for change, *cells, name in table:
+        keys, rows = read(name)
+        assert tuple(map(int, cells)) == (by(rows, 3_000), by(rows, 6_000), by(rows, 10_000))
+        # The key of the change is in the command of the log.
+        assert set(re.findall(r"`(\w+=[\w.]+)`", change)) <= set(keys)
+        assert (change == "None") == (name == "240_clauses")
 
     # One change at a time: right from a step up to 3,000, 6,000 and 10,000.
     changes = {
@@ -5086,6 +5221,34 @@ def test_the_saved_logs_of_the_look_into_conflict_of_sat():
     # With the cost from the step 1,000 on, the check is at the step 2,000.
     assert sum(passed(read("240_cost_early")[1])) == 5
     assert sum(passed(read("8_no_cost")[1])) == 14
+
+    def pairs(name):
+        """The trainings that pass the check with no change only, and with the change only."""
+        well = passed(read(name)[1])
+        base = passed(free)
+        names = [(row["seed"], row["training"]) for row in free]
+        lost = [name for name, a, b in zip(names, base, well) if a and not b]
+        return lost, [name for name, a, b in zip(names, base, well) if b and not a]
+
+    # The same number of trainings that pass is not the same trainings.
+    assert pairs("240_cost_10") == ([(0, 6)], [(0, 5)])
+    assert pairs("240_no_cost") == ([(0, 6), (1, 4)], [])
+    lost, won = pairs("240_no_hard")
+    assert lost == [(0, 6)] and len(won) == 4
+    # With 8 clauses, 12 trainings are right after the start of the cost only: with no
+    # cost, 2 of them are right from the same steps, and 10 are not right at the end.
+    late = [
+        (one["right_from"], other["right_from"])
+        for one, other in zip(small, read("8_no_cost")[1], strict=True)
+        if one["right_from"] > 3_000
+    ]
+    assert len(late) == 12 and all(3_500 <= one <= 4_500 for one, _ in late)
+    assert sorted(pair for pair in late if pair[1] is not None) == [(3_500, 3_500), (4_000, 4_000)]
+    # With 240 clauses, 18 trainings are not right before the cost: 8 of them pass the
+    # check with the cost, and 6 of these 8 with no cost.
+    slow = [not (row["right_from"] is not None and row["right_from"] <= 3_000) for row in free]
+    assert sum(slow) == 18 and sum(a and b for a, b in zip(slow, passed(free))) == 8
+    assert sum(a and b for a, b in zip(slow, passed(read("240_no_cost")[1]))) == 6
 
     # The two trainings that are right after the check, as whole trainings with no stop.
     for seed, training, wrong in ((0, 1, 188_277), (1, 0, 187_637)):

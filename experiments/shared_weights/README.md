@@ -459,12 +459,12 @@ What is not known:
   ([`conflict` of Sudoku](#conflict-of-sudoku)). It is not known if gradient descent can
   find these causes with no teacher, and if the search for them works for another chain:
   no other chain has a run with it. 10 of 24 trainings of `conflict` of SAT with 240
-  clauses stop in the search: at the check, no kind of their neurons fires for a conflict
-  only
+  clauses stop in the search, and none of the 10 has a detector there: a kind of neuron
+  that fires for a conflict only
   ([`conflict` of SAT with 240 clauses](#conflict-of-sat-with-240-clauses)).
-  It is not known why fewer trainings find such a kind with 240 clauses than with 8 to
-  120, and no change of one setting let each training find one. The option `fold` does
-  not end each failure of this chain after the rounding of `sound`.
+  It is not known why fewer trainings pass the check with 240 clauses than with 8 to
+  120, and none of the 6 tested changes of one setting let each training pass. The
+  option `fold` does not end each failure of this chain after the rounding of `sound`.
 - The script of the module uses the method with the option `--shared` only
   ([One model with the method in each chain](#one-model-with-the-method-in-each-chain)).
   Without the option, the script, its saved weights and the notebook do not use the
@@ -770,8 +770,9 @@ training with the 240 clauses of the model of the comparison often stops in the 
 step 6,000 of its 10,000 steps, more than 10% of the examples are wrong, and `inner.learn`
 ends it (`give_up`). `sat_conflict_look.py` looks into such trainings. It runs each of the
 8 trainings of a seed, with the stop or with none, and it prints the weights step by
-step. Each run below has 24 trainings on the graphics card: 8 for each of the seeds 0, 1
-and 2. A run with no stop has `give_up=0`, and its whole numbers come in one step
+step. Each count of trainings below is from a run with 24 trainings on the graphics card:
+8 for each of the seeds 0, 1 and 2. Seven more logs have one training each. A run of 24
+trainings with no stop has `give_up=0`, and each stage of its whole numbers has one step
 (`short=1`): such a run says how the search goes, and not if the chain is solved.
 
 **The chain.** A given neuron for each clause, `tight`, says how near the clause is to a
@@ -784,43 +785,61 @@ each clause are a **kind**: they share their weights. A kind has 3 numbers: its 
 weight of `sound` (b), a training has 13 numbers, with 8 clauses and with 240. The
 hand-written rule is one kind with w = 1, a = -1 and v = -1, and b = 1: the kind fires for
 a clause with a conflict only. Such a kind is a **detector** here, if it takes more than
-0.5 from the sum of `sound` for each clause with a conflict. A **silent** kind fires at no
-value of `tight`: its output is 0 in each example, so the error of the examples does not
-reach its weights. An **always-on** kind fires at each value.
+0.5 from the sum of `sound` for each clause with a conflict. The script says that a kind
+fires at a value of `tight` if its input there is above 0.001. A **silent** kind fires at
+no value of `tight`: its output for a clause is 0, or below 0.001, so the error of the
+examples reaches its weights little or not at all. An **always-on** kind fires at each
+value.
 
 **How many trainings stop.** With the stop, 14 of the 24 trainings solve the chain, and 10
 stop in the search (`logs/sat_look_240_stop.log`). The first trainings of each seed are
-the 7 trainings of the older runs above, and they end as they did there. The stop is not
-the reason that the 10 fail. With no stop (`logs/sat_look_240_steps.log`, with a line each
-250 steps), 9 of the 10 have more than 10% of the examples wrong in a line of the last
-1,000 steps. One is right from step 8,250 on (seed 0, training 1). This training, and one
-that is right in each second line only (seed 1, training 0), ran as whole trainings with
-no stop. They end with 188,277 and 187,637 wrong examples after the whole numbers: the
-number of the examples with no conflict of their seed
+the 7 trainings of the older runs above, and they end as they did there. With no stop,
+the search of most of the 10 does not get right later (`logs/sat_look_240_steps.log`,
+with a line each 250 steps): 9 of the 10 have more than 10% of the examples wrong in a
+line of the last 1,000 steps. One is right from step 8,250 on (seed 0, training 1). This
+training, and one that is right in each second line only (seed 1, training 0), ran as
+whole trainings with no stop. They end with 188,277 and 187,637 wrong examples after the
+whole numbers: the number of the examples with no conflict of their seed
 (`logs/sat_look_240_late_seed0_training1.log`, `logs/sat_look_240_late_seed1_training0.log`).
+The 8 others have no whole training with no stop: their runs end after the search.
 
-**A training that passes has a detector.** In the log with a line each 250 steps, 13 of
-the 14 trainings that pass the check have a detector at step 6,000. None of the 10 others
-has one. In 6 of the 10, each kind is silent or fires at `tight` 0. In the 4 others, a
-kind fires at `tight` 1 and 2, and none fires at `tight` 2 only.
+**13 of the 14 trainings that pass have a detector.** In the log with a line each 250
+steps, 13 of the 14 trainings that pass the check have a detector in a line up to step
+6,000. The other one has its first detector at step 9,250 (seed 2, training 3). None of
+the 10 trainings that fail has a detector in a line. At step 6,000, each kind of 6 of the
+10 is silent or fires at `tight` 0. In the 4 others, a kind fires at `tight` 1 and 2, and
+none fires at `tight` 2 only. With 8 clauses, a training can pass with no detector: 4 of
+the 24 trainings have no detector in a line, and each of the 24 passes.
 
-**A training that fails swings between two states.** `inner.learn` looks for the wrong
-examples each 250 steps (`check`). Until the next look, half of the examples of a step
-come from them. In 7 of the 10 trainings that fail, the lines from step 5,000 to step
+**7 of the 10 trainings that fail swing between two states at the check.** `inner.learn`
+looks for the wrong examples each 250 steps (`check`). If it finds some, half of the
+examples of a step come from them until the next look. In 7 of the 10 trainings that
+fail, the lines from step 5,000 to step
 6,000 swing: from each line to the next, the number of wrong examples with no conflict
 goes up or down by more than half of all examples with no conflict. Seed 0, training 0 is
 one of them. At the steps 5,500 and 6,000, each of its 188,277 examples with no conflict
 is wrong, and none with a conflict. At the steps 5,250 and 5,750, 24,502 and 15,783
 examples with no conflict are wrong, and 185,276 and 221,645 with a conflict. In the last
-1,000 steps, 8 of the 10 swing. The look is not the main reason of the stops. With no look
+1,000 steps, 8 of the 10 swing. One does not swing in a line: each of its examples with
+no conflict is wrong from step 100 to the end (seed 0, training 5). With no look
 (`check=100000`), 17 of 24 trainings have at most 10% of the examples wrong at step
-6,000, and 7 do not (`logs/sat_look_240_no_hard.log`).
+6,000, and 7 do not (`logs/sat_look_240_no_hard.log`): 4 of the 10 trainings pass then, 6
+still fail, and 1 of the 14 others fails. A run with no look has other random draws from
+its first look on, so this count does not say how much of the stops comes from the look.
 
 **The number of clauses.** The same run with fewer clauses, with no stop. The 8 clauses
-are those of the small model, which has 5 variables. The runs with 30, 60 and 120 clauses
-have the model of the comparison with fewer clauses (`clauses=`). A training is right
+are those of the small model: it has 5 variables in the place of 50, and its training has
+200,000 random states and 100,000 states with few causes, in the place of 300,000 and
+600,000. The runs with 30, 60 and 120 clauses have the model of the comparison with fewer
+clauses (`clauses=`). Each number of clauses has examples and first weights of its own.
+A training is right
 from a step if the line of this step and each later line have fewer than 10% of the
-examples wrong: these logs have a line each 500 steps. The columns: the mean number of
+examples wrong: these logs have a line each 500 steps. With more lines, such a step can
+be a later one, because a training that swings can be right in each second line: the log
+with a line each 250 steps has 5, 14 and 16 trainings with 240 clauses that are right by
+the steps 3,000, 6,000 and 10,000, and the log of the table has 6, 14 and 16. No log
+says that a training is right in the steps between two lines. The columns: the mean
+number of
 clauses with `tight` 1 in an example with no conflict; the trainings that are right from
 a step up to 3,000, which is before the cost; the trainings with at most 10% of the
 examples wrong at step 6,000, the step of the check; and the trainings that are right
@@ -831,7 +850,7 @@ from a step up to 10,000.
 | 8 | 1.1 | 12 | 24 | 24 |
 | 30 | 6.1 | 12 | 24 | 24 |
 | 60 | 10.4 | 16 | 23 | 23 |
-| 120 | 16.0 | 15 | 22 | 22 |
+| 120 | 16.1 | 15 | 22 | 22 |
 | 240 | 24.0 | 6 | 14 | 16 |
 
 Two things are different with 240 clauses. Fewer trainings are right in the first 3,000
@@ -839,13 +858,15 @@ steps: 6, against 12 to 16. And of the trainings that are not, fewer pass the ch
 18, against 12 of 12, 12 of 12, 7 of 8 and 7 of 9. The logs are
 `logs/sat_look_8_clauses.log`, `logs/sat_look_30_clauses.log` (and `60`, `120`, `240`).
 
-**The cost of the size of a weight.** The cost starts at step 3,000, and it has its whole
-size at step 6,000. With 8 clauses, 12 trainings are right before it starts, and each of
-the 12 others is right from a step between 3,500 and 4,500. With no cost (`cost=0`), 2 of
-these 12 are right, and the 10 others have more than 10% of the examples wrong to the end
-(`logs/sat_look_8_no_cost.log`): with 8 clauses, the cost ends the wait. With 240 clauses
-it seldom does. Of the 18 trainings that are not right before step 3,000, 8 pass the check
-with the cost, and 6 with no cost (`logs/sat_look_240_no_cost.log`).
+**The cost of the size of a weight.** The cost is 0 up to step 3,000. It grows from step
+3,001 on, and it has its whole size at step 6,000. With 8 clauses, 12 trainings are right
+before it starts, and each of the 12 others is right from a step between 3,500 and 4,500.
+With no cost (`cost=0`), 2 of these 12 are right from the same steps, 3,500 and 4,000,
+and the 10 others are not right at the end: their last line has 10% or more of the
+examples wrong (`logs/sat_look_8_no_cost.log`). So the cost made the difference for 10 of
+these 12 trainings with 8 clauses. With 240 clauses, it made the difference for 2 of 18:
+of the 18 trainings that are not right before step 3,000, 8 pass the check with the cost,
+and 6 of the same 8 with no cost (`logs/sat_look_240_no_cost.log`).
 
 **Changes of one thing, with 240 clauses.** Each run has no stop, and a line each 500
 steps. The columns have the trainings that are right from a step up to 3,000, up to 6,000
@@ -856,38 +877,44 @@ and up to 10,000:
 | None | 6 | 14 | 16 | `sat_look_240_clauses` |
 | No cost (`cost=0`) | 6 | 12 | 13 | `sat_look_240_no_cost` |
 | 10 times the cost (`cost=0.01`) | 6 | 14 | 15 | `sat_look_240_cost_10` |
-| The cost starts at step 1,000 (`late=0.1`) | 11 | 15 | 18 | `sat_look_240_cost_early` |
+| The cost grows from step 1,001 on (`late=0.1`) | 11 | 15 | 18 | `sat_look_240_cost_early` |
 | A tenth of the rate (`rate=0.001`) | 1 | 8 | 11 | `sat_look_240_rate` |
 | 8 kinds for each clause (`spare=8`) | 9 | 17 | 19 | `sat_look_240_spare_8` |
 | No look for the wrong examples (`check=100000`) | 10 | 16 | 19 | `sat_look_240_no_hard` |
 
-No change lets each training pass. At step 6,000 itself, 19 trainings with 8 kinds have at
-most 10% of the examples wrong, and 17 with no look: 2 and 1 of them have more in a later
-line. With `late=0.1`, the cost has its whole size at step 2,000, and the check is there:
-5 of the 24 trainings pass it, so with the stop this setting would end 19 trainings. With
-24 trainings, a difference of a few trainings can be chance. The number of clauses is the
-one clear difference: 24 of 24 trainings pass the check with 8 clauses and with 30, and 14
-of 24 with 240.
+None of these 6 changes lets each training pass. At step 6,000 itself, 19 trainings with
+8 kinds have at most 10% of the examples wrong, and 17 with no look: 2 and 1 of them have
+more in a later line. With `late=0.1`, the cost has its whole size at step 2,000, and the
+check is there: 5 of the 24 trainings pass it, so with the stop this setting would end 19
+trainings. The same number of trainings that pass does not mean the same trainings: with
+10 times the cost, 13 of the 14 are the same, one more passes (seed 0, training 5), and
+one does not pass any more (seed 0, training 6). With 24 trainings from 3 sets of
+examples, a difference of a few trainings can be chance. The largest difference in these
+runs is between the numbers of clauses: 24 of 24 trainings pass the check with 8 clauses
+and with 30, and 14 of 24 with 240.
 
 **Three trainings, step by step.** Three trainings of seed 0 have a log with a line each
 250 steps (`logs/sat_look_240_trace_training0.log`, and `training1`, `training6`). Two of
 them have a log with a line each 10 steps for the 400 steps after the start of the cost
 (`logs/sat_look_240_cost_start_training0.log`, and `training6`).
 
-- **Training 6 passes.** It starts with one silent kind and three always-on kinds. Up to
-  step 2,750, each example with no conflict is wrong in each line: the mean of the sum of
-  `sound` is 0.19 to 0.55 for these examples, and their target is 1. At step 3,000 the
-  cost starts, and the weights of the silent kind run to 0: w from -0.09 to 0.00 in 20
-  steps, and a from -0.93 to -0.04 in 60 steps. Its v is -0.003 at step 3,060 and -0.210
-  at step 3,080. At step 3,750 the kind fires at `tight` 1 and 2 (w 0.19, a -0.19), and
-  at step 4,000 at `tight` 2 only (w 0.29, a -0.29, v -1.27). At step 4,250 it is a
-  detector (w 0.37, a -0.38, v -1.82), and from this step on no example is wrong.
+- **Training 6 passes.** It starts with one silent kind and three always-on kinds. In
+  each line from step 100 to step 2,750, each example with no conflict is wrong: the mean
+  of the sum of `sound` is 0.19 to 0.55 for these examples, and their target is 1. After
+  step 3,000 the cost grows, and the weights of the silent kind run to 0: w from -0.09 to
+  0.00 in 20 steps, and a from -0.93 to -0.04 in 60 steps. Its v is -0.003 at step 3,060,
+  -0.140 at step 3,070 and -0.210 at step 3,080: the kind is silent in each of these
+  lines. At step 3,750 the kind fires at `tight` 1 and 2 (w 0.19, a -0.19), and at step
+  4,000 at `tight` 2 only (w 0.29, a -0.29, v -1.27). At step 4,250 it is a detector
+  (w 0.37, a -0.38, v -1.82), and from this step on no example is wrong.
 - **Training 0 stops.** It starts with the same four patterns, and its silent kind has
-  larger weights (w -0.65, a -1.68). At the start of the cost they run to 0 too: w is 0.03
-  after 60 steps, and a is -0.10 after 100 steps. Then w is below 0 again (-0.13 at step
-  3,140), and v stays near 0 (-0.02). The kind stays silent, and its three weights are 0
-  from step 6,000 on. Each of the three other kinds fires at `tight` 0 at the end. The
-  training swings from step 5,000 on.
+  larger weights (w -0.65, a -1.68). After step 3,000 they run to 0 too: w is 0.03 after
+  60 steps, and a is -0.10 after 100 steps. In the line of step 3,090 the kind fires at
+  each value of `tight` (w -0.01, a 0.02), and in the line of step 3,100 it is silent
+  again. Then w is below 0 (-0.13 at step 3,140), and v stays near 0 (-0.02). The kind is
+  silent in each later line, and from step 6,000 on its three weights print as 0.00. Each
+  of the three other kinds fires at `tight` 0 at the end. The training swings from step
+  5,000 on.
 - **Training 1 stops, and it is right late.** It starts with two kinds that fire at
   `tight` 1 and 2. In both, w and a are nearly the same number with opposite signs (0.92
   and -0.92, 0.40 and -0.39 at step 5,000): each kind is at the edge between firing at
@@ -896,27 +923,38 @@ them have a log with a line each 10 steps for the 400 steps after the start of t
   From step 8,500 on, no example is wrong. No kind is a detector at the end, and the
   whole training does not solve the chain (above).
 
-What follows from these lines, and no run tests it. The error of the examples reaches the
-v of a kind only when the kind fires, so the silent kind of training 6 fired between the
-steps 3,060 and 3,080, when its weights were near 0. The cost itself moves a weight to 0.
-So the cost can help in this way: it brings the weights of a silent kind to 0, where a
-small step lets the kind fire again. In training 0, the weight for `tight` came to rest
-below 0, and a kind with such a weight and a threshold weight below 0 fires at no value.
-A cost of 10 times the size gave nearly the same counts, which fits: the start of the
-cost moves the weights, and not its size.
+A guess from these lines, which no run tests. The cost alone moves a weight to 0, and the
+v of the silent kind of training 6 goes away from 0 after step 3,060. The error of the
+examples can do this, and it reaches v only when the kind fires. So the kind may have
+fired between two lines, when its weights were near 0, as the kind of training 0 did at
+step 3,090. If this is so, the cost can help in this way: it brings the weights of a
+silent kind near 0, where a small step lets the kind fire again. No line shows the kind
+of training 6 while it fires, and the script does not print the state of the optimizer,
+which also has a part in each step. Why the kind of training 6 became a detector and the
+kind of training 0 did not is not known: in the lines after it, the kind of training 0
+has a weight for `tight` below 0 and a threshold weight below 0, and such a kind fires
+at no value.
 
 What these runs do not show:
 
-- Why fewer trainings make a detector with 240 clauses. One number that differs is in the
+- Why fewer trainings pass the check with 240 clauses. One number that differs is in the
   table: an example with no conflict has 24 clauses with `tight` 1 in the mean, against
-  1.1 with 8 clauses. A kind that fires at `tight` 1 then moves the sum of `sound` of such
-  an example 20 times as far with the same weights. No run tests if this is the reason.
-- A setting with which each training with 240 clauses passes. The chain of the module
-  keeps its training with 8 clauses.
+  1.1 with 8 clauses. Through a kind that fires at `tight` 1 and not at `tight` 0, these
+  clauses then move the sum of `sound` of such an example about 21 times as far with the
+  same weights: this is the ratio of the two means. No run tests if this is the reason.
+- That the number of clauses alone makes the difference. The run with 8 clauses also has
+  fewer variables and fewer examples, and each number of clauses has other examples and
+  other first weights.
+- A setting with which each training with 240 clauses passes: 6 changes of one setting
+  were tried. The chain of the module keeps its training with 8 clauses.
 - The changes with the stop and with the whole rounding: each run of a change has no stop
-  and a rounding of one step. Only the run with no change has both forms.
-- More than 24 trainings for a count, and other random numbers than those of the graphics
-  card: on the CPU the trainings of a seed are others.
+  and a rounding of one step for each stage. Only the run with no change has both forms.
+- What the stop costs: 2 of the 10 trainings that stop ran as whole trainings with no
+  stop, and the 8 others did not.
+- More than 24 trainings for a count. A count has 3 sets of examples, one for each seed,
+  and 8 trainings with each set.
+- Other random numbers than those of the graphics card: on the CPU the trainings of a
+  seed are others.
 
 #### `conflict` of Sudoku
 
