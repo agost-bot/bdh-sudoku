@@ -31,7 +31,7 @@ A chain has one of four methods (`Chain.method`):
 - "shared". Gradient descent in which each place of the same work has the same weights: each
   cell, each digit or each cause of a conflict of the Sudoku, each cell of the maze, each
   variable or each clause of SAT. No chain of `CHAINS` has this method: `SHARED_CHAINS` has
-  its chains.
+  its chains, and the script trains them with `--shared`.
 
 The examples of a task are the states of the searches of made-up problems, the random states
 of `trained.py`, and states with few causes (`sudoku_few`, `sat_few`). In most random states,
@@ -197,9 +197,10 @@ Limits of the methods:
   it makes. And it does not learn the weights of the counters and of the kinds one by one.
   It tries settings in which each group has the same weights, and in which a counter reads
   each input of its group with the same weight. This is an assumption about the rule.
-- The script solves the chain `moves` of the maze in the small model only, and it does not
-  train it for the model of the comparison. The method "shared" solves it for that model
-  (`experiments/shared_weights/README.md`): the script does not use this method.
+- Without `--shared`, the script solves the chain `moves` of the maze in the small model
+  only, and it does not train it for the model of the comparison. The method "shared" solves
+  it for that model (`experiments/shared_weights/README.md`): the script uses this method
+  with `--shared` only.
 - An inner neuron whose largest input weight is more than `MOST` units has no whole numbers
   after `_units`.
 - Examples of one state do not show what a block must do between two states of the search.
@@ -256,13 +257,23 @@ file with the facts. `--train` trains each chain again: the new files get `.new`
 of their names until the comparison ends. Then they take the places of the old files, one
 after the other.
 
+With `--shared`, the script trains each chain of `SHARED_CHAINS` in the place of the chains
+of `SCRIPT`: each chain of each task then has the method "shared", the chain of the maze
+too. The other blocks of the model keep the weights of `trained.py`. The run has its own
+files: `results/inner/shared_weights.npz`, `results/inner/shared_training.json` and
+`results/inner/shared_summary.json`. The script refuses the files of a run without the
+option, and a run without the option refuses these files: the facts name the method of
+each chain.
+
+    python -m bdh_sudoku.backtracking.inner --shared
+
 With `--small`, the script does an experiment and no comparison. It trains each chain of
 `CHAINS` for a small model, one time with each seed of `SMALL_SEEDS` (`small`). It trains each
 chain of the methods `build` and `derive` a second time, with gradient descent on the same
 examples. This is no comparison with equal means: `derive` also gets the answers of the
 teacher to the states that it makes, and gradient descent does not. It writes the facts to
 `results/inner/small.json`, and the weights of the solved chains of the first seed to
-`results/inner/small.npz`.
+`results/inner/small.npz`. The experiment has no run with `--shared`.
 """
 
 import dataclasses
@@ -281,6 +292,10 @@ TRAINING_FILE = "results/inner/training.json"
 SUMMARY_FILE = "results/inner/summary.json"
 SMALL_FILE = "results/inner/small.json"
 SMALL_WEIGHTS_FILE = "results/inner/small.npz"
+# The files of a run of the script with `--shared`: each chain has the method "shared".
+SHARED_WEIGHTS_FILE = "results/inner/shared_weights.npz"
+SHARED_TRAINING_FILE = "results/inner/shared_training.json"
+SHARED_SUMMARY_FILE = "results/inner/shared_summary.json"
 
 # The numbers of the training of the script: the made-up problems, the random states and the
 # states with few causes of a task, the factor of the spare neurons, and the seed. See
@@ -4646,16 +4661,22 @@ def _line(fact):
 
 
 def _show(fact):
+    """Print the facts of the training of a chain, and the result of each training of a
+    chain of the method "shared"."""
     print(_line(fact), flush=True)
+    for one in fact.get("tried", ()):
+        print(f"    {one}", flush=True)
 
 
-def _stored(weights_file, training_file):
+def _stored(weights_file, training_file, known=None):
     """Return the store of a weights file and the facts of its training, after a check. The
     facts of each model must have the chains of the options of the file, in their order, each
-    with the method that the chain has in `CHAINS`. The store must have the blocks of the
+    with the method that the chain has in `known`: the chains of each task of the run, and
+    `CHAINS` with None. The store must have the blocks of the
     solved chains of the facts, and no other block. The facts of a solved chain must have the
     number of weights of each of its blocks, and each block must have this number. Files that
     do not fit are a `shared.WrongArgument`."""
+    known = CHAINS if known is None else known
     training = json.loads(training_file.read_text())
     store = trained.load(weights_file) if weights_file.exists() else {}
     chains = training.get("options", {}).get("chains", {})
@@ -4666,7 +4687,7 @@ def _stored(weights_file, training_file):
         if set(store.get(name, {})) != solved(training, name):
             text = f"The weights `{name}` of the weights file are not the solved chains of the"
             raise shared.WrongArgument(f"{text} file with the facts. Train again with --train.")
-        methods = {chain.name: chain.method for chain in CHAINS.get(name.split("-")[0], ())}
+        methods = {chain.name: chain.method for chain in known.get(name.split("-")[0], ())}
         for fact in part["chains"]:
             # A file of facts from before the methods has gradient descent for each chain.
             if fact.get("method", "descent") != methods.get(fact["chain"]):
@@ -4760,13 +4781,19 @@ def _run(arguments):
     if len(set(every)) < len(every):
         text = "Two files of the script have the same name, or one has the name of another"
         raise shared.WrongArgument(f"{text} one with `.part` or `.new` at its end.")
+    if arguments.small and arguments.shared:
+        text = "--small trains the chains of `CHAINS` for a small model: it has no run"
+        raise shared.WrongArgument(f"{text} with --shared.")
     if arguments.small:
         store, result = small(report=lambda seed, fact: print(f"seed {seed}: {_line(fact)}"))
         _write(REPO_DIR / arguments.small_weights_file, lambda part: trained.save(part, store))
         _write_json(REPO_DIR / arguments.small_file, result)
         return
+    # With --shared, each chain of `SHARED_CHAINS` trains: the method solves each of them at
+    # the sizes of the comparison in the runs of `experiments/shared_weights`.
+    known, each = (SHARED_CHAINS, True) if arguments.shared else (CHAINS, arguments.all_chains)
     chains = {
-        task: tuple(c for c in CHAINS[task] if arguments.all_chains or c.name in SCRIPT[task])
+        task: tuple(c for c in known[task] if each or c.name in SCRIPT[task])
         for task in trained.TASKS
     }
     names = {task: [chain.name for chain in chains[task]] for task in trained.TASKS}
@@ -4783,7 +4810,7 @@ def _run(arguments):
         text += " does not write over these weights: give another weights file, or train each"
         raise shared.WrongArgument(f"{text} chain again with --train.")
     if files[1].exists() and not arguments.train:
-        store, training = _stored(*files)
+        store, training = _stored(*files, known)
         if training.get("options") != options:
             text = "The file with the facts has the chains of a training with other numbers or"
             text += " with other chains. Give these numbers and chains, or train each chain"
@@ -4838,15 +4865,18 @@ def _run(arguments):
 
 
 def main():
-    parser = shared.parser(__doc__.split("\n")[0], SUMMARY_FILE)
-    parser.add_argument("--weights-file", default=WEIGHTS_FILE)
-    parser.add_argument("--training-file", default=TRAINING_FILE)
+    # A file with no argument is the file of the run: with --shared, a run has its own.
+    parser = shared.parser(__doc__.split("\n")[0], None)
+    parser.add_argument("--weights-file")
+    parser.add_argument("--training-file")
     help_text = "The weights file of `trained.py`, for the blocks of no solved chain."
     parser.add_argument("--base-file", default=trained.WEIGHTS_FILE, help=help_text)
     help_text = "Train each chain again. The files then have only the chains of this run."
     parser.add_argument("--train", action="store_true", help=help_text)
     help_text = "Train each chain of each task, and not only the chains of `SCRIPT`."
     parser.add_argument("--all-chains", action="store_true", help=help_text)
+    help_text = "Train each chain of `SHARED_CHAINS`, with the method `shared`: a run with"
+    parser.add_argument("--shared", action="store_true", help=f"{help_text} its own files.")
     help_text = "Only do the experiment with a small model, with its own numbers and seeds."
     parser.add_argument("--small", action="store_true", help=help_text)
     parser.add_argument("--small-file", default=SMALL_FILE)
@@ -4863,6 +4893,12 @@ def main():
         parser.add_argument(f"--{name}", type=int, default=value, help=help_text)
     parser.set_defaults(sample=SAMPLE)
     arguments = parser.parse_args()
+    files = {"weights_file": (WEIGHTS_FILE, SHARED_WEIGHTS_FILE)}
+    files |= {"training_file": (TRAINING_FILE, SHARED_TRAINING_FILE)}
+    files |= {"summary_file": (SUMMARY_FILE, SHARED_SUMMARY_FILE)}
+    for name, choices in files.items():
+        if getattr(arguments, name) is None:
+            setattr(arguments, name, choices[arguments.shared])
     try:
         _run(arguments)
     except shared.WrongArgument as error:

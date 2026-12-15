@@ -21,7 +21,7 @@ background = $(DC) bash -c \
 	rule-copy-jobs rule-copy-analysis rule-copy-notebook backtracking backtracking-notebook \
 	maze maze-notebook sat sat-notebook shared shared-notebook \
 	trained trained-again trained-kinds trained-notebook \
-	inner inner-again inner-small inner-notebook
+	inner inner-again inner-shared inner-shared-again inner-small inner-notebook
 
 help: ## Show the list of the targets.
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F ':.*## ' '{printf "%-26s %s\n", $$1, $$2}'
@@ -163,6 +163,12 @@ inner: ## Compare the model with inner neurons with three programs on a sample (
 
 inner-again: ## Train the chains with inner neurons again (GPU, about 40 minutes), then compare.
 	$(DC) python -m bdh_sudoku.backtracking.inner --train
+
+inner-shared: ## Compare the model with the method shared in each chain with three programs (CPU, 15 minutes).
+	$(DC) python -m bdh_sudoku.backtracking.inner --shared
+
+inner-shared-again: ## Train each chain with the method shared again (GPU, about 45 minutes), then compare.
+	$(DC) python -m bdh_sudoku.backtracking.inner --shared --train
 
 inner-small: ## Train each chain of a small model with three seeds (GPU, about 15 minutes).
 	$(DC) python -m bdh_sudoku.backtracking.inner --small

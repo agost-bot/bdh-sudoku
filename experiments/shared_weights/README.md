@@ -460,8 +460,10 @@ What is not known:
   no other chain has a run with it. It is not known why trainings of
   `conflict` of SAT with 240 clauses stop in the search, and the option `fold` does not
   end each failure of this chain after the rounding of `sound`.
-- No weight of this method is in the saved results: the script of the module, its saved
-  weights and the notebook do not use the method.
+- The script of the module uses the method with the option `--shared` only
+  ([One model with the method in each chain](#one-model-with-the-method-in-each-chain)).
+  Without the option, the script, its saved weights and the notebook do not use the
+  method. The whole model has one run, on a sample of 5% of the problems.
 - The examples of two states have a second state with random changes: it is not a state
   that a search gives. The comparison above reads the answers of the puzzles, and the
   guesses and the steps back of 2,000 of them: no run reads the `branch` neurons in each
@@ -1200,6 +1202,98 @@ in which the model makes the guesses of the normal program
 - The script of the module and its saved results still have the method "build" for this
   chain: `inner.CHAINS` did not change.
 
+### One model with the method in each chain
+
+In each run above, a model had the weights of the method in one chain, or in the two
+chains of SAT. Each other block had the weights of `trained.py`. In this run, one model
+has the weights of the method in each of its six chains. The script of the module does
+it, with the option `--shared`:
+
+```bash
+python -m bdh_sudoku.backtracking.inner --shared --train
+```
+
+The script trains the chains of `inner.SHARED_CHAINS` one after the other: `guess`,
+`writes` and `conflict` of Sudoku, `moves` of the maze, and `values` and `conflict` of
+SAT. Each chain has its own settings, those of the runs above. The script then puts the
+weights into one model and compares this model with the three programs, as it does
+without the option: on a random sample of 5% of the problems of the comparison. It does
+not read `test.csv`. It writes three files to `results/inner/`: `shared_weights.npz`,
+`shared_training.json` and `shared_summary.json`. Without `--train`, the script reads
+these weights and does the comparison only.
+
+The model of the comparison has 81 cells, a maze of 16 by 16, 50 variables and 240
+clauses. It has 9,119 rule neurons:
+
+| Rule neurons | Number | Their weights in this run |
+|---|---|---|
+| The inner neurons of the six chains, which have no targets | 5,335 | the method |
+| The neurons with a target in the six chains | 2,852 | the method |
+| The neurons in no chain | 932 | `trained.py` |
+
+The 932 neurons in no chain are the 729 `naked` neurons of Sudoku, the 200 `writes`
+neurons of SAT, `can_branch` of Sudoku, `can_branch` of SAT, and `arrived` of the maze.
+`trained.py` learns each of them alone from its target, and the saved model of the script
+has the same weights there. Each other part of the model is hand-written, as in that
+model.
+
+The comparison has a second model, for its mazes of 31 by 31. The chain of the maze
+trains again for it, with the same 3 by 4 cells, and its weights go to 31 by 31: the
+chain has 7,688 inner neurons there, and 1,923 neurons with a target.
+
+#### Results of the whole model
+
+The run has one seed, the seed 0. A seed gives the examples of each chain and the first
+weights of each training. The numbers of the table are the trainings of a chain until it
+is solved: a chain has up to 8, and `guess` has up to 24.
+
+| Seed | `guess` | `writes` | `conflict` | `moves` | `values` | `conflict` of SAT |
+|---|---|---|---|---|---|---|
+| 0 | 1 | 1 | 1 | 2 | 1 | 1 |
+
+A solved chain is right in each of its examples and in each of its test examples, with
+whole numbers, and its inner neurons fit the places of the model. The first training of
+`moves` of the seed 0 stopped in the stage of the whole numbers of `move`, its first
+inner block, and the second one solved the chain.
+
+The model with these weights does the same as the programs on each problem of the
+sample:
+
+| Problems of the sample | Number | Result |
+|---|---|---|
+| Puzzles of `train.csv` | 191,600 | solved: 191,600 |
+| Puzzles whose guesses the comparison reads | 2,000 | the guesses of the program: 2,000 |
+| Mazes of 4 sets | 11,100 | the moves of the program: 11,100 |
+| Formulas of 5 sets | 13,100 | the answer and the guesses of the program: 13,100 |
+
+Each run of a puzzle ends as the run of the hand-written model for Sudoku alone: the same
+answer, the same numbers of guesses and of guesses taken back, and the same number of
+rounds after the reading. Each run of a maze or of a formula stops by itself. The sets of
+the mazes are those of the comparison: 5,000 mazes of 8 by 8 and 5,000 of 16 by 16 with
+random walls, 1,000 of 15 by 15 and 100 of 31 by 31 with corridors. The sets of the
+formulas are 5,000 with 10 variables, 2,500 with 20, 500 with 30 and 100 with 50, each
+with 3 literals in a clause, and 5,000 with 12 variables and clauses of mixed lengths.
+
+The run took 64 minutes: 44 minutes for the trainings on a graphics card, of which
+`writes` took 27, and 20 minutes for the comparison on the CPU.
+
+The files of the run are those of `results/inner/`, and a test reads them
+(`test_the_saved_run_of_the_method_shared`). Its log is `logs/whole_model_seed0.log`.
+
+What this run does not show:
+
+- The comparison runs 5% of the problems. It says nothing of a problem that is not in the
+  sample.
+- There is one seed. A chain of the method can need more trainings with another seed, or
+  stay unsolved: 7 of 12 trainings of `guess` solved the chain in the runs above.
+- The 932 rule neurons in no chain and each hand-written part are as before. The method
+  did not learn them.
+- Two chains ask the teacher for more than their examples: `guess` and `conflict` of
+  Sudoku. Two chains train with the sizes of the small model, and their weights go to
+  the model of the comparison: `moves` and `conflict` of SAT.
+- The script without the option, its saved weights and the notebook do not use the
+  method: `inner.CHAINS` did not change.
+
 ## Files
 
 - `tied_lib.py`: the examples and the groups of `guess`, the shared weights, the training.
@@ -1396,6 +1490,13 @@ PYTHONPATH=../../src python conflict_sites.py size=full seeds=0,1,2 trainings=2
 PYTHONPATH=../../src python conflict_sites.py seeds=0,1,2
 ```
 
+One model with the method in each chain, from the folder of the repository. The run
+writes the files of `results/inner/`:
+
+```bash
+python -m bdh_sudoku.backtracking.inner --shared --train
+```
+
 The first line of a log is its command if its name starts with `conflict_`,
-`rate_conflict_`, `module_check_conflict_` or `module_sudoku_conflict_causes_`. An older
-log starts with the settings of its run.
+`rate_conflict_`, `module_check_conflict_`, `module_sudoku_conflict_causes_` or
+`whole_model_`. An older log starts with the settings of its run.

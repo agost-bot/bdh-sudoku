@@ -4180,6 +4180,64 @@ def test_the_script_trains_and_compares(tmp_path, monkeypatch, capsys):
     assert calls["train"][-1][:2] == ("sat-5x8", ["values", "conflict"])
     assert set(trained.load(files.weights)) == {"sudoku-2", "maze-3x4", "sat-5x8"}
 
+    # `--shared`: each chain of `SHARED_CHAINS`, with the method "shared", the chain of the
+    # maze too. With no argument for a file, the run has files of its own, and the files of
+    # the run above stay.
+    kept = (files.weights.read_bytes(), files.training.read_text(), files.summary.read_text())
+    before = (len(calls["train"]), calls["compare"])
+
+    def run_shared(*more):
+        monkeypatch.setattr("sys.argv", ["inner", "--shared", "--base-file", "base.npz", *more])
+        inner.main()
+
+    run_shared()
+    out = capsys.readouterr().out
+    assert "sudoku guess (shared): not solved, 3 of 10 examples wrong" in out
+    assert "maze moves (shared): solved, 0 of 10 examples wrong" in out
+    names = {"sudoku": ["guess", "writes", "conflict"], "maze": ["moves"]}
+    names |= {"sat": ["values", "conflict"]}
+    assert names == {task: [c.name for c in inner.SHARED_CHAINS[task]] for task in trained.TASKS}
+    assert [call[:2] for call in calls["train"][before[0] :]] == [
+        ("sudoku-2", names["sudoku"]),
+        ("maze-3x4", names["maze"]),
+        ("sat-5x8", names["sat"]),
+    ]
+    assert calls["train"][-1][2] == inner.TRAINING
+    assert calls["methods"][-3:] == [["shared"] * 3, ["shared"], ["shared"] * 2]
+    mine = [inner.SHARED_WEIGHTS_FILE, inner.SHARED_TRAINING_FILE, inner.SHARED_SUMMARY_FILE]
+    ends = ("weights.npz", "training.json", "summary.json")
+    assert mine == [f"results/inner/shared_{end}" for end in ends]
+    store = trained.load(tmp_path / mine[0])
+    training = json.loads((tmp_path / mine[1]).read_text())
+    assert training["options"] == inner.TRAINING | {"chains": names}
+    assert set(store) == set(training["weights"]) == {"sudoku-2", "maze-3x4", "sat-5x8"}
+    assert set(store["sudoku-2"]) == {"hidden", "writes", "empty_cell", "no_place", "sound"}
+    assert set(store["maze-3x4"]) == {"option", "move", "can_move", "enters"}
+    assert json.loads((tmp_path / mine[2]).read_text()) == {"model": len(written.gx_weight)}
+    assert kept == (
+        files.weights.read_bytes(),
+        files.training.read_text(),
+        files.summary.read_text(),
+    )
+    # A second run has the chains: it trains nothing. `--all-chains` changes nothing here.
+    run_shared("--all-chains")
+    assert (len(calls["train"]), calls["compare"]) == (before[0] + 3, before[1] + 2)
+    # The files of a run say the method of each chain. A run with `--shared` refuses the
+    # files of a run without it, and a run without it refuses the files of this run.
+    with pytest.raises(SystemExit):
+        run("--shared", "--seed", "5")
+    text = "The chain writes of `sudoku-2` has another method in the file with the facts"
+    assert text in capsys.readouterr().err
+    with pytest.raises(SystemExit):
+        run("--weights-file", mine[0], "--training-file", mine[1], "--all-chains")
+    text = "The chain guess of `sudoku-2` has another method in the file with the facts"
+    assert text in capsys.readouterr().err
+    # The experiment with a small model has the chains of `CHAINS`.
+    with pytest.raises(SystemExit):
+        run_shared("--small")
+    assert "it has no run with --shared." in capsys.readouterr().err
+    assert (len(calls["train"]), calls["compare"]) == (before[0] + 3, before[1] + 2)
+
 
 def weights(line):
     """Return the weights of a neuron that are not 0: a dictionary from the column."""
@@ -4465,6 +4523,117 @@ def test_the_saved_counts_of_the_script():
     table = report.sample_table(summary)
     assert "| Mazes of 31 by 31, corridors | mazes of the set | 2,000 |" in table
     assert "| Formulas with 50 variables, 3 literals | formulas of the set | 2,000 |" in table
+
+
+def test_the_saved_run_of_the_method_shared():
+    """The files of the run of the script with `--shared`. Each chain of each task has the
+    method "shared" there, and the training solved each of them: in the model of this run,
+    no block of a chain has the weights of `trained.py`. The weights give fresh examples
+    exactly, the model with them makes the guesses and the moves of the programs on some
+    made-up problems, and the comparison on the random sample found no difference."""
+    store = trained.load(REPO_DIR / inner.SHARED_WEIGHTS_FILE)
+    training = json.loads((REPO_DIR / inner.SHARED_TRAINING_FILE).read_text())
+    summary = json.loads((REPO_DIR / inner.SHARED_SUMMARY_FILE).read_text())
+    chains = {task: [chain.name for chain in inner.SHARED_CHAINS[task]] for task in trained.TASKS}
+    assert training["options"] == inner.TRAINING | {"chains": chains}
+    assert chains == {
+        "sudoku": ["guess", "writes", "conflict"],
+        "maze": ["moves"],
+        "sat": ["values", "conflict"],
+    }
+    # The mazes of 31 by 31 of the comparison have a second model, with its own chain.
+    assert set(store) == set(training["weights"])
+    assert set(store) == {"sudoku-3", "maze-16x16", "maze-31x31", "sat-50x240"}
+    size = shared.Sizes(3, **shared.BASE)
+    large = dataclasses.replace(size, rows=31, columns=31)
+    trainings = {}
+    for task, one in (("sudoku", size), ("maze", size), ("maze", large), ("sat", size)):
+        model = shared.build(one.rows, one.columns, one.variables, one.clauses, one.order)
+        name = trained.key(task, one)
+        facts, blocks = training["weights"][name]["chains"], store[name]
+        assert [fact["chain"] for fact in facts] == chains[task]
+        every = {n for chain in inner.SHARED_CHAINS[task] for n in (*chain.inner, *chain.taught)}
+        assert set(blocks) == every == inner.solved(training, name)
+        states = inner.states_of(task, one, 10, 1500, 1500, 71)
+        for fact, chain in zip(facts, inner.SHARED_CHAINS[task], strict=True):
+            assert fact["method"] == "shared" and fact["exact"] and "failed" not in fact
+            assert fact["wrong_examples"] == fact["test_wrong_examples"] == 0
+            assert fact.get("test_two_states_wrong", 0) == 0
+            assert ("test_two_states" in fact) == bool(chain.late)
+            assert fact["tried"][-1]["fits"] and fact["tried"][-1]["wrong"] == 0
+            earlier = fact["tried"][:-1]
+            assert not any(tried.get("wrong") == 0 and tried["fits"] for tried in earlier)
+            # A chain with `small` trained with the sizes of the small model.
+            assert ("small" in fact) == (chain.small is not None)
+            assert fact.get("small", dataclasses.asdict(SIZE)) == dataclasses.asdict(SIZE)
+            assert set(fact["weights"]) == {*chain.inner, *chain.taught}
+            for block, count in fact["weights"].items():
+                assert count == np.count_nonzero(blocks[block])
+            layout = inner.Layout(task, chain, inner.sizes_of(model, task)).narrow()
+            given, targets = inner.examples(layout, states)
+            assert inner.wrong(layout, layout.join(blocks), given, targets, "cpu") == 0
+            trainings[name, chain.name] = len(fact["tried"])
+    # The trainings of each chain: the chain of the maze needed a second one, for each of
+    # its two models.
+    assert trainings == {
+        ("sudoku-3", "guess"): 1,
+        ("sudoku-3", "writes"): 1,
+        ("sudoku-3", "conflict"): 1,
+        ("maze-16x16", "moves"): 2,
+        ("maze-31x31", "moves"): 2,
+        ("sat-50x240", "values"): 1,
+        ("sat-50x240", "conflict"): 1,
+    }
+    # The rule neurons of the model of the comparison: those of the blocks of a chain have
+    # the weights of this run, and the others have the weights of `trained.py`.
+    model = shared.build(**shared.BASE)
+    counts = collections.Counter()
+    for task in trained.TASKS:
+        for block in trained.BLOCKS[task]:
+            inside = block.name in store[trained.key(task, size)]
+            counts["chain" if inside else "other"] += len(trained.neurons(model, task, block)[0])
+    assert counts == {"chain": 8187, "other": 932}
+
+    # The model with these weights makes the guesses of the programs on some made-up problems.
+    base = trained.load(REPO_DIR / trained.WEIGHTS_FILE)
+    full = inner.inner_model(store, base, **shared.BASE)
+    other = inner.inner_model(trained.load(REPO_DIR / inner.WEIGHTS_FILE), base, **shared.BASE)
+    assert shared.sizes(full) == size and edges(full) != edges(other)
+    assert edges(full) != edges(trained.trained_model(base, **shared.BASE))
+    assert summary["base"] == shared._facts(full)
+    fast = FastKernel(full)
+    clues = random_clues(random_solutions(4, 73), 74, smallest=24, largest=40)
+    answers = np.stack([search(line)[0] for line in clues])
+    counts = shared.compare_puzzles(fast, FastKernel(circuit.build()), clues, answers, 4, LIMIT)
+    assert counts["solved"] == counts["same_as_alone"] == counts["same_guesses"] == 4
+    counts = shared.compare_mazes(fast, maze.random_mazes(40, 16, 16, seed=75), LIMIT)
+    assert counts["same_answer"] == counts["same_moves"] == 40
+    formulas = sat.random_formulas(40, 20, 60, 100, seed=76)
+    counts = shared.compare_formulas(fast, formulas, LIMIT)
+    assert counts["same_answer"] == counts["same_guesses"] == 40 and counts["solvable"] > 5
+    wide = inner.inner_model(store, base, **(shared.BASE | {"rows": 31, "columns": 31}))
+    counts = shared.compare_mazes(FastKernel(wide), maze.corridor_mazes(4, 31, 31, seed=77), LIMIT)
+    assert counts["same_answer"] == counts["same_moves"] == 4
+
+    # The counts of the comparison: the sample is the one of the run without `--shared`, and
+    # no count differs from the number of the problems.
+    plain = json.loads((REPO_DIR / inner.SUMMARY_FILE).read_text())
+    assert summary["sample"] == plain["sample"] and summary["sample"]["share"] == inner.SAMPLE
+    part = summary["sudoku"]
+    assert part["puzzles"] == part["stopped"] == part["solved"] == part["same_as_alone"] == 191_600
+    assert part["compared_guesses"] == part["same_guesses"] == shared.EVENTS
+    assert [part["mazes"] for part in summary["mazes"]["sets"]] == [5000, 5000, 1000, 100]
+    for part in summary["mazes"]["sets"]:
+        assert part["mazes"] == part["stopped"] == part["same_answer"] == part["same_moves"]
+    counts = [part["formulas"] for part in summary["formulas"]["sets"]]
+    assert counts == [5000, 2500, 500, 100, 5000]
+    for part in summary["formulas"]["sets"]:
+        assert part["formulas"] == part["stopped"] == part["same_answer"] == part["same_guesses"]
+        assert part["satisfied"] == part["solvable"]
+    assert summary["mazes"]["sets"][3]["rows"] == 31 > summary["base"]["rows"]
+    text = report.sample_text(summary)
+    assert "NOT" not in text and "The comparison finds no difference in the sample." in text
+    assert "- 24,200 of the 24,200 runs of a maze or of a formula stop by themselves." in text
 
 
 def test_the_run_of_the_method_shared_says_if_tables_are_the_hand_written_ones(written):
