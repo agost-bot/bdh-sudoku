@@ -167,7 +167,7 @@ inner-again: ## Train the chains with inner neurons again (GPU, about 40 minutes
 inner-shared: ## Compare the model with the method shared in each chain with three programs (CPU, 15 minutes).
 	$(DC) python -m bdh_sudoku.backtracking.inner --shared
 
-inner-shared-again: ## Train each chain with the method shared again (GPU, about 45 minutes), then compare.
+inner-shared-again: ## Train each chain with the method shared again (GPU, about 50 minutes), then compare.
 	$(DC) python -m bdh_sudoku.backtracking.inner --shared --train
 
 inner-small: ## Train each chain of a small model with three seeds (GPU, about 15 minutes).

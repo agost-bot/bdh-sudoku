@@ -695,8 +695,10 @@ of the rule neurons gets no target (`bdh_sudoku.backtracking.inner`).
   6 chains: 3 of Sudoku, 1 of the maze and 2 of SAT. In the model of the comparison, 5,335 of
   the 9,119 rule neurons are in inner blocks. The training gave weights to 3,287 of them (see
   below).
-- **Three methods.** Each chain has one of three methods of training. 3 chains have gradient
-  descent on the error of the targets at the ends of the chain. The error goes back to the
+- **Three methods.** In the run of this section, each chain has one of three methods of
+  training. A fourth method has a run of its own, with the option `--shared` (below). 3
+  chains have gradient descent on the error of the targets at the ends of the chain. The
+  error goes back to the
   inner neurons through the weights between them (backpropagation). The training starts with
   4 times as many inner neurons as the model has places for them, and with random weights. A
   cost of the size of each weight removes the neurons that the examples do not need. A last
@@ -751,13 +753,17 @@ of the rule neurons gets no target (`bdh_sudoku.backtracking.inner`).
   in each of the 2,000 that the comparison reads. In this chain, the search gives a large
   part of the rule, which candidates belong together, and the training gives the values
   of 45 kinds of weights. With the option `--shared`, the script trains each of the six
-  chains with this method and puts the weights into one model: 8,187 of its 9,119 rule
-  neurons then have weights of the method, and the other 932 are in no chain. In the
-  run of the repository, each chain was solved, and the model did the same as the
-  programs on each problem of the sample: 191,600 puzzles of `train.csv`, 11,100 mazes
-  and 13,100 formulas. Its weights are in `results/inner/shared_weights.npz`. Without the
-  option, the script, its saved results and the notebook do not use the method
-  (`experiments/shared_weights/README.md`).
+  chains with this method and puts the weights of each solved chain into one model. In
+  the run of the repository, each chain was solved: 8,187 of the 9,119 rule neurons of
+  the model have the weights of this run, and the other 932 are in no chain. In 7 of
+  the 19 tables of these weights, the method gave the table of the training of the
+  section above, number for number. The model solved each of the 191,600 puzzles of the
+  sample of `train.csv`, and each run ended as the run of the hand-written model for
+  Sudoku alone. In the 2,000 puzzles whose guesses the comparison reads, each guess was
+  the guess of the program. The model made the moves of the program on each of 11,100
+  mazes, and the guesses of the program on each of 13,100 formulas. Its weights are in
+  `results/inner/shared_weights.npz`. Without the option, the script, its saved results
+  and the notebook do not use the method (`experiments/shared_weights/README.md`).
 - **A small model.** The script trains each chain of a model for a Sudoku of 4 by 4, a maze of
   3 by 4, and formulas with 5 variables, 3 times with different random numbers at the start.
   Each of the 6 chains is solved each time: the hidden singles, the conflict and the cell of a
@@ -781,7 +787,7 @@ of the rule neurons gets no target (`bdh_sudoku.backtracking.inner`).
   for the same rule. The maze learns another rule, with fewer neurons: one neuron for each
   cell that a move enters. With the first seed, 18 and 12 learned neurons do the work of 34
   and 34 hand-written neurons.
-- **The model of the comparison.** The training solves 5 of the 6 chains at this size: the
+- **The model of the comparison.** The three methods solve 5 of the 6 chains at this size: the
   hidden singles of Sudoku with 2,187 inner neurons, the conflict of Sudoku with 324, the
   cell of a guess of Sudoku with 486, the variables with no value of SAT with 50, and the
   clauses with a conflict of SAT with 240. Each chain gives each of its more than 960,000
@@ -838,7 +844,9 @@ make inner-again
 This command compares the model that has the method `shared` in each chain with the three
 programs, on the same sample. It uses the weights of `results/inner/shared_weights.npz` and
 of `results/trained/weights.npz`, and only the CPU. It writes the counts to
-`results/inner/shared_summary.json`:
+`results/inner/shared_summary.json`. If `shared_weights.npz` and
+`shared_training.json` are not there, it trains each chain first, as the next command
+does:
 
 ```bash
 make inner-shared
@@ -869,9 +877,9 @@ make inner-notebook
 Most tests use made-up data. Some tests read real files. One test reads the real results in
 `results/`. One test reads the saved outputs of the data notebook. Two tests read the trained
 weights and the counts in `results/trained/`, and one test reads the saved outputs of the notebook
-of the trained rules. Four tests read the files in `results/inner/`, and one test reads the
-saved outputs of the notebook of the inner neurons. This command does the tests that use only
-the CPU:
+of the trained rules. Four tests read the files in `results/inner/`, and a fifth one reads
+two of them with the saved outputs of the notebook of the inner neurons. This command does
+the tests that use only the CPU:
 
 ```bash
 make tests

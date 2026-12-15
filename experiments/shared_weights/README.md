@@ -10,8 +10,9 @@ idea is now one of them: the method "shared" (see
 A chain is a set of blocks of rule neurons that learn together: its inner blocks have no
 targets, and only the blocks after them have targets (see `inner.py`). `guess` has one such
 block, and `moves` has two. In the runs of the module, plain gradient descent did not solve
-the chain `guess` of Sudoku. The script of the module does not train the chain `moves` of
-the maze at 16 by 16: it has no weights for it at this size.
+the chain `guess` of Sudoku. Without the option `--shared`, which is the last part of this
+text, the saved run of the script of the module does not train the chain `moves` of the
+maze at 16 by 16: it has no weights for it at this size.
 
 Here the weights are shared. A group is a set of neurons that does the same work at another
 place: a cell of the Sudoku, or a cell of the maze. Each group has the same weights. Then
@@ -1199,15 +1200,16 @@ in which the model makes the guesses of the normal program
 - A training needs a whole number of neurons of each inner group for each cause. With 4
   neurons for each place of the model (`spare`), `empty_cell` has 1 for each cause and
   `no_place` has 3. With 2 or 3, the search says that the causes do not fit.
-- The script of the module and its saved results still have the method "build" for this
-  chain: `inner.CHAINS` did not change.
+- Without the option `--shared` of the next part, the script of the module and its saved
+  results still have the method "build" for this chain: `inner.CHAINS` did not change.
 
 ### One model with the method in each chain
 
-In each run above, a model had the weights of the method in one chain, or in the two
-chains of SAT. Each other block had the weights of `trained.py`. In this run, one model
-has the weights of the method in each of its six chains. The script of the module does
-it, with the option `--shared`:
+In each comparison of a model above, the model had the weights of the method in one
+chain, or in the two chains of SAT, and each other block had the weights of `trained.py`.
+(A part of the runs above trained a chain and put no weights into a model.) In this run,
+one model has the weights of the method in each of its six chains. The script of the
+module does it, with the option `--shared`:
 
 ```bash
 python -m bdh_sudoku.backtracking.inner --shared --train
@@ -1220,12 +1222,16 @@ weights into one model and compares this model with the three programs, as it do
 without the option: on a random sample of 5% of the problems of the comparison. It does
 not read `test.csv`. It writes three files to `results/inner/`: `shared_weights.npz`,
 `shared_training.json` and `shared_summary.json`. Without `--train`, the script reads
-these weights and does the comparison only.
+the first two files and does the comparison only, on the CPU. It trains what these files
+do not have: with no files, each chain. A run with the option and a run without it do not
+share files: a run does not read the facts of the other kind of run, and it does not
+replace them. A chain that a training does not solve gives no weights to the model: its
+blocks keep the weights of `trained.py`.
 
 The model of the comparison has 81 cells, a maze of 16 by 16, 50 variables and 240
 clauses. It has 9,119 rule neurons:
 
-| Rule neurons | Number | Their weights in this run |
+| Rule neurons | Number | Their weights, if each chain is solved |
 |---|---|---|
 | The inner neurons of the six chains, which have no targets | 5,335 | the method |
 | The neurons with a target in the six chains | 2,852 | the method |
@@ -1251,13 +1257,22 @@ is solved: a chain has up to 8, and `guess` has up to 24.
 |---|---|---|---|---|---|---|
 | 0 | 1 | 1 | 1 | 2 | 1 | 1 |
 
-A solved chain is right in each of its examples and in each of its test examples, with
-whole numbers, and its inner neurons fit the places of the model. The first training of
-`moves` of the seed 0 stopped in the stage of the whole numbers of `move`, its first
-inner block, and the second one solved the chain.
+A solved chain is right in each of its examples, with whole numbers, and its inner
+neurons fit the places of the model. The test examples are a second count, and they do
+not decide if a chain is solved. In this run, each chain is right in each of its test
+examples too, and `guess` in each test example of two states. The chain `moves` trains
+one time for each of its two models. For both, the first training stopped in the stage
+of the whole numbers of `move`, the second of its two inner blocks, and the second
+training, with other first weights, solved the chain.
 
-The model with these weights does the same as the programs on each problem of the
-sample:
+Each chain was solved, so each of the 8,187 neurons of the six chains has the weights of
+this run. The model has 19 tables of these weights, one for each block of a chain. In 7
+of them, the method gave the table of `trained.py`, number for number: `pick_pair`,
+`branch` and `sound` of Sudoku, `free` and `force` of SAT, and `empty` and `sound` of
+SAT, which are the whole chain `conflict` of SAT. The other 12 tables differ.
+
+In the sample, the comparison finds no difference between the model with these weights
+and the programs. It does not compare the same things for each kind of problem:
 
 | Problems of the sample | Number | Result |
 |---|---|---|
@@ -1268,14 +1283,20 @@ sample:
 
 Each run of a puzzle ends as the run of the hand-written model for Sudoku alone: the same
 answer, the same numbers of guesses and of guesses taken back, and the same number of
-rounds after the reading. Each run of a maze or of a formula stops by itself. The sets of
+rounds after the reading. This does not compare each guess with the program. The
+comparison does that for the first 2,000 puzzles of the sample, and for each maze and
+each formula. Each run of a maze or of a formula stops by itself. Each count of this
+comparison is the count of the run without `--shared`, the largest numbers of rounds
+too. The sets of
 the mazes are those of the comparison: 5,000 mazes of 8 by 8 and 5,000 of 16 by 16 with
 random walls, 1,000 of 15 by 15 and 100 of 31 by 31 with corridors. The sets of the
 formulas are 5,000 with 10 variables, 2,500 with 20, 500 with 30 and 100 with 50, each
 with 3 literals in a clause, and 5,000 with 12 variables and clauses of mixed lengths.
 
-The run took 64 minutes: 44 minutes for the trainings on a graphics card, of which
-`writes` took 27, and 20 minutes for the comparison on the CPU.
+The run took 64 minutes: 49 minutes for the trainings on a graphics card, with the making
+of their examples, and 15 minutes for the comparison on the CPU. The training of `writes`
+alone took 27 minutes. A second run without `--train` did the comparison from the saved
+weights in 15 minutes, with the same counts.
 
 The files of the run are those of `results/inner/`, and a test reads them
 (`test_the_saved_run_of_the_method_shared`). Its log is `logs/whole_model_seed0.log`.
