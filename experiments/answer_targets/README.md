@@ -95,13 +95,16 @@ is about the second:
 5. **The way of the search still comes from the teacher.** The third chain, `guess`, picks
    the cell and the digit of a guess. Its target has no row, no column and no box. No try
    here takes it from answers.
-6. **In the small model, the counts of `conflict` fall without two choices of the layout,
-   and not without its numbers.** A run has 18 trainings with the examples of the teacher,
-   and the chain of the module solved 18 of 18. With no shared weights of the causes, 2 of
-   18 trainings solved the chain. With no limit of the weights to `sound`, 10 of 18 did.
-   With the four numbers of the method in the place of those of the chain (the rate, the
-   cost, the steps, and no new weights for idle neurons), 18 of 18 did. With one kind of
-   states less in the examples, 18 of 18 did too
+6. **The counts of `conflict` fall without some choices of the layout, and not without
+   its numbers.** A run has 18 trainings in the small model with the examples of the
+   teacher, and the chain of the module solved 18 of 18. With no shared weights of the
+   causes, 2 of 18 trainings solved the chain. With no limit of the weights to `sound`, 10
+   of 18 did. With the four numbers of the method in the place of those of the chain (the
+   rate, the cost, the steps, and no new weights for idle neurons), 18 of 18 did. With one
+   kind of states less in the examples, 18 of 18 did too. Four of the runs have a copy at
+   81 cells, with 12 trainings in a run: the chain of the module solved 12 of 12, with no
+   limit of the weights to `sound` 5 of 12 did, with no limit of the weights for the
+   candidates 8 of 12, and with the four numbers of the method 12 of 12
    ([part 5](#5-the-layout-one-hand-made-choice-less)).
 
 ## 1. Targets of the answer of a puzzle
@@ -596,10 +599,41 @@ What the counts say, for these 3 seeds in the small model:
   chain. The run `small_causes_no_searches` of part 3 has no state of a search at all, in
   the search for the sites too, and it has 18 of 18.
 
-Each solved training of the table has the rule of the teacher. The measurement has one
-chain, the small model, 3 seeds, and one choice less at a time, apart from the four
-numbers. A difference such as 13 and 18 of 18 can come from the seeds. The counts say
-nothing of 81 cells, and nothing of two other choices less at a time.
+**At 81 cells.** `layout_full.sh` repeats four of the runs at 81 cells. A run has 12
+trainings: 4 for each of 3 seeds. The states and the targets are those of the teacher, and
+the search with the teacher finds the sites, as in the module. The runs are on the graphics
+card.
+
+| Change | Solved | Of these, the rule of the teacher | Where the others stopped | Log |
+|---|---|---|---|---|
+| None: the chain of the module | 12 of 12 | 12 |  | `full_layout_base` |
+| No limit of the weights to `sound` (`inhibit=False`, `excite=False`) | 5 of 12 | 5 | 7 in the stage of `sound` | `full_layout_no_limit` |
+| No limit of the weights for the candidates (`below=False`) | 8 of 12 | 8 | 1 in the search, 1 in the stage of `empty_cell+no_place`, 2 in the stage of `sound` | `full_layout_no_below` |
+| These four numbers of the method at a time (`rate=0.01`, `chain.cost=0.001`, `chain.steps=10000`, `again=0`) | 12 of 12 | 12 |  | `full_layout_plain` |
+
+What the counts say, for these 3 seeds at 81 cells:
+
+- **The chain of the module.** 12 of 12 trainings solved the chain. The earlier runs of
+  `experiments/shared_weights` have 18 of 18 in the small model and 12 of 12 at 81 cells
+  (`logs/rate_conflict_causes_small.log` and `logs/rate_conflict_causes_full.log` there).
+- **The limit of the weights to `sound`.** With no limit and neither option, 5 of 12
+  trainings solved the chain. The 7 others stopped in the stage of `sound`, as the 8 of
+  the small model did. This run also lacks the other things that `excite` does.
+- **The limit of the weights for the candidates.** Without it, 8 of 12 trainings solved
+  the chain. The earlier runs of `experiments/shared_weights` without it have 5 of 6 in
+  the small model and 4 of 6 at 81 cells (`logs/rate_conflict_causes_small_not_below.log`
+  and `logs/rate_conflict_causes_full_not_below.log` there). So some trainings failed in
+  each of the four runs without this limit, and none in these four runs of the chain of
+  the module.
+- **The four numbers.** With the rate, the cost and the steps of the method and no new
+  weights for the idle neurons, 12 of 12 trainings solved the chain.
+- **Not at 81 cells.** No run of this part has other sites at 81 cells, one number of the
+  method alone, or one kind of states less.
+
+Each solved training of the two tables has the rule of the teacher. The measurement has
+one chain, 3 seeds, and one choice less at a time, apart from the four numbers. A
+difference such as 13 and 18 of 18, or 8 and 12 of 12, can come from the seeds. The counts
+say nothing of two other choices less at a time.
 
 ## What these tries do not show
 
@@ -620,7 +654,8 @@ nothing of 81 cells, and nothing of two other choices less at a time.
 - **The layout is still hand-made.** Which blocks are inner, what a block reads, the causes
   as the sites, the two limits of the weights and the number of spare neurons are chosen
   by hand. Part 5 measures some of these choices for one chain, with the examples of the
-  teacher, in the small model only.
+  teacher: the sites in the small model only, and the two limits of the weights at both
+  sizes.
 - **The targets of the answer need one more number.** The weight of the soft examples is a
   new hand-made choice. In the small model with the causes as the sites, each of the three
   tested weights (0.03, 0.1 and 0.3) gave the rule of the teacher in each training. With a
@@ -674,7 +709,8 @@ nothing of 81 cells, and nothing of two other choices less at a time.
 - `table.py`: prints the counts of each log of `rate.py`.
 - `run.sh`: runs a script and writes a log whose first line is the command. `runs.sh`: the
   runs of the parts 1 to 4. `layout.sh`: the runs of
-  [the layout](#5-the-layout-one-hand-made-choice-less).
+  [the layout](#5-the-layout-one-hand-made-choice-less) in the small model.
+  `layout_full.sh`: its four runs at 81 cells.
 - `logs/`: the logs of the runs of this text. The runs write the tables of solved trainings
   to `tables/`, which is not in the repository: the files of 81 cells are large.
 

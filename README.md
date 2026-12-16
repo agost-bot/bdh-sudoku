@@ -799,7 +799,10 @@ of the rule neurons gets no target (`bdh_sudoku.backtracking.inner`).
   shared weights of the causes, 2 of 18 trainings solved the chain, and with no limit of
   the weights to `sound`, 10 of 18. With the four numbers of the method in the place of
   those of the chain (the rate, the cost, the steps, and no new weights for idle
-  neurons), 18 of 18 did (`experiments/answer_targets/README.md`).
+  neurons), 18 of 18 did. Four of these runs have a copy at 81 cells, with 12 trainings a
+  run: the chain of the module solved 12 of 12, with no limit of the weights to `sound` 5
+  of 12 did, with no limit of the weights for the candidates 8 of 12, and with the four
+  numbers of the method 12 of 12 (`experiments/answer_targets/README.md`).
 - **A small model.** The script trains each chain of a model for a Sudoku of 4 by 4, a maze of
   3 by 4, and formulas with 5 variables, 3 times with different random numbers at the start.
   Each of the 6 chains is solved each time: the hidden singles, the conflict and the cell of a

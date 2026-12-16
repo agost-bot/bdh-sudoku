@@ -519,11 +519,13 @@ CHAINS = {
 # (`inhibit`), and a weight of an inner neuron for a candidate to 0 or below (`below`). The
 # rate is 0.003, and each 1,000 steps the idle inner neurons get new weights, until 70% of
 # the steps (`again`): these two numbers, the cost and the steps are those of the tries
-# with digits as the sites. In the small model, the runs of `experiments/answer_targets`
-# with the numbers of the method in their place solved 18 of 18 trainings too, and 10 of
-# 18 with no limit of the weights to `sound`. No run compares them at 81 cells.
+# with digits as the sites. In the runs of `experiments/answer_targets` with the numbers
+# of the method in their place, 18 of 18 trainings solved the chain in the small model
+# too, and 12 of 12 at 81 cells. With no limit of the weights to `sound`, 10 of 18 and 5
+# of 12 did.
 # In the runs of `experiments/shared_weights`, 18 of 18 trainings solved the chain in the
-# small model, and 12 of 12 at 81 cells. Without `below`, 5 of 6 and 4 of 6 did. With
+# small model, and 12 of 12 at 81 cells. Without `below`, 5 of 6 and 4 of 6 did, and 13 of
+# 18 and 8 of 12 in the runs of `experiments/answer_targets`. With
 # digits as the sites, no training did at 81 cells (see the limits in the text of the
 # module).
 # `train(size, model, chains=SHARED_CHAINS)` trains them.

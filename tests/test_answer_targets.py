@@ -696,7 +696,9 @@ def test_the_tables_of_the_text_have_the_counts_of_the_logs(scripts):
     layout += ["cost", "steps", "no_again", "plain", "no_few", "no_random", "no_searches"]
     layout = [f"layout_{name}" for name in layout]
     layout.insert(2, "small_teacher")
-    assert names == [*digits, *small, *sweep, "small_answers_cause_sites_soft1", *full, *layout]
+    large = [f"full_layout_{name}" for name in ("base", "no_limit", "no_below", "plain")]
+    before = [*digits, *small, *sweep, "small_answers_cause_sites_soft1", *full]
+    assert names == [*before, *layout, *large]
     logs = {name: table.lines_of(FOLDER / "logs" / f"{name}.log") for name in names}
     for what, *cells, name in rows:
         count = table.counts(logs[name])
@@ -709,7 +711,7 @@ def test_the_tables_of_the_text_have_the_counts_of_the_logs(scripts):
         assert ("size=full" in command) == name.startswith("full_"), name
         # What the line says of the run, against the keys of the command.
         keys = dict(item.split("=", 1) for item in command if "=" in item and "/" not in item)
-        teacher = name.startswith("layout_") or name == "small_teacher"
+        teacher = name.startswith("layout_") or name in ["small_teacher", *large]
         causes = what.startswith("the causes of the answers")
         labels = "teacher" if teacher else "causes" if causes else "answers"
         assert keys.get("labels", "answers") == labels, name
@@ -723,12 +725,15 @@ def test_the_tables_of_the_text_have_the_counts_of_the_logs(scripts):
         weight = float(stated[1]) if stated else 0.0 if "no soft example" in what else 0.1
         assert ("no soft example" in what) == (weight == 0) or labels != "answers", name
         assert labels != "answers" or float(keys.get("soft", "0.1")) == weight, name
-        if name.startswith("layout_"):
+        if name.startswith("layout_") or name in large:
             # A line of the layout names each key that its run changes. The run with one
             # site also names each other setting of the chain of the module.
             changed = {f"{key}={value}" for key, value in keys.items()}
             changed -= {"labels=teacher", "seeds=0,1,2", "PYTHONPATH=../../src"}
             changed -= {"CUDA_VISIBLE_DEVICES=", "OMP_NUM_THREADS=4", "MKL_NUM_THREADS=4"}
+            if name in large:
+                assert {"size=full", "trainings=4"} <= changed, name
+                changed -= {"size=full", "trainings=4"}
             if name == "layout_no_sites":
                 own = dict(chains["conflict"].options) | {
                     "chain.cost": chains["conflict"].cost,
@@ -742,6 +747,17 @@ def test_the_tables_of_the_text_have_the_counts_of_the_logs(scripts):
             assert (keys.get("searches") == "0") == what.endswith("| no"), name
         else:
             assert "searches" not in keys, name
+    # The earlier runs of `experiments/shared_weights` that the text of the layout names.
+    earlier = {"small": (18, 18), "full": (12, 12)}
+    earlier |= {"small_not_below": (5, 6), "full_not_below": (4, 6)}
+    plain = " ".join(text.split())
+    for name, share in earlier.items():
+        path = FOLDER.parent / "shared_weights" / "logs" / f"rate_conflict_causes_{name}.log"
+        lines = table.lines_of(path)
+        assert (sum(line["solved"] for line in lines), len(lines)) == share, name
+        assert f"`logs/{path.name}`" in plain, name
+    assert "have 18 of 18 in the small model and 12 of 12 at 81 cells" in plain
+    assert "have 5 of 6 in the small model and 4 of 6 at 81 cells" in plain
     # No solved training gave an alarm, and each one has a conflict in each dead end of
     # the puzzles of the check.
     for name, lines in logs.items():
