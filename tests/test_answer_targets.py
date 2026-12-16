@@ -9,12 +9,14 @@ import sys
 import numpy as np
 import pytest
 
+from bdh_sudoku.backtracking import answers as bdh_answers
 from bdh_sudoku.backtracking import inner, shared, trained
 from bdh_sudoku.paths import REPO_DIR
 
 FOLDER = REPO_DIR / "experiments" / "answer_targets"
 SIZE = shared.Sizes(2, 3, 4, 5, 8)
 SCRIPTS = ("answers", "rate", "causes", "table", "model_run", "look", "writes", "other_rules")
+SCRIPTS += ("module", "repeats")
 
 # A Sudoku of 16 cells and a puzzle of it with one answer: the cells with a 0 have no clue.
 GRID = np.array([1, 2, 3, 4, 3, 4, 1, 2, 2, 1, 4, 3, 4, 3, 2, 1])
@@ -532,6 +534,84 @@ def test_the_states_and_the_roles_of_the_chain_writes(answers, made, written):
     assert (targets["writes"] == np.concatenate([roles["causes"]] * 2, axis=1)).all()
 
 
+def test_the_script_of_the_module_trains_with_the_functions_of_the_module(
+    scripts, monkeypatch, capsys
+):
+    """`module.py`: `inner.train` does the work, with the two chains of `inner.ANSWER_CHAINS`
+    that have the source "answers". The script puts nothing in the place of a function of
+    the module, and it counts the seeds with a solved chain."""
+    module, calls = scripts["module"], []
+    kept = {name: getattr(inner, name) for name in ("learn", "sites_of", "_cause_sites")}
+    kept |= {name: getattr(inner, name) for name in ("answer_states", "examples", "wrong")}
+
+    def train(size, model, tasks, chains, **named):
+        assert all(getattr(inner, name) is function for name, function in kept.items())
+        calls.append((size, shared.sizes(model), tasks, chains, named))
+        facts = []
+        for chain in chains["sudoku"]:
+            exact = (named["seed"], chain.name) != (1, "writes")
+            fact = {"chain": chain.name, "exact": exact, "seconds": 1.5, "examples": 30}
+            fact |= {"tried": [{"seed": named["seed"], "fits": exact}], "in_use": {"a": 1}}
+            fact |= {"answers": {"causes": 64, "known": True, "check": {"misfits": 0}}}
+            if exact:
+                wrong = int((named["seed"], chain.name) == (1, "conflict"))
+                fact |= {"wrong_examples": 0, "test_examples": 6, "test_wrong_examples": 0}
+                fact |= {"teacher_examples": 40, "teacher_wrong_examples": 0}
+                fact |= {"teacher_test_examples": 8, "teacher_test_wrong_examples": wrong}
+            else:
+                fact["failed"] = "None of 1 trainings gave whole numbers that are right"
+            facts.append(fact)
+        return {}, facts
+
+    monkeypatch.setattr(inner, "train", train)
+    monkeypatch.setattr(sys, "argv", ["module.py", "seeds=0,1", "random=500"])
+    module.main()
+    first, *lines, last = capsys.readouterr().out.splitlines()
+    numbers = inner.SMALL_TRAINING | {"random": 500}
+    assert first.startswith(f"small size, {numbers}, trainings=1, (Chain(name='writes'")
+    assert [call[4] for call in calls] == [numbers | {"seed": seed, "tries": 1} for seed in (0, 1)]
+    known = {chain.name: chain for chain in inner.ANSWER_CHAINS["sudoku"]}
+    for size, sizes, tasks, chains, _ in calls:
+        assert size == sizes == inner.SMALL_SIZES and tasks == ("sudoku",)
+        assert chains == {"sudoku": (known["writes"], known["conflict"])}
+        assert all(chain.source == "answers" for chain in chains["sudoku"])
+    lines = [json.loads(line) for line in lines]
+    assert [(line["seed"], line["chain"], line["solved"]) for line in lines] == [
+        (0, "writes", True),
+        (0, "conflict", True),
+        (1, "writes", False),
+        (1, "conflict", True),
+    ]
+    teacher = {"examples": 40, "wrong_examples": 0, "test_examples": 8, "test_wrong_examples": 0}
+    assert lines[0]["teacher"] == teacher | {"same": True} == lines[1]["teacher"]
+    assert lines[3]["teacher"] == teacher | {"test_wrong_examples": 1, "same": False}
+    assert "teacher" not in lines[2] and lines[2]["failed"].startswith("None of 1 trainings")
+    assert lines[0]["answers"] == {"causes": 64, "known": True, "check": {"misfits": 0}}
+    assert (lines[0]["examples"], lines[0]["test_examples"], lines[0]["seconds"]) == (30, 6, 1.5)
+    assert json.loads(last.removeprefix("totals ")) == {
+        "writes": {"seeds": 2, "solved": 1, "same": 1},
+        "conflict": {"seeds": 2, "solved": 2, "same": 1},
+    }
+    # The full size has the numbers of the module, and a key can change one.
+    calls.clear()
+    monkeypatch.setattr(sys, "argv", ["module.py", "size=full", "chains=conflict", "trainings=3"])
+    module.main()
+    capsys.readouterr()
+    numbers = {name: value for name, value in inner.TRAINING.items() if name != "seed"}
+    ((size, _, _, chains, named),) = calls
+    assert size == shared.Sizes(3, **shared.BASE) and chains == {"sudoku": (known["conflict"],)}
+    assert named == numbers | {"seed": 0, "tries": 3}
+    # A chain of the teacher, a key that the script does not have, and a seed or a chain
+    # twice: the last line counts seeds.
+    wrong = ((["chains=guess"], "with the source `answers`"), (["soft=1"], "no key `soft`"))
+    wrong += ((["seeds=1,2,1"], "is there twice"), (["chains=conflict,conflict"], "is there twice"))
+    for keys, why in wrong:
+        monkeypatch.setattr(sys, "argv", ["module.py", *keys])
+        with pytest.raises(SystemExit, match=why):
+            module.main()
+    assert len(calls) == 1
+
+
 def test_the_script_of_the_chain_writes_gives_a_training_no_example_of_the_teacher(
     scripts, monkeypatch, tmp_path, capsys
 ):
@@ -673,6 +753,13 @@ def test_the_script_of_the_chain_conflict_gives_a_training_the_examples_of_the_a
     monkeypatch.setattr(sys, "argv", ["rate.py", *keys, "labels=answers", "searches=0", "random=0"])
     with pytest.raises(SystemExit, match="no state"):
         rate.main()
+    # The source of the chain is no key: with the source "answers", `inner.train` would
+    # hand the examples of the answers to the script as those of the teacher.
+    for labels in ("teacher", "answers"):
+        monkeypatch.setattr(inner, "train", no_search)
+        monkeypatch.setattr(sys, "argv", ["rate.py", f"labels={labels}", "chain.source=answers"])
+        with pytest.raises(SystemExit, match="`chain.source` is no key here"):
+            rate.main()
 
 
 def test_the_tables_of_the_text_have_the_counts_of_the_logs(scripts):
@@ -1006,3 +1093,274 @@ def test_the_search_finds_the_rules_that_the_answers_have(scripts):
     box = [cell * 4 + 2 for cell in other.BOXES[0]]
     assert other.kind_of(box, other.BOXES) == "region" and other.kind_of(box, ()) == "other"
     assert other.kind_of([0, 4, 8], ()) == other.kind_of([0, 5, 8, 12], ()) == "other"
+
+
+def test_the_logs_of_the_script_of_the_module():
+    """The logs of `module.py`, and the facts of the run of the module with `--answers`, have
+    the numbers of part 6 of the README: for each seed, the first training solves each of
+    the two chains, and no example of the teacher is wrong."""
+    text = (FOLDER / "README.md").read_text()
+    flat = " ".join(text.split())
+    chains = ("writes", "conflict")
+    in_use = {("writes", 16): 192, ("conflict", 16): 64, ("writes", 81): 2187}
+    in_use |= {("conflict", 81): 324}
+    full = {name: value for name, value in inner.TRAINING.items() if name != "seed"}
+    teacher, tests = {16: [], 81: []}, {16: [], 81: []}
+    for cells, name, keys, numbers, seeds in (
+        (16, "module_small", "seeds=0,1,2,3,4,5", inner.SMALL_TRAINING, range(6)),
+        (81, "module_full", "size=full seeds=1,2", full, (1, 2)),
+    ):
+        first, second, *lines, last = (FOLDER / "logs" / f"{name}.log").read_text().splitlines()
+        assert first == f"$ PYTHONPATH=../../src python module.py {keys}"
+        size = "small" if cells == 16 else "full"
+        assert second.startswith(f"{size} size, {numbers}, trainings=1, (Chain(name='writes', ")
+        assert second.count("source='answers'") == 2 and "source='teacher'" not in second
+        count = {"seeds": len(seeds), "solved": len(seeds), "same": len(seeds)}
+        assert json.loads(last.removeprefix("totals ")) == {chain: count for chain in chains}
+        lines = [json.loads(line) for line in lines]
+        assert [(line["seed"], line["chain"]) for line in lines] == [
+            (seed, chain) for seed in seeds for chain in chains
+        ]
+        examples = numbers["random"] + numbers["few"]
+        for line in lines:
+            assert line["solved"] and "failed" not in line
+            assert line["tried"] == [{"seed": line["seed"], "fits": True, "wrong": 0}]
+            assert (line["examples"], line["test_examples"]) == (examples, examples // 5)
+            assert line["wrong_examples"] == line["test_wrong_examples"] == 0
+            assert list(line["in_use"].values()) == [in_use[line["chain"], cells]]
+            # The search found the causes of the teacher, and each answer of the puzzles
+            # of the test has exactly one candidate of each cause.
+            told = line["answers"]
+            assert told["known"] and told["causes"] == (64 if cells == 16 else 324)
+            assert (told["answers"], told["states"]) == (numbers["searches"], examples)
+            assert told["check"] == {"answers": 400, "misfits": 0, "states": examples // 5}
+            # The check with the teacher.
+            check = line["teacher"]
+            assert check["same"] and check["wrong_examples"] == check["test_wrong_examples"] == 0
+            assert check["examples"] > examples and check["test_examples"] > examples // 5
+            teacher[cells].append(check["examples"])
+            tests[cells].append(check["test_examples"])
+    # The seed 0 at 81 cells is the run of the module: the same numbers, and the seed 0.
+    run = json.loads((REPO_DIR / inner.ANSWERS_TRAINING_FILE).read_text())
+    assert run["options"] == inner.TRAINING | {"chains": run["options"]["chains"]}
+    assert inner.TRAINING["seed"] == 0
+    facts = [fact for fact in run["weights"]["sudoku-3"]["chains"] if fact["source"] == "answers"]
+    assert [fact["chain"] for fact in facts] == list(chains)
+    for fact in facts:
+        assert fact["exact"] and fact["tried"] == [{"seed": 0, "fits": True, "wrong": 0}]
+        assert fact["wrong_examples"] == fact["test_wrong_examples"] == 0
+        assert fact["teacher_wrong_examples"] == fact["teacher_test_wrong_examples"] == 0
+        assert fact["answers"]["known"] and fact["answers"]["check"]["misfits"] == 0
+        teacher[81].append(fact["teacher_examples"])
+        tests[81].append(fact["teacher_test_examples"])
+        # The chain `conflict` also trains with the states of one cause alone.
+        assert fact.get("made") == (3240 if fact["chain"] == "conflict" else None)
+    for line in (
+        "| 16 cells | `writes` | 6 | 6 | 6 |",
+        "| 16 cells | `conflict` | 6 | 6 | 6 |",
+        "| 81 cells | `writes` | 3 | 3 | 3 |",
+        "| 81 cells | `conflict` | 3 | 3 | 3 |",
+    ):
+        assert line in text
+    assert "In each of these 18 trainings, the search found the causes of the teacher" in flat
+    assert "300,000 examples of its own at 16 cells and 900,000 at 81" in flat
+    counts = (min(teacher[16]), max(teacher[16]), min(teacher[81]), max(teacher[81]))
+    words = "They are {:,} to {:,} examples at 16 cells and {:,} to {:,} at 81 cells"
+    assert words.format(*counts) in flat
+    counts = (min(tests[16]), max(tests[16]), min(tests[81]), max(tests[81]))
+    words = "The test of the teacher has {:,} to {:,} examples at 16 cells and {:,} to {:,} at 81."
+    assert words.format(*counts) in flat
+    assert "320 states at 16 cells and 3,240 at 81, with targets of the causes" in flat
+    made = [
+        len(bdh_answers.alone_states(bdh_answers.known_causes(order), order**6)[0])
+        for order in (2, 3)
+    ]
+    assert made == [320, 3240]
+    words = "100,000 of the examples of the teacher at 16 cells and 600,000 at 81 are states of"
+    assert f"{words} the training, and the 20,000 and 120,000 of its test are those of" in flat
+    # The puzzles of a test at 16 cells are made with another seed than those of its
+    # training: some come again, and each answer is among the grids of the training.
+    again, grids = 0, set()
+    for seed in range(6):
+        quiz, known = bdh_answers.puzzles_of(2, inner.SMALL_TRAINING["searches"], seed)
+        fresh, their = bdh_answers.puzzles_of(2, 400, seed, fresh=True)
+        again += len({tuple(line) for line in fresh} & {tuple(line) for line in quiz})
+        known = {tuple(line) for line in known}
+        assert all(tuple(line) in known for line in their)
+        grids.add(len(known))
+    assert (again, grids) == (3, {96})
+    assert "3 of the 2,400 puzzles of a test are puzzles of its training too" in flat
+    assert "each answer of a test is among the 96 grids of its training" in flat
+    assert "200,000 and 100,000 in the small model, and 300,000 and 600,000 at 81 cells" in flat
+    assert (inner.SMALL_TRAINING["random"], inner.SMALL_TRAINING["few"]) == (200_000, 100_000)
+    assert (inner.TRAINING["random"], inner.TRAINING["few"]) == (300_000, 600_000)
+
+
+def test_the_script_counts_the_states_of_a_check_that_the_training_had(
+    scripts, monkeypatch, capsys
+):
+    """`repeats.py`: for a seed, the states of the test of a chain and those of the teacher
+    that are states of the training from answers too. A count by hand, with the rows of the
+    tables as they are, gives the same numbers."""
+    repeats, size = scripts["repeats"], inner.SMALL_SIZES
+    numbers = {"searches": 200, "random": 300, "few": 100}
+    line = repeats.repeats(size, seed=3, **numbers)
+
+    def rows(roles, names, begin=0, end=None):
+        tables = [np.asarray(roles[name][begin:end]) for name in names]
+        flat = np.concatenate([table.reshape(len(table), -1) > 0 for table in tables], axis=1)
+        return [tuple(row) for row in flat.tolist()]
+
+    roles, causes, _ = inner.answer_states(size, 200, 300, 100, 3)
+    fresh, _, _ = inner.answer_states(size, 40, 60, 20, 3, causes=causes)
+    alone, _ = bdh_answers.alone_states(causes, 64)
+    whole = ("cand", "recall", "decide")
+    had = {"candidates": set(rows(roles, ("cand",))) | set(rows({"cand": alone}, ("cand",)))}
+    had["whole"] = set(rows(roles, whole))
+
+    def count(some, begin, end):
+        both = (("candidates", ("cand",)), ("whole", whole))
+        counts = {
+            label: sum(row in had[label] for row in rows(some, names, begin, end))
+            for label, names in both
+        }
+        return {"states": end - begin} | counts
+
+    assert line["seed"] == 3 and line["misfits"] == 0
+    assert line["training"] == {
+        "states": 400,
+        "candidates": len(set(rows(roles, ("cand",)))),
+        "whole": len(had["whole"]),
+        "alive": sum(all(row) for row in rows(roles, ("cand",))),
+        "alone": 320,
+    }
+    assert line["test"] == {"random": count(fresh, 0, 60), "few": count(fresh, 60, 80)}
+    # A state comes again here: the count is no count of nothing.
+    assert line["test"]["few"]["candidates"] > 0 and line["training"]["candidates"] < 400
+    for label, own, given in (
+        ("teacher", roles, (200, 300, 100, 3)),
+        ("teacher_test", fresh, (40, 60, 20, 8)),
+    ):
+        taught = inner.states_of("sudoku", size, *given)
+        other = len(taught["cand"]) - given[2]
+        part = count(taught, 0, other)
+        part["alive"] = sum(all(row) for row in rows(taught, ("cand",), 0, other))
+        assert line[label] == {"few": given[2], "few_same": True, "other": part}
+        # The states with few candidates of the teacher are those of the chain.
+        assert rows(taught, whole, other) == rows(own, whole, len(own["cand"]) - given[2])
+        assert other > 200 and part["alive"] > 0
+    # Each search of the teacher starts with each candidate alive: such a state is one of
+    # the training only if a random state of the training has each candidate alive.
+    alive = line["training"]["alive"] > 0
+    assert (line["teacher"]["other"]["candidates"] >= line["teacher"]["other"]["alive"]) == alive
+    # The script: a line for a seed, with the numbers of the module for the size.
+    keys = [f"{name}={value}" for name, value in numbers.items()]
+    monkeypatch.setattr(sys, "argv", ["repeats.py", "seeds=3", *keys])
+    repeats.main()
+    first, second = capsys.readouterr().out.splitlines()
+    assert first == f"small size, {numbers}" and json.loads(second) == line
+    calls = []
+    monkeypatch.setattr(repeats, "repeats", lambda size, **named: calls.append((size, named)) or {})
+    monkeypatch.setattr(sys, "argv", ["repeats.py", "size=full", "seeds=1,2"])
+    repeats.main()
+    assert capsys.readouterr().out.splitlines()[0].startswith("full size, {'searches': 2000, ")
+    full = {name: inner.TRAINING[name] for name in ("searches", "random", "few")}
+    assert calls == [(shared.Sizes(3, **shared.BASE), full | {"seed": seed}) for seed in (1, 2)]
+    monkeypatch.undo()
+    for keys, why in (
+        (["seeds=1,1"], "A seed is there twice."),
+        (["soft=1"], "no key `soft`"),
+        (["random=4"], "`random` and `few` are 5 or more."),
+        (["few=0"], "`random` and `few` are 5 or more."),
+    ):
+        monkeypatch.setattr(sys, "argv", ["repeats.py", *keys])
+        with pytest.raises(SystemExit, match=why):
+            repeats.main()
+
+
+def test_the_logs_of_the_states_that_come_again():
+    """The logs of `repeats.py` have the counts of part 6 of the README, and their states
+    are those of the trainings of the logs of `module.py`: the teacher has as many."""
+    text = (FOLDER / "README.md").read_text()
+    flat = " ".join(text.split())
+    before = "$ CUDA_VISIBLE_DEVICES= OMP_NUM_THREADS=4 MKL_NUM_THREADS=4 PYTHONPATH=../../src"
+    full = {name: inner.TRAINING[name] for name in ("searches", "random", "few")}
+    # The examples of the teacher in the trainings: the logs of `module.py`, and for the
+    # seed 0 at 81 cells the facts of the run of the module.
+    taught = {}
+    for cells, name in ((16, "module_small"), (81, "module_full")):
+        for line in (FOLDER / "logs" / f"{name}.log").read_text().splitlines():
+            if line.startswith("{"):
+                line = json.loads(line)
+                check = (line["teacher"]["examples"], line["teacher"]["test_examples"])
+                assert taught.setdefault((cells, line["seed"]), check) == check
+    run = json.loads((REPO_DIR / inner.ANSWERS_TRAINING_FILE).read_text())
+    for fact in run["weights"]["sudoku-3"]["chains"]:
+        if fact["source"] == "answers":
+            check = (fact["teacher_examples"], fact["teacher_test_examples"])
+            assert taught.setdefault((81, 0), check) == check
+
+    def span(values):
+        low, high = min(values), max(values)
+        return f"{low:,}" if low == high else f"{low:,} to {high:,}"
+
+    logs = {}
+    for cells, name, keys, numbers, seeds in (
+        (16, "repeats_small", "seeds=0,1,2,3,4,5", inner.SMALL_TRAINING, range(6)),
+        (81, "repeats_full", "size=full seeds=0,1,2", full, range(3)),
+    ):
+        first, second, *lines = (FOLDER / "logs" / f"{name}.log").read_text().splitlines()
+        assert first == f"{before} python repeats.py {keys}"
+        size = "small" if cells == 16 else "full"
+        numbers = {name: numbers[name] for name in ("searches", "random", "few")}
+        assert second == f"{size} size, {numbers}"
+        lines = logs[cells] = [json.loads(line) for line in lines]
+        assert [line["seed"] for line in lines] == list(seeds)
+        random, few = numbers["random"], numbers["few"]
+        for line in lines:
+            assert line["misfits"] == 0 and line["training"]["states"] == random + few
+            assert line["training"]["alone"] == (320 if cells == 16 else 3240)
+            assert line["training"]["alive"] > 0
+            assert line["test"]["random"]["states"] == random // 5
+            assert line["test"]["few"]["states"] == few // 5
+            for label, count, place in (("teacher", few, 0), ("teacher_test", few // 5, 1)):
+                check = line[label]
+                assert check["few"] == count and check["few_same"] is True
+                assert check["other"]["states"] + count == taught[cells, line["seed"]][place]
+                # The state with each candidate alive is a state of each training.
+                assert check["other"]["candidates"] >= check["other"]["alive"] > 0
+                assert check["other"]["whole"] <= check["other"]["candidates"]
+            for part in line["test"].values():
+                assert part["whole"] <= part["candidates"] <= part["states"]
+        for label, part in (
+            ("The test of a chain: states made from other puzzles", ("test", "random")),
+            ("The test of a chain: states with few candidates", ("test", "few")),
+            ("The teacher: its other states", ("teacher", "other")),
+            ("The test of the teacher: its other states", ("teacher_test", "other")),
+        ):
+            parts = [line[part[0]][part[1]] for line in lines]
+            names = ("states", "candidates", "whole")
+            cols = [span([one[name] for one in parts]) for name in names]
+            assert f"| {cells} cells | {label} | {' | '.join(cols)} |" in text
+        label = "The teacher: its states with few candidates"
+        assert f"| {cells} cells | {label} | {few:,} | {few:,} | {few:,} |" in text
+    # The sentences on the run of the module (the seed 0 at 81 cells), and on the small model.
+    saved = logs[81][0]
+    assert saved["seed"] == 0 == inner.TRAINING["seed"]
+    words = f"{saved['test']['random']['candidates']} of the 60,000 have the candidates of a state"
+    assert words in flat and saved["test"]["random"]["candidates"] < 30
+    words = f"{saved['test']['few']['candidates']:,} of the 120,000 of the test of that run have"
+    assert words in flat
+    other = saved["teacher"]["other"]
+    words = f"{other['candidates']:,} of these {other['states']:,} states have the candidates"
+    words += f" of a state of the training, and {other['alive']:,} of those have each candidate"
+    words += " alive"
+    assert words in flat
+    new = round(other["states"] - other["candidates"], -3)
+    assert f"in about {new:,} states that its training did not have" in flat
+    tests = [
+        line["test"]["random"]["candidates"] + line["test"]["few"]["candidates"]
+        for line in logs[16]
+    ]
+    assert f"{span(tests)} of the 60,000 states of the test of a chain have the candidates" in flat
+    assert all(0.28 < count / 60_000 < 0.33 for count in tests) and "about 3 of 10" in flat

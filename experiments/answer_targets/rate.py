@@ -248,6 +248,11 @@ def main():
         if key in changes:
             changes[key] = () if changes[key] == "none" else tuple(changes[key].split("+"))
     chain = dataclasses.replace(chain, **changes)
+    if chain.source != "teacher":
+        # With another source, `inner.train` would give the examples of the answers to
+        # this script as those of the teacher, and its check with the teacher would be none.
+        text = "`chain.source` is no key here: the script puts its own examples in the place"
+        raise SystemExit(f"{text} of those of the module. `module.py` trains with the source.")
     more = {key: value_of(value) for key, value in options.items() if not key.startswith("chain.")}
     if "narrow" in more:
         raise SystemExit("`narrow` is no option here: `solved` needs the check of the places.")

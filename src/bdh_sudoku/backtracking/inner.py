@@ -31,7 +31,8 @@ A chain has one of four methods (`Chain.method`):
 - "shared". Gradient descent in which each place of the same work has the same weights: each
   cell, each digit or each cause of a conflict of the Sudoku, each cell of the maze, each
   variable or each clause of SAT. No chain of `CHAINS` has this method: `SHARED_CHAINS` has
-  its chains, and the script trains them with `--shared`.
+  its chains, and the script trains them with `--shared`. `ANSWER_CHAINS` has them too,
+  with another source of the examples of two chains (`--answers`).
 
 The examples of a task are the states of the searches of made-up problems, the random states
 of `trained.py`, and states with few causes (`sudoku_few`, `sat_few`). In most random states,
@@ -39,10 +40,27 @@ many causes decide a target at the same time. A state with few causes has fewer 
 often one neuron alone decides a target there, and the examples then tell the causes apart.
 The method `derive` makes more such states itself (`_alone`).
 
+A chain of Sudoku can have another source of its examples (`Chain.source`): puzzles and
+their answers (`answer_states`, `answers.py`). The teacher then makes no state and no target
+of the training.
+A search reads the answers and returns the **causes** of a conflict: the sets of candidates
+of which each answer has exactly one. For Sudoku these are the candidates of a cell, and
+those of a digit in a row, a column or a box. The causes give the targets of the two rule
+chains of Sudoku, `writes` and `conflict`, and they are the sites of `conflict`. The states
+are random states made from the puzzles and their answers, and random states with few
+candidates, which need no puzzle: no state comes from a search. A chain of this source has
+no training if an answer of other puzzles does not fit a cause: the answers were then too
+few. The teacher checks the result of a training, and it does not choose (`train`). The
+states of this check are not all new to the chain: a part of them are its own states again
+(`train` says which).
+`ANSWER_CHAINS` has these chains, and the script trains them with `--answers`.
+
 What stays chosen by hand: which blocks are inner, the groups that a block can read
 (`trained.BLOCKS`), the method of a chain, and the number of places for inner neurons in the
 model: the sizes of the groups of the hand-written model. A training can find a rule that
-needs fewer neurons.
+needs fewer neurons. With the source "answers", the form of a cause is chosen by hand too,
+and so are the sums that make the targets of `writes` from the causes
+(`answers.cause_roles`).
 
 The training of a chain with gradient descent (`learn`):
 
@@ -127,8 +145,9 @@ The training of a chain with the method "shared" (`learn` with `sites`, and `tra
    chain `guess` of Sudoku the sites come from the examples and from the teacher, with the
    steps 1 to 3 of `derive`: a site is a cell. For the chain `conflict` of Sudoku they
    come from the examples and from the teacher too, with another search (`_cause_sites`):
-   a site is a cause of a conflict, and a candidate is in 4 of them. The sites of each
-   other chain are given. For
+   a site is a cause of a conflict, and a candidate is in 4 of them. With the source
+   "answers", the causes that the answers give are these sites, and the teacher gets no
+   question (`_answer_sites`). The sites of each other chain are given. For
    the maze a site is a cell of the grid. For the chain `writes` of Sudoku a site is a
    digit, for the chain `values` of SAT a variable, and for the chain `conflict` of SAT a
    clause: the order of the neurons of the model gives these sites (`COUNTED`).
@@ -179,7 +198,8 @@ The method uses more than the examples, as `derive` does: the teacher answers th
 the search for sites, and these states join the examples (of the search for the causes of
 `conflict` of Sudoku, only the states of its last check join them: the states with one
 cause alone). It learns each weight of each block: it has no settings for the counters and
-the kinds.
+the kinds. A chain with the source "answers" has no question to the teacher: its sites are
+given, or they are the causes of the answers.
 
 A chain is **solved** if its inner neurons in use fit into the places of the model, and its
 whole numbers give each training example exactly. The weights of a solved chain have the form
@@ -197,11 +217,11 @@ Limits of the methods:
   it makes. And it does not learn the weights of the counters and of the kinds one by one.
   It tries settings in which each group has the same weights, and in which a counter reads
   each input of its group with the same weight. This is an assumption about the rule.
-- Without `--shared`, the script solves the chain `moves` of the maze in the small model
-  only. For the model of the comparison, it trains this chain with `--all-chains` only:
-  the saved run of this kind has no weights for it. The method "shared" solves it for that
-  model (`experiments/shared_weights/README.md`): the script uses this method with
-  `--shared` only.
+- Without `--shared` and without `--answers`, the script solves the chain `moves` of the
+  maze in the small model only. For the model of the comparison, it trains this chain
+  with `--all-chains` only: the saved run of this kind has no weights for it. The method
+  "shared" solves it for that model (`experiments/shared_weights/README.md`): the script
+  uses this method with `--shared` and with `--answers` only.
 - An inner neuron whose largest input weight is more than `MOST` units has no whole numbers
   after `_units`.
 - Examples of one state do not show what a block must do between two states of the search.
@@ -211,7 +231,9 @@ Limits of the methods:
 - The chain `conflict` of Sudoku of the method "shared" gets a large part of its rule
   from the search for its sites, and not from gradient descent. A site is a cause of a
   conflict: the candidates of a cell, or those of a digit in a row, a column or a box.
-  The search finds these sets with the teacher (`_cause_sites`), and an inner neuron
+  The search finds these sets with the teacher (`_cause_sites`). With the source
+  "answers", another search finds them in the answers of puzzles (`answers.causes`), and
+  the teacher gets no question. In both cases an inner neuron
   reads the candidates of its own cause only. So the training does not find which
   candidates belong together. It finds the values of the weights, at 81 cells those of
   45 classes, and it ends with one neuron in use for each site: gradient descent, the
@@ -230,6 +252,16 @@ Limits of the methods:
   and boxes only (`experiments/shared_weights/README.md` has the runs).
   The sites of the chains `writes`, `values` and `conflict` of SAT, and of `moves`, do not
   come from the examples: the order of the neurons of the model, or the grid, is given.
+- The source "answers" is for the two rule chains of Sudoku. The search for the causes
+  is told the form of a cause: a set of candidates of which each answer has exactly one.
+  It is not told what a row or a box is, and it is no search for rules of any form: an
+  answer of SAT has one or more true literals in a clause, and not exactly one. The sums
+  that make the targets of `writes` from the causes are the rule of the teacher, written
+  again with the causes in the place of the rows, the columns and the boxes. The chain
+  `guess` keeps the teacher. The layout of each chain is as hand-made as with the teacher:
+  the blocks, what they read, the sites of `writes` and the limits of the weights. The
+  search does not prove that a cause holds for an answer that it did not get, and the
+  check with the teacher is a check on examples.
 - The method "shared" does not solve the chain `guess` of Sudoku in each run: a part of
   its trainings fails, and most of these stop in the search, or when the spare neurons
   have left.
@@ -267,16 +299,33 @@ chain, keep the weights of `trained.py`. The run has its own files:
 `results/inner/shared_summary.json`. As without the option, the script trains the chains
 that the file with the facts does not have: with no files, it trains each chain.
 
-A run with the option and a run without it have files of their own, and the script
-guards them in two ways. A file that a run writes cannot have the name of one of the three
-files of the other run in `results/inner/`. And facts name the method of each chain: a
-run does not read a file with the facts of the other kind of run, and it does not replace
-such a file, also not with `.new` at the end of the name. This is all that the script
-knows. A weights file or a summary with a name of your own, facts with no chain, and a
-file that cannot be read do not say their run: the script replaces them where a run of
-their own kind would. With names of your own, keep the files of the two runs apart.
-
     python -m bdh_sudoku.backtracking.inner --shared
+
+With `--answers`, the script trains each chain of `ANSWER_CHAINS`: the chains of
+`--shared`, with puzzles and their answers as the source of the chains `writes` and
+`conflict` of Sudoku. The numbers of the run are those of the other runs: `--searches` is
+then also the number of the puzzles, and `--random` and `--few` are the numbers of the
+states of these two chains: one of the two must be 1 or more. For 81 cells the puzzles are
+puzzles of the first half of `data/train.csv`, so `--searches` is 1,915,997 at most, and
+those of the test of a chain are puzzles of the second half. Only the `--random` states are
+made from puzzles: the `--few` states are random candidates, and they are the states with
+few candidates of the teacher again. The comparison draws its sample from the whole file:
+some puzzles of the training are in it.
+The run has its own files: `results/inner/answers_weights.npz`,
+`results/inner/answers_training.json` and `results/inner/answers_summary.json`. It is a
+run of its own: the script refuses `--answers` with `--shared`.
+
+    python -m bdh_sudoku.backtracking.inner --answers
+
+The three kinds of run have files of their own, and the script guards them in two ways. A
+file that a run writes cannot have the name of one of the three files of another kind of
+run in `results/inner/`. And facts name the method and the source of each chain: a run
+does not read a file with the facts of another kind of run, and it does not replace such
+a file, also not with `.new` or `.part` at the end of the name. This is all that the
+script knows. A
+weights file or a summary with a name of your own, facts with no chain, and a file that
+cannot be read do not say their run: the script replaces them where a run of their own
+kind would. With names of your own, keep the files of the kinds of run apart.
 
 With `--small`, the script does an experiment and no comparison. It trains each chain of
 `CHAINS` for a small model, one time with each seed of `SMALL_SEEDS` (`small`). It trains each
@@ -284,7 +333,7 @@ chain of the methods `build` and `derive` a second time, with gradient descent o
 examples. This is no comparison with equal means: `derive` also gets the answers of the
 teacher to the states that it makes, and gradient descent does not. It writes the facts to
 `results/inner/small.json`, and the weights of the solved chains of the first seed to
-`results/inner/small.npz`. The experiment has no run with `--shared`.
+`results/inner/small.npz`. The experiment has no run with `--shared` or with `--answers`.
 """
 
 import dataclasses
@@ -295,7 +344,7 @@ import time
 
 import numpy as np
 
-from bdh_sudoku.backtracking import graph, shared, trained
+from bdh_sudoku.backtracking import answers, graph, shared, trained
 from bdh_sudoku.paths import REPO_DIR
 
 WEIGHTS_FILE = "results/inner/weights.npz"
@@ -307,6 +356,11 @@ SMALL_WEIGHTS_FILE = "results/inner/small.npz"
 SHARED_WEIGHTS_FILE = "results/inner/shared_weights.npz"
 SHARED_TRAINING_FILE = "results/inner/shared_training.json"
 SHARED_SUMMARY_FILE = "results/inner/shared_summary.json"
+# The files of a run of the script with `--answers`: each chain has the method "shared", and
+# two chains of Sudoku have the source "answers" (`ANSWER_CHAINS`).
+ANSWERS_WEIGHTS_FILE = "results/inner/answers_weights.npz"
+ANSWERS_TRAINING_FILE = "results/inner/answers_training.json"
+ANSWERS_SUMMARY_FILE = "results/inner/answers_summary.json"
 
 # The numbers of the training of the script: the made-up problems, the random states and the
 # states with few causes of a task, the factor of the spare neurons, and the seed. See
@@ -342,6 +396,14 @@ KIND_MOST = 2
 
 # The methods of the training of a chain (see `Chain`).
 METHODS = ("descent", "build", "derive", "shared")
+# Where the examples of the training of a chain come from (see `Chain.source`).
+SOURCES = ("teacher", "answers")
+# The roles of Sudoku that the answers of puzzles give (`answer_states`). A chain with the
+# source "answers" reads only these groups, and only these are its targets.
+ANSWER_ROLES = ("cand", "recall", "decide", "naked", "causes", "sound")
+# The largest number of pairs of a state and a cause for which `_answer_roles` makes the
+# roles at a time: a table of 128 MiB of numbers of 4 bytes.
+ANSWER_PAIRS = 2**25
 
 # The options of `learn` for the method "shared": no cost of the size of a weight in the first
 # 30% of the steps, weights from 0 to 1 from an inner neuron to a neuron with a target, smaller
@@ -410,6 +472,15 @@ class Chain:
     the same way. A block of `plain` is no block of `wide`, of `tight`, of `alike` or of
     `loose`, and its chain has no `fade` and no `small`. It does not learn as one block
     with a block that is not in `plain`.
+
+    `source` says where the examples of a training come from. "teacher": the states of the
+    module and the targets of the teacher (`states_of`). "answers": puzzles and their
+    answers, and the teacher makes no state and no target (`answer_states`). The causes of a
+    conflict that the answers give are then the sites of a chain with the sites "causes",
+    with no question to the teacher. This source is for a chain of Sudoku with the method
+    "shared" whose given groups and targets are among `ANSWER_ROLES`. Such a chain has no
+    `small`, no `late` and no sites "found": these need the teacher. The teacher still
+    checks the result of a training, and it does not choose (`train`).
     """
 
     name: str
@@ -431,6 +502,7 @@ class Chain:
     options: tuple[tuple[str, object], ...] = ()
     sites: str | None = None
     plain: tuple[str, ...] = ()
+    source: str = "teacher"
 
 
 # The chains of each task. Each block that only learned neurons read is the inner block of a
@@ -605,6 +677,26 @@ SHARED_CHAINS = {
             sites="clauses",
         ),
     ),
+}
+
+# The chains of a run of the script with `--answers`: those of `SHARED_CHAINS`, with puzzles
+# and their answers as the source of the two rule chains of Sudoku. `writes` removes
+# candidates, and `conflict` says if a state has a conflict. In the runs of `module.py` of
+# `experiments/answer_targets`, which trains these two chains with `train` as it is, the
+# first training solved each of them for each of 6 seeds in the small model, with no wrong
+# example of the teacher (part 6 of the README there has the counts at 81 cells). The
+# earlier tries of that folder had other states: `conflict` had no states with few
+# candidates there. The chain `guess` keeps the teacher: its target is the way of the
+# search, and no answer says which cell a guess is for. The chains of the maze and of SAT
+# keep it too: the search for the causes is for one form of rule, which Sudoku has.
+ANSWER_CHAINS = {
+    task: tuple(
+        dataclasses.replace(chain, source="answers")
+        if (task, chain.name) in (("sudoku", "writes"), ("sudoku", "conflict"))
+        else chain
+        for chain in known
+    )
+    for task, known in SHARED_CHAINS.items()
 }
 
 
@@ -2177,6 +2269,37 @@ def _zero_one(values, device, part=65_536):
     return torch.as_tensor(values.astype(np.int8, copy=False), device=device)
 
 
+def _cause_form(layout):
+    """Return the block with a target and the name of the given group of a chain whose sites
+    can be causes: one given group, and one block with a target that has one neuron.
+    Another chain is a `ValueError`."""
+    taught = [block for block in layout.blocks if block.name not in layout.inner]
+    if len(taught) != 1 or len(taught[0].targets) != 1 or len(layout.given) != 1:
+        text = f"The chain {layout.chain.name} of {layout.task} does not have one given group"
+        raise ValueError(f"{text} and one group with a target: its causes cannot be found.")
+    (top,), source = taught, layout.given[0]
+    if layout.width[top.targets[0]] != 1:
+        text = f"The chain {layout.chain.name} of {layout.task} does not have one neuron"
+        raise ValueError(f"{text} with a target: its causes cannot be found.")
+    return top, source
+
+
+def _sites_of_causes(members, source, width):
+    """Return the sites of causes: `members` (causes, neurons) has the given neurons of each
+    cause, of the group `source` with `width` neurons. The number of a site is the number
+    of its cause, and the kind of a given neuron in a site is its number among the neurons
+    of the cause. A given neuron can be in more than one cause (`Sites`)."""
+    most = int(np.bincount(members.ravel(), minlength=width).max())
+    site = np.full((width, most), -1, dtype=np.int64)
+    kind = np.full((width, most), -1, dtype=np.int64)
+    filled = np.zeros(width, dtype=np.int64)
+    for number, cause in enumerate(members):
+        site[cause, filled[cause]] = number
+        kind[cause, filled[cause]] = np.arange(len(cause))
+        filled[cause] += 1
+    return Sites(np.arange(len(members))[:, None], {source: site}, {source: kind})
+
+
 def _cause_sites(
     layout, given, targets, ask, seed=0, device=None, walks=256, random=65_536
 ):
@@ -2228,14 +2351,7 @@ def _cause_sites(
     """
     import torch
 
-    taught = [block for block in layout.blocks if block.name not in layout.inner]
-    if len(taught) != 1 or len(taught[0].targets) != 1 or len(layout.given) != 1:
-        text = f"The chain {layout.chain.name} of {layout.task} does not have one given group"
-        raise ValueError(f"{text} and one group with a target: its causes cannot be found.")
-    (top,), source = taught, layout.given[0]
-    if layout.width[top.targets[0]] != 1:
-        text = f"The chain {layout.chain.name} of {layout.task} does not have one neuron"
-        raise ValueError(f"{text} with a target: its causes cannot be found.")
+    top, source = _cause_form(layout)
     if walks < 1:
         raise ValueError("The search for causes needs one walk or more at a time.")
     device = trained._device(device)
@@ -2331,21 +2447,150 @@ def _cause_sites(
     asked = answer(alone).cpu().numpy()
     if (asked != expected.reshape(-1)).any():
         return end("A state with one cause alone does not have the target of the causes.")
-    most = int(np.bincount(members.ravel(), minlength=width).max())
-    site = np.full((width, most), -1, dtype=np.int64)
-    kind = np.full((width, most), -1, dtype=np.int64)
-    filled = np.zeros(width, dtype=np.int64)
-    for number, cause in enumerate(members):
-        site[cause, filled[cause]] = number
-        kind[cause, filled[cause]] = np.arange(len(cause))
-        filled[cause] += 1
     facts |= {"sites": len(members), "made": len(alone)}
-    sites = Sites(np.arange(len(members))[:, None], {source: site}, {source: kind})
+    sites = _sites_of_causes(members, source, width)
     more = np.asarray(given[source])
     more = {source: np.concatenate([more, alone.astype(more.dtype)])}
     goals = np.asarray(targets[top.name])
     goals = {top.name: np.concatenate([goals, asked.reshape(-1, 1).astype(goals.dtype)])}
     return sites, more, goals, facts
+
+
+def _answer_sites(layout, given, targets, causes):
+    """Return what `_cause_sites` returns, for causes that the answers of puzzles give
+    (`answers.causes`): the teacher gets no question.
+
+    A site is a cause, in the order of `causes`. The states with one cause alone join the
+    examples, as in `_cause_sites`: for each cause, the state with each neuron of the cause
+    at 0 and each other given neuron at 1, and this state with one neuron of the cause at
+    1. Their targets come from the causes: 0 for the first state, and 1 for each other.
+
+    The chain must have the form of `_cause_form`. The fact `asked` is 0. The sites are
+    None, and the fact `failed` says why, if the causes do not have the same number of
+    neurons, if a given neuron is in no cause, if there are more causes than places for
+    inner neurons, or if an inner group does not have a whole number of neurons for each
+    cause: the sites would not fit the model. With too few answers, a set of candidates
+    has one candidate in each answer by chance, and the causes fail in one of these ways.
+    """
+    top, source = _cause_form(layout)
+    width = layout.width[source]
+    facts = {"sites": 0, "asked": 0, "made": 0}
+
+    def end(failed):
+        return None, given, targets, facts | {"failed": failed}
+
+    places = sum(layout.places(pool) for pools in layout.pools.values() for pool in pools)
+    if len(causes) > places:
+        return end("There are more causes than places for inner neurons.")
+    if len({len(cause) for cause in causes}) != 1:
+        return end("The causes do not have the same number of neurons.")
+    members = np.array(causes)
+    if len(np.unique(members)) < width:
+        return end("A given neuron is in no cause.")
+    if any(layout.width[name] % len(members) for name in layout.made):
+        return end("An inner group does not have a whole number of neurons for each cause.")
+    alone, off = answers.alone_states(causes, width)
+    facts |= {"sites": len(members), "made": len(alone)}
+    more = np.asarray(given[source])
+    more = {source: np.concatenate([more, alone.astype(more.dtype)])}
+    goals = np.asarray(targets[top.name])
+    goals = {top.name: np.concatenate([goals, (~off)[:, None].astype(goals.dtype)])}
+    return _sites_of_causes(members, source, width), more, goals, facts
+
+
+def _answer_numbers(random, few, order=None, puzzles=0):
+    """Raise a `ValueError` if a training from answers has no state: `random` and `few` are
+    the numbers of its random states and of its states with few candidates. With `order`,
+    also if it has more puzzles than there are for a training (`answers.most_puzzles`)."""
+    if random < 0 or few < 0 or random + few < 1:
+        text = "A training from answers needs a random state or a state with few candidates"
+        raise ValueError(f"{text}, and no number below 0.")
+    most = None if order is None else answers.most_puzzles(order)
+    if most is not None and puzzles > most:
+        text = f"A training from answers has {most:,} puzzles at most for this size"
+        raise ValueError(f"{text}: the first half of `data/train.csv`.")
+
+
+def _answer_roles(order, quiz, grids, causes, random, few, start, part=100_000):
+    """Return the roles of Sudoku (`ANSWER_ROLES`) in states made from the puzzles `quiz` and
+    their answers `grids`, with the targets that `causes` give: `random` random states
+    (`answers.random_states`, the seed `start + 1`) with random clues and a random guess
+    (`answers.marks`, `start + 2`), and `few` states with few candidates (`sudoku_few`,
+    `start + 3`), which need no puzzle.
+
+    The roles are made for `part` states at a time, and for fewer if there are many causes:
+    a table of `answers.cause_roles` has a number for each pair of a state and a cause, and
+    with too few answers the search for the causes can return very many sets
+    (`ANSWER_PAIRS`). The size of a part changes no number.
+    """
+    alive, _ = answers.random_states(quiz, grids, order, random, start + 1)
+    recall, decide = answers.marks(len(alive), order, start + 2)
+    states = {"alive": alive, "recall": recall, "decide": decide}
+    if few:
+        states = trained.joined(states, sudoku_few(few, order, start + 3))
+    flat = {name: np.asarray(table).reshape(len(table), -1) for name, table in states.items()}
+    del states, alive, recall, decide
+    part = max(1, min(part, ANSWER_PAIRS // max(1, len(causes))))
+    pieces = []
+    for begin in range(0, len(flat["alive"]), part):
+        some = slice(begin, begin + part)
+        roles = answers.cause_roles(
+            flat["alive"][some], flat["recall"][some], flat["decide"][some], causes, order
+        )
+        pieces.append(trained._named({name: roles[name] for name in ANSWER_ROLES[3:]}))
+    result = {"cand": flat["alive"], "recall": flat["recall"], "decide": flat["decide"]}
+    result |= trained.joined(*pieces)
+    return trained._named(result)
+
+
+def answer_states(size, puzzles, random, few, seed, causes=None, part=100_000):
+    """Return the roles of Sudoku in the states of a training with no teacher, the causes of
+    a conflict, and facts. Puzzles and their answers are the source
+    (`answers.puzzles_of`): made-up puzzles with one answer for 16 cells, and puzzles of
+    `data/train.csv` for 81 cells. No state comes from a search, and the role function of
+    the teacher does not run.
+
+    - The causes come from the answers of `puzzles` puzzles (`answers.causes`). With
+      `causes`, the puzzles are those of a check (`fresh` of `answers.puzzles_of`) and the
+      causes are the given ones.
+    - The states (`_answer_roles`): `random` random states made from the puzzles and their
+      answers (`answers.random_states`), with random clues and a random guess
+      (`answers.marks`), and `few` states with few candidates (`sudoku_few`). The states
+      with few candidates need no puzzle: they are random candidates. Without both
+      kinds, a `ValueError`. The seeds are `seed + 1`, `seed + 2` and `seed + 3`, and with
+      `causes` 5 more each: the states of a check are drawn again. A state of a check can
+      still be a state of the training: many states with few candidates are alike, and so
+      are many states of 16 cells. The states with few candidates have the seeds of those
+      of the teacher (`states_of`): with the same numbers, the teacher has these same
+      states among its own.
+    - The roles come from the causes (`answers.cause_roles`), under the names of
+      `ANSWER_ROLES`. The answers give which candidates share a cause. The sums that make
+      the roles `naked` and `causes` from them are written by hand. Each table has the
+      smallest type of whole numbers that has its numbers, as the roles of the teacher
+      have.
+
+    The facts have `states`, the number of the states. With no `causes`, they also have
+    the facts of the search for the causes (`answers`, the number of the answers, is one
+    of them), and `known`, which says if the causes are those that the rules of Sudoku
+    give (`answers.known_causes`). This is a check: no training reads it. With `causes`,
+    they have `answers` and `misfits`: the number of pairs of an answer of the check and a
+    cause in which the answer does not have exactly one candidate of the cause.
+
+    Too few answers for the search are an `answers.TooFew`.
+    """
+    order = size.order
+    _answer_numbers(random, few, order, puzzles if causes is None else 0)
+    quiz, grids = answers.puzzles_of(order, puzzles, seed, fresh=causes is not None)
+    if causes is None:
+        causes, facts = answers.causes(grids, order)
+        facts |= {"known": causes == answers.known_causes(order)}
+        start = seed
+    else:
+        facts = {"answers": len(grids), "misfits": answers.misfits(grids, causes, order)}
+        start = seed + 5
+    roles = _answer_roles(order, quiz, grids, causes, random, few, start, part)
+    facts["states"] = len(roles["cand"])
+    return roles, causes, facts
 
 
 def states_of(task, size, searches, random, few, seed):
@@ -4279,7 +4524,7 @@ def widen(layout, sites, tables, other, places):
     return result
 
 
-def sites_of(task, size, layout, given, targets, seed=0, device=None):
+def sites_of(task, size, layout, given, targets, seed=0, device=None, causes=None):
     """Return the sites of a chain for the method "shared", the examples of its training (the
     given outputs and the targets) and facts.
 
@@ -4295,7 +4540,9 @@ def sites_of(task, size, layout, given, targets, seed=0, device=None):
       neurons: the target is 0 if each of them is 0. Of the states of this search, only
       those of its last check join the examples (a cause alone, and with one of its
       neurons at 1): the random states and the states of the walks do not. A search that
-      fails has no sites, as with "found".
+      fails has no sites, as with "found". With `causes`, the sites are these causes, which
+      the answers of puzzles gave (`_answer_sites`): the teacher gets no question, and the
+      states with a cause alone join the examples with the targets of the causes.
     - "grid", for the maze: a site is a cell of the grid (`_grid_sites`). The grid is given.
     - "digits" for Sudoku, and "variables" and "clauses" for SAT: the order of the neurons
       of the model gives the sites (`COUNTED`, `_counted_sites`). It is given too.
@@ -4304,10 +4551,18 @@ def sites_of(task, size, layout, given, targets, seed=0, device=None):
       A chain with blocks of `loose` has no such training: a `ValueError`.
 
     A name that the task does not have is a `ValueError`, and so is a task with no name.
+    `causes` with the sites "found" is one too: that search asks the teacher. And a chain
+    with the source "answers" (`Chain.source`) and the sites "causes" needs `causes`: the
+    function does not ask the teacher in their place.
     """
     name = layout.chain.sites
     if name is None:
         name = {"sudoku": "found", "maze": "grid"}.get(task)
+    if causes is not None and name == "found":
+        raise ValueError("The search for the sites `found` asks the teacher.")
+    if causes is None and layout.chain.source == "answers" and name in ("found", "causes"):
+        text = f"The chain {layout.chain.name} of {task} has the source `answers`: its sites"
+        raise ValueError(f"{text} come from the causes of the answers, and none are given.")
     if name == "one" and layout.chain.loose:
         # Each neuron is a kind of its own: the choice of the kinds has too many cases
         # (`_roles`).
@@ -4320,6 +4575,8 @@ def sites_of(task, size, layout, given, targets, seed=0, device=None):
     elif (task, name) == ("sudoku", "found"):
         ask = teacher(task, size, layout)
         return _found_sites(layout, given, targets, ask, seed, device)
+    elif (task, name) == ("sudoku", "causes") and causes is not None:
+        return _answer_sites(layout, given, targets, causes)
     elif (task, name) == ("sudoku", "causes"):
         ask = teacher(task, size, layout)
         return _cause_sites(layout, given, targets, ask, seed, device)
@@ -4413,6 +4670,83 @@ def late_sites(task, layout, sites, roles, given, targets, size):
     return Sites(sites.spots, site, kind)
 
 
+def _answer_form(task, chain, sizes, spare):
+    """Raise a `ValueError` if a chain cannot have the source "answers" (`Chain.source`):
+    it is no chain of Sudoku with the method "shared", it has `small`, `late` or the sites
+    "found", its sites are "causes" and it does not have the form of such a chain
+    (`_cause_form`), it reads or learns a role that the answers do not give
+    (`ANSWER_ROLES`), or its sites are none that `sites_of` has for Sudoku with no
+    teacher."""
+    start = f"The chain {chain.name} of {task} has the source `answers`"
+    if task != "sudoku" or chain.method != "shared":
+        raise ValueError(f"{start}: it is for a chain of Sudoku with the method `shared`.")
+    if chain.small is not None or chain.late or chain.sites in (None, "found"):
+        text = "with `small`, with `late` or with the sites `found` needs the teacher"
+        raise ValueError(f"{start}: a chain {text}.")
+    layout = Layout(task, chain, sizes, spare)
+    if chain.sites == "causes":
+        _cause_form(layout)
+    needed = list(layout.given)
+    for block in layout.blocks:
+        if block.name not in layout.inner:
+            needed += [block.value or name for name in block.targets]
+    for name in needed:
+        if name not in ANSWER_ROLES:
+            raise ValueError(f"{start}: the answers do not give the role `{name}`.")
+    # The errors of `sites_of` for the name of the sites, before a lesson is made.
+    if chain.sites not in ("causes", "one") and (task, chain.sites) not in COUNTED:
+        raise ValueError(f"The task {task} has no sites `{chain.sites}` for the method `shared`.")
+    if chain.sites == "one" and chain.loose:
+        raise ValueError("A chain with blocks of `loose` has no training with one site.")
+
+
+def _answer_lesson(size, puzzles, random, few, seed, most=None):
+    """Return the examples of the chains of Sudoku with the source "answers", for `train`:
+    `roles` (the roles of the states of the training), `fresh` (those of its test), `causes`
+    and `facts` (those of `answer_states`, with those of the test under `check`).
+
+    The test has a fifth as many states, and one state or more: random states made from a
+    fifth as many other puzzles (`fresh` of `answers.puzzles_of`), and states with few
+    candidates. Its targets come from the causes of the training. The states are those of
+    `answer_states` for the training and for a check.
+
+    The result has `failed` only, the reason, in three cases. No training of such a chain
+    starts then, and no roles are made:
+
+    - The answers are too few for the search for the causes (`answers.TooFew`).
+    - An answer of the puzzles of the test does not have exactly one candidate of each
+      cause. The causes are then no rules of the puzzles: with too few answers, a set of
+      candidates has one candidate in each answer by chance. This check reads answers
+      only, and no teacher.
+    - There are more than `most` causes: the number of places for inner neurons, if each
+      chain of the lesson has the causes as its sites.
+    """
+    order = size.order
+    _answer_numbers(random, few, order, puzzles)
+    quiz, grids = answers.puzzles_of(order, puzzles, seed)
+    try:
+        causes, facts = answers.causes(grids, order)
+    except answers.TooFew as error:
+        return {"failed": str(error)}
+    facts |= {"known": causes == answers.known_causes(order)}
+    other_quiz, other_grids = answers.puzzles_of(order, max(1, puzzles // 5), seed, fresh=True)
+    check = {"answers": len(other_grids)}
+    check["misfits"] = answers.misfits(other_grids, causes, order)
+    if check["misfits"]:
+        text = f"{check['misfits']} pairs of an answer of the puzzles of the test and a cause"
+        return {"failed": f"{text} do not fit: the search for the causes needs more answers."}
+    if most is not None and len(causes) > most:
+        return {"failed": "There are more causes than places for inner neurons."}
+    # A fifth as many states for the test, and one state or more.
+    less = [random // 5, few // 5]
+    if not sum(less):
+        less = [1, 0] if random else [0, 1]
+    roles = _answer_roles(order, quiz, grids, causes, random, few, seed)
+    fresh = _answer_roles(order, other_quiz, other_grids, causes, *less, seed + 5)
+    facts["states"], check["states"] = len(roles["cand"]), len(fresh["cand"])
+    return {"roles": roles, "fresh": fresh, "causes": causes, "facts": facts | {"check": check}}
+
+
 def train(
     size,
     model,
@@ -4443,6 +4777,40 @@ def train(
     in it, a chain has its own. Of `options`, `build` and `derive` take only `device`.
     `derive` uses no spare neurons: the fact `spare` of its chain is the number of the run.
     A chain whose method says that it failed (the fact `failed`) is not solved.
+
+    A chain with the source "answers" (`Chain.source`) gets its examples from puzzles and
+    their answers (`_answer_lesson`, `answer_states`): `searches` is then the number of
+    the puzzles, and `random` and `few` are the numbers of its states. Its test has a
+    fifth as many states: `random // 5` states made from a fifth as many other puzzles,
+    and `few // 5` states with few candidates, with the targets of the causes of the
+    training. If both numbers are 0, it has one state: a random one if `random` is not 0,
+    and else one with few candidates. The states of the test are drawn again, with other
+    seeds: a state of the test can still be a state of the training (in the small model,
+    about 3 of 10 are). The fact `answers` has the facts of the search for the causes,
+    and under `check` those of the puzzles of the test. The facts `examples`,
+    `wrong_examples` and those with `test_` count these examples. A chain whose sites are
+    the causes also trains with the states of one cause alone (`_answer_sites`, the fact
+    `made`): the causes give their targets too, and `wrong` of a training counts them. So
+    `exact` reads examples whose targets the causes gave, and no example of the teacher.
+
+    The teacher is a check after the training: the facts with `teacher_` count the
+    examples of the teacher that the result gets wrong, and those of its test. It gives
+    nothing to the training, and it does not choose the result. Its states are not all
+    new to the chain: the states with few candidates of the teacher are those of the
+    chain, with the same seeds, and only their targets are made in another way. The
+    states of its searches and its random states are made in another way than the states
+    of the chain. They are not all other states: a search of the teacher starts with each
+    candidate alive, and some random states of the chain have each candidate alive too.
+    Part 6 of `experiments/answer_targets/README.md` has the counts.
+
+    Each such chain of a task has the fact `failed` and no training if the answers are
+    too few for the search for the causes, or if an answer of the puzzles of the test
+    does not have exactly one candidate of each cause (`_answer_lesson`). The states of
+    the teacher are then not made if each chain of the task has this source. A chain that
+    cannot have this source is a `ValueError` before any training (`_answer_form`), and
+    so are numbers with no state for it, and more puzzles than the first half of the file
+    has for 81 cells.
+
     The method "shared" has the options of `SHARED`, and a chain can have its own numbers
     for some of them (`Chain`): it does up to `tries` trainings, each with other random
     weights and the same examples, until one gives whole numbers that are right in each
@@ -4467,6 +4835,12 @@ def train(
             if chain.method not in METHODS:
                 text = f"The chain {chain.name} of {task} has the method `{chain.method}`"
                 raise ValueError(f"{text}: there is no such method.")
+            if chain.source not in SOURCES:
+                text = f"The chain {chain.name} of {task} has the source `{chain.source}`"
+                raise ValueError(f"{text}: there is no such source.")
+            if chain.source == "answers":
+                _answer_form(task, chain, sizes_of(model, task), spare)
+                _answer_numbers(random, few, size.order, searches)
     learned, facts = {}, []
     for task in tasks:
         if not chains.get(task):
@@ -4477,17 +4851,48 @@ def train(
             found = obstacles(model, task, chain)
             if found:
                 raise ValueError(f"The chain {chain.name} of {task} cannot be inner. {found[0]}")
-        roles = states_of(task, size, searches, random, few, seed + 10 * number)
-        fresh = states_of(
-            task, size, max(1, searches // 5), random // 5, few // 5, seed + 10 * number + 5
-        )
         sizes = sizes_of(model, task)
+        # The examples of the chains with the source "answers": the roles of the states of
+        # the training and of the test, the causes, and facts. With too few answers, the
+        # reason is under `failed`.
+        mine = {}
+        own = [chain for chain in chains.get(task, ()) if chain.source == "answers"]
+        if own:
+            # If each of these chains has the causes as its sites, more causes than places
+            # for inner neurons end the lesson before its roles are made.
+            most = None
+            if all(chain.sites == "causes" for chain in own):
+                layouts = [Layout(task, chain, sizes, spare) for chain in own]
+                most = min(
+                    sum(wide.places(pool) for pools in wide.pools.values() for pool in pools)
+                    for wide in layouts
+                )
+            mine = _answer_lesson(size, searches, random, few, seed + 10 * number, most)
+        # The states of the teacher: the examples of its chains, and the check of a chain
+        # with the source "answers" after its training. If each chain of the task has that
+        # source and the lesson failed, no chain trains: the states are not made.
+        roles = fresh = None
+        if len(own) < len(chains[task]) or "failed" not in mine:
+            roles = states_of(task, size, searches, random, few, seed + 10 * number)
+            fresh = states_of(
+                task, size, max(1, searches // 5), random // 5, few // 5, seed + 10 * number + 5
+            )
         for chain in chains.get(task, ()):
             start_time = time.monotonic()
             layout = Layout(task, chain, sizes, spare)
-            given, targets = examples(layout, roles)
+            given, targets = (None, None) if roles is None else examples(layout, roles)
+            # `lesson` has the examples of the training, and `test` those of its test. For
+            # the source "answers", the examples of the teacher (`given`, `targets`) are
+            # a check after the training only.
+            from_answers = chain.source == "answers"
+            lesson, test = (given, targets), None
+            if from_answers and "failed" not in mine:
+                lesson, test = examples(layout, mine["roles"]), examples(layout, mine["fresh"])
             fact = {"task": task, "chain": chain.name, "inner": list(chain.inner)}
             fact |= {"taught": list(chain.taught), "spare": spare, "method": chain.method}
+            fact |= {"source": chain.source}
+            if from_answers and "facts" in mine:
+                fact["answers"] = mine["facts"]
             if chain.method == "build":
                 device = options.get("device")
                 tables, more = build(layout, given, targets, seed, device, progress)
@@ -4512,7 +4917,7 @@ def train(
                 # A chain with `small` trains with the sizes of a smaller model. `low` is the
                 # layout of the training, and `tight` the one of the model: with the sites
                 # `places`, it gets the weights of each class.
-                low, few_given, few_targets, first = layout, given, targets, size
+                low, (few_given, few_targets), first = layout, lesson, size
                 tight, places, few_roles, checks = None, None, roles, (given, targets)
                 if chain.small is not None and chain.small != size:
                     first, tight = chain.small, layout.narrow()
@@ -4530,9 +4935,13 @@ def train(
                     )
                     fact["small"] = dataclasses.asdict(first)
                     fact["small_examples"] = len(next(iter(few_given.values())))
-                sites, extra, goals, found = sites_of(
-                    task, first, low, few_given, few_targets, seed, device
-                )
+                if from_answers and "failed" in mine:
+                    sites, extra, goals, found = None, {}, {}, {"failed": mine["failed"]}
+                else:
+                    causes = mine["causes"] if from_answers else None
+                    sites, extra, goals, found = sites_of(
+                        task, first, low, few_given, few_targets, seed, device, causes
+                    )
                 if tight is not None and places is None and sites is not None:
                     # The model has no sites: the reason is the one of its search.
                     found = found | {"failed": there.get("failed", "The model has no sites.")}
@@ -4599,7 +5008,9 @@ def train(
                 own = {"cost": chain.cost, "steps": chain.steps} | own
                 tables, more = learn(layout, given, targets, seed=seed, report=progress, **own)
                 fact |= {"cost": own["cost"], "steps": own["steps"]}
-            fact |= {"examples": len(next(iter(given.values()))), **more}
+            # A chain with no lesson has no example of its own: the puzzles gave no causes.
+            none = from_answers and "failed" in mine
+            fact |= {"examples": 0 if none else len(next(iter(lesson[0].values()))), **more}
             # A training of a chain with `loose` that has no groups of the model for its
             # neurons has the numbers of the neurons in use of the pools of the training.
             model_places, training_places = (
@@ -4615,10 +5026,17 @@ def train(
             fact["exact"] = False
             if tables is not None:
                 narrow, device = layout.narrow(), options.get("device")
-                fact["wrong_examples"] = wrong(narrow, tables, given, targets, device)
-                given, targets = examples(layout, fresh)
-                fact["test_examples"] = len(next(iter(given.values())))
-                fact["test_wrong_examples"] = wrong(narrow, tables, given, targets, device)
+                fact["wrong_examples"] = wrong(narrow, tables, *lesson, device)
+                other = examples(layout, fresh)
+                test = other if test is None else test
+                fact["test_examples"] = len(next(iter(test[0].values())))
+                fact["test_wrong_examples"] = wrong(narrow, tables, *test, device)
+                if from_answers:
+                    # The check with the teacher. `exact` below does not read it.
+                    fact["teacher_examples"] = len(next(iter(given.values())))
+                    fact["teacher_wrong_examples"] = wrong(narrow, tables, given, targets, device)
+                    fact["teacher_test_examples"] = len(next(iter(other[0].values())))
+                    fact["teacher_test_wrong_examples"] = wrong(narrow, tables, *other, device)
                 if chain.late:
                     given, targets = two_states(task, narrow, fresh, size, seed + 1)
                     fact["test_two_states"] = len(next(iter(given.values())))
@@ -4682,7 +5100,10 @@ def _line(fact):
         f"{count} of {fact['places'][pool]} {pool}" for pool, count in fact["in_use"].items()
     )
     start = f"{fact['task']} {fact['chain']}"
-    start += f" ({fact['method']}): " if "method" in fact else ": "
+    method = fact.get("method")
+    if method is not None and fact.get("source", "teacher") != "teacher":
+        method = f"{method}, from {fact['source']}"
+    start += f" ({method}): " if method is not None else ": "
     if "wrong_examples" not in fact and "failed" in fact:
         return f"{start}not solved, the method failed: {fact['failed']}, {fact['seconds']} s"
     if "wrong_examples" not in fact:
@@ -4695,6 +5116,12 @@ def _line(fact):
     if "test_two_states" in fact:
         text += f"{fact['test_two_states_wrong']} of {fact['test_two_states']} test examples"
         text += " of two states wrong, "
+    if "teacher_examples" in fact:
+        # A chain with the source "answers": the examples above are its own, and the
+        # teacher is a check.
+        text += f"{fact['teacher_wrong_examples']} of {fact['teacher_examples']} examples and "
+        text += f"{fact['teacher_test_wrong_examples']} of {fact['teacher_test_examples']} test"
+        text += " examples of the teacher wrong, "
     text += f"inner neurons in use: {use}, {len(fact['rounds']) - 1} repair cycles, "
     text += f"{fact['seconds']} s"
     text += f", {len(fact['tried'])} trainings" if "tried" in fact else ""
@@ -4712,41 +5139,72 @@ def _show(fact):
         print(f"    {one}", flush=True)
 
 
-def _with_shared(training):
-    """Say which run of the script the facts of a training are of: True for a run with
-    --shared, False for a run without it, and None for facts with no chain. Each chain of
-    `SHARED_CHAINS` has the method "shared", and no chain of `CHAINS` has it. A part of
-    the facts that does not have their form says nothing: the other parts still count."""
+# The three kinds of run of the script, with the chains and the files of each: "plain" is a
+# run with no option for the chains, "shared" one with --shared, and "answers" one with
+# --answers.
+RUNS = {
+    "plain": (CHAINS, (WEIGHTS_FILE, TRAINING_FILE, SUMMARY_FILE)),
+    "shared": (SHARED_CHAINS, (SHARED_WEIGHTS_FILE, SHARED_TRAINING_FILE, SHARED_SUMMARY_FILE)),
+    "answers": (
+        ANSWER_CHAINS,
+        (ANSWERS_WEIGHTS_FILE, ANSWERS_TRAINING_FILE, ANSWERS_SUMMARY_FILE),
+    ),
+}
+
+
+def _kind(training):
+    """Say which kind of run of the script the facts of a training are of (`RUNS`):
+    "answers" if a chain has the source "answers", else "shared" if a chain has the method
+    "shared", else "plain". None for facts with no chain. Each chain of `SHARED_CHAINS`
+    and of `ANSWER_CHAINS` has the method "shared", and no chain of `CHAINS` has it. Only
+    `ANSWER_CHAINS` has a chain with the source "answers". Facts with no source are from
+    before the sources: they have the teacher. A part of the facts that does not have
+    their form says nothing, and so does a chain whose method or source is no text: the
+    other parts still count."""
     parts = training.get("weights") if isinstance(training, dict) else None
-    methods = set()
+    methods, sources = set(), set()
     for part in parts.values() if isinstance(parts, dict) else ():
         chains = part.get("chains") if isinstance(part, dict) else None
         for fact in chains if isinstance(chains, list) else ():
             if isinstance(fact, dict) and "chain" in fact:
-                methods.add(fact.get("method", "descent"))
-    return "shared" in methods if methods else None
+                method, source = fact.get("method", "descent"), fact.get("source", "teacher")
+                if isinstance(method, str) and isinstance(source, str):
+                    methods.add(method)
+                    sources.add(source)
+    if not methods:
+        return None
+    if "answers" in sources:
+        return "answers"
+    return "shared" if "shared" in methods else "plain"
 
 
 def _run_of(path):
-    """Say which run of the script a file is of, if it is a file with the facts of a
-    training (`_with_shared`). None for each other file, and for a file that cannot be
-    read."""
+    """Say which kind of run of the script a file is of, if it is a file with the facts of
+    a training (`_kind`). None for each other file, and for a file that cannot be read."""
     try:
-        return _with_shared(json.loads(path.read_text())) if path.is_file() else None
+        return _kind(json.loads(path.read_text())) if path.is_file() else None
     except (OSError, ValueError):
         return None
+
+
+def _seen(there, mine):
+    """Return the words for a run of the kind `there` in a message of a run of the kind
+    `mine`: the option that it has, or the options that it does not have."""
+    if there != "plain":
+        return f"with --{there}"
+    return "without --shared" if mine == "shared" else "without --answers and without --shared"
 
 
 def _stored(weights_file, training_file, known=None):
     """Return the store of a weights file and the facts of its training, after a check. The
     facts of each model must have the chains of the options of the file, in their order, each
-    with the method that the chain has in `known`: the chains of each task of the run, and
-    `CHAINS` with None. A chain of the method "shared" with `small` must have these sizes in
-    its facts (a model whose own sizes of the task are these ones can have none), and
-    another chain must have none. The store must have the blocks of the solved chains of
-    the facts, and no other block. The facts of a solved chain must have the number of
-    weights of each of its blocks, and each block must have this number. Files that do not
-    fit are a `shared.WrongArgument`."""
+    with the method and the source that the chain has in `known`: the chains of each task of
+    the run, and `CHAINS` with None. A chain of the method "shared" with `small` must have
+    these sizes in its facts (a model whose own sizes of the task are these ones can have
+    none), and another chain must have none. The store must have the blocks of the solved
+    chains of the facts, and no other block. The facts of a solved chain must have the
+    number of weights of each of its blocks, and each block must have this number. Files
+    that do not fit are a `shared.WrongArgument`."""
     known = CHAINS if known is None else known
     training = json.loads(training_file.read_text())
     store = trained.load(weights_file) if weights_file.exists() else {}
@@ -4767,6 +5225,12 @@ def _stored(weights_file, training_file, known=None):
                 text = f"The chain {fact['chain']} of `{name}` has the method `{method}` in"
                 text += " the file with the facts, and"
                 text += " no method" if chain is None else f" the method `{chain.method}`"
+                raise shared.WrongArgument(f"{text} in the code. Train again with --train.")
+            # Facts from before the sources have the teacher.
+            source = fact.get("source", "teacher")
+            if source != chain.source:
+                text = f"The chain {fact['chain']} of `{name}` has the source `{source}` in"
+                text += f" the file with the facts, and the source `{chain.source}`"
                 raise shared.WrongArgument(f"{text} in the code. Train again with --train.")
             # `train` keeps the sizes of the small model of a chain. The model of these
             # sizes of the task has none in its facts, if its other sizes are these too.
@@ -4870,12 +5334,23 @@ def _run(arguments):
     if len(set(every)) < len(every):
         text = "Two files of the script have the same name, or one has the name of another"
         raise shared.WrongArgument(f"{text} one with `.part` or `.new` at its end.")
-    if arguments.small and arguments.shared:
+    if arguments.answers and arguments.shared:
+        text = "--answers is a run of its own, with the method `shared` in each chain:"
+        raise shared.WrongArgument(f"{text} give it without --shared.")
+    kind = "answers" if arguments.answers else "shared" if arguments.shared else "plain"
+    if kind == "answers" and numbers["random"] + numbers["few"] < 1:
+        text = "--answers makes the examples of two chains from --random and --few states:"
+        raise shared.WrongArgument(f"{text} one of the two must be 1 or more.")
+    if kind == "answers" and numbers["searches"] > answers.most_puzzles(3):
+        text = "--answers takes its puzzles from the first half of `data/train.csv`:"
+        text = f"{text} --searches must be {answers.most_puzzles(3):,} or less"
+        raise shared.WrongArgument(f"{text}.")
+    if arguments.small and kind != "plain":
         text = "--small trains the chains of `CHAINS` for a small model: it has no run"
-        raise shared.WrongArgument(f"{text} with --shared.")
-    # A run with --shared and a run without it have files of their own. A file that this
-    # run writes cannot have the name of a file of the other one, with one of the ends or
-    # without it: the name as it is given, and the name where a link goes.
+        raise shared.WrongArgument(f"{text} with --{kind}.")
+    # Each kind of run has files of its own (`RUNS`). A file that this run writes cannot
+    # have the name of a file of another kind, with one of the ends or without it: the
+    # name as it is given, and the name where a link goes.
     def named(names):
         found = set()
         for name in names:
@@ -4885,29 +5360,27 @@ def _run(arguments):
                 found.add(first.resolve().with_name(first.resolve().name + end))
         return found
 
-    other = (SHARED_WEIGHTS_FILE, SHARED_TRAINING_FILE, SHARED_SUMMARY_FILE)
-    other = (WEIGHTS_FILE, TRAINING_FILE, SUMMARY_FILE) if arguments.shared else other
     mine = ("small_file", "small_weights_file")
     mine = mine if arguments.small else ("weights_file", "training_file", "summary_file")
     mine = [getattr(arguments, name) for name in mine]
-    if named(mine) & named(other):
-        text = "A file of this run has the name of a file of the run"
-        text += " without --shared" if arguments.shared else " with --shared"
-        text += ", or this name with `.part` or `.new` at its end. The two runs have files"
-        raise shared.WrongArgument(f"{text} of their own: give another name.")
-    # Facts say which run they are of. A run does not read the facts of the other kind of
-    # run, and it does not replace them: not as its file with the facts, not as another
-    # file that it writes, and not as one of these with `.new` at its end, which a run with
-    # --train that did not end leaves. Each other file says nothing: a weights file, a
-    # summary, facts with no chain, and a file that cannot be read.
+    for other in RUNS:
+        if other != kind and named(mine) & named(RUNS[other][1]):
+            text = f"A file of this run has the name of a file of the run {_seen(other, kind)}"
+            text += ", or this name with `.part` or `.new` at its end. Each kind of run has"
+            raise shared.WrongArgument(f"{text} files of its own: give another name.")
+    # Facts say which kind of run they are of. A run does not read the facts of another
+    # kind of run, and it does not replace them: not as its file with the facts, not as
+    # another file that it writes, and not as one of these with `.new` or `.part` at its
+    # end, which a run that did not end leaves. Each other file says nothing: a weights
+    # file, a summary, facts with no chain, and a file that cannot be read.
     for name in mine:
-        for end in ("", ".new"):
+        for end in ends:
             there = _run_of((REPO_DIR / name).with_name((REPO_DIR / name).name + end))
-            if there is not None and there != arguments.shared:
-                text = f"The file `{name}{end}` has the facts of a run"
-                text += f" {'with' if there else 'without'} --shared. A run"
-                text += f" {'without' if there else 'with'} the option does not read it and"
-                text += " does not replace it: give the files of a run of this kind, or"
+            if there is not None and there != kind:
+                text = f"The file `{name}{end}` has the facts of a run {_seen(there, kind)}."
+                text += " A run without this option" if kind == "plain" else f" A run with --{kind}"
+                text += " does not read it and does not replace it: give the files of a run of"
+                text += " this kind, or"
                 raise shared.WrongArgument(f"{text} names of files that are not there yet.")
     if arguments.small:
         store, result = small(report=lambda seed, fact: print(f"seed {seed}: {_line(fact)}"))
@@ -4915,8 +5388,9 @@ def _run(arguments):
         _write_json(REPO_DIR / arguments.small_file, result)
         return
     # With --shared, each chain of `SHARED_CHAINS` trains: the method solves each of them at
-    # the sizes of the comparison in the runs of `experiments/shared_weights`.
-    known, each = (SHARED_CHAINS, True) if arguments.shared else (CHAINS, arguments.all_chains)
+    # the sizes of the comparison in the runs of `experiments/shared_weights`. With
+    # --answers, each chain of `ANSWER_CHAINS` trains.
+    known, each = RUNS[kind][0], kind != "plain" or arguments.all_chains
     chains = {
         task: tuple(c for c in known[task] if each or c.name in SCRIPT[task])
         for task in trained.TASKS
@@ -4990,7 +5464,8 @@ def _run(arguments):
 
 
 def main():
-    # A file with no argument is the file of the run: with --shared, a run has its own.
+    # A file with no argument is the file of the run: with --shared and with --answers, a
+    # run has its own.
     parser = shared.parser(__doc__.split("\n")[0], None)
     parser.add_argument("--weights-file")
     parser.add_argument("--training-file")
@@ -5002,12 +5477,16 @@ def main():
     parser.add_argument("--all-chains", action="store_true", help=help_text)
     help_text = "Train each chain of `SHARED_CHAINS`, with the method `shared`: a run with"
     parser.add_argument("--shared", action="store_true", help=f"{help_text} its own files.")
+    help_text = "Train each chain of `ANSWER_CHAINS`: the method `shared`, and puzzles with"
+    help_text += " their answers as the source of two chains of Sudoku. A run with its own"
+    parser.add_argument("--answers", action="store_true", help=f"{help_text} files.")
     help_text = "Only do the experiment with a small model, with its own numbers and seeds."
     parser.add_argument("--small", action="store_true", help=help_text)
     parser.add_argument("--small-file", default=SMALL_FILE)
     parser.add_argument("--small-weights-file", default=SMALL_WEIGHTS_FILE)
     texts = {
-        "searches": "The made-up problems of a task whose searches give states",
+        "searches": "The made-up problems of a task whose searches give states, and the"
+        " puzzles of a chain with the source `answers`",
         "random": "The random states of a task",
         "few": "The states of a Sudoku and of SAT with few causes",
         "spare": "The factor of the spare neurons of an inner block",
@@ -5018,12 +5497,13 @@ def main():
         parser.add_argument(f"--{name}", type=int, default=value, help=help_text)
     parser.set_defaults(sample=SAMPLE)
     arguments = parser.parse_args()
-    files = {"weights_file": (WEIGHTS_FILE, SHARED_WEIGHTS_FILE)}
-    files |= {"training_file": (TRAINING_FILE, SHARED_TRAINING_FILE)}
-    files |= {"summary_file": (SUMMARY_FILE, SHARED_SUMMARY_FILE)}
-    for name, choices in files.items():
+    # With both options, the script refuses the run (`_run`): the names are those of a
+    # run with --answers then.
+    kind = "answers" if arguments.answers else "shared" if arguments.shared else "plain"
+    names = ("weights_file", "training_file", "summary_file")
+    for name, file in zip(names, RUNS[kind][1], strict=True):
         if getattr(arguments, name) is None:
-            setattr(arguments, name, choices[arguments.shared])
+            setattr(arguments, name, file)
     try:
         _run(arguments)
     except shared.WrongArgument as error:

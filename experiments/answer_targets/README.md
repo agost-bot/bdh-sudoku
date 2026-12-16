@@ -1,8 +1,14 @@
 # Tries: the rules of Sudoku from puzzles and answers, with no teacher
 
-These scripts are tries. They are not part of the package. `tests/test_answer_targets.py` tests
-their functions and reads their logs. One small change is in the package: a training of
-`inner.learn` can have soft examples (`inner.SOFT`, see
+These scripts are tries. `tests/test_answer_targets.py` tests their functions and reads their
+logs. The package has taken a part of them. The functions for the puzzles, the search for the
+causes and the roles that the causes give are in `bdh_sudoku.backtracking.answers`, and the
+script `answers.py` of this folder takes them from there. With them, `inner.py` trains the
+two rule chains of Sudoku with no example of the teacher: a chain can have puzzles and their
+answers as its source (`Chain.source`), and the script of the module has the option
+`--answers` ([part 6](#6-the-module-with-puzzles-and-answers-as-the-source)). The targets
+that come straight from the answer of a puzzle stay tries, with one small change in the
+package: a training of `inner.learn` can have soft examples (`inner.SOFT`, see
 [Targets of the answer of a puzzle](#1-targets-of-the-answer-of-a-puzzle)).
 
 ## The question
@@ -106,6 +112,17 @@ is about the second:
    limit of the weights to `sound` 5 of 12 did, with no limit of the weights for the
    candidates 8 of 12, and with the four numbers of the method 12 of 12
    ([part 5](#5-the-layout-one-hand-made-choice-less)).
+7. **The module now trains both rule chains this way.** A chain of `inner.py` can have
+   puzzles and their answers as the source of its examples. The teacher is then a check
+   after the training, and it does not choose the result. With the states of the module,
+   the first training solved each of the two chains for each of 6 seeds in the small
+   model and for each of 3 seeds at 81 cells, with no wrong example of the teacher. In the
+   run of the module at 81 cells, the weights are those of its run with the teacher: 21 of
+   the 23 tables are the same number for number, and the 2,187 inner neurons of `writes`
+   have the same weights in other places. Not each state of a check is new to a chain: the
+   states with few candidates of the teacher are those of the chain, and in the small
+   model about 3 of 10 states of the test of a chain are states of its training
+   ([part 6](#6-the-module-with-puzzles-and-answers-as-the-source)).
 
 ## 1. Targets of the answer of a puzzle
 
@@ -653,6 +670,146 @@ tables are no comparison of the two sizes alone: the runs of `layout.sh` in the 
 are on the processor and the runs of the second table on the graphics card, and the mix of
 the examples differs. The counts say nothing of two other choices less at a time.
 
+## 6. The module with puzzles and answers as the source
+
+The package has taken the search for the causes of part 2 and the targets of the causes of
+parts 3 and 4. A chain of `inner.py` says where its examples come from (`Chain.source`): the
+teacher, or puzzles and their answers. With the source "answers", `inner.train` makes the
+examples of the chain itself (`inner.answer_states`), and the causes of the answers are the
+sites of `conflict` (`inner._answer_sites`). The two rule chains of Sudoku have this source
+in `inner.ANSWER_CHAINS`, and the script of the module trains this set of chains with the
+option `--answers`.
+
+Five things differ from the tries of the parts above:
+
+- **No script puts its examples in the place of those of the module.** `rate.py` replaces
+  the examples and the sites of its chain while `inner.train` runs, and `writes.py` replaces
+  the examples. Here `inner.train` makes them from the puzzles, and `module.py` only calls
+  it.
+- **The teacher is a check, and it does not choose.** A chain is solved if its whole numbers
+  are right in each of its own examples, which the answers gave, and fit the places of the
+  model. After that, `inner.train` counts the examples of the teacher that the result gets
+  wrong, and it keeps the tables whatever this count is. In `writes.py`, the tables were
+  kept only if the count was 0.
+- **Both chains have the same states.** They are random states made from the puzzles and
+  their answers, with random clues and a random guess, and random states with few candidates
+  (`inner.sudoku_few`): 200,000 and 100,000 in the small model, and 300,000 and 600,000 at
+  81 cells. The module has these numbers for the states of a chain of the teacher too. No
+  state comes from a search. The runs of `conflict` of part 3 had no states with few
+  candidates, so the counts of this chain are a new measurement here. The chain `conflict`
+  also trains with the states of one cause alone, as in part 3: 320 states at 16 cells and
+  3,240 at 81, with targets of the causes.
+- **The test of a chain is drawn again.** It has a fifth as many states of each kind, drawn
+  with other seeds than the states of the training. In the tries above, the states of the
+  check had the seeds of the states of the training. Not each state of a test is new to the
+  chain: the counts are below. The random states of the test are made from 400 puzzles of
+  their own. At 81 cells, the puzzles of a training are of the first half of
+  `data/train.csv` and those of its test are of the second half, so no puzzle is in both. At
+  16 cells they are made with another seed: for the 6 seeds of the table, 3 of the 2,400
+  puzzles of a test are puzzles of its training too, and each answer of a test is among the
+  96 grids of its training (part 1). The states with few candidates need no puzzle: they are
+  random candidates.
+- **A chain has no training if the causes fail a check with other answers.** Each answer of
+  the puzzles of the test must have exactly one candidate of each cause. If one does not,
+  the answers were too few, and `inner.train` gives the chain no training. This check reads
+  answers only. In the runs of part 2, a result of the search had such a misfit exactly if
+  its sets were not the causes of the teacher.
+
+`module.py` trains both chains for a seed, with one training for a chain. A seed has its own
+puzzles, its own states and its own first weights.
+
+| Model | Chain | Seeds | Solved by the first training | With no wrong example of the teacher |
+| --- | --- | --- | --- | --- |
+| 16 cells | `writes` | 6 | 6 | 6 |
+| 16 cells | `conflict` | 6 | 6 | 6 |
+| 81 cells | `writes` | 3 | 3 | 3 |
+| 81 cells | `conflict` | 3 | 3 | 3 |
+
+Logs: `module_small.log` and `module_full.log`. The log of 81 cells has the seeds 1 and 2.
+The seed 0 at this size is the run of the module with `--answers`, and the table counts it
+from the facts of that run (`results/inner/answers_training.json`): `module.py` with this
+seed would do the same two trainings again.
+
+In each of these 18 trainings, the search found the causes of the teacher, 64 at 16
+cells and 324 at 81, and each answer of the puzzles of the test had exactly one candidate of
+each cause. A training has 300,000 examples of its own at 16 cells and 900,000 at 81, and
+its test has a fifth as many. The examples of the teacher are those that `inner.train`
+makes for a chain of the teacher with the same numbers: states of the searches of 2,000
+made-up puzzles, random states and states with few candidates. They are 315,469
+to 315,854 examples at 16 cells and 964,758 to 965,874 at 81
+cells. The test of the teacher has 63,059 to 63,230 examples at 16
+cells and 192,566 to 193,355 at 81. No training got one of them wrong.
+
+**States of a check that the training had.** The states of a check are drawn again, with
+other seeds or by other functions. That does not make each of them a new state: a state
+with few candidates comes again often, and so does a state of 16 cells. A state that the
+training had is no new test of a chain. `repeats.py` counts them, in two ways. A state has
+the candidates of a state of the training: the chain `conflict` reads the candidates only.
+Or it has its clues and its guess too: the chain `writes` reads the three.
+
+| Model | States of a check | Number | With the candidates of a state of the training | With its clues and its guess too |
+| --- | --- | --- | --- | --- |
+| 16 cells | The test of a chain: states made from other puzzles | 40,000 | 11,225 to 11,456 | 6,761 to 7,079 |
+| 16 cells | The test of a chain: states with few candidates | 20,000 | 6,823 to 7,011 | 4,915 to 5,119 |
+| 16 cells | The teacher: its states with few candidates | 100,000 | 100,000 | 100,000 |
+| 16 cells | The teacher: its other states | 215,469 to 215,854 | 7,606 to 7,710 | 3,680 to 3,766 |
+| 16 cells | The test of the teacher: its other states | 43,059 to 43,230 | 1,524 to 1,594 | 726 to 801 |
+| 81 cells | The test of a chain: states made from other puzzles | 60,000 | 10 to 11 | 5 to 9 |
+| 81 cells | The test of a chain: states with few candidates | 120,000 | 13,984 to 14,283 | 9,880 to 10,128 |
+| 81 cells | The teacher: its states with few candidates | 600,000 | 600,000 | 600,000 |
+| 81 cells | The teacher: its other states | 364,758 to 365,874 | 1,979 to 2,010 | 40 to 52 |
+| 81 cells | The test of the teacher: its other states | 72,566 to 73,355 | 388 to 399 | 5 to 14 |
+
+Logs: `repeats_small.log`, with the 6 seeds of the table above, and `repeats_full.log`, with
+the seeds 0, 1 and 2. A cell of the table has the smallest and the largest count of the
+seeds. The seed 0 at 81 cells has the states of the run of the module.
+
+- **At 81 cells, nearly each state made from other puzzles is new.** In the run of the
+  module, 11 of the 60,000 have the candidates of a state of the training.
+- **The states with few candidates are not all new.** 14,283 of the 120,000 of the test of
+  that run have the candidates of a state of the training. A state with no candidate, or
+  with one or two, comes again often.
+- **The states with few candidates of the teacher are those of the chain, state for state.**
+  The two have the same seeds: 100,000 of the examples of the teacher at 16 cells and
+  600,000 at 81 are states of the training, and the 20,000 and 120,000 of its test are those
+  of the test of the chain. Only their targets are made in another way: by the rule function
+  of the teacher, and from the causes.
+- **Most other states of the teacher are new.** They come from its searches and from its own
+  random draws. In the run of the module, 1,979 of these 365,874 states have the candidates
+  of a state of the training, and 1,898 of those have each candidate alive: a search starts
+  with this state, and some random states of the training have each candidate alive too. So
+  the teacher checks a chain in about 364,000 states that its training did not have.
+- **At 16 cells a test says less.** 18,084 to 18,327 of the 60,000 states of the test of a
+  chain have the candidates of a state of its training: about 3 of 10.
+
+**The run of the module.** The command `python -m bdh_sudoku.backtracking.inner --answers`
+trains the six chains of the model of the comparison, each with the method "shared": the two
+rule chains of Sudoku with the source "answers", and the four other chains with the
+teacher. Each chain was solved: the chain of the maze by its second training, and each
+other chain by its first. The model with these weights then ran the sample of the
+comparison of the module: 5% of the puzzles of `data/train.csv`, and 5% of each set of
+mazes and of formulas. It solved each of the 191,600 puzzles, and each run ended as the run
+of the hand-written model for Sudoku alone. In the 2,000 puzzles whose guesses the
+comparison reads, each guess was the guess of the program. The runs of the model of parts 3
+and 4 had 1,000 puzzles.
+
+**The weights are those that the teacher gives.** The run of the module with `--shared`
+trains the same six chains with the same seeds, and with the teacher as the source of each
+chain. 21 of the 23 tables of weights of the two runs are the same, number for number. 18
+of them are the tables of the four chains of the teacher, which are the same trainings
+again. The 3 others are the tables of `conflict`. The 2 tables that differ are those of
+`writes`. Each of its 2,187 inner neurons has the weights of an inner neuron of the run
+with `--shared`: 45 are in the same place, and the others are in another place. The table
+that reads these neurons reads each of them in its new place, and it has no other
+difference. So the model is the model of that run with inner neurons in other places, and
+the comparison is no new test: each of its counts is the count of that run. The new result
+is that the weights are the same. From puzzles and their answers, the two chains learn the
+rule that the teacher teaches, weight for weight.
+
+**Puzzles of the training in the sample.** The sample of the comparison is drawn from the
+whole file. 96 of the 2,000 puzzles of the training are among its 191,600 puzzles, and 3 of
+them are among the 2,000 whose guesses are compared. No puzzle of `data/test.csv` is read.
+
 ## What these tries do not show
 
 - **The form of a cause is chosen by a person.** The search is told that a cause is a set
@@ -691,10 +848,20 @@ the examples differs. The counts say nothing of two other choices less at a time
   in each example of the teacher, and `writes.py` saves a file only then. For each of the
   6 seeds the first training passed, so no table was left out. In a run of `rate.py` with
   `save`, each solved training of `conflict` keeps its tables: the check with the teacher
-  runs before, and it does not choose.
+  runs before, and it does not choose. In the module, the teacher chooses for no chain
+  with the source "answers" (part 6).
 - **The check with other puzzles is weak.** In a run with the targets of the answer or of
   the causes, its states are made with the seeds of the states of the training, for other
   puzzles. At 16 cells its answers are among the answers of the training (part 1).
+- **A check of the module has states of the training.** The test of a chain of the module
+  is drawn with seeds of its own, and the teacher makes its states in another way. Still,
+  not each state of these checks is new to the chain (part 6). At 16 cells about 3 of 10
+  states of a test are states of its training, and the answers of a test are among those
+  of the training. At 81 cells the states made from other puzzles are new, and about
+  14,000 of the 120,000 states with few candidates of a test are not. 600,000 of the
+  965,874 states of the teacher at 81 cells are the states with few candidates of the
+  chain again. The check with the teacher adds about 364,000 states that a training did
+  not have.
 - **The numbers of trainings are small.** A run of `rate.py` has 12 or 18 trainings with 3
   seeds of puzzles, and a run of `writes.py` has 3, one for a seed. A count such as 9 of
   12 says little about the true share, and a difference such as 13 and 18 of 18 can come
@@ -704,14 +871,24 @@ the examples differs. The counts say nothing of two other choices less at a time
 - **The puzzles of 16 cells are made up.** A program with the rules of Sudoku makes them and
   their answers, as a person makes a set of puzzles. The 2,000 answers of a seed are 96
   different grids, and the puzzles of the check have the same grids as answers.
-- **The package does not use this.** `inner.train` still asks the teacher for the targets
-  and for the sites. The scripts put their examples and their sites in the place of those
-  of the module while a try runs.
+- **The package uses a part of this.** The module has the search for the causes and the
+  targets of the causes, for the two rule chains of Sudoku (part 6). The targets of the
+  answer of part 1 and the runs of the layout of part 5 are tries only: their scripts put
+  their examples and their sites in the place of those of the module while a try runs.
+  Without the option `--answers`, the script of the module, its saved results and its
+  notebook have the teacher for each chain.
+- **The run of the module is one run.** Part 6 has one run of the whole model at 81 cells,
+  and two more seeds for the two chains alone. Its comparison with the programs is no new
+  test: the model is the model of the run with the teacher, with inner neurons in other
+  places.
 
 ## Files
 
 - `answers.py`: the puzzles, the states, the targets of the answer, the search for the
-  causes, and the sites, the examples and the roles that the causes give.
+  causes, and the sites, the examples and the roles that the causes give. The functions
+  that the module uses too are in the package (`bdh_sudoku.backtracking.answers`), and
+  this script takes them from there: the puzzles, the random states, the search for the
+  causes, and the roles from the causes.
 - `rate.py`: trains the chain `conflict` of Sudoku some times, with targets of the answer, of
   the causes or of the teacher, and checks each result. It is
   `experiments/shared_weights/rate.py` with other examples.
@@ -724,9 +901,13 @@ the examples differs. The counts say nothing of two other choices less at a time
 - `model_run.py`: runs the model with saved tables on puzzles, and compares each run with
   the hand-written model.
 - `look.py`: names the causes that the inner neurons of saved trainings read.
+- `module.py`: trains the two rule chains with the source "answers" of the module, with
+  `inner.train` as it is, one seed after the other.
+- `repeats.py`: counts the states of the checks of these trainings that are states of the
+  training too. It trains nothing.
 - `table.py`: prints the counts of each log of `rate.py`.
 - `run.sh`: runs a script and writes a log whose first line is the command. `runs.sh`: the
-  runs of the parts 1 to 4. `layout.sh`: the runs of
+  runs of the parts 1 to 4 and of part 6. `layout.sh`: the runs of
   [the layout](#5-the-layout-one-hand-made-choice-less) in the small model, and its run
   of 6 trainings on the graphics card. `layout_full.sh`: its four runs at 81 cells.
 - `logs/`: the logs of the runs of this text. The runs write the tables of solved trainings
@@ -741,6 +922,14 @@ at 81 cells.
 
 ```bash
 ./runs.sh small
+```
+
+```bash
+./runs.sh module
+```
+
+```bash
+./runs.sh repeats
 ```
 
 ```bash

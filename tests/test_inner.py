@@ -21,7 +21,8 @@ import pytest
 import torch
 from made_up import random_clues, random_solutions
 
-from bdh_sudoku.backtracking import circuit, inner, maze, sat, shared, trained, trained_report
+from bdh_sudoku.backtracking import answers, circuit, inner, maze, sat, shared, trained
+from bdh_sudoku.backtracking import trained_report
 from bdh_sudoku.backtracking import inner_report as report
 from bdh_sudoku.backtracking.fast import FastKernel
 from bdh_sudoku.backtracking.search import search
@@ -1908,6 +1909,533 @@ def test_the_method_shared_solves_the_chain_conflict_of_sudoku(written):
     # The model with these weights does what the hand-written model does.
     hand = {name: trained.hand(written, "sudoku", block_of("sudoku", name)) for name in ("sound",)}
     assert (sound == hand["sound"]).all()
+
+
+def answer_chain(name):
+    return next(chain for chain in inner.ANSWER_CHAINS["sudoku"] if chain.name == name)
+
+
+def no_teacher(*given, **named):
+    raise AssertionError("The teacher got a question.")
+
+
+def test_the_chains_of_a_run_with_answers():
+    """`ANSWER_CHAINS`: the chains of the method "shared", with puzzles and their answers as
+    the source of the two rule chains of Sudoku. Each other chain keeps the teacher, and
+    so does each chain of the two other sets."""
+    assert inner.SOURCES == ("teacher", "answers")
+    assert inner.ANSWER_ROLES == ("cand", "recall", "decide", "naked", "causes", "sound")
+    assert set(inner.ANSWER_CHAINS) == set(inner.SHARED_CHAINS) == set(trained.TASKS)
+    sources = {}
+    for task in trained.TASKS:
+        pairs = zip(inner.ANSWER_CHAINS[task], inner.SHARED_CHAINS[task], strict=True)
+        for chain, base in pairs:
+            assert base.source == "teacher" and chain_of(task, chain.name).source == "teacher"
+            assert dataclasses.replace(chain, source="teacher") == base
+            sources[task, chain.name] = chain.source
+    assert sources == {
+        ("sudoku", "guess"): "teacher",
+        ("sudoku", "writes"): "answers",
+        ("sudoku", "conflict"): "answers",
+        ("maze", "moves"): "teacher",
+        ("sat", "values"): "teacher",
+        ("sat", "conflict"): "teacher",
+    }
+    assert {kind: chains for kind, (chains, _) in inner.RUNS.items()} == {
+        "plain": inner.CHAINS,
+        "shared": inner.SHARED_CHAINS,
+        "answers": inner.ANSWER_CHAINS,
+    }
+    # The sites of the two chains need no question to the teacher: the order of the
+    # neurons gives those of `writes`, and the causes are those of `conflict`.
+    assert answer_chain("writes").sites == "digits" and answer_chain("conflict").sites == "causes"
+
+
+def test_the_puzzles_of_the_data_file(monkeypatch):
+    """`answers.puzzles_of` for 81 cells: puzzles of the first half of `data/train.csv` for a
+    training, and of the second half for its check. `answers.dataset_lines` chooses them,
+    and it does not read the file. The file of this test is made up, with 1,000 puzzles."""
+    lines = np.arange(1000 * 81).reshape(1000, 9, 9)
+    file, seen = types.SimpleNamespace(clues=lines, solutions=-lines), []
+    monkeypatch.setattr(answers.data, "TRAIN_PUZZLES", 1000)
+    monkeypatch.setattr(answers.data, "load_train", lambda path: seen.append(path) or file)
+    quiz, grids = answers.puzzles_of(3, 40, seed=5)
+    assert quiz.shape == grids.shape == (40, 81) and (grids == -quiz).all()
+    chosen = quiz[:, 0] // 81
+    assert (quiz == lines[chosen].reshape(40, 81)).all()
+    assert (chosen == answers.dataset_lines(40, 5, 0, 500)).all()
+    assert chosen.max() < 500 and (np.diff(chosen) > 0).all()
+    fresh, _ = answers.puzzles_of(3, 40, seed=5, fresh=True)
+    assert (fresh[:, 0] // 81 == answers.dataset_lines(40, 5, 500, 1000)).all()
+    assert (fresh[:, 0] // 81).min() >= 500
+    assert seen == [answers.TRAIN_FILE] * 2
+    assert answers.TRAIN_FILE == REPO_DIR / "data" / "train.csv"
+    # Another seed has other puzzles. Each puzzle is chosen once at most.
+    assert not (answers.dataset_lines(40, 6, 0, 500) == chosen).all()
+    assert answers.dataset_lines(500, 1, 0, 500).tolist() == list(range(500))
+    with pytest.raises(ValueError):
+        answers.dataset_lines(501, 1, 0, 500)
+    assert len(seen) == 2
+    with pytest.raises(ValueError, match="a Sudoku of 16 or of 81 cells"):
+        answers.puzzles_of(4, 10, seed=0)
+
+
+@pytest.fixture(scope="module")
+def lesson_of_answers():
+    """The states of a training of the small model with no teacher, and those of its test."""
+    roles, causes, facts = inner.answer_states(SIZE, 200, 3000, 1000, seed=3)
+    fresh, same, check = inner.answer_states(SIZE, 40, 600, 200, seed=3, causes=causes)
+    assert same is causes
+    return types.SimpleNamespace(roles=roles, causes=causes, facts=facts, fresh=fresh, check=check)
+
+
+def test_the_states_of_a_training_with_no_teacher(lesson_of_answers, monkeypatch):
+    """`answer_states`: puzzles and their answers give the causes of a conflict, the states
+    and the roles. The rule function of the teacher says the same of each state, and the
+    function does not call it."""
+    mine = lesson_of_answers
+    assert mine.causes == causes_of(2) == answers.known_causes(2)
+    assert mine.facts == {
+        "answers": 200,
+        "distinct": mine.facts["distinct"],
+        "pairs_apart": 320,
+        "steps": mine.facts["steps"],
+        "causes": 64,
+        "sizes": [4],
+        "known": True,
+        "states": 4000,
+    }
+    assert 50 < mine.facts["distinct"] <= 200 and mine.facts["steps"] >= 64
+    assert mine.check == {"answers": 40, "misfits": 0, "states": 800}
+    for roles, count in ((mine.roles, 4000), (mine.fresh, 800)):
+        assert tuple(roles) == inner.ANSWER_ROLES
+        shapes = {name: table.shape for name, table in roles.items()}
+        assert shapes == {name: (count, 1 if name == "sound" else 64) for name in roles}
+        assert all(table.dtype == np.int8 for table in roles.values())
+        tables = [roles[name].reshape(count, 16, 4) for name in ("cand", "recall", "decide")]
+        taught = trained.sudoku_roles(*tables, order=2)
+        for name in inner.ANSWER_ROLES:
+            assert (roles[name] == taught[name]).all(), name
+        # States with a conflict and without one, with clues and with a guess, and
+        # candidates that more than one cause removes.
+        assert 0.1 < roles["sound"].mean() < 0.9 and roles["causes"].max() > 1
+        assert 0 < roles["recall"].any(axis=1).mean() < 0.2
+        assert 0.2 < roles["decide"].any(axis=1).mean() < 0.4
+    # The seeds of the states: the seed of the function and 1, 2 and 3 more for the random
+    # states, their marks and the states with few candidates. The states of a check have
+    # 5 more each, and its puzzles are made with another seed.
+    quiz, grids = answers.puzzles_of(2, 200, 3)
+    fresh_quiz, fresh_grids = answers.puzzles_of(2, 40, 3, fresh=True)
+    assert not {tuple(line) for line in quiz} & {tuple(line) for line in fresh_quiz}
+    assert answers.misfits(fresh_grids, mine.causes, 2) == 0
+    sets = (
+        (mine.roles, quiz, grids, 3000, 1000, 3),
+        (mine.fresh, fresh_quiz, fresh_grids, 600, 200, 3 + 5),
+    )
+    for roles, some, their, random, few, start in sets:
+        alive, _ = answers.random_states(some, their, 2, random, start + 1)
+        recall, decide = answers.marks(random, 2, start + 2)
+        sparse = inner.sudoku_few(few, 2, start + 3)
+        for name, first, last in (
+            ("cand", alive, sparse["alive"]),
+            ("recall", recall, sparse["recall"]),
+            ("decide", decide, sparse["decide"]),
+        ):
+            assert (roles[name][:random] == first.reshape(random, -1)).all(), name
+            assert (roles[name][random:] == last.reshape(few, -1)).all(), name
+    assert not (mine.fresh["cand"][:600] == mine.roles["cand"][:600]).all()
+    assert not (mine.fresh["cand"][600:] == mine.roles["cand"][3000:3200]).all()
+    # `train` gets its states from `_answer_lesson`: the same ones, with a fifth as many
+    # other puzzles and states for the test, and the seeds of a check.
+    lesson = inner._answer_lesson(SIZE, 200, 3000, 1000, 3)
+    assert lesson["causes"] == mine.causes and set(lesson) == {"roles", "fresh", "causes", "facts"}
+    assert lesson["facts"] == mine.facts | {"check": mine.check}
+    for name in inner.ANSWER_ROLES:
+        assert (lesson["roles"][name] == mine.roles[name]).all(), name
+        assert (lesson["fresh"][name] == mine.fresh[name]).all(), name
+    # A test has one state or more: a random one, or one with few candidates.
+    least = inner._answer_lesson(SIZE, 200, 3, 4, 3)["fresh"]
+    alive, _ = answers.random_states(fresh_quiz, fresh_grids, 2, 1, 3 + 5 + 1)
+    assert least["cand"].shape == (1, 64) and (least["cand"] == alive.reshape(1, -1)).all()
+    least = inner._answer_lesson(SIZE, 200, 0, 4, 3)["fresh"]
+    sparse = inner.sudoku_few(1, 2, 3 + 5 + 3)["alive"]
+    assert least["cand"].shape == (1, 64) and (least["cand"] == sparse.reshape(1, -1)).all()
+    # The states of a check are drawn again, and they are not all new: a state with few
+    # candidates of the check can be one of the training (here the state with none).
+    rows = {name: mine.roles[name][3024] for name in ("cand", "recall", "decide")}
+    assert all((mine.fresh[name][654] == row).all() for name, row in rows.items())
+    assert not rows["cand"].any()
+    # The states with few candidates need no puzzle, and the teacher has the same ones for
+    # these numbers and this seed (`states_of`): their targets are made in two ways.
+    taught = inner.states_of("sudoku", SIZE, 2, 50, 1000, 3)
+    assert (taught["cand"][-1000:] == mine.roles["cand"][3000:]).all()
+    assert (taught["sound"][-1000:] == mine.roles["sound"][3000:]).all()
+    assert not (taught["cand"][:50] == mine.roles["cand"][:50]).all()
+    # The first third of the random states fits the answer of its puzzle: no conflict.
+    hot = answers.one_hot(grids, 4).reshape(len(grids), -1)
+    random = mine.roles["cand"][:3000]
+    fits = [(random[number] >= hot).all(axis=1).any() for number in range(0, 3000, 3)]
+    assert all(fits) and mine.roles["sound"][:3000:3].all()
+
+    # No function of the teacher runs: not its roles, and not a search.
+    for name in ("sudoku_roles", "roles_of", "search_states", "sudoku_steps", "sudoku_random"):
+        monkeypatch.setattr(trained, name, no_teacher)
+    again, causes, facts = inner.answer_states(SIZE, 200, 3000, 1000, seed=3)
+    assert causes == mine.causes and facts == mine.facts
+    assert all((again[name] == mine.roles[name]).all() for name in inner.ANSWER_ROLES)
+    # The roles are made in parts: the size of a part changes nothing. A part has fewer
+    # states if there are many causes: `ANSWER_PAIRS` pairs of a state and a cause at most.
+    again, _, _ = inner.answer_states(SIZE, 200, 3000, 1000, seed=3, part=700)
+    assert all((again[name] == mine.roles[name]).all() for name in inner.ANSWER_ROLES)
+    sizes, real = [], answers.cause_roles
+
+    def cause_roles(cand, *given, **named):
+        sizes.append(len(cand))
+        return real(cand, *given, **named)
+
+    monkeypatch.setattr(answers, "cause_roles", cause_roles)
+    again, _, _ = inner.answer_states(SIZE, 200, 3000, 1000, seed=3)
+    assert sizes == [4000] and inner.ANSWER_PAIRS == 2**25
+    monkeypatch.setattr(inner, "ANSWER_PAIRS", 64 * 900)
+    sizes.clear()
+    again, _, _ = inner.answer_states(SIZE, 200, 3000, 1000, seed=3)
+    assert sizes == [900, 900, 900, 900, 400]
+    assert all((again[name] == mine.roles[name]).all() for name in inner.ANSWER_ROLES)
+    monkeypatch.setattr(inner, "ANSWER_PAIRS", 1)
+    sizes.clear()
+    inner.answer_states(SIZE, 200, 3, 2, seed=3)
+    assert sizes == [1] * 5
+    monkeypatch.undo()
+    other, _, _ = inner.answer_states(SIZE, 200, 3000, 1000, seed=4)
+    assert not (other["cand"] == mine.roles["cand"]).all()
+    # Only random states, and only states with few candidates.
+    for random, few in ((300, 0), (0, 300)):
+        roles, _, facts = inner.answer_states(SIZE, 200, random, few, seed=3)
+        assert facts["states"] == len(roles["cand"]) == 300
+    # Causes that are not those of the answers: the answers of the check do not fit them.
+    wrong = [[0, 1, 2, 4], *mine.causes[1:]]
+    _, _, check = inner.answer_states(SIZE, 40, 60, 20, seed=3, causes=wrong)
+    assert check["answers"] == 40 and check["misfits"] > 0
+    # Too few answers: a candidate is in none of them.
+    with pytest.raises(answers.TooFew, match="A candidate is in no answer"):
+        inner.answer_states(SIZE, 3, 30, 10, seed=3)
+    assert issubclass(answers.TooFew, ValueError)
+    for random, few in ((0, 0), (-1, 5), (5, -1)):
+        with pytest.raises(ValueError, match="needs a random state or a state with few"):
+            inner.answer_states(SIZE, 200, random, few, seed=3)
+
+
+def test_the_causes_of_the_answers_are_the_sites_of_a_chain(
+    conflict, lesson_of_answers, written, monkeypatch
+):
+    """`_answer_sites`: the causes that the answers give are the sites of the chain
+    `conflict`, in the form of the search with the teacher, and the teacher gets no
+    question."""
+    layout, causes = conflict.layout, lesson_of_answers.causes
+    given, targets = inner.examples(layout, lesson_of_answers.roles)
+    assert set(given) == {"cand"} and set(targets) == {"sound"}
+    sites, more, goals, facts = inner._answer_sites(layout, given, targets, causes)
+    assert facts == {"sites": 64, "asked": 0, "made": 64 * 5}
+    theirs, their_more, their_goals, _ = conflict.found
+    assert members_of(sites) == causes and (sites.spots == theirs.spots).all()
+    assert set(sites.site) == set(sites.kind) == {"cand"}
+    assert (sites.site["cand"] == theirs.site["cand"]).all()
+    assert (sites.kind["cand"] == theirs.kind["cand"]).all()
+    # The states with one cause alone join the examples: the cause with each of its
+    # candidates at 0 (a conflict), and this state with one of them at 1 (no conflict).
+    count = len(given["cand"])
+    assert len(more["cand"]) == len(goals["sound"]) == count + 320
+    assert more["cand"].dtype == given["cand"].dtype and goals["sound"].dtype == np.int8
+    assert (more["cand"][:count] == given["cand"]).all()
+    assert (goals["sound"][:count] == targets["sound"]).all()
+    alone = more["cand"][count:].reshape(64, 5, 64)
+    for number, cause in enumerate(causes):
+        assert not alone[number, 0, cause].any() and alone[number, 0].sum() == 60
+        for place, neuron in enumerate(cause):
+            assert alone[number, 1 + place].sum() == 61 and alone[number, 1 + place, neuron]
+    assert goals["sound"][count:].reshape(64, 5).tolist() == [[0, 1, 1, 1, 1]] * 64
+    # These are the states that the search with the teacher adds, with its targets.
+    assert (their_more["cand"][-320:] == more["cand"][count:]).all()
+    assert (their_goals["sound"][-320:] == goals["sound"][count:]).all()
+
+    # `sites_of` with the causes: no question to the teacher.
+    monkeypatch.setattr(inner, "teacher", no_teacher)
+    monkeypatch.setattr(inner, "_cause_sites", no_teacher)
+    same = inner.sites_of("sudoku", SIZE, layout, given, targets, device="cpu", causes=causes)
+    assert (same[0].site["cand"] == sites.site["cand"]).all() and same[3] == facts
+    assert (same[1]["cand"] == more["cand"]).all() and (same[2]["sound"] == goals["sound"]).all()
+    assert layout.chain.source == "teacher"
+    with pytest.raises(AssertionError, match="The teacher got a question."):
+        inner.sites_of("sudoku", SIZE, layout, given, targets, device="cpu")
+    # The same chain with the source "answers" needs the causes: the function does not
+    # ask the teacher in their place.
+    own = inner.Layout("sudoku", answer_chain("conflict"), inner.sizes_of(written, "sudoku"), 4)
+    with pytest.raises(ValueError, match="the causes of the answers, and none are given"):
+        inner.sites_of("sudoku", SIZE, own, given, targets, device="cpu")
+    same = inner.sites_of("sudoku", SIZE, own, given, targets, device="cpu", causes=causes)
+    assert (same[0].site["cand"] == sites.site["cand"]).all() and same[3] == facts
+    # The sites "found" come from a search that asks the teacher.
+    found = shared_layout(written, "sudoku", name="guess")
+    with pytest.raises(ValueError, match="The search for the sites `found` asks the teacher."):
+        inner.sites_of("sudoku", SIZE, found, given, targets, causes=causes)
+
+    # Causes that do not fit the model: the sites are None, and the fact says why.
+    for wrong, text in (
+        ([*causes[:-1], causes[-1][:3]], "The causes do not have the same number of neurons."),
+        ([cause for cause in causes if 0 not in cause], "A given neuron is in no cause."),
+        ([*causes, [0, 5, 10, 15]], "There are more causes than places for inner neurons."),
+        (causes[:-1], "An inner group does not have a whole number of neurons"),
+    ):
+        result = inner._answer_sites(layout, given, targets, wrong)
+        assert result[0] is None and result[1] is given and result[2] is targets
+        assert result[3]["failed"].startswith(text) and result[3]["asked"] == 0
+    # A chain of another form has no causes as its sites.
+    other = inner.Layout(
+        "sudoku",
+        dataclasses.replace(answer_chain("writes"), sites="causes"),
+        inner.sizes_of(written, "sudoku"),
+        4,
+    )
+    with pytest.raises(ValueError, match="its causes cannot be found"):
+        inner._answer_sites(other, given, targets, causes)
+
+
+def test_a_chain_that_cannot_learn_from_answers(written, monkeypatch):
+    """The source "answers" is for a chain of Sudoku with the method "shared" that needs
+    no teacher, and whose groups are among the roles that the answers give."""
+
+    def refused(task, chain, text):
+        with pytest.raises(ValueError, match=text):
+            inner.train(SIZE, written, (task,), {task: (chain,)}, searches=3, random=9, few=9)
+
+    def changed(task, name, **changes):
+        return dataclasses.replace(shared_chain(task, name), **changes)
+
+    refused("sudoku", changed("sudoku", "conflict", source="books"), "there is no such source")
+    text = "it is for a chain of Sudoku with the method `shared`"
+    refused("maze", changed("maze", "moves", source="answers"), text)
+    refused("sat", changed("sat", "values", source="answers"), text)
+    refused("sudoku", dataclasses.replace(chain_of("sudoku", "writes"), source="answers"), text)
+    text = "with `small`, with `late` or with the sites `found` needs the teacher"
+    refused("sudoku", changed("sudoku", "guess", source="answers"), text)
+    refused("sudoku", changed("sudoku", "guess", source="answers", late=(), sites="found"), text)
+    refused("sudoku", changed("sudoku", "conflict", source="answers", sites=None), text)
+    refused("sudoku", changed("sudoku", "conflict", source="answers", small=SIZE), text)
+    text = "the answers do not give the role `branch`"
+    refused("sudoku", changed("sudoku", "guess", source="answers", late=(), sites="one"), text)
+    # A chain with the causes as its sites must have the form of such a chain: one given
+    # group, and one neuron with a target. The 3 answers of this training are too few for
+    # the search for the causes too: the form comes first.
+    text = "does not have one given group and one group with a target"
+    refused("sudoku", dataclasses.replace(answer_chain("writes"), sites="causes"), text)
+    # Sites that Sudoku does not have, or that such a chain cannot have: the errors of
+    # `sites_of`, before a lesson. With 3 answers, no lesson would get to that function.
+    for name in ("grid", "variables", "rows"):
+        text = f"The task sudoku has no sites `{name}` for the method `shared`."
+        refused("sudoku", dataclasses.replace(answer_chain("conflict"), sites=name), text)
+    loose = dataclasses.replace(answer_chain("writes"), sites="one", loose=("hidden",))
+    refused("sudoku", loose, "A chain with blocks of `loose` has no training with one site.")
+    # More puzzles than the first half of the file has, for 81 cells. The small model
+    # has made-up puzzles, and no such number.
+    most = answers.most_puzzles(3)
+    assert most == 1_915_997 and answers.most_puzzles(2) is None
+    inner._answer_numbers(1, 0, 3, most)
+    inner._answer_numbers(0, 1, 2, 10 * most)
+    inner._answer_numbers(0, 1)
+    full = shared.Sizes(3, **shared.BASE)
+    text = "A training from answers has 1,915,997 puzzles at most for this size"
+    for call in (
+        lambda: inner._answer_numbers(1, 0, 3, most + 1),
+        lambda: inner._answer_lesson(full, most + 1, 5, 5, 0),
+        lambda: inner.answer_states(full, most + 1, 5, 5, 0),
+    ):
+        monkeypatch.setattr(answers, "puzzles_of", no_teacher)
+        with pytest.raises(ValueError, match=text):
+            call()
+        monkeypatch.undo()
+    # Numbers with no state for such a chain, before any state is made.
+    monkeypatch.setattr(inner, "states_of", no_teacher)
+    monkeypatch.setattr(answers, "puzzles_of", no_teacher)
+    for random, few in ((0, 0), (-1, 5)):
+        numbers = {"searches": 30, "random": random, "few": few}
+        chains = {"sudoku": (answer_chain("conflict"),)}
+        with pytest.raises(ValueError, match="needs a|1 or more as `spare`"):
+            inner.train(SIZE, written, ("sudoku",), chains, **numbers)
+    with pytest.raises(ValueError, match="needs a random state or a state with few"):
+        inner.train(SIZE, written, ("sudoku",), chains, searches=30, random=0, few=0)
+    monkeypatch.undo()
+    # The two chains of the run pass this check.
+    sizes = inner.sizes_of(written, "sudoku")
+    for name in ("writes", "conflict"):
+        assert inner._answer_form("sudoku", answer_chain(name), sizes, 4) is None
+
+
+def test_a_chain_learns_from_answers_with_no_target_of_the_teacher(written, monkeypatch):
+    """The chain `conflict` of Sudoku with the source "answers", trained on the CPU: the
+    examples and the sites come from puzzles and their answers. The teacher gets no
+    question and gives no target. After the training it is a check, and it does not
+    choose."""
+    chain = answer_chain("conflict")
+    assert chain.source == "answers" and chain.sites == "causes"
+    few = {"searches": 300, "random": 20_000, "few": 20_000, "steps": 3000, "calm": 500}
+    few |= {"harden": 1500, "batch": 1024, "device": "cpu", "seed": 2}
+    seen, real = [], inner.learn
+
+    def learn(layout, given, targets, **named):
+        tables, more = real(layout, given, targets, **named)
+        seen.append((given, targets, named["sites"], tables, dict(more), named["seed"]))
+        return tables, more
+
+    monkeypatch.setattr(inner, "learn", learn)
+    monkeypatch.setattr(inner, "teacher", no_teacher)
+    monkeypatch.setattr(inner, "_cause_sites", no_teacher)
+    learned, (fact,) = inner.train(SIZE, written, ("sudoku",), {"sudoku": (chain,)}, **few)
+    assert (fact["chain"], fact["method"], fact["source"]) == ("conflict", "shared", "answers")
+    assert fact["exact"] and fact["wrong_examples"] == fact["test_wrong_examples"] == 0
+    assert fact["examples"] == 40_000 and fact["test_examples"] == 8_000
+    assert fact["sites"] == 64 and fact["made"] == 64 * 5 and fact["asked"] == 0
+    assert fact["in_use"] == fact["places"] == {"empty_cell+no_place": 64}
+    told = fact["answers"]
+    assert (told["answers"], told["causes"], told["sizes"], told["known"]) == (300, 64, [4], True)
+    assert told["states"] == 40_000
+    assert told["check"] == {"answers": 60, "misfits": 0, "states": 8_000}
+    # The check with the teacher: its examples, and those of its test.
+    assert fact["teacher_examples"] > 40_000 and fact["teacher_test_examples"] > 8_000
+    assert fact["teacher_wrong_examples"] == fact["teacher_test_wrong_examples"] == 0
+    assert 1 <= len(fact["tried"]) == len(seen) <= inner.SHARED["tries"]
+    # Each training has other first weights: the seed of the run, and 1,000 more each time.
+    seeds = [2 + 1000 * number for number in range(len(seen))]
+    assert [one[5] for one in seen] == seeds == [tried["seed"] for tried in fact["tried"]]
+    assert fact["tried"][-1] == {"seed": seeds[-1], "fits": True, "wrong": 0}
+    # Each training got the states and the targets of `answer_states`, and the states
+    # with one cause alone, whose targets the causes give too. The teacher made none of
+    # these targets. Its states with few candidates are the same states
+    # (`test_the_states_of_a_training_with_no_teacher`).
+    roles, causes, _ = inner.answer_states(SIZE, 300, 20_000, 20_000, seed=2)
+    for given, targets, sites, _, _, _ in seen:
+        assert set(given) == {"cand"} and set(targets) == {"sound"}
+        assert len(given["cand"]) == len(targets["sound"]) == 40_000 + 320
+        assert (given["cand"][:40_000] == roles["cand"]).all()
+        assert (targets["sound"][:40_000] == roles["sound"]).all()
+        assert members_of(sites) == causes == causes_of(2)
+    # The weights are those of the hand-written rule, with the neurons in other places.
+    assert set(learned) == {("sudoku", name) for name in ("empty_cell", "no_place", "sound")}
+    empty, place, sound = (learned["sudoku", name] for name in ("empty_cell", "no_place", "sound"))
+    both = np.concatenate([empty, place])
+    assert (both[:, 64] == 1).all() and set(np.unique(both[:, :64])) == {-1, 0}
+    assert sorted(np.flatnonzero(line[:64]).tolist() for line in both) == causes_of(2)
+    assert sound.tolist() == [[-1] * 64 + [1]]
+    line = inner._line(fact)
+    assert line.startswith("sudoku conflict (shared, from answers): solved, 0 of 40000 examples")
+    text = f"0 of {fact['teacher_examples']} examples and 0 of {fact['teacher_test_examples']}"
+    assert f"0 of 8000 test examples wrong, {text} test examples of the teacher wrong, " in line
+
+    # A teacher that says the opposite of each state. The training has the same examples,
+    # and the result is the same and is still solved: only the check differs.
+    states_of, result = inner.states_of, seen[-1]
+
+    def opposite(task, size, *numbers):
+        roles = dict(states_of(task, size, *numbers))
+        return roles | {"sound": 1 - roles["sound"]}
+
+    def same_result(layout, given, targets, **named):
+        assert (given["cand"] == result[0]["cand"]).all()
+        assert (targets["sound"] == result[1]["sound"]).all()
+        return result[3], dict(result[4])
+
+    monkeypatch.setattr(inner, "states_of", opposite)
+    monkeypatch.setattr(inner, "learn", same_result)
+    again, (other,) = inner.train(SIZE, written, ("sudoku",), {"sudoku": (chain,)}, **few)
+    assert other["exact"] and other["wrong_examples"] == other["test_wrong_examples"] == 0
+    assert other["teacher_wrong_examples"] == other["teacher_examples"] == fact["teacher_examples"]
+    assert other["teacher_test_wrong_examples"] == other["teacher_test_examples"]
+    assert all((again[name] == learned[name]).all() for name in learned)
+    # With the teacher as the source, the same result is not solved.
+    base = shared_chain("sudoku", "conflict")
+    monkeypatch.setattr(inner, "learn", lambda *given, **named: (result[3], dict(result[4])))
+    monkeypatch.setattr(inner, "sites_of", lambda *given: (result[2], given[3], given[4], {}))
+    kept, (third,) = inner.train(SIZE, written, ("sudoku",), {"sudoku": (base,)}, **few)
+    assert third["source"] == "teacher" and "teacher_examples" not in third
+    assert not third["exact"] and third["wrong_examples"] == third["examples"] and not kept
+
+
+def test_too_few_answers_fail_the_chains_with_this_source_only(written, monkeypatch):
+    """With too few answers the search has no causes: a chain with the source "answers"
+    has no training, and the reason is in its facts. A chain of the teacher still
+    trains."""
+    calls = []
+
+    def learn(layout, given, targets, **named):
+        calls.append(layout.chain.name)
+        return None, {"rounds": [], "in_use": {}, "stopped": "the search"}
+
+    monkeypatch.setattr(inner, "learn", learn)
+    chains = {"sudoku": (answer_chain("conflict"), answer_chain("writes"))}
+    chains["sudoku"] += (shared_chain("sudoku", "writes"),)
+    options = {"searches": 3, "random": 300, "few": 100, "device": "cpu", "tries": 2}
+    learned, facts = inner.train(SIZE, written, ("sudoku",), chains, **options)
+    assert not learned and calls == ["writes", "writes"]
+    for fact in facts[:2]:
+        assert fact["source"] == "answers" and not fact["exact"] and fact["examples"] == 0
+        assert fact["failed"] == "A candidate is in no answer: the search needs more answers."
+        assert "tried" not in fact and "answers" not in fact and "wrong_examples" not in fact
+        assert inner._line(fact).startswith(f"sudoku {fact['chain']} (shared, from answers): not")
+        assert "the method failed: A candidate is in no answer" in inner._line(fact)
+    last = facts[2]
+    assert last["source"] == "teacher" and last["examples"] > 400 and len(last["tried"]) == 2
+    assert last["failed"].startswith("None of 2 trainings gave whole numbers")
+
+    # With these two chains alone, no chain trains: the states of the teacher are not made.
+    monkeypatch.setattr(inner, "states_of", no_teacher)
+    two = {"sudoku": chains["sudoku"][:2]}
+    learned, alone = inner.train(SIZE, written, ("sudoku",), two, **options)
+    assert not learned and calls == ["writes", "writes"]
+    drop = ("seconds",)
+    assert [{k: v for k, v in fact.items() if k not in drop} for fact in alone] == [
+        {k: v for k, v in fact.items() if k not in drop} for fact in facts[:2]
+    ]
+    with pytest.raises(AssertionError, match="The teacher got a question."):
+        inner.train(SIZE, written, ("sudoku",), chains, **options)
+    monkeypatch.undo()
+    monkeypatch.setattr(inner, "learn", learn)
+    calls.clear()
+
+    # Causes that an answer of the puzzles of the test does not fit: the answers were too
+    # few, and the chains have no training. This check reads answers only. No roles are
+    # made, and the teacher of the third chain still trains.
+    real, known = answers.causes, causes_of(2)
+    wrong = [[0, 1, 2, 4], *known[1:]]
+    monkeypatch.setattr(answers, "causes", lambda grids, order: (wrong, real(grids, order)[1]))
+    monkeypatch.setattr(inner, "_answer_roles", no_teacher)
+    calls.clear()
+    learned, facts = inner.train(SIZE, written, ("sudoku",), chains, **options | {"searches": 200})
+    assert not learned and calls == ["writes", "writes"]
+    text = " pairs of an answer of the puzzles of the test and a cause do not fit: the search"
+    for fact in facts[:2]:
+        count, rest = fact["failed"].split(" ", 1)
+        assert 0 < int(count) <= 40 and " " + rest == f"{text} for the causes needs more answers."
+        assert not fact["exact"] and fact["examples"] == 0 and "tried" not in fact
+    assert inner._answer_lesson(SIZE, 200, 300, 100, 0) == {"failed": facts[0]["failed"]}
+    # More causes than places for inner neurons, with causes that each answer fits: the
+    # lesson ends before its roles are made if `most` says how many places there are.
+    monkeypatch.setattr(answers, "causes", lambda grids, order: (known * 2, real(grids, order)[1]))
+    failed = {"failed": "There are more causes than places for inner neurons."}
+    assert inner._answer_lesson(SIZE, 200, 300, 100, 3, most=127) == failed
+    with pytest.raises(AssertionError, match="The teacher got a question."):
+        inner._answer_lesson(SIZE, 200, 300, 100, 3, most=128)
+    # `train` gives this number if each chain of the lesson has the causes as its sites:
+    # the chain `conflict` has 64 places. Another chain needs the roles in each case.
+    seen = []
+
+    def lesson(size, puzzles, random, few, seed, most=None):
+        seen.append(most)
+        return failed
+
+    monkeypatch.setattr(inner, "_answer_lesson", lesson)
+    for some in (chains["sudoku"][:1], chains["sudoku"][:2], chains["sudoku"][1:]):
+        _, facts = inner.train(SIZE, written, ("sudoku",), {"sudoku": some}, **options)
+        assert facts[0]["failed"] == failed["failed"] and facts[0]["source"] == "answers"
+    assert seen == [64, None, None]
 
 
 def test_a_soft_example_has_a_factor_and_is_no_mistake(written):
@@ -3977,10 +4505,11 @@ def test_the_script_trains_and_compares(tmp_path, monkeypatch, capsys):
             names = [chain.name for chain in chains[task]]
             calls["train"].append((trained.key(task, size), names, options))
             calls.setdefault("methods", []).append([chain.method for chain in chains[task]])
+            calls.setdefault("sources", []).append([chain.source for chain in chains[task]])
             for number, chain in enumerate(chains[task]):
                 fact = {"task": task, "chain": chain.name, "inner": list(chain.inner)}
                 fact |= {"taught": list(chain.taught), "exact": chain.name != "guess"}
-                fact["method"] = chain.method
+                fact |= {"method": chain.method, "source": chain.source}
                 fact |= {"examples": 10, "wrong_examples": 0 if fact["exact"] else 3}
                 fact |= {"test_examples": 2, "test_wrong_examples": 0, "in_use": {"a": 1}}
                 fact |= {"places": {"a": 2}, "rounds": [0], "seconds": 1.0}
@@ -4371,29 +4900,45 @@ def test_the_script_trains_and_compares(tmp_path, monkeypatch, capsys):
         "copy.npz.new",
     }
 
-    # Which run facts are of: a part that does not have the form of facts says nothing,
-    # and the other parts still count. Facts with no chain say nothing.
+    # Which kind of run facts are of: a part that does not have the form of facts says
+    # nothing, and the other parts still count. Facts with no chain say nothing.
     empty = {"options": {}, "weights": {"maze-3x4": {"seconds": 0, "chains": []}}}
-    assert inner._with_shared(empty) is None and inner._with_shared({}) is None
-    assert inner._with_shared([1]) is None and inner._with_shared({"weights": [1]}) is None
-    assert inner._with_shared(json.loads(files.training.read_text())) is False
+    assert inner._kind(empty) is None and inner._kind({}) is None
+    assert inner._kind([1]) is None and inner._kind({"weights": [1]}) is None
+    assert inner._kind(json.loads(files.training.read_text())) == "plain"
     broken = json.loads(theirs[1])
-    assert inner._with_shared(broken) is True
+    assert inner._kind(broken) == "shared"
     del broken["weights"]["maze-3x4"]["chains"]
     broken["weights"]["sat-5x8"]["chains"][0] = "values"
-    assert inner._with_shared(broken) is True
+    assert inner._kind(broken) == "shared"
+    # Facts from before the sources have no source: they have the teacher.
+    for part in broken["weights"].values():
+        for fact in part.get("chains", ()):
+            if isinstance(fact, dict):
+                assert fact.pop("source") == "teacher"
+    assert inner._kind(broken) == "shared"
     del broken["weights"]["sudoku-2"], broken["weights"]["sat-5x8"]["chains"][1]
-    assert inner._with_shared(broken) is None
+    assert inner._kind(broken) is None
+    # A chain whose method or source is no text says nothing, and the others count.
+    odd = {"weights": {"a": {"chains": [{"chain": "x", "source": ["answers"]}]}}}
+    assert inner._kind(odd) is None
+    odd["weights"]["a"]["chains"] += [{"chain": "y", "method": {"shared": 1}}]
+    assert inner._kind(odd) is None
+    odd["weights"]["a"]["chains"] += [{"chain": "z", "method": "shared"}]
+    assert inner._kind(odd) == "shared"
+    odd["weights"]["a"]["chains"] += [{"chain": "w", "method": "shared", "source": "answers"}]
+    assert inner._kind(odd) == "answers"
     for name, part in (("none.json", None), ("text.json", "no facts"), ("facts.json", empty)):
         if part is not None:
             (tmp_path / name).write_text(part if isinstance(part, str) else json.dumps(part))
         assert inner._run_of(tmp_path / name) is None
     assert inner._run_of(tmp_path) is None and inner._run_of(tmp_path / "copy.npz") is None
-    assert inner._run_of(tmp_path / "copy.json") is True and inner._run_of(files.training) is False
+    assert inner._run_of(tmp_path / "copy.json") == "shared"
+    assert inner._run_of(files.training) == "plain"
     # `--train` replaces facts with no chain, and a file that is no facts, as before.
     for name in ("facts.json", "text.json"):
         run_shared("--weights-file", "new.npz", "--training-file", name, "--train")
-        assert inner._run_of(tmp_path / name) is True
+        assert inner._run_of(tmp_path / name) == "shared"
         assert json.loads((tmp_path / name).read_text())["options"]["chains"] == names
     capsys.readouterr()
     assert (len(calls["train"]), calls["compare"]) == (before[0] + 27, before[1] + 5)
@@ -4428,6 +4973,128 @@ def test_the_script_trains_and_compares(tmp_path, monkeypatch, capsys):
     # The experiment with a small model has the chains of `CHAINS`.
     refused("it has no run with --shared.", "--small", plain=False)
     assert (len(calls["train"]), calls["compare"]) == (before[0] + 27, before[1] + 7)
+
+    # `--answers`: each chain of `ANSWER_CHAINS`. The method is "shared" in each of them,
+    # and puzzles with their answers are the source of two chains of Sudoku. With no
+    # argument for a file, the run has files of its own, and each other file stays.
+    def run_answers(*more):
+        monkeypatch.setattr("sys.argv", ["inner", "--answers", "--base-file", "base.npz", *more])
+        inner.main()
+
+    def refused_answers(text, *arguments):
+        with pytest.raises(SystemExit):
+            run_answers(*arguments)
+        assert text in capsys.readouterr().err
+
+    whole, before = content(), (len(calls["train"]), calls["compare"])
+    run_answers()
+    out = capsys.readouterr().out
+    assert "sudoku writes (shared, from answers): solved, 0 of 10 examples wrong" in out
+    assert "sudoku conflict (shared, from answers): solved, 0 of 10 examples wrong" in out
+    assert "sudoku guess (shared): not solved, 3 of 10 examples wrong" in out
+    assert "maze moves (shared): solved, 0 of 10 examples wrong" in out
+    assert names == {task: [c.name for c in inner.ANSWER_CHAINS[task]] for task in trained.TASKS}
+    assert [call[:2] for call in calls["train"][before[0] :]] == [
+        ("sudoku-2", names["sudoku"]),
+        ("maze-3x4", names["maze"]),
+        ("sat-5x8", names["sat"]),
+    ]
+    assert calls["train"][-1][2] == inner.TRAINING
+    assert calls["methods"][-3:] == [["shared"] * 3, ["shared"], ["shared"] * 2]
+    sources = [["teacher", "answers", "answers"], ["teacher"], ["teacher"] * 2]
+    assert calls["sources"][-3:] == sources
+    assert not any("answers" in sources for sources in calls["sources"][:-3])
+    own = [inner.ANSWERS_WEIGHTS_FILE, inner.ANSWERS_TRAINING_FILE, inner.ANSWERS_SUMMARY_FILE]
+    assert own == [f"results/inner/answers_{end}" for end in ends]
+    assert {kind: files for kind, (_, files) in inner.RUNS.items()} == {
+        "plain": (inner.WEIGHTS_FILE, inner.TRAINING_FILE, inner.SUMMARY_FILE),
+        "shared": tuple(mine),
+        "answers": tuple(own),
+    }
+    store = trained.load(tmp_path / own[0])
+    training = json.loads((tmp_path / own[1]).read_text())
+    assert training["options"] == inner.TRAINING | {"chains": names}
+    assert set(store) == set(training["weights"]) == {"sudoku-2", "maze-3x4", "sat-5x8"}
+    assert set(store["sudoku-2"]) == {"hidden", "writes", "empty_cell", "no_place", "sound"}
+    assert json.loads((tmp_path / own[2]).read_text()) == {"model": len(written.gx_weight)}
+    assert inner._kind(training) == "answers" == inner._run_of(tmp_path / own[1])
+    after = content()
+    assert set(after) - set(whole) == set(own) and all(after[name] == whole[name] for name in whole)
+    # A second run has the chains: it trains nothing. `--all-chains` changes nothing here.
+    run_answers("--all-chains")
+    assert (len(calls["train"]), calls["compare"]) == (before[0] + 3, before[1] + 2)
+    # The run is one of its own, and the small model has none.
+    refused_answers("--answers is a run of its own", "--shared")
+    refused_answers("it has no run with --answers.", "--small")
+    # The two chains of Sudoku make their examples from these states: they need one.
+    refused_answers("one of the two must be 1 or more.", "--random", "0", "--few", "0", "--train")
+    text = "--searches must be 1,915,997 or less."
+    refused_answers(text, "--searches", "1915998", "--train")
+    # Each kind of run reads only the facts of its own kind, and replaces no other facts.
+    (tmp_path / "theirs.json").write_bytes(after[own[1]])
+    (tmp_path / "theirs.json.new").write_bytes(after[own[1]])
+    other = ("--weights-file", "theirs.npz", "--training-file", "theirs.json")
+    for more in ((), ("--train",)):
+        text = "The file `theirs.json` has the facts of a run with --answers. A run without this"
+        refused(f"{text} option does not read it", *other, *more)
+        text = "The file `theirs.json` has the facts of a run with --answers. A run with --shared"
+        refused(f"{text} does not read it", *other, *more, plain=False)
+        text = "The file `copy.json` has the facts of a run with --shared. A run with --answers"
+        refused_answers(text, "--weights-file", "copy.npz", "--training-file", "copy.json", *more)
+        text = "The file `training.json` has the facts of a run without --answers and without"
+        text += " --shared. A run with --answers does not read it"
+        refused_answers(text, "--weights-file", "w.npz", "--training-file", "training.json", *more)
+    left = ("--weights-file", "theirs.npz", "--training-file", "other.json", "--summary-file")
+    text = "The file `theirs.json.new` has the facts of a run with --answers."
+    refused(text, *left, "theirs.json.new")
+    (tmp_path / "theirs.json").unlink()
+    refused(text, "--weights-file", "theirs.npz", "--training-file", "theirs.json", "--train")
+    (tmp_path / "theirs.json.new").unlink()
+    # A run writes a file with `.part` at the end of its name first: facts of another
+    # kind of run that a run left there are not replaced.
+    (tmp_path / "theirs.json.part").write_bytes(after[own[1]])
+    text = "The file `theirs.json.part` has the facts of a run with --answers."
+    refused(text, "--weights-file", "theirs.npz", "--training-file", "theirs.json")
+    (tmp_path / "theirs.json.part").rename(tmp_path / "theirs.json.new.part")
+    text = "The file `theirs.json.new.part` has the facts of a run with --answers."
+    left = ("--weights-file", "theirs.npz", "--training-file", "theirs.json", "--train")
+    refused(text, *left, plain=False)
+    (tmp_path / "theirs.json.new.part").unlink()
+    # A file that a run writes cannot have the name of a file of another kind of run.
+    text = "A file of this run has the name of a file of the run with --answers"
+    refused(text, "--summary-file", own[0])
+    refused(text, "--weights-file", own[1] + ".new", "--train", plain=False)
+    refused(text, "--small", "--small-file", own[2] + ".part")
+    text = "A file of this run has the name of a file of the run with --shared"
+    refused_answers(text, "--summary-file", mine[0])
+    text = "A file of this run has the name of a file of the run without --answers and without"
+    refused_answers(f"{text} --shared", "--training-file", inner.SUMMARY_FILE + ".new")
+    # The source of a chain in the facts must be its source in the code.
+    kept = (tmp_path / own[1]).read_bytes()
+
+    def with_source(chain, source):
+        facts = json.loads(kept)
+        for fact in facts["weights"]["sudoku-2"]["chains"]:
+            if fact["chain"] in chain:
+                fact.pop("source") if source is None else fact.update(source=source)
+        (tmp_path / own[1]).write_text(json.dumps(facts))
+
+    for source in ("teacher", None):
+        with_source(("writes",), source)
+        text = "The chain writes of `sudoku-2` has the source `teacher` in the file with the"
+        refused_answers(f"{text} facts, and the source `answers` in the code. Train again with")
+    with_source(("guess",), "answers")
+    text = "The chain guess of `sudoku-2` has the source `answers` in the file with the facts"
+    refused_answers(f"{text}, and the source `teacher` in the code.")
+    # With no chain of the source "answers", these are the facts of a run with --shared.
+    with_source(("writes", "conflict"), None)
+    assert inner._run_of(tmp_path / own[1]) == "shared"
+    refused_answers(f"The file `{own[1]}` has the facts of a run with --shared.")
+    (tmp_path / own[1]).write_bytes(kept)
+    run_answers()
+    capsys.readouterr()
+    assert (len(calls["train"]), calls["compare"]) == (before[0] + 3, before[1] + 3)
+    assert content() == after
 
 
 def weights(line):
@@ -4895,6 +5562,203 @@ def test_the_saved_run_of_the_method_shared(tmp_path):
     text = report.sample_text(summary)
     assert "NOT" not in text and "The comparison finds no difference in the sample." in text
     assert "- 24,200 of the 24,200 runs of a maze or of a formula stop by themselves." in text
+
+
+def test_the_saved_run_with_answers_as_a_source(monkeypatch):
+    """The files of the run of the script with `--answers`. Each chain has the method
+    "shared", and the two rule chains of Sudoku have puzzles and their answers as the source
+    of their examples. The training solved each chain. The two chains are right in each
+    example of the teacher, which their training did not read, and in fresh examples of
+    the teacher and of the causes. The weights are those of the run with `--shared`, with
+    the neurons for a hidden single in other places, and the comparison found no
+    difference in the sample."""
+    files = (REPO_DIR / inner.ANSWERS_WEIGHTS_FILE, REPO_DIR / inner.ANSWERS_TRAINING_FILE)
+    store, training = inner._stored(*files, inner.ANSWER_CHAINS)
+    assert training == json.loads(files[1].read_text()) and inner._kind(training) == "answers"
+    # The files are those of no other kind of run, and the files of the run with `--shared`
+    # are not those of this run.
+    with pytest.raises(shared.WrongArgument, match="writes .* has the source `answers` in the"):
+        inner._stored(*files, inner.SHARED_CHAINS)
+    with pytest.raises(shared.WrongArgument, match="has the method `shared` in the file"):
+        inner._stored(*files)
+    others = (REPO_DIR / inner.SHARED_WEIGHTS_FILE, REPO_DIR / inner.SHARED_TRAINING_FILE)
+    with pytest.raises(shared.WrongArgument, match="writes .* has the source `teacher` in the"):
+        inner._stored(*others, inner.ANSWER_CHAINS)
+    chains = {task: [chain.name for chain in inner.ANSWER_CHAINS[task]] for task in trained.TASKS}
+    assert training["options"] == inner.TRAINING | {"chains": chains}
+    assert set(store) == set(training["weights"])
+    assert set(store) == {"sudoku-3", "maze-16x16", "maze-31x31", "sat-50x240"}
+    size = shared.Sizes(3, **shared.BASE)
+    large = dataclasses.replace(size, rows=31, columns=31)
+    # Fresh states of puzzles that are made up: `data/train.csv` is not there in each place
+    # where the tests run. The causes are those that the inner neurons of `conflict` read.
+    both = np.concatenate([store["sudoku-3"]["empty_cell"], store["sudoku-3"]["no_place"]])
+    assert both.shape == (324, 730) and (both[:, 729] == 1).all()
+    assert set(np.unique(both[:, :729])) == {-1, 0}
+    causes = sorted(np.flatnonzero(line[:729]).tolist() for line in both)
+    assert causes == answers.known_causes(3) and len(causes) == 324
+    assert store["sudoku-3"]["sound"].tolist() == [[-1] * 324 + [1]]
+    grids = random_solutions(30, 78)
+    quiz = random_clues(grids, 79, smallest=24, largest=40)
+    monkeypatch.setattr(answers, "puzzles_of", lambda *given, **named: (quiz, grids))
+    own, _, check = inner.answer_states(size, 30, 1500, 1500, 80, causes=causes)
+    assert check == {"answers": 30, "misfits": 0, "states": 3000}
+    trainings, sources = {}, {}
+    for task, one in (("sudoku", size), ("maze", size), ("maze", large), ("sat", size)):
+        model = shared.build(one.rows, one.columns, one.variables, one.clauses, one.order)
+        name = trained.key(task, one)
+        facts, blocks = training["weights"][name]["chains"], store[name]
+        assert [fact["chain"] for fact in facts] == chains[task]
+        every = {n for chain in inner.ANSWER_CHAINS[task] for n in (*chain.inner, *chain.taught)}
+        assert set(blocks) == every == inner.solved(training, name)
+        states = inner.states_of(task, one, 10, 1500, 1500, 71)
+        for fact, chain in zip(facts, inner.ANSWER_CHAINS[task], strict=True):
+            assert fact["method"] == "shared" and fact["source"] == chain.source
+            assert fact["exact"] and "failed" not in fact
+            assert fact["wrong_examples"] == fact["test_wrong_examples"] == 0
+            assert fact.get("test_two_states_wrong", 0) == 0
+            assert fact["tried"][-1]["fits"] and fact["tried"][-1]["wrong"] == 0
+            assert [tried["seed"] for tried in fact["tried"]] == [0, 1000][: len(fact["tried"])]
+            assert set(fact["weights"]) == {*chain.inner, *chain.taught}
+            for block, count in fact["weights"].items():
+                assert count == np.count_nonzero(blocks[block])
+            # Fresh examples of the teacher: the weights are right in each of them, also
+            # those of a chain whose training got no example of the teacher.
+            layout = inner.Layout(task, chain, inner.sizes_of(model, task)).narrow()
+            given, targets = inner.examples(layout, states)
+            assert len(next(iter(given.values()))) > (3000 if task == "sudoku" else 1500)
+            assert inner.wrong(layout, layout.join(blocks), given, targets, "cpu") == 0
+            from_answers = chain.source == "answers"
+            assert ("answers" in fact) == ("teacher_examples" in fact) == from_answers
+            if from_answers:
+                # The search read the answers of 2,000 puzzles, each with another answer.
+                # It found the 324 causes of the rules of Sudoku, and each answer of the
+                # 400 puzzles of the test has exactly one candidate of each of them.
+                assert fact["answers"] == {
+                    "answers": 2000,
+                    "distinct": 2000,
+                    "pairs_apart": 10206,
+                    "steps": 2511,
+                    "causes": 324,
+                    "sizes": [9],
+                    "known": True,
+                    "states": 900_000,
+                    "check": {"answers": 400, "misfits": 0, "states": 180_000},
+                }
+                assert (fact["examples"], fact["test_examples"]) == (900_000, 180_000)
+                # The check with the teacher, after the training.
+                assert (fact["teacher_examples"], fact["teacher_test_examples"]) == (
+                    965_874,
+                    192_566,
+                )
+                assert fact["teacher_wrong_examples"] == fact["teacher_test_wrong_examples"] == 0
+                # Fresh examples of the causes, from made-up puzzles.
+                given, targets = inner.examples(layout, own)
+                assert len(next(iter(given.values()))) == 3000
+                assert inner.wrong(layout, layout.join(blocks), given, targets, "cpu") == 0
+            elif task == "sudoku":
+                assert (fact["examples"], fact["test_examples"]) == (965_874, 192_566)
+            trainings[name, chain.name] = len(fact["tried"])
+            sources[name, chain.name] = fact["source"]
+    assert {key for key, source in sources.items() if source == "answers"} == {
+        ("sudoku-3", "writes"),
+        ("sudoku-3", "conflict"),
+    }
+    # The first training solved each chain of Sudoku and of SAT. The chain of the maze
+    # needed a second one, for each of its two models.
+    assert trainings == {
+        ("sudoku-3", "guess"): 1,
+        ("sudoku-3", "writes"): 1,
+        ("sudoku-3", "conflict"): 1,
+        ("maze-16x16", "moves"): 2,
+        ("maze-31x31", "moves"): 2,
+        ("sat-50x240", "values"): 1,
+        ("sat-50x240", "conflict"): 1,
+    }
+    # The chain `conflict` asked the teacher nothing for its sites. In the run with
+    # `--shared` it asked about 380,000 states.
+    by_name = {fact["chain"]: fact for fact in training["weights"]["sudoku-3"]["chains"]}
+    assert (by_name["conflict"]["sites"], by_name["conflict"]["asked"]) == (324, 0)
+    assert by_name["conflict"]["made"] == 324 * 10 and "asked" not in by_name["writes"]
+    before = json.loads(others[1].read_text())["weights"]["sudoku-3"]["chains"]
+    before = {fact["chain"]: fact for fact in before}
+    assert before["conflict"]["sites"] == 324 and before["conflict"]["asked"] == 380_650
+    assert before["conflict"].get("source", "teacher") == "teacher"
+
+    # The weights next to those of the run with `--shared`. The four chains of the teacher
+    # are the trainings of that run again, with the same seeds: each of their tables is
+    # the table of that run. So are the three tables of the chain `conflict`: its sites
+    # are the same causes in the same order. The 2,187 neurons for a hidden single have
+    # the weights of that run in other places, and the table of `writes` reads them there.
+    old = trained.load(others[0])
+    differ = set()
+    for name, blocks in store.items():
+        assert set(blocks) == set(old[name])
+        for block, table in blocks.items():
+            if table.shape != old[name][block].shape or (table != old[name][block]).any():
+                differ.add((name, block))
+    assert sum(len(blocks) for blocks in store.values()) == 23
+    assert differ == {("sudoku-3", "hidden"), ("sudoku-3", "writes")}
+    mine, theirs = store["sudoku-3"], old["sudoku-3"]
+    rows = {tuple(row): number for number, row in enumerate(theirs["hidden"].tolist())}
+    assert len(rows) == 2187
+    place = np.array([rows[tuple(row)] for row in mine["hidden"].tolist()])
+    assert sorted(place.tolist()) == list(range(2187))
+    assert (place == np.arange(2187)).sum() == 45
+    # The table of `writes` reads `naked`, then the three groups of `hidden`.
+    block = block_of("sudoku", "writes")
+    assert block.sources[:4] == ("naked", "hidden_row", "hidden_column", "hidden_box")
+    moved = theirs["writes"].copy()
+    moved[:, 729 : 729 + 2187] = theirs["writes"][:, 729 + place]
+    assert (moved == mine["writes"]).all() and (theirs["writes"] != mine["writes"]).any()
+
+    # The model with these weights makes the guesses of the program on some made-up puzzles.
+    base = trained.load(REPO_DIR / trained.WEIGHTS_FILE)
+    full = inner.inner_model(store, base, **shared.BASE)
+    summary = json.loads((REPO_DIR / inner.ANSWERS_SUMMARY_FILE).read_text())
+    assert shared.sizes(full) == size and summary["base"] == shared._facts(full)
+    assert edges(full) != edges(inner.inner_model(old, base, **shared.BASE))
+    clues = random_clues(random_solutions(4, 73), 74, smallest=24, largest=40)
+    grids = np.stack([search(line)[0] for line in clues])
+    alone = FastKernel(circuit.build())
+    counts = shared.compare_puzzles(FastKernel(full), alone, clues, grids, 4, LIMIT)
+    assert counts["solved"] == counts["same_as_alone"] == counts["same_guesses"] == 4
+
+    # The counts of the comparison: the problems are those of the run with `--shared`, and
+    # each count is the count of that run. The two models differ only in the places of
+    # inner neurons, so each number of their graphs is the same too.
+    first = json.loads((REPO_DIR / inner.SHARED_SUMMARY_FILE).read_text())
+    assert summary["sample"] == first["sample"] and summary["sample"]["share"] == inner.SAMPLE
+    assert summary["base"] == first["base"]
+    for name in ("mazes", "formulas"):
+        assert summary[name]["seed"] == first[name]["seed"]
+        for part, other in zip(summary[name]["sets"], first[name]["sets"], strict=True):
+            assert {field for field in part if part[field] != other[field]} <= {"seconds"}
+    part, other = summary["sudoku"], first["sudoku"]
+    assert {field for field in part if part[field] != other[field]} <= {"seconds"}
+    assert part["puzzles"] == part["stopped"] == part["solved"] == part["same_as_alone"] == 191_600
+    assert part["compared_guesses"] == part["same_guesses"] == shared.EVENTS
+    assert [part["mazes"] for part in summary["mazes"]["sets"]] == [5000, 5000, 1000, 100]
+    for part in summary["mazes"]["sets"]:
+        assert part["mazes"] == part["stopped"] == part["same_answer"] == part["same_moves"]
+    counts = [part["formulas"] for part in summary["formulas"]["sets"]]
+    assert counts == [5000, 2500, 500, 100, 5000]
+    for part in summary["formulas"]["sets"]:
+        assert part["formulas"] == part["stopped"] == part["same_answer"] == part["same_guesses"]
+    text = report.sample_text(summary)
+    assert "NOT" not in text and "The comparison finds no difference in the sample." in text
+    # The puzzles of the training are puzzles of the first half of `data/train.csv`, and
+    # the sample of the comparison is of the whole file: 96 of the 2,000 puzzles of the
+    # training are in it, and 3 of them are among the 2,000 whose guesses are compared.
+    # None of the 400 puzzles of the test of a chain is a puzzle of its training.
+    count = answers.data.TRAIN_PUZZLES
+    lesson = answers.dataset_lines(2000, 0, 0, count // 2)
+    fresh = answers.dataset_lines(400, 0, count // 2, count)
+    chosen = shared.sample(count, inner.SAMPLE, 0)
+    assert len(chosen) == 191_600 and lesson.max() < count // 2 <= fresh.min()
+    assert len(np.intersect1d(lesson, chosen)) == 96
+    assert len(np.intersect1d(lesson, chosen[: shared.EVENTS])) == 3
+    assert len(np.intersect1d(fresh, chosen)) == 18
 
 
 def test_the_saved_runs_of_the_method_shared_with_other_seeds():

@@ -10,6 +10,8 @@
 #     ./runs.sh more      # part 3: more runs with the targets of the answer, 81 cells
 #     ./runs.sh writes    # part 4: the chain `writes`, 16 cells, after the group `small`
 #     ./runs.sh writes_full    # part 4: the chain `writes`, 81 cells, after the group `full`
+#     ./runs.sh module    # part 6: the two chains with the source "answers" of the module
+#     ./runs.sh repeats   # part 6: the states of a check that a training had, on the processor
 # A run that fails stops its group with an error: the last line says that a group is done
 # only if each of its runs ended with no error.
 # Do not change this file while a copy of it runs: bash reads it as it goes.
@@ -110,8 +112,19 @@ writes_full)
     SCRIPT=model_run.py ./run.sh run_full_rules_no_searches tables/full_rules size=full \
         puzzles=1000 join=tables/full_causes_no_searches
     ;;
+module)
+    # The seed 0 at 81 cells is the training of the run of the module with --answers.
+    SCRIPT=module.py ./run.sh module_small seeds=0,1,2,3,4,5
+    SCRIPT=module.py ./run.sh module_full size=full seeds=1,2
+    ;;
+repeats)
+    # No training: the states of the trainings of the group `module`, made again.
+    CPU=1 SCRIPT=repeats.py ./run.sh repeats_small seeds=0,1,2,3,4,5
+    CPU=1 SCRIPT=repeats.py ./run.sh repeats_full size=full seeds=0,1,2
+    ;;
 *)
-    echo "A group is needed: digits, causes, small, soft, full, more, writes or writes_full." >&2
+    echo "A group is needed: digits, causes, small, soft, full, more, writes, writes_full," >&2
+    echo "module or repeats." >&2
     exit 2
     ;;
 esac
