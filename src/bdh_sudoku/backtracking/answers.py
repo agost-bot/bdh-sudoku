@@ -417,6 +417,8 @@ def marks(count, order, seed):
 # which is random for a puzzle, from the first number to the second.
 GUESS = {"puzzles": 200, "states": 400, "tried": 6, "limit": 20_000, "least": 30, "clear": 3.0}
 GUESS |= {"clues": (0.1, 0.3)}
+# A mean of the gaps of the count that is this near 0 is 0 (`guess_costs`).
+TIE = 1e-9
 # The classes of the cells of a guess: a cell with 2 candidates, and a cell with more.
 CLASSES = ("pair", "more")
 
@@ -542,7 +544,8 @@ def guess_costs(quiz, grids, found, order, seed, **numbers):
        less that in its cells with more.
     4. The result is "pair" if the mean of the gaps is below 0 by more than `clear` times
        its error, and "more" if it is above 0 by as much. Else, and with fewer than `least`
-       states, it is None.
+       states, it is None. A mean of the gaps within `TIE` of 0 is 0: the means of equal
+       costs can differ by the rounding of their sums.
 
     The count reads the puzzles and the causes `found`: the causes are the rules of its
     searches. In step 2 it reads the answers in the place of the puzzles: the puzzles with
@@ -607,7 +610,7 @@ def guess_costs(quiz, grids, found, order, seed, **numbers):
         error = float(np.std(gaps, ddof=1) / np.sqrt(len(gaps)))
         facts |= {name: round(float(np.mean(mine)), 4) for name, mine in logs.items()}
         facts |= {"gap": round(gap, 4), "error": round(error, 4)}
-        if abs(gap) > numbers["clear"] * error:
+        if abs(gap) > max(numbers["clear"] * error, TIE):
             first = CLASSES[0] if gap < 0 else CLASSES[1]
     return first, facts | {"first": first}
 

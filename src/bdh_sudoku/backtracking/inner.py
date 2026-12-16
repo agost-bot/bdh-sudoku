@@ -291,11 +291,14 @@ Limits of the methods:
   classes: a cell with more than 2 candidates first. No training of the small model solved
   the chain with this order, and with the other order by hand each of 6 seeds was solved
   within 3 trainings (part 8 of that README). The blocks of the chain are those of the
-  hand-written rule, with two counters and two kinds for a cell. A count for one form of
-  these kinds finds those of a cell with 2 candidates first with whole numbers up to
-  `MOST`, and not those of the other order. The count is no proof, and no run tests if
-  this is why the trainings stop. So the cost chooses between two orders, and in these
-  runs the method gave whole numbers for one of them.
+  hand-written rule, with two counters and two kinds for a cell. The training keeps the
+  weight of a counter for the candidates of its cell at 0 or above (`Chain.alike`). A
+  count for one form of the kinds, with whole numbers up to 12, finds two such counters
+  for a cell with 2 candidates first, and none for the other order: it finds them with a
+  counter that counts down (`settings` of `experiments/answer_targets/classes.py`). The
+  count is no proof, and no run tests if this is why the trainings stop. So the cost
+  chooses between two orders, and in these runs the method gave whole numbers for one
+  of them.
 - The method "shared" does not solve the chain `guess` of Sudoku in each run: a part of
   its trainings fails, and most of these stop in the search, or when the spare neurons
   have left.
@@ -4867,13 +4870,17 @@ def _answer_lesson(size, puzzles, random, few, seed, most=None, guess=False):
     a cell with more. The roles of the guess for this order of the classes are then among
     the roles (`GUESS_ROLES`, `answers.guess_roles`). The same count runs for the puzzles
     of the test, with the seed `seed + 5`: this is a check with other puzzles, and no
-    teacher. The facts of both are under `guess` of the facts, those of the check under its
-    `check`. If the count does not say which class costs less, or if the check gives
-    another class, the roles of the guess are not there, and `no_guess` of the result has
-    the reason: a chain that needs these roles then has no training (`_needs_guess`). It
-    is so too if a cause has another number of candidates than a cell has digits, which
-    too few answers can give: the plain search of the count is not for such causes, no
-    count runs, and the facts have no `guess`. `first` of the result is the class, or None.
+    teacher. So the count of the test of a seed starts from the random numbers of the
+    count of the training of the seed 5 more, and at 16 cells the puzzles of the test
+    are made with that seed too (`answers.puzzles_of`): two runs whose seeds differ by 5
+    are not two runs that share nothing. The facts of both are under `guess` of the facts,
+    those of the check under its `check`. If the count does not say which class costs less,
+    or if the check gives another class, the roles of the guess are not there, and
+    `no_guess` of the result has the reason: a chain that needs these roles then has no
+    training (`_needs_guess`). It is so too if a cause has another number of candidates
+    than a cell has digits, which too few answers can give: the plain search of the count
+    is not for such causes, no count runs, and the facts have no `guess`. `first` of the
+    result is the class, or None.
 
     With the roles of the guess and `GUESS_CHOICE` above 0, the lesson has random states
     for the choice of the cell of a guess too (`answers.choice_states`): this share of the
@@ -5097,23 +5104,37 @@ def train(
             guess = any(_needs_guess(task, chain, sizes, spare) for chain in own)
             mine = _answer_lesson(size, searches, random, few, seed + 10 * number, most, guess)
         # The states of the teacher: the examples of its chains, and the check of a chain
-        # with the source "answers" after its training. If each chain of the task has that
-        # source and the lesson failed, no chain trains: the states are not made.
-        roles = fresh = None
-        whole = mine
-        if len(own) < len(chains[task]) or "failed" not in mine:
-            roles = states_of(task, size, searches, random, few, seed + 10 * number)
-            fresh = states_of(
-                task, size, max(1, searches // 5), random // 5, few // 5, seed + 10 * number + 5
-            )
+        # with the source "answers" after its training. They are made when a chain first
+        # needs them: for a chain of the teacher before its training, and for a chain with
+        # the source "answers" only when a training has given it weights to check. So no
+        # training of such a chain runs after a call of the teacher for it, and a task
+        # whose chains all have that source and give no weights asks no teacher.
+        whole, made = mine, {}
+
+        def teacher_states(task=task, number=number, made=made):
+            if not made:
+                made["roles"] = states_of(task, size, searches, random, few, seed + 10 * number)
+                made["fresh"] = states_of(
+                    task,
+                    size,
+                    max(1, searches // 5),
+                    random // 5,
+                    few // 5,
+                    seed + 10 * number + 5,
+                )
+            return made["roles"], made["fresh"]
+
         for chain in chains.get(task, ()):
             start_time = time.monotonic()
             layout = Layout(task, chain, sizes, spare)
-            given, targets = (None, None) if roles is None else examples(layout, roles)
             # `lesson` has the examples of the training, and `test` those of its test. For
             # the source "answers", the examples of the teacher (`given`, `targets`) are
-            # a check after the training only.
+            # a check after the training only: they are made after it.
             from_answers = chain.source == "answers"
+            roles = fresh = given = targets = None
+            if not from_answers:
+                roles, fresh = teacher_states()
+                given, targets = examples(layout, roles)
             needs = from_answers and _needs_guess(task, chain, sizes, spare)
             # The lesson of this chain: a chain that needs the roles of the guess has none
             # if the count of the cost gave no order of the classes. Each other chain has
@@ -5281,6 +5302,10 @@ def train(
             if tables is not None:
                 narrow, device = layout.narrow(), options.get("device")
                 fact["wrong_examples"] = wrong(narrow, tables, *lesson, device)
+                if from_answers:
+                    # The training of the chain is over: the teacher makes its states now.
+                    roles, fresh = teacher_states()
+                    given, targets = examples(layout, roles)
                 other = examples(layout, fresh)
                 test = other if test is None else test
                 fact["test_examples"] = len(next(iter(test[0].values())))

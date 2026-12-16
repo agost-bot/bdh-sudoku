@@ -27,7 +27,8 @@ comma: `writes,conflict`), `trainings` (the largest number of trainings of a cha
 seed: 1; the module gives the chain `guess` up to 24), and `searches`, `random`, `few` and
 `spare` (the numbers of the module for the size: `inner.SMALL_TRAINING` or
 `inner.TRAINING`). `save` is a folder for the tables of a seed whose chains are all solved:
-the file `seed<seed>.npz`, which `model_run.py` puts into the model. `choice` is for a
+the file `seed<seed>.npz`, which `model_run.py` puts into the model. The script stops if
+the folder has such a file of a seed of the run already. `choice` is for a
 control of the chain `guess`: random states for the choice of the cell of a guess in its
 lesson (`answers.choice_states`), as a share of the number of its random states. The
 module has 0, so a lesson has none (`inner.GUESS_CHOICE`). With `choice=0.5` the lesson has
@@ -96,6 +97,12 @@ def main():
         raise SystemExit("The key `choice` is a share from 0 to 1.")
     if choice is not None and "guess" not in names:
         raise SystemExit("The key `choice` is for the chain `guess`.")
+    old = [seed for seed in seeds if save and (pathlib.Path(save) / f"seed{seed}.npz").exists()]
+    if old:
+        # A seed with a chain that is not solved writes no file: the file of an earlier run
+        # would then stay, and `model_run.py` would run the tables of that other run.
+        text = f"The folder `{save}` has the tables of the seed {old[0]} of an earlier run"
+        raise SystemExit(f"{text}: give a folder with no file of a seed of this run.")
     size = shared.Sizes(3, **shared.BASE) if full else inner.SMALL_SIZES
     numbers = dict(inner.TRAINING if full else inner.SMALL_TRAINING)
     numbers.pop("seed", None)

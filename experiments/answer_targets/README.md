@@ -170,11 +170,12 @@ and the fourth is about the second:
    orders only: the two classes, the order of the cells in a class and the smallest digit
    are chosen by hand. At 16 cells the count is that of puzzles with few clues, and it gives
    the other order. None of 36 trainings solved the chain with it. With the order of the
-   search program by hand, each of 6 seeds was solved, in 12 trainings. With the whole
-   numbers of the method, a count finds the two kinds of cells of one of the two orders
-   only. The training of the teacher has random states that are made by hand for the choice
-   of a guess. The lesson here has none: a control with them solved the chain by the seventh
-   and the fourth training of 2 seeds, against the ninth and the seventh without them
+   search program by hand, each of 6 seeds was solved, in 12 trainings. In a count of whole
+   numbers up to 12, two counters of the form of the training have the kinds of cells of one
+   of the two orders only. The training of the teacher has random states that are made by
+   hand for the choice of a guess. The lesson here has none: a control with them solved the
+   chain by the seventh and the fourth training of 2 seeds, against the ninth and the
+   seventh without them
    ([part 8](#8-the-chain-guess-with-no-teacher-the-order-of-its-cells-from-the-cost-of-a-search)).
 
 ## 1. Targets of the answer of a puzzle
@@ -1193,19 +1194,10 @@ the seventh without these states: 2 of 11 trainings with them, and 2 of 16 witho
 result with them is right in each example of the teacher too. So the chain is solved both
 ways. With these states it was solved sooner for both seeds, and 2 seeds are too few to say
 that they help. The lesson stays without them: it then has no state that is made by hand for
-the rule of a guess, and it costs some more trainings in these runs.
-
-**How a training fails.** One training of the seed 1 was right in all but 86 of its
-2,063,898 examples after 7,000 steps, and wrong in 888,695 of them 500 steps later. In each
-of the 86 examples, the cell of the guess was one of the last 10 cells of the grid. In 79 of
-them it was a cell with 2 candidates, and in the median 53 cells with more candidates came
-before it. In the collapse, the kind of neuron that marked each cell with 2 candidates or
-more became a second mark of a cell with exactly 2. A lesson seldom shows this case: 1,199
-of the 900,000 states of the lesson of this seed have a cell with 2 candidates among the
-last 10 cells as the cell of the guess, after 30 or more cells with more candidates, and
-1,784 of 150,000 states for the choice of a guess do. These counts and this training have no
-log. They were the reason for the control, and the control does not show that such states
-help.
+the rule of a guess, and it costs some more trainings in these runs. The control was made on
+a guess: that the states of a lesson seldom show a late cell with 2 candidates after many
+cells with more, and that a training fails for this. No log tests this guess, and the
+control does not show it.
 
 **16 cells: no training solves the chain with the order of the count.** The order of the
 count is `more` for each of 6 seeds. A training has 300,000 examples of one state, as many
@@ -1224,32 +1216,35 @@ of the small model solved the chain (`experiments/shared_weights`).
 
 Logs: `module_guess_small.log`, `order_small_pair.log` and `run_small_guess_pair.log`.
 
-**The whole numbers of the blocks.** The chain has the blocks of the hand-written rule. A
+**Which order two counters can hold.** The chain has the blocks of the hand-written rule. A
 cell has two counters and two kinds. A counter has one weight for the candidates of its cell
 and a bias, and a kind reads the two counters. The first pick block reads one kind of each
 cell, and the second reads both. So the first class of an order needs a kind of its own: 1
 for a cell of this class, and 0 for each other cell. The second pick block needs a kind that
 is 1 for a cell of the other class, and 0 for a cell with fewer than 2 candidates.
-`classes.py` counts the pairs of counters that have both kinds, with whole numbers up to a
-largest one. The method gives an input weight of a neuron a whole number up to 4
-(`inner.MOST`). With numbers up to 4, 6 pairs of counters have the kinds of `pair` first, at
-both sizes: the first of them is the hand-written rule. None has the kinds of `more` first.
-At 16 cells this order needs a number of 9 or more: with numbers up to 12, 3 pairs of
-counters have its kinds, and both counters of such a pair fall with the number of the
-candidates (the first one has 10 less 3 times this number, and 9 less 2 times it). At 81
-cells no pair has them with numbers up to 12. This count is for one form of the two kinds,
-and it is no proof that no other weights give the order. It fits the trainings, and no run
-tests if it is why they stop.
+`classes.py` counts the pairs of counters that have both kinds, with whole numbers up to 4
+and up to 12. These limits are those of the count: the training has no largest weight. The
+training keeps the weight of a counter for the candidates of its cell at 0 or above (the
+counters are a block of `alike`): such a counter is not larger for a cell with fewer
+candidates. With such counters and numbers up to 4, 6 pairs of counters have the kinds of
+`pair` first, at both sizes: the first of them is the hand-written rule. No pair has the
+kinds of `more` first, at both sizes, also with numbers up to 12. With a counter that can
+count down, a weight below 0, numbers up to 4 give 1 pair of counters for `more` first, at
+both sizes: 3 less the number of the candidates, and a counter that is 1 for each cell. With
+numbers up to 12 there are 15 such pairs at 16 cells and 12 at 81. The count is for one form
+of the two kinds and for these numbers: it is no proof that counters of the training cannot
+hold the order `more`. It fits the trainings, and no run tests if it is why they stop: no
+training ran with counters that can count down.
 
 **What this means.** At 81 cells the chain `guess` learns its rule with no target of the
 teacher: the answers give the causes, a plain search with the causes gives the cost of a
 guess, and the cost gives the order of the two classes. The rule that it learns is the rule
 of the search program again, so the model makes the same guesses, and its search does not
 get shorter. The cost chooses between two orders only. The two classes, the order of the
-cells in a class, the smallest digit and the blocks of the chain are chosen by hand, and
-with the whole numbers of the method the blocks have one of the two orders. Where the cost
-gives the other order, in puzzles of 16 cells with few clues, the chain does not learn it.
-The rules of part 7 that take back half as many guesses need another chain, which is not
+cells in a class, the smallest digit and the blocks of the chain are chosen by hand, and in
+a count two counters of the form of the training hold one of the two orders only. Where the
+cost gives the other order, in puzzles of 16 cells with few clues, the chain does not learn
+it. The rules of part 7 that take back half as many guesses need another chain, which is not
 built.
 
 ## What these tries do not show
@@ -1273,17 +1268,18 @@ built.
   training reads that rule, and the search of the model does not get shorter. Part 7
   measures rules of the guess that take back about half as many guesses in a plain search.
   No chain here learns one of them: they read more than the candidates of one cell.
-- **With the whole numbers of the method, the blocks of the chain `guess` have one of the
-  two orders.** At 16 cells the count gives the other order, a cell with more than 2
-  candidates first, and no training solved the chain with it. With the order of the search
-  program by hand, each of 6 seeds was solved within 3 trainings (part 8). The blocks are
-  those of the hand-written rule: two counters and two kinds for a cell, and a first pick
-  block that reads one kind. A count of whole numbers finds the two kinds of `pair` first
-  with numbers up to 4, the largest of the method for an input weight. For `more` first it
-  finds them at 16 cells with numbers of 9 or more only, and at 81 cells with no number up
-  to 12. The count is for one form of the kinds. It is no proof, and no run tests if this is
-  why the trainings stop. So in the small model the chain does not learn from the cost of a
-  search.
+- **In a count, two counters of the form of the training hold one of the two orders.** At 16
+  cells the count of the cost gives the other order, a cell with more than 2 candidates
+  first, and no training solved the chain with it. With the order of the search program by
+  hand, each of 6 seeds was solved within 3 trainings (part 8). The blocks are those of the
+  hand-written rule: two counters and two kinds for a cell, and a first pick block that
+  reads one kind. The training keeps the weight of a counter for the candidates of its cell
+  at 0 or above. A count of whole numbers up to 12 finds two such counters with the kinds of
+  `pair` first, and none with those of `more` first. With a counter that can count down it
+  finds them for `more` first too, with numbers up to 4. The count is for one form of the
+  kinds and for these numbers. It is no proof, and no run tests if this is why the trainings
+  stop: no training ran with counters that can count down. So in the small model the chain
+  does not learn from the cost of a search.
 - **Most trainings of the chain `guess` from answers give no result.** At 81 cells 3 of 21
   trainings solved the chain, and with the teacher 7 of 12 did. A seed has up to 24
   trainings, and each of the 3 seeds was solved. No run tests why fewer trainings are
@@ -1291,15 +1287,19 @@ built.
   chain by the seventh and the fourth training of its 2 seeds, against the ninth and the
   seventh: 2 seeds are too few to say that these states help, and the lesson has none of
   them.
-- **The count of the cost has one setting.** Its numbers are chosen by hand, and no run
-  has another setting: 200 puzzles, 400 states, 6 first guesses of a class in a state, 3
-  errors for an order, the limit of a search, the least number of states, and the chance
-  of a clue at 16 cells. A size has 3 seeds in the log of the count. The later guesses of
-  a counting search are random, so the cost is not that of a search with the rule of the
-  order in each guess: the whole searches of `classes.py` have this rule, with 400 puzzles
-  for a seed. At 16 cells the count is for made-up puzzles with few clues, most of which
-  have more than one answer: a puzzle with one answer needs no guess there. No run tests why
-  these puzzles give the other order.
+- **The count of the cost has one setting.** Its numbers are chosen by hand, and no run has
+  another setting: 200 puzzles, 400 states, 6 first guesses of a class in a state, 3 errors for
+  an order, the limit of a search, the least number of states, and the chance of a clue at 16
+  cells. A size has 3 seeds in the log of the count. The later guesses of a counting search are
+  random, so the cost is not that of a search with the rule of the order in each guess: the
+  whole searches of `classes.py` have this rule, with 400 puzzles for a seed. At 16 cells the
+  count is for made-up puzzles with few clues, most of which have more than one answer: a puzzle
+  with one answer needs no guess there. No run tests why these puzzles give the other order. The
+  count of the test of a seed starts from the random numbers of the count of the training of the
+  seed 5 more, and at 16 cells its puzzles are made with that seed too. With the seeds 0 to 5 of
+  the small model, the test of the seed 0 and the training of the seed 5 are such a pair: these
+  6 seeds are not 6 runs that share nothing. The logs at 81 cells have the seeds 0 to 2, and no
+  such pair.
 - **The measurement of the guess is a plain search, and its cost is not that of the model.**
   Part 7 counts the guesses that a plain program takes back. It does not count the rounds of
   the model, and a chain of the model for another rule of the guess would need more neurons,

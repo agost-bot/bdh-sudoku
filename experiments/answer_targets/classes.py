@@ -34,9 +34,10 @@ The count has random later guesses, and the search has the rule of the order in 
 the search is a check of the count, with other puzzles. The order "pair" is the rule of the
 search of the program.
 
-After the seeds, two lines `settings` say which order the blocks of the chain can hold: one
-with whole numbers up to the largest of the method for an input weight (`inner.MOST`), and
-one with numbers up to 12 (`settings`). They need no puzzle and no seed.
+After the seeds, four lines `settings` say which order two counters and two kinds of a
+cell can hold (`settings`): with whole numbers up to 4 and up to 12, first for counters
+whose weight for the candidates is not below 0, as in the training of the chain, and then
+for counters that can count down too. They need no puzzle and no seed.
 
 With too few puzzles the search for the causes can fail, or give a cause with another
 number of candidates than a cell has digits: a plain search then has no rules, and the
@@ -53,11 +54,11 @@ import sys
 
 import numpy as np
 
-from bdh_sudoku.backtracking import answers, inner
+from bdh_sudoku.backtracking import answers
 
 LIMIT = 200_000
-# The largest whole numbers of the two counts of `settings`.
-LARGEST = (inner.MOST, 12)
+# The largest whole numbers of the counts of `settings`.
+LARGEST = (4, 12)
 
 
 def ordered_search(state, tables, order, first, limit=LIMIT):
@@ -103,33 +104,40 @@ def searches(quiz, tables, order):
     return result | {"fewer": fewer}
 
 
-def settings(side, most):
+def settings(side, most, down=True):
     """Count the pairs of counters of a cell that have the two kinds of an order of the two
     classes, with whole numbers from -`most` to `most`.
 
     The chain `guess` has two counters and two kinds for a cell. A counter has one weight for
     the candidates of its cell and a bias: it is relu(w * n + b) for a cell with n
-    candidates. A kind reads the two counters, with no bias: relu(a * c1 + b * c2). The
-    first pick block reads one kind of each cell, and the second reads both kinds. So an
-    order needs two kinds of this form:
+    candidates. With a weight of 0 it is the same number for each cell. A kind reads the two
+    counters, with no bias: relu(a * c1 + b * c2). The first pick block reads one kind of
+    each cell, and the second reads both kinds. So an order needs two kinds of this form:
 
     - a kind of the first class alone, for the first pick block: 1 for a cell of this
       class, and 0 for each other cell;
     - a kind for the second pick block, which picks where no cell has the first kind: 1 for
       a cell of the other class, and 0 for a cell with fewer than 2 candidates.
 
-    The hand-written rule has them for "pair": `pair` and `open`. Return `counters` (the
-    counters with different outputs), and for each order the number of pairs of counters
-    that have both kinds, and the first such pair with the weights of the two kinds
-    (`first`). The count is for this form of the kinds: it is no proof that no other
-    weights give an order.
+    The hand-written rule has them for "pair": `pair` and `open`. With `down`, the weight
+    of a counter can be below 0: such a counter counts down, it is larger for a cell with
+    fewer candidates. Without it, no weight of a counter for the candidates is below 0.
+    This is the form of the training of the chain: its counters are a block of `alike`
+    (`inner.Chain`), and the training keeps such a weight at 0 or above. The bias of a
+    counter and the weights of a kind can be below 0 in both forms.
+
+    Return `counters` (the counters with different outputs, without the one that is 0 for
+    each cell), and for each order the number of pairs of counters that have both kinds,
+    and the first such pair with the weights of the two kinds (`first`). The count is for
+    this form of the kinds and for these numbers: it is no proof that no other weights give
+    an order. The training has no largest weight: `most` is a limit of the count only.
     """
     counts = np.arange(side + 1)
     hinges = {}
-    for weight in range(-most, most + 1):
+    for weight in range(-most if down else 0, most + 1):
         for bias in range(-most, most + 1):
-            if weight:
-                outputs = tuple(np.maximum(weight * counts + bias, 0).tolist())
+            outputs = tuple(np.maximum(weight * counts + bias, 0).tolist())
+            if any(outputs):
                 hinges.setdefault(outputs, (weight, bias))
     outputs = np.array(list(hinges))
     places = list(hinges.values())
@@ -147,7 +155,8 @@ def settings(side, most):
                 weights = [grid[int(rows.argmax())].tolist() for rows in (lead, last)]
                 mine = [list(places[one]), list(places[two])]
                 first.setdefault(name, {"counters": mine, "kinds": weights})
-    return {"most": most, "counters": len(outputs)} | found | {"first": first}
+    facts = {"most": most, "down": down, "counters": len(outputs)}
+    return facts | found | {"first": first}
 
 
 def main():
@@ -175,8 +184,9 @@ def main():
             other = answers.few_clues(others, rng, *answers.GUESS["clues"])
         line["search"] = {"puzzles": len(other), "few_clues": few} | searches(other, tables, order)
         print(json.dumps(line), flush=True)
-    for most in LARGEST:
-        print(f"settings {json.dumps(settings(order * order, most))}", flush=True)
+    for down in (False, True):
+        for most in LARGEST:
+            print(f"settings {json.dumps(settings(order * order, most, down))}", flush=True)
 
 
 if __name__ == "__main__":

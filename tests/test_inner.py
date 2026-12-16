@@ -2742,22 +2742,46 @@ def test_the_cost_of_a_guess_gives_the_order_of_two_classes_of_cells(monkeypatch
     first, facts = answers.guess_costs(quiz[:50], grids[:50], known, 2, seed=1)
     assert first == "more" and facts["gap"] == round(float(np.log(3)), 4)
     assert facts["first_guesses"] == 50 * (4 + 6)
-    costs |= {"pair": 4, "more": 4}
-    first, facts = answers.guess_costs(quiz[:50], grids[:50], known, 2, seed=1)
-    assert first is None and facts["first"] is None and facts["gap"] == facts["error"] == 0
-    # A difference below 3 times its error says nothing: here the cost is random.
-    noise = np.random.default_rng(2)
+    # The same cost in both classes is a tie, also where the means of 4 and of 6 equal
+    # numbers differ by the rounding of their sums, as those of log(6) do: the error of
+    # equal gaps is 0, and a difference of rounding must not choose.
+    assert np.mean(np.log([6] * 4)) != np.mean(np.log([6] * 6))
+    for same in (4, 6):
+        costs |= {"pair": same, "more": same}
+        for clear in (3.0, 0.0):
+            first, facts = answers.guess_costs(
+                quiz[:50], grids[:50], known, 2, seed=1, clear=clear
+            )
+            assert first is None and facts["first"] is None
+            assert facts["gap"] == facts["error"] == 0
+    # A gap and an error with numbers of their own. Each search gives two states: `wide`
+    # has 2 candidates in a cell with 2 and 9 in cells with more, and `narrow` has 6 and 3.
+    # A first guess costs 2 and 8 in `wide`, and 32 and 4 in `narrow`. The gap of a state
+    # is the difference of the means of its two classes: -log(4) and log(8). The gap of
+    # the count is the mean of the gaps of the 100 states, and not the difference of the
+    # means of all first guesses, which is another number here.
+    wide = state_of([2, 3, 3, 3] + [1] * 12)
+    narrow = state_of([2, 2, 2, 3] + [1] * 12)
+    price = {(True, True): 2, (True, False): 8, (False, True): 32, (False, False): 4}
 
-    def noisy(state, tables, side, rng, limit, first=None, seen=None):
+    def uneven(state, tables, side, rng, limit, first=None, seen=None):
         if first is None:
-            seen.append(both)
+            seen.extend([wide, narrow])
             return 1
-        return int(noise.integers(1, 100))
+        return price[bool((state == wide).all()), state.reshape(16, 4)[first // 4].sum() == 2]
 
-    monkeypatch.setattr(answers, "random_search", noisy)
-    first, facts = answers.guess_costs(quiz[:50], grids[:50], known, 2, seed=1)
-    assert first is None and abs(facts["gap"]) <= 3 * facts["error"]
-    assert answers.guess_costs(quiz[:50], grids[:50], known, 2, seed=1, clear=0.0)[0] is not None
+    monkeypatch.setattr(answers, "random_search", uneven)
+    gaps = np.array([-np.log(4), np.log(8)] * 50)
+    gap, error = float(gaps.mean()), float(gaps.std(ddof=1) / 10)
+    assert round(gap, 4) == 0.3466 and round(error, 4) == 0.1742 and 1.9 < gap / error < 2.0
+    pooled = (2 * np.log(2) + 6 * np.log(32)) / 8, (6 * np.log(8) + 3 * np.log(4)) / 9
+    for clear, wanted in ((3.0, None), (2.0, None), (1.9, "more"), (0.0, "more")):
+        first, facts = answers.guess_costs(quiz[:50], grids[:50], known, 2, seed=1, clear=clear)
+        assert first == facts["first"] == wanted
+        assert (facts["kept"], facts["states"], facts["first_guesses"]) == (100, 100, 850)
+        assert (facts["gap"], facts["error"]) == (0.3466, 0.1742)
+        assert (facts["pair"], facts["more"]) == tuple(round(float(mean), 4) for mean in pooled)
+    assert round(float(pooled[0] - pooled[1]), 4) == 0.9242 != facts["gap"]
     # A search at the limit counts as `capped`.
     monkeypatch.setattr(answers, "random_search", search)
     costs |= {"pair": 20_000, "more": 2}
@@ -2796,7 +2820,6 @@ def test_the_roles_of_the_guess_for_an_order_of_the_classes(lesson_of_answers):
     assert (pair["branch"] == (taught["branch"] > 0)).all()
     # The other order, by hand: the first cell with more than 2 candidates, and the first
     # cell with 2 if there is none.
-    differ = 0
     for state, pick, guess in zip(alive, more["pick"], more["branch"], strict=True):
         counts = state.sum(axis=1).tolist()
         cells = [cell for cell, count in enumerate(counts) if count > 2]
@@ -2806,8 +2829,12 @@ def test_the_roles_of_the_guess_for_an_order_of_the_classes(lesson_of_answers):
         if cells:
             mine[cells[0] * 4 + int(np.flatnonzero(state[cells[0]])[0])] = True
         assert (guess == mine).all()
-        differ += cells[:1] != [cell for cell, count in enumerate(counts) if count == 2][:1]
+    # The states in which the two orders pick another cell: those with cells of both classes
+    # in which the first cell of one class is not the first of the other.
+    differ = int((pair["pick"] != more["pick"]).any(axis=1).sum())
     assert 0.1 * len(cand) < differ < 0.9 * len(cand)
+    counts = alive.sum(axis=2)
+    assert differ == int(((counts == 2).any(axis=1) & (counts > 2).any(axis=1)).sum())
     assert (answers.guess_digit(alive, more["pick"]).reshape(len(cand), 64) == more["branch"]).all()
     # A pick of more than one cell gives the smallest candidate of each of them.
     some = np.array([[[False, True, True, False], [True, False, False, True], [False] * 4]])
@@ -3026,6 +3053,9 @@ def test_a_lesson_from_answers_with_the_roles_of_the_guess(monkeypatch):
     model = shared.build(SIZE.rows, SIZE.columns, SIZE.variables, SIZE.clauses, SIZE.order)
     (chain,) = [one for one in inner.ANSWER_CHAINS["sudoku"] if one.name == "guess"]
     numbers = {"searches": 12, "random": 30, "few": 10, "spare": 4, "seed": 650}
+    # With no training there is no result to check: the teacher makes no state.
+    monkeypatch.setattr(inner, "states_of", no_teacher)
+    monkeypatch.setattr(trained, "sudoku_roles", no_teacher)
     learned, (fact,) = inner.train(SIZE, model, ("sudoku",), {"sudoku": (chain,)}, **numbers)
     assert learned == {} and not fact["exact"] and fact["failed"] == few["no_guess"]
 
@@ -3118,6 +3148,13 @@ def test_the_chain_guess_learns_from_the_cost_of_a_search(written, monkeypatch):
     monkeypatch.setattr(inner, "learn", learn)
     monkeypatch.setattr(inner, "teacher", no_teacher)
     monkeypatch.setattr(inner, "_found_sites", no_teacher)
+    made_by_teacher = inner.states_of
+
+    def told_states(*given, **named):
+        calls.append("teacher")
+        return made_by_teacher(*given, **named)
+
+    monkeypatch.setattr(inner, "states_of", told_states)
     real = answers.guess_costs
     monkeypatch.setattr(answers, "guess_costs", lambda *more: (order[0], {"first": order[0]}))
     few = {"searches": 300, "random": 6000, "few": 2000, "spare": 2, "device": "cpu", "seed": 2}
@@ -3129,6 +3166,10 @@ def test_the_chain_guess_learns_from_the_cost_of_a_search(written, monkeypatch):
         monkeypatch.setattr(inner, "GUESS_CHOICE", share)
         whole, fresh = 8000 + more, 1600 + more // 5
         learned, (fact,) = inner.train(SIZE, written, ("sudoku",), chains, **few)
+        # One training. The teacher makes its states, those of its examples and those of
+        # its test, only after it: no training runs after a question to the teacher.
+        assert calls[-3:] == ["guess", "teacher", "teacher"] and len(calls) % 3 == 0
+        assert fact["tried"] == [{"seed": 2, "fits": True, "wrong": 0}]
         assert (fact["chain"], fact["method"], fact["source"]) == ("guess", "shared", "answers")
         assert fact["exact"] and fact["wrong_examples"] == fact["test_wrong_examples"] == 0
         # The 8000 states of each chain of the lesson, and the states for the choice of a guess.
@@ -3196,8 +3237,12 @@ def test_the_chain_guess_learns_from_the_cost_of_a_search(written, monkeypatch):
         return roles | picks | {"branch": 1 - roles["branch"]}
 
     monkeypatch.setattr(inner, "states_of", opposite)
+    count = len(calls)
     again, (told,) = inner.train(SIZE, written, ("sudoku",), chains, **few)
     monkeypatch.setattr(inner, "states_of", states_of)
+    # One training again, with the same first weights: a teacher that disagrees starts no
+    # other training, so it cannot choose among the results of several.
+    assert calls[count:] == ["guess", "teacher", "teacher"] and told["tried"] == fact["tried"]
     assert told["exact"] and told["wrong_examples"] == told["test_wrong_examples"] == 0
     assert told["test_two_states_wrong"] == 0
     assert told["teacher_wrong_examples"] == told["teacher_examples"] == fact["teacher_examples"]
