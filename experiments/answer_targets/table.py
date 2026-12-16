@@ -27,7 +27,11 @@ def lines_of(path):
     lines = []
     for line in path.read_text().splitlines():
         if line.startswith('{"seed"') and '"training"' in line:
-            lines.append(json.loads(line))
+            line = json.loads(line)
+            # A line of `repeats.py` has `training` too: the counts of the states of a
+            # training. It is no result of a training, and it has no `solved`.
+            if "solved" in line:
+                lines.append(line)
     return lines
 
 

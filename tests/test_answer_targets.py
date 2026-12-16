@@ -1253,6 +1253,32 @@ def test_the_script_counts_the_states_of_a_check_that_the_training_had(
     # the training only if a random state of the training has each candidate alive.
     alive = line["training"]["alive"] > 0
     assert (line["teacher"]["other"]["candidates"] >= line["teacher"]["other"]["alive"]) == alive
+    # A seed whose chains have no training has no counts: too few answers for the search,
+    # an answer of the puzzles of the test that does not fit a cause, or causes that are
+    # not those of the rules.
+    few = repeats.repeats(size, seed=3, searches=3, random=5, few=5)
+    text = "A candidate is in no answer: the search needs more answers."
+    assert few == {"seed": 3, "failed": text}
+    real = inner._answer_lesson
+    wrong = [[0, 1, 2, 4], *bdh_answers.known_causes(2)[1:]]
+    search = bdh_answers.causes
+    monkeypatch.setattr(
+        bdh_answers, "causes", lambda grids, order: (wrong, search(grids, order)[1])
+    )
+    line = repeats.repeats(size, seed=3, **numbers)
+    assert set(line) == {"seed", "failed"}
+    assert " do not fit: the search for the causes" in line["failed"]
+    monkeypatch.undo()
+
+    def unknown(*given, **named):
+        mine = real(*given, **named)
+        return mine | {"facts": mine["facts"] | {"known": False}}
+
+    monkeypatch.setattr(inner, "_answer_lesson", unknown)
+    text = "The causes are not those of the rules of Sudoku: the search needs more answers."
+    assert repeats.repeats(size, seed=3, **numbers) == {"seed": 3, "failed": text}
+    monkeypatch.undo()
+    line = repeats.repeats(size, seed=3, **numbers)
     # The script: a line for a seed, with the numbers of the module for the size.
     keys = [f"{name}={value}" for name, value in numbers.items()]
     monkeypatch.setattr(sys, "argv", ["repeats.py", "seeds=3", *keys])
@@ -1347,9 +1373,13 @@ def test_the_logs_of_the_states_that_come_again():
     # The sentences on the run of the module (the seed 0 at 81 cells), and on the small model.
     saved = logs[81][0]
     assert saved["seed"] == 0 == inner.TRAINING["seed"]
-    words = f"{saved['test']['random']['candidates']} of the 60,000 have the candidates of a state"
-    assert words in flat and saved["test"]["random"]["candidates"] < 30
-    words = f"{saved['test']['few']['candidates']:,} of the 120,000 of the test of that run have"
+    part = saved["test"]["random"]
+    words = f"{part['candidates']} of the 60,000 have the candidates of a state of the training,"
+    assert f"{words} and {part['whole']} have its clues and its guess too." in flat
+    assert part["whole"] <= part["candidates"] < 30
+    part = saved["test"]["few"]
+    words = f"{part['candidates']:,} of the 120,000 of the test of that run have the candidates"
+    words += f" of a state of the training, and {part['whole']:,} have its clues and its guess too."
     assert words in flat
     other = saved["teacher"]["other"]
     words = f"{other['candidates']:,} of these {other['states']:,} states have the candidates"
@@ -1357,10 +1387,37 @@ def test_the_logs_of_the_states_that_come_again():
     words += " alive"
     assert words in flat
     new = round(other["states"] - other["candidates"], -3)
-    assert f"in about {new:,} states that its training did not have" in flat
+    words = f"the teacher checks the chain `conflict` in about {new:,} states that its training"
+    words += f" did not have, and the chain `writes` in nearly each of the {other['states']:,}."
+    assert words in flat and other["whole"] < 100
+    assert f"{other['whole']} of the {other['states']:,} have its clues and its guess too." in flat
     tests = [
         line["test"]["random"]["candidates"] + line["test"]["few"]["candidates"]
         for line in logs[16]
     ]
     assert f"{span(tests)} of the 60,000 states of the test of a chain have the candidates" in flat
     assert all(0.28 < count / 60_000 < 0.33 for count in tests) and "about 3 of 10" in flat
+    wholes = [line["test"]["random"]["whole"] + line["test"]["few"]["whole"] for line in logs[16]]
+    assert f"{span(wholes)} have its clues and its guess too: about 2 of 10." in flat
+    assert all(0.18 < count / 60_000 < 0.22 for count in wholes)
+
+
+def test_the_table_script_reads_the_logs_of_its_script_only(scripts, monkeypatch, capsys):
+    """`table.py` with no argument reads each log of the folder. A log of another script
+    has no result of a training of `rate.py`: its lines are left out, also if they have
+    the word `training`."""
+    table = scripts["table"]
+    logs = sorted((FOLDER / "logs").glob("*.log"))
+    mine = [path for path in logs if " python rate.py " in path.read_text().splitlines()[0]]
+    assert len(mine) > 10 and len(logs) - len(mine) > 10
+    for path in logs:
+        lines = table.lines_of(path)
+        assert bool(lines) == (path in mine), path.name
+        assert all({"solved", "training", "stopped"} <= set(line) for line in lines)
+    for name in ("repeats_small", "repeats_full", "module_small", "module_full"):
+        assert not table.lines_of(FOLDER / "logs" / f"{name}.log")
+    assert '"training"' in (FOLDER / "logs" / "repeats_small.log").read_text()
+    monkeypatch.setattr(sys, "argv", ["table.py"])
+    table.main()
+    out = capsys.readouterr().out.splitlines()
+    assert [line.split(":")[0] for line in out] == [path.stem for path in mine]

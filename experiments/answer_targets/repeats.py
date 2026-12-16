@@ -17,11 +17,17 @@ A state counts in two ways, for the two chains:
 - `whole`: it has the candidates, the clues and the guess of a state of the training of
   `writes`, which reads the three.
 
-A line has the counts of one seed, with the numbers of the module for the size:
+A line has the counts of one seed, with the numbers of the module for the size. The
+states are those that `inner.train` makes for the two chains (`inner._answer_lesson`). A
+seed whose chains have no training has no counts: its line has `failed`, the reason. That
+is so if the answers are too few for the search for the causes, if an answer of the puzzles
+of the test does not fit a cause, and if the causes are not those of the rules of Sudoku
+(`known` of the facts of the search): the chain `conflict` can then have no sites. Each
+training of the logs of `module.py` had the causes of the rules.
 
 - `training`: the number of the states of `inner.answer_states`, how many differ in their
-  candidates (`candidates`) and in the three (`whole`), and how many have each candidate
-  alive (`alive`).
+  candidates (`candidates`) and in the three (`whole`), how many have each candidate
+  alive (`alive`), and the number of the states of one cause alone (`alone`).
 - `test`: the states of the test of a chain. `random` has those made from other puzzles,
   and `few` those with few candidates: the number of `states`, and how many of them the
   training had (`candidates`, `whole`).
@@ -73,14 +79,20 @@ def alive(roles, begin, end):
 
 def repeats(size, searches, random, few, seed):
     """Return the counts of one seed: see the text of the script. The states are those of
-    `inner.train` for these numbers and this seed."""
+    `inner.train` for these numbers and this seed. If the chains have no training, the
+    result has the seed and `failed` only."""
     if random < 5 or few < 5:
         raise SystemExit("`random` and `few` are 5 or more.")
-    roles, causes, _ = inner.answer_states(size, searches, random, few, seed)
+    mine = inner._answer_lesson(size, searches, random, few, seed)
+    if "failed" in mine:
+        return {"seed": seed, "failed": mine["failed"]}
+    if not mine["facts"]["known"]:
+        text = "The causes are not those of the rules of Sudoku: the search needs more"
+        return {"seed": seed, "failed": f"{text} answers."}
+    roles, fresh, causes = mine["roles"], mine["fresh"], mine["causes"]
     less = (max(1, searches // 5), random // 5, few // 5)
-    fresh, _, facts = inner.answer_states(size, *less, seed, causes=causes)
     seen = {label: set(keys(roles, names)) for label, names in READ.items()}
-    line = {"seed": seed, "misfits": facts["misfits"]}
+    line = {"seed": seed, "misfits": mine["facts"]["check"]["misfits"]}
     line["training"] = {"states": len(roles["cand"])}
     line["training"] |= {label: len(found) for label, found in seen.items()}
     line["training"]["alive"] = alive(roles, 0, len(roles["cand"]))

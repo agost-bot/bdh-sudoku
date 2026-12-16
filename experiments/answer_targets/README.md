@@ -114,14 +114,14 @@ is about the second:
    ([part 5](#5-the-layout-one-hand-made-choice-less)).
 7. **The module now trains both rule chains this way.** A chain of `inner.py` can have
    puzzles and their answers as the source of its examples. The teacher is then a check
-   after the training, and it does not choose the result. With the states of the module,
-   the first training solved each of the two chains for each of 6 seeds in the small
-   model and for each of 3 seeds at 81 cells, with no wrong example of the teacher. In the
-   run of the module at 81 cells, the weights are those of its run with the teacher: 21 of
-   the 23 tables are the same number for number, and the 2,187 inner neurons of `writes`
-   have the same weights in other places. Not each state of a check is new to a chain: the
-   states with few candidates of the teacher are those of the chain, and in the small
-   model about 3 of 10 states of the test of a chain are states of its training
+   after the training, and it does not choose the result. With the states of the module, the
+   first training solved each of the two chains for each of 6 seeds in the small model and
+   for each of 3 seeds at 81 cells, with no wrong example of the teacher. In the run of the
+   module at 81 cells, the weights are those of its run with the teacher: 21 of the 23
+   tables are the same number for number, and the 2,187 inner neurons of `writes` have the
+   same weights in other places. Not each state of a check is new to a chain: the states
+   with few candidates of the teacher are those of the chain, and in the small model about 3
+   of 10 states of the test of a chain have the candidates of a state of its training
    ([part 6](#6-the-module-with-puzzles-and-answers-as-the-source)).
 
 ## 1. Targets of the answer of a puzzle
@@ -765,10 +765,11 @@ the seeds 0, 1 and 2. A cell of the table has the smallest and the largest count
 seeds. The seed 0 at 81 cells has the states of the run of the module.
 
 - **At 81 cells, nearly each state made from other puzzles is new.** In the run of the
-  module, 11 of the 60,000 have the candidates of a state of the training.
+  module, 11 of the 60,000 have the candidates of a state of the training, and 5 have its
+  clues and its guess too.
 - **The states with few candidates are not all new.** 14,283 of the 120,000 of the test of
-  that run have the candidates of a state of the training. A state with no candidate, or
-  with one or two, comes again often.
+  that run have the candidates of a state of the training, and 10,128 have its clues and its
+  guess too. A state with no candidate, or with one or two, comes again often.
 - **The states with few candidates of the teacher are those of the chain, state for state.**
   The two have the same seeds: 100,000 of the examples of the teacher at 16 cells and
   600,000 at 81 are states of the training, and the 20,000 and 120,000 of its test are those
@@ -777,10 +778,13 @@ seeds. The seed 0 at 81 cells has the states of the run of the module.
 - **Most other states of the teacher are new.** They come from its searches and from its own
   random draws. In the run of the module, 1,979 of these 365,874 states have the candidates
   of a state of the training, and 1,898 of those have each candidate alive: a search starts
-  with this state, and some random states of the training have each candidate alive too. So
-  the teacher checks a chain in about 364,000 states that its training did not have.
+  with this state, and some random states of the training have each candidate alive too. 40
+  of the 365,874 have its clues and its guess too. So the teacher checks the chain
+  `conflict` in about 364,000 states that its training did not have, and the chain `writes`
+  in nearly each of the 365,874.
 - **At 16 cells a test says less.** 18,084 to 18,327 of the 60,000 states of the test of a
-  chain have the candidates of a state of its training: about 3 of 10.
+  chain have the candidates of a state of its training: about 3 of 10. 11,676 to 12,146 have
+  its clues and its guess too: about 2 of 10.
 
 **The run of the module.** The command `python -m bdh_sudoku.backtracking.inner --answers`
 trains the six chains of the model of the comparison, each with the method "shared": the two
@@ -855,13 +859,17 @@ them are among the 2,000 whose guesses are compared. No puzzle of `data/test.csv
   puzzles. At 16 cells its answers are among the answers of the training (part 1).
 - **A check of the module has states of the training.** The test of a chain of the module
   is drawn with seeds of its own, and the teacher makes its states in another way. Still,
-  not each state of these checks is new to the chain (part 6). At 16 cells about 3 of 10
-  states of a test are states of its training, and the answers of a test are among those
-  of the training. At 81 cells the states made from other puzzles are new, and about
-  14,000 of the 120,000 states with few candidates of a test are not. 600,000 of the
-  965,874 states of the teacher at 81 cells are the states with few candidates of the
-  chain again. The check with the teacher adds about 364,000 states that a training did
-  not have.
+  not each state of these checks is new to the chain (part 6). The chain `conflict`
+  reads the candidates of a state, and `writes` reads the clues and the guess too, so
+  fewer states come again for `writes`. At 16 cells about 3 of 10 states of a test have
+  the candidates of a state of its training, and about 2 of 10 have its clues and its
+  guess too. The answers of a test are among those of the training there. At 81 cells
+  nearly each state made from other puzzles is new: 11 of 60,000 in the run of the
+  module have the candidates of a state of the training. About 14,000 of the 120,000
+  states with few candidates of its test have them, and about 10,000 have the clues and
+  the guess too. 600,000 of the 965,874 states of the teacher at 81 cells are the states
+  with few candidates of the chain again. The check with the teacher adds about 364,000
+  states that the training of `conflict` did not have.
 - **The numbers of trainings are small.** A run of `rate.py` has 12 or 18 trainings with 3
   seeds of puzzles, and a run of `writes.py` has 3, one for a seed. A count such as 9 of
   12 says little about the true share, and a difference such as 13 and 18 of 18 can come

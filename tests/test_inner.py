@@ -2235,6 +2235,23 @@ def test_a_chain_that_cannot_learn_from_answers(written, monkeypatch):
         refused("sudoku", dataclasses.replace(answer_chain("conflict"), sites=name), text)
     loose = dataclasses.replace(answer_chain("writes"), sites="one", loose=("hidden",))
     refused("sudoku", loose, "A chain with blocks of `loose` has no training with one site.")
+    # A candidate is in more than one cause: a block of `wide` cannot read the candidates
+    # of a chain with the causes as its sites. With enough answers, the classes of the
+    # weights would say so after the search. A block of `wide` that reads the inner
+    # neurons is no error.
+    text = "is a block of `wide`, and it reads a group whose neurons are in more than one cause"
+    for name in ("empty_cell", "no_place"):
+        refused("sudoku", dataclasses.replace(answer_chain("conflict"), wide=(name,)), text)
+    wide = dataclasses.replace(answer_chain("conflict"), wide=("sound",))
+    sizes = inner.sizes_of(written, "sudoku")
+    inner._answer_form("sudoku", wide, sizes, 4)
+    # Without the check of the form, the error comes after the search, with 200 answers.
+    monkeypatch.setattr(inner, "_answer_form", lambda *given: None)
+    chain = dataclasses.replace(wide, wide=("empty_cell",))
+    numbers = {"searches": 200, "random": 30, "few": 10, "device": "cpu"}
+    with pytest.raises(ValueError, match="a group whose neurons are in more than one site"):
+        inner.train(SIZE, written, ("sudoku",), {"sudoku": (chain,)}, **numbers)
+    monkeypatch.undo()
     # More puzzles than the first half of the file has, for 81 cells. The small model
     # has made-up puzzles, and no such number.
     most = answers.most_puzzles(3)

@@ -4674,9 +4674,9 @@ def _answer_form(task, chain, sizes, spare):
     """Raise a `ValueError` if a chain cannot have the source "answers" (`Chain.source`):
     it is no chain of Sudoku with the method "shared", it has `small`, `late` or the sites
     "found", its sites are "causes" and it does not have the form of such a chain
-    (`_cause_form`), it reads or learns a role that the answers do not give
-    (`ANSWER_ROLES`), or its sites are none that `sites_of` has for Sudoku with no
-    teacher."""
+    (`_cause_form`) or a block of `wide` reads its given group, it reads or learns a role
+    that the answers do not give (`ANSWER_ROLES`), or its sites are none that `sites_of`
+    has for Sudoku with no teacher."""
     start = f"The chain {chain.name} of {task} has the source `answers`"
     if task != "sudoku" or chain.method != "shared":
         raise ValueError(f"{start}: it is for a chain of Sudoku with the method `shared`.")
@@ -4685,7 +4685,14 @@ def _answer_form(task, chain, sizes, spare):
         raise ValueError(f"{start}: a chain {text}.")
     layout = Layout(task, chain, sizes, spare)
     if chain.sites == "causes":
-        _cause_form(layout)
+        _, source = _cause_form(layout)
+        # A candidate is in more than one cause: a cell, a row, a column and a box. Once
+        # the causes are there, the classes of the weights have no block of `wide` that
+        # reads such a group (`_ties`). The error comes here, before the search.
+        for block in layout.blocks:
+            if source in block.sources and layout.among(block, chain.wide):
+                text = f"{start}: the block {block.name} is a block of `wide`, and it reads"
+                raise ValueError(f"{text} a group whose neurons are in more than one cause.")
     needed = list(layout.given)
     for block in layout.blocks:
         if block.name not in layout.inner:
@@ -4785,8 +4792,10 @@ def train(
     and `few // 5` states with few candidates, with the targets of the causes of the
     training. If both numbers are 0, it has one state: a random one if `random` is not 0,
     and else one with few candidates. The states of the test are drawn again, with other
-    seeds: a state of the test can still be a state of the training (in the small model,
-    about 3 of 10 are). The fact `answers` has the facts of the search for the causes,
+    seeds: a state of the test can still be a state of the training. In the small model,
+    about 3 of 10 have the candidates of a state of the training, which is all that the
+    chain `conflict` reads, and about 2 of 10 have its clues and its guess too. The fact
+    `answers` has the facts of the search for the causes,
     and under `check` those of the puzzles of the test. The facts `examples`,
     `wrong_examples` and those with `test_` count these examples. A chain whose sites are
     the causes also trains with the states of one cause alone (`_answer_sites`, the fact
