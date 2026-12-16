@@ -5309,7 +5309,9 @@ def train(
                 narrow, device = layout.narrow(), options.get("device")
                 fact["wrong_examples"] = wrong(narrow, tables, *lesson, device)
                 if from_answers:
-                    # The training of the chain is over: the teacher makes its states now.
+                    # The training of the chain is over: its last examples leave, and the
+                    # teacher makes its states now.
+                    lesson = few_given = few_targets = checks = None
                     roles, fresh = teacher_states()
                     given, targets = examples(layout, roles)
                 other = examples(layout, fresh)

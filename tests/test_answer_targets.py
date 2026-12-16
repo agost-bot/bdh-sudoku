@@ -2563,8 +2563,21 @@ def test_the_logs_of_the_chain_guess_with_no_teacher():
     assert "4, 2, 2, 2, 4 and 1 of them solved the chain with the seeds 0 to 5" in " ".join(
         other.split()
     )
-    assert "With the teacher, 7 of 12 trainings at 81 cells solved the chain" in flat
-    assert "With the teacher, 15 of 36 trainings of the small model solved the chain" in flat
+    # The same counts in the logs of the trainings with the teacher.
+    rates = {}
+    for size, files in (
+        ("full", ("rate_guess_full", "rate_guess_full_trainings_2_3")),
+        ("small", ("rate_guess_small", "rate_guess_small_seeds_3_5")),
+    ):
+        folder = REPO_DIR / "experiments" / "shared_weights" / "logs"
+        lines = "".join((folder / f"{name}.log").read_text() for name in files).split("\n")
+        trainings = [json.loads(line) for line in lines if line.startswith("{")]
+        rates[size] = sum(line["solved"] for line in trainings), len(trainings)
+    assert rates == {"full": (7, 12), "small": (15, 36)}
+    with_teacher = "With the teacher, {} of {} trainings".format(*rates["full"])
+    assert f"{with_teacher} at 81 cells solved the chain" in flat
+    words = "With the teacher, {} of {} trainings of the small model".format(*rates["small"])
+    assert f"{words} solved the chain" in flat
     # The model with the tables of each seed of the log.
     second, *lines = read("run_full_guess", "model_run.py tables/full_guess size=full puzzles=1000")
     assert second == "full size, 1000 puzzles, seed 0"
@@ -2588,7 +2601,7 @@ def test_the_logs_of_the_chain_guess_with_no_teacher():
     ranks = [names[count - 1] for count in tries]
     words = "The chain was solved for each of 3 seeds, by its {}, {} and {} training, and each"
     words += " result is right in each example of the teacher. That is 3 of"
-    words = f"{words.format(*ranks)} {sum(tries)} trainings. With the teacher, 7 of 12 trainings"
+    words = f"{words.format(*ranks)} {sum(tries)} trainings. {with_teacher}"
     assert f"{words} solved the chain, and no run tests why fewer do here." in flat
     words = f"ran the {sample} puzzles of the sample of the comparison, and a model with the chain"
     words += f" of each of the two other seeds ran {runs[0]['puzzles']:,} puzzles: each run ended"

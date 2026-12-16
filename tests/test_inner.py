@@ -16,6 +16,7 @@ import json
 import re
 import sys
 import types
+import weakref
 
 import numpy as np
 import pytest
@@ -3168,11 +3169,14 @@ def test_the_chain_guess_learns_from_the_cost_of_a_search(written, monkeypatch):
     # whole numbers. The clock of the module stands still but for a training (3 seconds)
     # and for a call of the teacher for states (10 seconds).
     seeds, fails, clock = [], set(), [0.0]
+    # `every` has the examples of each training, also of one that fails.
+    every = []
 
     def learn(low, given, targets, seed, **options):
         calls.append(low.chain.name)
         seeds.append(seed)
         clock[0] += 3.0
+        every.append((given, targets))
         if low.chain.name != "guess" or seed in fails:
             return None, {"rounds": [], "in_use": {}, "stopped": "the search"}
         seen.update(given=given, targets=targets, sites=options["sites"])
@@ -3183,12 +3187,23 @@ def test_the_chain_guess_learns_from_the_cost_of_a_search(written, monkeypatch):
     monkeypatch.setattr(inner, "_found_sites", no_teacher)
     monkeypatch.setattr(inner, "time", types.SimpleNamespace(monotonic=lambda: clock[0]))
     made_by_teacher = inner.states_of
+    # `made` has the targets of each call of `examples`, and `gone` says for each call of
+    # the teacher if one of them only was in the memory then: the targets of the test of
+    # the chain, which the test after the teacher reads. Those of the lesson are gone.
+    made, gone, make_examples = [], [], inner.examples
+
+    def examples(layout, roles):
+        result = make_examples(layout, roles)
+        made.extend(weakref.ref(target) for target in result[1].values())
+        return result
 
     def told_states(*given, **named):
         calls.append("teacher")
         clock[0] += 10.0
+        gone.append(sum(target() is not None for target in made) == 1)
         return made_by_teacher(*given, **named)
 
+    monkeypatch.setattr(inner, "examples", examples)
     monkeypatch.setattr(inner, "states_of", told_states)
     real = answers.guess_costs
     monkeypatch.setattr(answers, "guess_costs", lambda *more: (order[0], {"first": order[0]}))
@@ -3204,6 +3219,8 @@ def test_the_chain_guess_learns_from_the_cost_of_a_search(written, monkeypatch):
         # One training. The teacher makes its states, those of its examples and those of
         # its test, only after it: no training runs after a question to the teacher.
         assert calls[-3:] == ["guess", "teacher", "teacher"] and len(calls) % 3 == 0
+        # The targets of the lesson left the memory before the teacher made its states.
+        assert gone[-2:] == [True, True]
         assert fact["tried"] == [{"seed": 2, "fits": True, "wrong": 0}] and seeds[-1] == 2
         # The time of the chain is that of its training: the 20 seconds in which the
         # teacher makes the states of the check are the time of no chain.
@@ -3282,8 +3299,20 @@ def test_the_chain_guess_learns_from_the_cost_of_a_search(written, monkeypatch):
     # other training, so it cannot choose among the results of several.
     assert calls[count:] == ["guess", "teacher", "teacher"] and told["tried"] == fact["tried"]
     assert seeds[-1] == 2 and told["seconds"] == 3.0
+
+    def same_examples(count=1):
+        """Say if each of the last `count` trainings got the examples of the first run of
+        this test."""
+        return all(
+            (part[key] == value).all()
+            for mine in every[-count:]
+            for name, part in zip(("given", "targets"), mine, strict=True)
+            for key, value in before[name].items()
+        )
+
+    assert same_examples() and every[-1][1] is seen["targets"]
     # A first training that fails: the second one has the next seed, with each teacher, and
-    # the teacher makes its states after both.
+    # the teacher makes its states after both. Each of them gets the same examples.
     fails.add(2)
     two_tries = [{"seed": 2, "fits": False, "stopped": "the search"}]
     two_tries += [{"seed": 1002, "fits": True, "wrong": 0}]
@@ -3293,11 +3322,12 @@ def test_the_chain_guess_learns_from_the_cost_of_a_search(written, monkeypatch):
         twice, (retried,) = inner.train(SIZE, written, ("sudoku",), chains, **few)
         assert calls[count:] == ["guess", "guess", "teacher", "teacher"]
         assert seeds[start:] == [2, 1002] and retried["tried"] == two_tries
-        assert retried["exact"] and retried["seconds"] == 6.0
+        assert retried["exact"] and retried["seconds"] == 6.0 and same_examples(2)
         assert all((twice[name] == learned[name]).all() for name in learned)
     assert retried["teacher_wrong_examples"] == retried["teacher_examples"] > 0
     monkeypatch.setattr(inner, "states_of", states_of)
     fails.clear()
+    assert len(gone) == calls.count("teacher") and all(gone)
     assert told["exact"] and told["wrong_examples"] == told["test_wrong_examples"] == 0
     assert told["test_two_states_wrong"] == 0
     assert told["teacher_wrong_examples"] == told["teacher_examples"] == fact["teacher_examples"]
@@ -3305,8 +3335,6 @@ def test_the_chain_guess_learns_from_the_cost_of_a_search(written, monkeypatch):
     assert told["teacher_two_states_wrong"] > 0.2 * told["teacher_two_states"]
     assert set(again) == set(learned)
     assert all((again[name] == learned[name]).all() for name in learned)
-    for name in ("given", "targets"):
-        assert all((seen[name][key] == value).all() for key, value in before[name].items())
 
     # With the other order of the classes, the same weights are wrong in examples of the
     # lesson, and the chain is not solved. They are still right for the teacher: the
