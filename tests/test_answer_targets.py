@@ -2214,9 +2214,10 @@ def test_the_whole_numbers_of_the_blocks_of_the_guess_for_an_order(scripts, writ
     for side in (4, 9):
         low, high = (classes.settings(side, most, False) for most in classes.LARGEST)
         assert (low["pair"], low["more"], high["pair"], high["more"]) == (6, 0, 98, 0)
-    # With a counter that counts down, numbers up to 3 give the other order too: 3 less the
-    # number of the candidates, next to a counter that is 1 for each cell. A count that
-    # leaves this second counter out finds the order with a number of 9 or more only.
+    # With a counter whose weight is below 0, numbers up to 3 give the other order too: 3
+    # less the number of the candidates, and 0 from 3 candidates on, next to a counter that
+    # is 1 for each cell. A count that leaves this second counter out finds the order with
+    # a number of 9 or more only.
     assert [classes.settings(4, most)["more"] for most in (2, 3, 4)] == [0, 1, 1]
     for side in (4, 9):
         told = classes.settings(side, 4)
@@ -2324,6 +2325,11 @@ def test_the_logs_of_the_cost_of_a_guess_in_two_classes_of_cells(scripts):
     words = "it draws 400 of them at most. In each of these states, 6 random candidates of each"
     assert f"{words} class at most are the first guess of a search of its own." in flat
     assert (numbers["least"], numbers["clues"]) == (30, (0.1, 0.3))
+    words = "Else the count gives no order, and the chain has no training. A mean of the gaps"
+    assert bdh_answers.TIE == 1e-9
+    assert f"{words} within 1e-9 of 0 gives no order either, with each error" in flat
+    words = "3 errors for an order and a floor of 1e-9 for the mean of the gaps,"
+    assert f"{words} the limit of a search" in flat
     words = "the four numbers above (200, 400, 6 and 3), a limit of 20,000 guesses for a search,"
     assert f"{words} 30 states as the least for a result, and the chance of a clue" in flat
     words = "a puzzle has a random chance from 10 to 30%, and each cell of its answer stays a"
@@ -2436,8 +2442,11 @@ def test_the_logs_of_the_cost_of_a_guess_in_two_classes_of_cells(scripts):
     assert f"{words} first, at both sizes: the first of them is the hand-written rule." in flat
     words = "No pair has the kinds of `more` first, at both sizes, also with numbers up to 12."
     assert words in flat
-    words = "numbers up to 4 give 1 pair of counters for `more` first, at both sizes: 3 less the"
-    assert f"{words} number of the candidates, and a counter that is 1 for each cell." in flat
+    words = "A counter with a weight below 0 is not larger for a cell with more candidates, and"
+    words += " it is 0 from some number of them on. With such counters too, numbers up to 4 give"
+    words += " 1 pair of counters for `more` first, at both sizes: a counter that is 3 less the"
+    words += " number of the candidates, and 0 from 3 candidates on, and a counter that is 1 for"
+    assert f"{words} each cell." in flat
     more = [told[size][3]["more"] for size in ("small", "full")]
     assert more == [15, 12]
     words = f"With numbers up to 12 there are {more[0]} such pairs at 16 cells and {more[1]} at 81."
@@ -2446,8 +2455,8 @@ def test_the_logs_of_the_cost_of_a_guess_in_two_classes_of_cells(scripts):
     words = "In a count of whole numbers up to 12, two counters of the form of the training have"
     assert f"{words} the kinds of cells of one of the two orders only." in flat
     words = "A count of whole numbers up to 12 finds two such counters with the kinds of `pair`"
-    words += " first, and none with those of `more` first. With a counter that can count down it"
-    assert f"{words} finds them for `more` first too, with numbers up to 4." in flat
+    words += " first, and none with those of `more` first. With a counter whose weight can be"
+    assert f"{words} below 0 it finds them for `more` first too, with numbers up to 4." in flat
 
 
 def test_the_logs_of_the_chain_guess_with_no_teacher():
@@ -2579,7 +2588,8 @@ def test_the_logs_of_the_chain_guess_with_no_teacher():
     ranks = [names[count - 1] for count in tries]
     words = "The chain was solved for each of 3 seeds, by its {}, {} and {} training, and each"
     words += " result is right in each example of the teacher. That is 3 of"
-    assert f"{words.format(*ranks)} {sum(tries)} trainings." in flat
+    words = f"{words.format(*ranks)} {sum(tries)} trainings. With the teacher, 7 of 12 trainings"
+    assert f"{words} solved the chain, and no run tests why fewer do here." in flat
     words = f"ran the {sample} puzzles of the sample of the comparison, and a model with the chain"
     words += f" of each of the two other seeds ran {runs[0]['puzzles']:,} puzzles: each run ended"
     assert f"{words} as the run of the hand-written model." in flat

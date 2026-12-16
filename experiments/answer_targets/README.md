@@ -1072,12 +1072,14 @@ of each class at most are the first guess of a search of its own. The gap of a s
 mean of the logarithm of the cost for its cells with 2 candidates, less this mean for its
 cells with more. The order is `pair` if the mean of the gaps is below 0 by more than 3 times
 its error, and `more` if it is above 0 by as much. Else the count gives no order, and the
-chain has no training. The count reads the puzzles and the causes, and at 16 cells the
-answers in the place of the puzzles (see below). It asks no teacher. No rule of the teacher
-makes a guess in it: the table `costs` of part 7 has such guesses, and this count has random
-ones. The two classes and the numbers of the count are chosen by hand (`answers.GUESS`): the
-four numbers above (200, 400, 6 and 3), a limit of 20,000 guesses for a search, 30 states as
-the least for a result, and the chance of a clue in a puzzle with few clues.
+chain has no training. A mean of the gaps within 1e-9 of 0 gives no order either, with each
+error (`answers.TIE`): the means of equal costs can differ by the rounding of their sums.
+The count reads the puzzles and the causes, and at 16 cells the answers in the place of the
+puzzles (see below). It asks no teacher. No rule of the teacher makes a guess in it: the
+table `costs` of part 7 has such guesses, and this count has random ones. The two classes
+and the numbers of the count are chosen by hand (`answers.GUESS`): the four numbers above
+(200, 400, 6 and 3), a limit of 20,000 guesses for a search, 30 states as the least for a
+result, and the chance of a clue in a puzzle with few clues.
 
 `classes.py` makes the count as a lesson of the module makes it: for the 2,000 puzzles of a
 training, and with another seed for the 400 puzzles of its test. Then it checks the order in
@@ -1228,13 +1230,15 @@ training keeps the weight of a counter for the candidates of its cell at 0 or ab
 counters are a block of `alike`): such a counter is not larger for a cell with fewer
 candidates. With such counters and numbers up to 4, 6 pairs of counters have the kinds of
 `pair` first, at both sizes: the first of them is the hand-written rule. No pair has the
-kinds of `more` first, at both sizes, also with numbers up to 12. With a counter that can
-count down, a weight below 0, numbers up to 4 give 1 pair of counters for `more` first, at
-both sizes: 3 less the number of the candidates, and a counter that is 1 for each cell. With
-numbers up to 12 there are 15 such pairs at 16 cells and 12 at 81. The count is for one form
-of the two kinds and for these numbers: it is no proof that counters of the training cannot
-hold the order `more`. It fits the trainings, and no run tests if it is why they stop: no
-training ran with counters that can count down.
+kinds of `more` first, at both sizes, also with numbers up to 12. A counter with a weight
+below 0 is not larger for a cell with more candidates, and it is 0 from some number of them
+on. With such counters too, numbers up to 4 give 1 pair of counters for `more` first, at
+both sizes: a counter that is 3 less the number of the candidates, and 0 from 3 candidates
+on, and a counter that is 1 for each cell. With numbers up to 12 there are 15 such pairs at
+16 cells and 12 at 81. The count is for one form of the two kinds and for these numbers: it
+is no proof that counters of the training cannot hold the order `more`. It fits the
+trainings, and no run tests if it is why they stop: no training ran with a counter whose
+weight can be below 0.
 
 **What this means.** At 81 cells the chain `guess` learns its rule with no target of the
 teacher: the answers give the causes, a plain search with the causes gives the cost of a
@@ -1275,10 +1279,10 @@ built.
   hand-written rule: two counters and two kinds for a cell, and a first pick block that
   reads one kind. The training keeps the weight of a counter for the candidates of its cell
   at 0 or above. A count of whole numbers up to 12 finds two such counters with the kinds of
-  `pair` first, and none with those of `more` first. With a counter that can count down it
-  finds them for `more` first too, with numbers up to 4. The count is for one form of the
-  kinds and for these numbers. It is no proof, and no run tests if this is why the trainings
-  stop: no training ran with counters that can count down. So in the small model the chain
+  `pair` first, and none with those of `more` first. With a counter whose weight can be
+  below 0 it finds them for `more` first too, with numbers up to 4. The count is for one
+  form of the kinds and for these numbers. It is no proof, and no run tests if this is why
+  the trainings stop: no training ran with such a counter. So in the small model the chain
   does not learn from the cost of a search.
 - **Most trainings of the chain `guess` from answers give no result.** At 81 cells 3 of 21
   trainings solved the chain, and with the teacher 7 of 12 did. A seed has up to 24
@@ -1289,17 +1293,17 @@ built.
   them.
 - **The count of the cost has one setting.** Its numbers are chosen by hand, and no run has
   another setting: 200 puzzles, 400 states, 6 first guesses of a class in a state, 3 errors for
-  an order, the limit of a search, the least number of states, and the chance of a clue at 16
-  cells. A size has 3 seeds in the log of the count. The later guesses of a counting search are
-  random, so the cost is not that of a search with the rule of the order in each guess: the
-  whole searches of `classes.py` have this rule, with 400 puzzles for a seed. At 16 cells the
-  count is for made-up puzzles with few clues, most of which have more than one answer: a puzzle
-  with one answer needs no guess there. No run tests why these puzzles give the other order. The
-  count of the test of a seed starts from the random numbers of the count of the training of the
-  seed 5 more, and at 16 cells its puzzles are made with that seed too. With the seeds 0 to 5 of
-  the small model, the test of the seed 0 and the training of the seed 5 are such a pair: these
-  6 seeds are not 6 runs that share nothing. The logs at 81 cells have the seeds 0 to 2, and no
-  such pair.
+  an order and a floor of 1e-9 for the mean of the gaps, the limit of a search, the least number
+  of states, and the chance of a clue at 16 cells. A size has 3 seeds in the log of the count.
+  The later guesses of a counting search are random, so the cost is not that of a search with
+  the rule of the order in each guess: the whole searches of `classes.py` have this rule, with
+  400 puzzles for a seed. At 16 cells the count is for made-up puzzles with few clues, most of
+  which have more than one answer: a puzzle with one answer needs no guess there. No run tests
+  why these puzzles give the other order. The count of the test of a seed starts from the random
+  numbers of the count of the training of the seed 5 more, and at 16 cells its puzzles are made
+  with that seed too. With the seeds 0 to 5 of the small model, the test of the seed 0 and the
+  training of the seed 5 are such a pair: these 6 seeds are not 6 runs that share nothing. The
+  logs at 81 cells have the seeds 0 to 2, and no such pair.
 - **The measurement of the guess is a plain search, and its cost is not that of the model.**
   Part 7 counts the guesses that a plain program takes back. It does not count the rounds of
   the model, and a chain of the model for another rule of the guess would need more neurons,

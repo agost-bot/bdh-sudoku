@@ -2742,10 +2742,8 @@ def test_the_cost_of_a_guess_gives_the_order_of_two_classes_of_cells(monkeypatch
     first, facts = answers.guess_costs(quiz[:50], grids[:50], known, 2, seed=1)
     assert first == "more" and facts["gap"] == round(float(np.log(3)), 4)
     assert facts["first_guesses"] == 50 * (4 + 6)
-    # The same cost in both classes is a tie, also where the means of 4 and of 6 equal
-    # numbers differ by the rounding of their sums, as those of log(6) do: the error of
-    # equal gaps is 0, and a difference of rounding must not choose.
-    assert np.mean(np.log([6] * 4)) != np.mean(np.log([6] * 6))
+    # The same cost in both classes is a tie: the error of equal gaps is 0, and a
+    # difference of rounding between the means of 4 and of 6 equal numbers must not choose.
     for same in (4, 6):
         costs |= {"pair": same, "more": same}
         for clear in (3.0, 0.0):
@@ -2754,12 +2752,38 @@ def test_the_cost_of_a_guess_gives_the_order_of_two_classes_of_cells(monkeypatch
             )
             assert first is None and facts["first"] is None
             assert facts["gap"] == facts["error"] == 0
+    # A gap that is not 0 and below `answers.TIE` is a tie too. The 4 first guesses of the
+    # cells with 2 candidates cost 19,000, 19,000, 18,999 and 19,001, and each other one
+    # 19,000: the gap of each state is log(1 - 1 / 19,000**2) / 4, about -6.9e-10.
+    near, base = {0: 19_000, 1: 19_000, 4: 18_999, 5: 19_001}, [19_000]
+
+    def nearly(state, tables, side, rng, limit, first=None, seen=None):
+        if first is None:
+            seen.append(both)
+            return 7
+        return near.get(first, base[0])
+
+    tiny = float(np.log(1 - 1 / 19_000**2) / 4)
+    assert -answers.TIE < tiny < -6e-10 and answers.TIE == 1e-9
+    monkeypatch.setattr(answers, "random_search", nearly)
+    for clear in (3.0, 0.0):
+        first, facts = answers.guess_costs(quiz[:50], grids[:50], known, 2, seed=1, clear=clear)
+        assert first is None and facts["first"] is None and facts["states"] == 50
+        assert facts["gap"] == facts["error"] == 0 and facts["capped"] == 0
+    # A gap above it gives an order again: the same costs around 190, a gap near -6.9e-6.
+    near |= {0: 190, 1: 190, 4: 189, 5: 191}
+    base[0] = 190
+    assert float(np.log(1 - 1 / 190**2) / 4) < -1000 * answers.TIE
+    first, facts = answers.guess_costs(quiz[:50], grids[:50], known, 2, seed=1, clear=0.0)
+    assert first == facts["first"] == "pair" and facts["gap"] == facts["error"] == 0
     # A gap and an error with numbers of their own. Each search gives two states: `wide`
     # has 2 candidates in a cell with 2 and 9 in cells with more, and `narrow` has 6 and 3.
-    # A first guess costs 2 and 8 in `wide`, and 32 and 4 in `narrow`. The gap of a state
-    # is the difference of the means of its two classes: -log(4) and log(8). The gap of
-    # the count is the mean of the gaps of the 100 states, and not the difference of the
-    # means of all first guesses, which is another number here.
+    # A first guess costs 1 or 4 in the cell with 2 candidates of `wide` and 8 in its other
+    # cells, and 32 and 4 in `narrow`. The gap of a state is the difference of the means of
+    # the logarithms of its two classes: -log(4) and log(8). The mean of log(1) and log(4)
+    # is log(2), and the logarithm of the mean of 1 and 4 is another number. The gap of the
+    # count is the mean of the gaps of the 100 states, and not the difference of the means
+    # of all first guesses, which is another number here.
     wide = state_of([2, 3, 3, 3] + [1] * 12)
     narrow = state_of([2, 2, 2, 3] + [1] * 12)
     price = {(True, True): 2, (True, False): 8, (False, True): 32, (False, False): 4}
@@ -2768,12 +2792,15 @@ def test_the_cost_of_a_guess_gives_the_order_of_two_classes_of_cells(monkeypatch
         if first is None:
             seen.extend([wide, narrow])
             return 1
-        return price[bool((state == wide).all()), state.reshape(16, 4)[first // 4].sum() == 2]
+        mine = bool((state == wide).all()), state.reshape(16, 4)[first // 4].sum() == 2
+        # The two candidates of the first cell of `wide`: 1 and 4, in the place of 2 and 2.
+        return {0: 1, 1: 4}[first] if mine == (True, True) else price[mine]
 
     monkeypatch.setattr(answers, "random_search", uneven)
     gaps = np.array([-np.log(4), np.log(8)] * 50)
     gap, error = float(gaps.mean()), float(gaps.std(ddof=1) / 10)
     assert round(gap, 4) == 0.3466 and round(error, 4) == 0.1742 and 1.9 < gap / error < 2.0
+    assert np.mean(np.log([1, 4])) == np.log(2) != np.log(np.mean([1, 4]))
     pooled = (2 * np.log(2) + 6 * np.log(32)) / 8, (6 * np.log(8) + 3 * np.log(4)) / 9
     for clear, wanted in ((3.0, None), (2.0, None), (1.9, "more"), (0.0, "more")):
         first, facts = answers.guess_costs(quiz[:50], grids[:50], known, 2, seed=1, clear=clear)
@@ -3137,10 +3164,16 @@ def test_the_chain_guess_learns_from_the_cost_of_a_search(written, monkeypatch):
     # "pair", and the hand-written weights are then right in each example.
     seen, calls, order = {}, [], ["pair"]
     hand = by_hand(written, "sudoku", layout.chain)
+    # `seeds` has the seed of each training, and a training with a seed of `fails` gives no
+    # whole numbers. The clock of the module stands still but for a training (3 seconds)
+    # and for a call of the teacher for states (10 seconds).
+    seeds, fails, clock = [], set(), [0.0]
 
     def learn(low, given, targets, seed, **options):
         calls.append(low.chain.name)
-        if low.chain.name != "guess":
+        seeds.append(seed)
+        clock[0] += 3.0
+        if low.chain.name != "guess" or seed in fails:
             return None, {"rounds": [], "in_use": {}, "stopped": "the search"}
         seen.update(given=given, targets=targets, sites=options["sites"])
         return hand, {"joined": 0, "rounds": [0], "loss": 0.0, "in_use": {"pair": 16}}
@@ -3148,10 +3181,12 @@ def test_the_chain_guess_learns_from_the_cost_of_a_search(written, monkeypatch):
     monkeypatch.setattr(inner, "learn", learn)
     monkeypatch.setattr(inner, "teacher", no_teacher)
     monkeypatch.setattr(inner, "_found_sites", no_teacher)
+    monkeypatch.setattr(inner, "time", types.SimpleNamespace(monotonic=lambda: clock[0]))
     made_by_teacher = inner.states_of
 
     def told_states(*given, **named):
         calls.append("teacher")
+        clock[0] += 10.0
         return made_by_teacher(*given, **named)
 
     monkeypatch.setattr(inner, "states_of", told_states)
@@ -3169,7 +3204,10 @@ def test_the_chain_guess_learns_from_the_cost_of_a_search(written, monkeypatch):
         # One training. The teacher makes its states, those of its examples and those of
         # its test, only after it: no training runs after a question to the teacher.
         assert calls[-3:] == ["guess", "teacher", "teacher"] and len(calls) % 3 == 0
-        assert fact["tried"] == [{"seed": 2, "fits": True, "wrong": 0}]
+        assert fact["tried"] == [{"seed": 2, "fits": True, "wrong": 0}] and seeds[-1] == 2
+        # The time of the chain is that of its training: the 20 seconds in which the
+        # teacher makes the states of the check are the time of no chain.
+        assert fact["seconds"] == 3.0
         assert (fact["chain"], fact["method"], fact["source"]) == ("guess", "shared", "answers")
         assert fact["exact"] and fact["wrong_examples"] == fact["test_wrong_examples"] == 0
         # The 8000 states of each chain of the lesson, and the states for the choice of a guess.
@@ -3243,6 +3281,23 @@ def test_the_chain_guess_learns_from_the_cost_of_a_search(written, monkeypatch):
     # One training again, with the same first weights: a teacher that disagrees starts no
     # other training, so it cannot choose among the results of several.
     assert calls[count:] == ["guess", "teacher", "teacher"] and told["tried"] == fact["tried"]
+    assert seeds[-1] == 2 and told["seconds"] == 3.0
+    # A first training that fails: the second one has the next seed, with each teacher, and
+    # the teacher makes its states after both.
+    fails.add(2)
+    two_tries = [{"seed": 2, "fits": False, "stopped": "the search"}]
+    two_tries += [{"seed": 1002, "fits": True, "wrong": 0}]
+    for teacher_states in (states_of, opposite):
+        monkeypatch.setattr(inner, "states_of", teacher_states)
+        count, start = len(calls), len(seeds)
+        twice, (retried,) = inner.train(SIZE, written, ("sudoku",), chains, **few)
+        assert calls[count:] == ["guess", "guess", "teacher", "teacher"]
+        assert seeds[start:] == [2, 1002] and retried["tried"] == two_tries
+        assert retried["exact"] and retried["seconds"] == 6.0
+        assert all((twice[name] == learned[name]).all() for name in learned)
+    assert retried["teacher_wrong_examples"] == retried["teacher_examples"] > 0
+    monkeypatch.setattr(inner, "states_of", states_of)
+    fails.clear()
     assert told["exact"] and told["wrong_examples"] == told["test_wrong_examples"] == 0
     assert told["test_two_states_wrong"] == 0
     assert told["teacher_wrong_examples"] == told["teacher_examples"] == fact["teacher_examples"]
@@ -6737,6 +6792,13 @@ def test_the_saved_run_with_answers_as_a_source(monkeypatch):
     assert len(chosen) == 191_600 and lesson.max() < count // 2 <= fresh.min()
     assert len(np.intersect1d(lesson, chosen)) == 96
     assert len(np.intersect1d(lesson, chosen[: shared.EVENTS])) == 3
+    # The two texts have these counts.
+    folder = REPO_DIR / "experiments" / "answer_targets"
+    words = "96 of the 2,000 puzzles of the training are among its 191,600 puzzles, and 3 of"
+    words += " them are among the 2,000 whose guesses are compared."
+    assert words in " ".join((folder / "README.md").read_text().split())
+    words = "96 of the 2,000 puzzles of the training are among the 191,600 of the sample."
+    assert words in " ".join((REPO_DIR / "README.md").read_text().split())
     assert len(np.intersect1d(fresh, chosen)) == 18
 
 

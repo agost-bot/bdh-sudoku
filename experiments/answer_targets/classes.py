@@ -37,7 +37,7 @@ search of the program.
 After the seeds, four lines `settings` say which order two counters and two kinds of a
 cell can hold (`settings`): with whole numbers up to 4 and up to 12, first for counters
 whose weight for the candidates is not below 0, as in the training of the chain, and then
-for counters that can count down too. They need no puzzle and no seed.
+for counters whose weight can be below 0 too. They need no puzzle and no seed.
 
 With too few puzzles the search for the causes can fail, or give a cause with another
 number of candidates than a cell has digits: a plain search then has no rules, and the
@@ -120,11 +120,12 @@ def settings(side, most, down=True):
       a cell of the other class, and 0 for a cell with fewer than 2 candidates.
 
     The hand-written rule has them for "pair": `pair` and `open`. With `down`, the weight
-    of a counter can be below 0: such a counter counts down, it is larger for a cell with
-    fewer candidates. Without it, no weight of a counter for the candidates is below 0.
-    This is the form of the training of the chain: its counters are a block of `alike`
-    (`inner.Chain`), and the training keeps such a weight at 0 or above. The bias of a
-    counter and the weights of a kind can be below 0 in both forms.
+    of a counter can be below 0: such a counter is not larger for a cell with more
+    candidates, and it is 0 from some number of them on. Without it, no weight of a
+    counter for the candidates is below 0. This is the form of the training of the chain:
+    its counters are a block of `alike` (`inner.Chain`), and the training keeps such a
+    weight at 0 or above. The bias of a counter and the weights of a kind can be below 0
+    in both forms.
 
     Return `counters` (the counters with different outputs, without the one that is 0 for
     each cell), and for each order the number of pairs of counters that have both kinds,

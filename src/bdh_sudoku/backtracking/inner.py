@@ -295,10 +295,10 @@ Limits of the methods:
   weight of a counter for the candidates of its cell at 0 or above (`Chain.alike`). A
   count for one form of the kinds, with whole numbers up to 12, finds two such counters
   for a cell with 2 candidates first, and none for the other order: it finds them with a
-  counter that counts down (`settings` of `experiments/answer_targets/classes.py`). The
-  count is no proof, and no run tests if this is why the trainings stop. So the cost
-  chooses between two orders, and in these runs the method gave whole numbers for one
-  of them.
+  counter whose weight is below 0 (`settings` of
+  `experiments/answer_targets/classes.py`). The count is no proof, and no run tests if
+  this is why the trainings stop. So the cost chooses between two orders, and in these
+  runs the method gave whole numbers for one of them.
 - The method "shared" does not solve the chain `guess` of Sudoku in each run: a part of
   its trainings fails, and most of these stop in the search, or when the spare neurons
   have left.
@@ -5108,13 +5108,15 @@ def train(
         # needs them: for a chain of the teacher before its training, and for a chain with
         # the source "answers" only when a training has given it weights to check. So no
         # training of such a chain runs after a call of the teacher for it, and a task
-        # whose chains all have that source and give no weights asks no teacher.
-        whole, made = mine, {}
+        # whose chains all have that source and give no weights asks no teacher. The time
+        # to make them is the time of no chain: `seconds` of a chain is without it.
+        whole, check_states = mine, {"seconds": 0.0}
 
-        def teacher_states(task=task, number=number, made=made):
-            if not made:
-                made["roles"] = states_of(task, size, searches, random, few, seed + 10 * number)
-                made["fresh"] = states_of(
+        def teacher_states(task=task, number=number, told=check_states):
+            if "roles" not in told:
+                begun = time.monotonic()
+                told["roles"] = states_of(task, size, searches, random, few, seed + 10 * number)
+                told["fresh"] = states_of(
                     task,
                     size,
                     max(1, searches // 5),
@@ -5122,10 +5124,11 @@ def train(
                     few // 5,
                     seed + 10 * number + 5,
                 )
-            return made["roles"], made["fresh"]
+                told["seconds"] = time.monotonic() - begun
+            return told["roles"], told["fresh"]
 
         for chain in chains.get(task, ()):
-            start_time = time.monotonic()
+            start_time, before = time.monotonic(), check_states["seconds"]
             layout = Layout(task, chain, sizes, spare)
             # `lesson` has the examples of the training, and `test` those of its test. For
             # the source "answers", the examples of the teacher (`given`, `targets`) are
@@ -5268,6 +5271,9 @@ def train(
                     tried.append(last)
                     if tables is not None and count == 0:
                         break
+                # The examples of the trainings leave here: the states of a check with the
+                # teacher, which are made below, then need no memory next to them.
+                extra = goals = pairs = aims = None
                 more |= found | ({"tried": tried} if ready else {})
                 right = sum(one.get("wrong") == 0 for one in tried)
                 if ready and not (tried and tried[-1]["fits"] and tried[-1].get("wrong") == 0):
@@ -5333,7 +5339,8 @@ def train(
                 fact["exact"] = fact["wrong_examples"] == 0 and "failed" not in more
                 if fact["exact"]:
                     learned |= {(task, name): table for name, table in tables.items()}
-            fact["seconds"] = round(time.monotonic() - start_time, 1)
+            waited = check_states["seconds"] - before
+            fact["seconds"] = round(time.monotonic() - start_time - waited, 1)
             facts.append(fact)
             if report is not None:
                 report(fact)
