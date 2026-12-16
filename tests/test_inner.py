@@ -9,6 +9,7 @@ them. Some tests train chains of SAT and the chain `conflict` of Sudoku on the C
 import ast
 import collections
 import dataclasses
+import hashlib
 import importlib.util
 import inspect
 import json
@@ -1921,20 +1922,23 @@ def no_teacher(*given, **named):
 
 def test_the_chains_of_a_run_with_answers():
     """`ANSWER_CHAINS`: the chains of the method "shared", with puzzles and their answers as
-    the source of the two rule chains of Sudoku. Each other chain keeps the teacher, and
-    so does each chain of the two other sets."""
+    the source of the three chains of Sudoku. Each other chain keeps the teacher, and so
+    does each chain of the two other sets."""
     assert inner.SOURCES == ("teacher", "answers")
     assert inner.ANSWER_ROLES == ("cand", "recall", "decide", "naked", "causes", "sound")
+    assert inner.GUESS_ROLES == ("pick", "branch") and inner.ANSWER_SITES == {"guess": "cells"}
     assert set(inner.ANSWER_CHAINS) == set(inner.SHARED_CHAINS) == set(trained.TASKS)
     sources = {}
     for task in trained.TASKS:
         pairs = zip(inner.ANSWER_CHAINS[task], inner.SHARED_CHAINS[task], strict=True)
         for chain, base in pairs:
             assert base.source == "teacher" and chain_of(task, chain.name).source == "teacher"
-            assert dataclasses.replace(chain, source="teacher") == base
+            # The chain `guess` has the cells as its sites: the teacher finds no sites.
+            assert dataclasses.replace(chain, source="teacher", sites=base.sites) == base
+            assert chain.sites == base.sites or (task, chain.name) == ("sudoku", "guess")
             sources[task, chain.name] = chain.source
     assert sources == {
-        ("sudoku", "guess"): "teacher",
+        ("sudoku", "guess"): "answers",
         ("sudoku", "writes"): "answers",
         ("sudoku", "conflict"): "answers",
         ("maze", "moves"): "teacher",
@@ -1946,9 +1950,12 @@ def test_the_chains_of_a_run_with_answers():
         "shared": inner.SHARED_CHAINS,
         "answers": inner.ANSWER_CHAINS,
     }
-    # The sites of the two chains need no question to the teacher: the order of the
-    # neurons gives those of `writes`, and the causes are those of `conflict`.
+    # The sites of the three chains need no question to the teacher: the order of the
+    # neurons gives those of `writes` and of `guess`, and the causes are those of
+    # `conflict`.
     assert answer_chain("writes").sites == "digits" and answer_chain("conflict").sites == "causes"
+    assert answer_chain("guess").sites == "cells" and shared_chain("sudoku", "guess").sites is None
+    assert set(inner.ANSWER_TWO) == set(inner.TWO_STATES) == {("sudoku", "branch")}
 
 
 def test_the_puzzles_of_the_data_file(monkeypatch):
@@ -2048,7 +2055,8 @@ def test_the_states_of_a_training_with_no_teacher(lesson_of_answers, monkeypatch
     # `train` gets its states from `_answer_lesson`: the same ones, with a fifth as many
     # other puzzles and states for the test, and the seeds of a check.
     lesson = inner._answer_lesson(SIZE, 200, 3000, 1000, 3)
-    assert lesson["causes"] == mine.causes and set(lesson) == {"roles", "fresh", "causes", "facts"}
+    assert lesson["causes"] == mine.causes and lesson["first"] is None
+    assert set(lesson) == {"roles", "fresh", "causes", "facts", "first"}
     assert lesson["facts"] == mine.facts | {"check": mine.check}
     for name in inner.ANSWER_ROLES:
         assert (lesson["roles"][name] == mine.roles[name]).all(), name
@@ -2216,13 +2224,19 @@ def test_a_chain_that_cannot_learn_from_answers(written, monkeypatch):
     refused("maze", changed("maze", "moves", source="answers"), text)
     refused("sat", changed("sat", "values", source="answers"), text)
     refused("sudoku", dataclasses.replace(chain_of("sudoku", "writes"), source="answers"), text)
-    text = "with `small`, with `late` or with the sites `found` needs the teacher"
+    text = "with `small` or with the sites `found` needs the teacher"
     refused("sudoku", changed("sudoku", "guess", source="answers"), text)
     refused("sudoku", changed("sudoku", "guess", source="answers", late=(), sites="found"), text)
     refused("sudoku", changed("sudoku", "conflict", source="answers", sites=None), text)
     refused("sudoku", changed("sudoku", "conflict", source="answers", small=SIZE), text)
-    text = "the answers do not give the role `branch`"
-    refused("sudoku", changed("sudoku", "guess", source="answers", late=(), sites="one"), text)
+    # A block of `late` needs a rule for two states that reads no role of the teacher.
+    text = "the block sound of `late` has no rule for two states with no teacher"
+    refused("sudoku", changed("sudoku", "conflict", source="answers", late=("sound",)), text)
+    # A role that neither the answers nor the cost of a search give: the chain `conflict`
+    # with one inner block less has the target `no_place`.
+    text = "the answers do not give the role `no_place`"
+    fewer = {"inner": ("empty_cell",), "taught": ("no_place", "sound"), "sites": "one"}
+    refused("sudoku", changed("sudoku", "conflict", source="answers", **fewer), text)
     # A chain with the causes as its sites must have the form of such a chain: one given
     # group, and one neuron with a target. The 3 answers of this training are too few for
     # the search for the causes too: the form comes first.
@@ -2281,9 +2295,9 @@ def test_a_chain_that_cannot_learn_from_answers(written, monkeypatch):
     with pytest.raises(ValueError, match="needs a random state or a state with few"):
         inner.train(SIZE, written, ("sudoku",), chains, searches=30, random=0, few=0)
     monkeypatch.undo()
-    # The two chains of the run pass this check.
+    # The three chains of the run pass this check.
     sizes = inner.sizes_of(written, "sudoku")
-    for name in ("writes", "conflict"):
+    for name in ("guess", "writes", "conflict"):
         assert inner._answer_form("sudoku", answer_chain(name), sizes, 4) is None
 
 
@@ -2444,8 +2458,9 @@ def test_too_few_answers_fail_the_chains_with_this_source_only(written, monkeypa
     # the chain `conflict` has 64 places. Another chain needs the roles in each case.
     seen = []
 
-    def lesson(size, puzzles, random, few, seed, most=None):
+    def lesson(size, puzzles, random, few, seed, most=None, guess=False):
         seen.append(most)
+        assert not guess
         return failed
 
     monkeypatch.setattr(inner, "_answer_lesson", lesson)
@@ -2453,6 +2468,821 @@ def test_too_few_answers_fail_the_chains_with_this_source_only(written, monkeypa
         _, facts = inner.train(SIZE, written, ("sudoku",), {"sudoku": some}, **options)
         assert facts[0]["failed"] == failed["failed"] and facts[0]["source"] == "answers"
     assert seen == [64, None, None]
+
+
+def at_rest(flat, order):
+    """Take candidates away from a state with the rows, the columns and the boxes, written in
+    another way than `answers.settle`: return the state at rest, or None at a conflict."""
+    side = order * order
+    alive = np.array(flat, dtype=bool).reshape(side * side, side)
+    units = [[row * side + column for column in range(side)] for row in range(side)]
+    units += [[row * side + column for row in range(side)] for column in range(side)]
+    for box in range(side):
+        top, left = order * (box // order), order * (box % order)
+        units.append([(top + i) * side + left + j for i in range(order) for j in range(order)])
+    while True:
+        if not alive.any(axis=1).all():
+            return None
+        if not all(alive[unit, digit].any() for unit in units for digit in range(side)):
+            return None
+        gone = np.zeros_like(alive)
+        for cell in range(side * side):
+            for digit in np.flatnonzero(alive[cell]).tolist():
+                mine = [unit for unit in units if cell in unit]
+                single = alive[cell].sum() == 1
+                single = single or any(alive[unit, digit].sum() == 1 for unit in mine)
+                if single:
+                    gone[cell] = True
+                    gone[[other for unit in mine for other in unit], digit] = True
+                    gone[cell, digit] = False
+        if not (alive & gone).any():
+            return alive.reshape(-1)
+        alive &= ~gone
+
+
+def search_by_hand(flat, order, pick, first=None):
+    """Run a plain search written in another way than `answers.random_search`: return the
+    number of its guesses, the states in which it makes a guess, and its last state (None
+    if it has no guess left to take back)."""
+    side = order * order
+    seen, count = [], [0]
+
+    def walk(state, forced):
+        state = at_rest(state, order)
+        while state is not None and state.sum() > side * side:
+            seen.append(state.copy())
+            guess, forced = (pick(state) if forced is None else forced), None
+            count[0] += 1
+            new = state.copy().reshape(-1, side)
+            new[guess // side] = False
+            new[guess // side, guess % side] = True
+            end = walk(new.reshape(-1), None)
+            if end is not None:
+                return end
+            state[guess] = False
+            state = at_rest(state, order)
+        return state
+
+    end = walk(np.array(flat, dtype=bool), first)
+    return count[0], seen, end
+
+
+def test_a_plain_search_with_the_causes_of_the_answers():
+    """`answers.settle` and `answers.random_search`: a search that takes candidates away
+    with the causes, and that makes random guesses. A search written by hand with rows,
+    columns and boxes does the same."""
+    known = causes_of(2)
+    tables = answers.search_tables(known, 2)
+    causes, near = tables
+    assert causes.tolist() == known and near.shape == (64, 64) and near.dtype == bool
+    # Two candidates are near if they are in one cell, or have one digit in one row, one
+    # column or one box.
+    for one in range(64):
+        (row, column), digit = divmod(one // 4, 4), one % 4
+        for two in range(64):
+            (other_row, other_column), other = divmod(two // 4, 4), two % 4
+            box = (row // 2, column // 2) == (other_row // 2, other_column // 2)
+            unit = digit == other and (row == other_row or column == other_column or box)
+            assert near[one, two] == (one != two and (one // 4 == two // 4 or unit))
+    with pytest.raises(ValueError, match="another number of candidates than a cell has"):
+        answers.search_tables([[0, 1, 2]] + known[1:], 2)
+    # The first state of a puzzle.
+    clues = np.array([3, 0, 0, 1] + [0] * 12)
+    state = answers.clue_state(clues, 4)
+    assert state.shape == (64,) and state.dtype == bool
+    assert state[:4].tolist() == [False, False, True, False] and state[4:12].all()
+    assert state[12:16].tolist() == [True, False, False, False] and state[16:].all()
+    # `settle`, in random states with few and with many candidates.
+    rng = np.random.default_rng(4)
+    sound = 0
+    for share in (0.4, 0.6, 0.8, 0.9, 1.0) * 40:
+        flat = rng.random(64) < share
+        mine, hand = flat.copy(), at_rest(flat, 2)
+        fine = answers.settle(mine, tables)
+        assert fine == (hand is not None)
+        assert not fine or (mine == hand).all()
+        assert not (mine & ~flat).any()
+        sound += fine
+    assert 40 < sound < 160
+    # A cell with one candidate takes its digit from its row, its column and its box.
+    flat = np.ones(64, dtype=bool)
+    flat[1:4] = False
+    assert answers.settle(flat, tables) and flat[0] and not flat[[4, 8, 12, 16, 20, 32, 48]].any()
+    assert flat.reshape(16, 4)[1:, 1:].all() and flat.sum() == 64 - 3 - 7
+    # A search of a puzzle with few clues: the same guesses and the same states as the
+    # search by hand, with the same random numbers.
+    quiz, grids = trained.sudoku_puzzles(40, 2, 6, 0.1, 0.3)
+
+    def pick_of(rng):
+        def pick(state):
+            counts = state.reshape(-1, 4).sum(axis=1)
+            return int(rng.choice(np.flatnonzero(state & np.repeat(counts > 1, 4))))
+
+        return pick
+
+    total = 0
+    for number, clues in enumerate(quiz):
+        first = answers.clue_state(clues, 4)
+        seen = []
+        rng = np.random.default_rng(number)
+        guesses = answers.random_search(first, tables, 4, rng, 1000, seen=seen)
+        count, states, end = search_by_hand(first, 2, pick_of(np.random.default_rng(number)))
+        assert guesses == count == len(seen) >= (len(states) > 0) and len(seen) == len(states)
+        assert all((mine == other).all() for mine, other in zip(seen, states, strict=True))
+        # The search ends with an answer of the puzzle: a grid with each clue.
+        grid = end.reshape(16, 4).argmax(axis=1) + 1
+        assert end.sum() == 16 and trained.sudoku_roles(end.reshape(1, 16, 4), order=2)["sound"]
+        assert (grid[clues > 0] == clues[clues > 0]).all()
+        assert not (first != np.array(answers.clue_state(clues, 4))).any()
+        total += guesses
+        # Each state of a guess is at rest, with no conflict and with an open cell.
+        for state in seen:
+            assert answers.settle(state.copy(), tables) and (at_rest(state, 2) == state).all()
+            assert (state.reshape(16, 4).sum(axis=1) > 1).any()
+        # With a first guess: the search starts with it, in a state of a guess.
+        for state in seen[:2]:
+            can = np.flatnonzero(state & np.repeat(state.reshape(16, 4).sum(axis=1) > 1, 4))
+            for candidate in can[[0, -1]].tolist():
+                rng = np.random.default_rng([number, candidate])
+                cost = answers.random_search(state, tables, 4, rng, 1000, first=candidate)
+                other = pick_of(np.random.default_rng([number, candidate]))
+                assert cost == search_by_hand(state, 2, other, first=candidate)[0] >= 1
+    assert total > 40
+    # Puzzles of 81 cells need more guesses, and guesses after a guess that was taken back.
+    wide = answers.search_tables(causes_of(3), 3)
+    more, _ = trained.sudoku_puzzles(12, 3, 6, 0.25, 0.35)
+    counts = []
+    for number, clues in enumerate(more):
+        first = answers.clue_state(clues, 9)
+
+        def pick(state, rng=np.random.default_rng(number)):
+            counts_ = state.reshape(-1, 9).sum(axis=1)
+            return int(rng.choice(np.flatnonzero(state & np.repeat(counts_ > 1, 9))))
+
+        seen = []
+        mine = np.random.default_rng(number)
+        count = answers.random_search(first, wide, 9, mine, 1000, seen=seen)
+        hand, states, end = search_by_hand(first, 3, pick)
+        assert count == hand == len(seen) == len(states) and end.sum() == 81
+        assert all((one == other).all() for one, other in zip(seen, states, strict=True))
+        counts.append(count)
+    assert max(counts) > 10 and min(counts) > 0
+    # A state with no answer and with no conflict before a guess: the search ends with no
+    # guess left to take back. Here 4 cells have 2 digits each, and no two of the first 3
+    # cells can have the digit 0: these causes are no Sudoku. With the guess of the digit 0
+    # in the first cell, the two other cells get the digit 1: a conflict. Without it, the
+    # first cell has the digit 1, and the two others cannot both have the digit 0.
+    odd = [[0, 1], [2, 3], [4, 5], [6, 7], [0, 2], [2, 4], [0, 4]]
+    members = np.zeros((7, 8), dtype=int)
+    members[np.arange(7)[:, None], np.array(odd)] = 1
+    small = np.array(odd), ((members.T @ members) > 0) & ~np.eye(8, dtype=bool)
+    seen = []
+    whole = np.ones(8, dtype=bool)
+    assert answers.random_search(whole, small, 2, rng, 1000, first=0, seen=seen) == 1
+    assert len(seen) == 1 and seen[0].all() and whole.all()
+    # With the guess in the last cell first, the search needs a second guess for the same.
+    assert answers.random_search(whole, small, 2, np.random.default_rng(0), 1000, first=6) >= 2
+    # A state with a conflict has no guess, and a state with an answer has none.
+    assert answers.random_search(np.zeros(64, dtype=bool), tables, 4, rng, 1000) == 0
+    full = answers.one_hot(grids[:1], 4).reshape(-1)
+    assert answers.random_search(full, tables, 4, rng, 1000) == 0
+    # The limit of the guesses.
+    empty = answers.clue_state(np.zeros(16, dtype=int), 4)
+    assert answers.random_search(empty, tables, 4, np.random.default_rng(1), 2) == 2
+    assert answers.random_search(empty, tables, 4, np.random.default_rng(1), 1000) > 2
+    # A puzzle with few clues, made from an answer.
+    rng = np.random.default_rng(3)
+    loose = answers.few_clues(grids, rng, 0.1, 0.3)
+    assert loose.shape == grids.shape and ((loose == 0) | (loose == grids)).all()
+    assert 0.1 < (loose > 0).mean() < 0.3 and (loose > 0).any(axis=1).mean() > 0.6
+    assert (answers.few_clues(grids, rng, 1.0, 1.0) == grids).all()
+    assert not answers.few_clues(grids, rng, 0.0, 0.0).any()
+
+
+def test_the_cost_of_a_guess_gives_the_order_of_two_classes_of_cells(monkeypatch):
+    """`answers.guess_costs`: the cost of a first guess in a cell with 2 candidates, and in
+    a cell with more. The count reads the puzzles and the causes, and no teacher."""
+    known = causes_of(2)
+    quiz, grids = answers.puzzles_of(2, 300, 4)
+    monkeypatch.setattr(trained, "sudoku_roles", no_teacher)
+    first, facts = answers.guess_costs(quiz, grids, known, 2, seed=4)
+    # A puzzle of 16 cells with one answer needs no guess: the count is that of puzzles
+    # with few clues, made from the answers. A guess costs less there in a cell with more
+    # than 2 candidates.
+    assert first == facts["first"] == "more" and facts["few_clues"]
+    assert facts["guesses_before"] == 0 and facts["puzzles"] == 200 < facts["guesses"]
+    assert facts["states"] == min(facts["kept"], 400) >= 30 and facts["capped"] == 0
+    assert 2 * facts["states"] <= facts["first_guesses"] <= 12 * facts["states"]
+    assert facts["gap"] > 3 * facts["error"] > 0 and facts["pair"] > facts["more"] > 0
+    assert set(facts) == {"puzzles", "guesses", "few_clues", "guesses_before", "kept", "states"} | {
+        "first_guesses", "capped", "pair", "more", "gap", "error", "first"
+    }
+    # The same seed gives the same count, and another seed another one with the same result.
+    assert answers.guess_costs(quiz, grids, known, 2, seed=4) == (first, facts)
+    other = answers.guess_costs(quiz, grids, known, 2, seed=5)
+    assert other[0] == "more" and other[1] != facts
+    # In step 2 the count reads the answers, and the puzzles add nothing to it: the answers
+    # as their own puzzles, which need no guess either, give the same count.
+    assert (quiz != grids).any()
+    assert answers.guess_costs(grids, grids, known, 2, seed=4) == (first, facts)
+    # Puzzles with few clues need guesses themselves: the count is then theirs.
+    loose = answers.few_clues(grids, np.random.default_rng(0), 0.1, 0.3)
+    again, told = answers.guess_costs(loose, grids, known, 2, seed=4, puzzles=300, states=50)
+    assert again == "more" and not told["few_clues"] and "guesses_before" not in told
+    assert told["puzzles"] == 300 and told["states"] == 50 < told["kept"]
+    with pytest.raises(ValueError, match="has no number `state`"):
+        answers.guess_costs(quiz, grids, known, 2, seed=4, state=5)
+    monkeypatch.undo()
+
+    # Made-up searches with a made-up cost. A search of a puzzle gives three states: one
+    # with cells of both classes, one with cells of 2 candidates only, and one with cells
+    # of 3 only. The cost of a first guess depends on the class of its cell only.
+    def state_of(counts):
+        state = np.zeros((16, 4), dtype=bool)
+        for cell, count in enumerate(counts):
+            state[cell, :count] = True
+        return state.reshape(-1)
+
+    both = state_of([2, 2, 3, 4] + [1] * 12)
+    pairs, mores = state_of([2] * 3 + [1] * 13), state_of([3] * 5 + [1] * 11)
+    costs, calls = {"pair": 2, "more": 6}, []
+
+    def search(state, tables, side, rng, limit, first=None, seen=None):
+        assert side == 4 and limit == 20_000 and tables[0].tolist() == known
+        if first is None:
+            seen.extend([both, pairs, mores])
+            return 7
+        assert (state == both).all() and seen is None and state[first]
+        calls.append(first)
+        return costs["pair" if state.reshape(16, 4)[first // 4].sum() == 2 else "more"]
+
+    monkeypatch.setattr(answers, "random_search", search)
+    first, facts = answers.guess_costs(quiz[:50], grids[:50], known, 2, seed=1, tried=3)
+    # 50 searches give 50 states with both classes. Each has 4 candidates in cells with 2
+    # and 7 in cells with more: 3 of each are a first guess.
+    assert facts == {
+        "puzzles": 50,
+        "guesses": 350,
+        "few_clues": False,
+        "kept": 50,
+        "states": 50,
+        "first_guesses": 300,
+        "capped": 0,
+        "pair": round(float(np.log(2)), 4),
+        "more": round(float(np.log(6)), 4),
+        "gap": round(float(np.log(2) - np.log(6)), 4),
+        "error": 0.0,
+        "first": "pair",
+    }
+    assert first == "pair" and len(calls) == 300
+    assert sum(call < 8 for call in calls) == 150
+    assert set(calls) == {0, 1, 4, 5, 8, 9, 10, 12, 13, 14, 15}
+    # The other order of the costs, and costs that say nothing.
+    costs |= {"pair": 6, "more": 2}
+    first, facts = answers.guess_costs(quiz[:50], grids[:50], known, 2, seed=1)
+    assert first == "more" and facts["gap"] == round(float(np.log(3)), 4)
+    assert facts["first_guesses"] == 50 * (4 + 6)
+    costs |= {"pair": 4, "more": 4}
+    first, facts = answers.guess_costs(quiz[:50], grids[:50], known, 2, seed=1)
+    assert first is None and facts["first"] is None and facts["gap"] == facts["error"] == 0
+    # A difference below 3 times its error says nothing: here the cost is random.
+    noise = np.random.default_rng(2)
+
+    def noisy(state, tables, side, rng, limit, first=None, seen=None):
+        if first is None:
+            seen.append(both)
+            return 1
+        return int(noise.integers(1, 100))
+
+    monkeypatch.setattr(answers, "random_search", noisy)
+    first, facts = answers.guess_costs(quiz[:50], grids[:50], known, 2, seed=1)
+    assert first is None and abs(facts["gap"]) <= 3 * facts["error"]
+    assert answers.guess_costs(quiz[:50], grids[:50], known, 2, seed=1, clear=0.0)[0] is not None
+    # A search at the limit counts as `capped`.
+    monkeypatch.setattr(answers, "random_search", search)
+    costs |= {"pair": 20_000, "more": 2}
+    assert answers.guess_costs(quiz[:50], grids[:50], known, 2, seed=1)[1]["capped"] == 200
+    # Too few states with both classes, also in the puzzles with few clues: no result,
+    # and no gap.
+    costs |= {"pair": 2, "more": 6}
+    first, facts = answers.guess_costs(quiz[:29], grids[:29], known, 2, seed=1)
+    assert first is None and facts == {
+        "puzzles": 29,
+        "guesses": 203,
+        "few_clues": True,
+        "guesses_before": 203,
+        "kept": 29,
+        "states": 29,
+        "first_guesses": 29 * 10,
+        "capped": 0,
+        "first": None,
+    }
+    assert answers.guess_costs(quiz[:29], grids[:29], known, 2, seed=1, least=29)[0] == "pair"
+
+
+def test_the_roles_of_the_guess_for_an_order_of_the_classes(lesson_of_answers):
+    """`answers.guess_roles`: the cell of the guess is the first cell of the class in which
+    a guess costs less, and the guess is its smallest candidate. With a cell with 2
+    candidates first, this is the rule of the teacher."""
+    cand = lesson_of_answers.roles["cand"]
+    alive = cand.reshape(len(cand), 16, 4) > 0
+    taught = trained.sudoku_roles(alive, order=2)
+    pair = answers.guess_roles(cand, 2, "pair")
+    more = answers.guess_roles(cand, 2, "more", part=7)
+    assert set(pair) == set(more) == set(inner.GUESS_ROLES) == {"pick", "branch"}
+    assert pair["pick"].shape == (len(cand), 16) and pair["branch"].shape == (len(cand), 64)
+    assert pair["pick"].dtype == pair["branch"].dtype == bool
+    assert (pair["pick"] == ((taught["pick_pair"] > 0) | (taught["pick_open"] > 0))).all()
+    assert (pair["branch"] == (taught["branch"] > 0)).all()
+    # The other order, by hand: the first cell with more than 2 candidates, and the first
+    # cell with 2 if there is none.
+    differ = 0
+    for state, pick, guess in zip(alive, more["pick"], more["branch"], strict=True):
+        counts = state.sum(axis=1).tolist()
+        cells = [cell for cell, count in enumerate(counts) if count > 2]
+        cells = cells or [cell for cell, count in enumerate(counts) if count == 2]
+        assert pick.tolist() == [cell in cells[:1] for cell in range(16)]
+        mine = np.zeros(64, dtype=bool)
+        if cells:
+            mine[cells[0] * 4 + int(np.flatnonzero(state[cells[0]])[0])] = True
+        assert (guess == mine).all()
+        differ += cells[:1] != [cell for cell, count in enumerate(counts) if count == 2][:1]
+    assert 0.1 * len(cand) < differ < 0.9 * len(cand)
+    assert (answers.guess_digit(alive, more["pick"]).reshape(len(cand), 64) == more["branch"]).all()
+    # A pick of more than one cell gives the smallest candidate of each of them.
+    some = np.array([[[False, True, True, False], [True, False, False, True], [False] * 4]])
+    assert answers.guess_digit(some, np.array([[True, True, True]])).tolist() == [
+        [[False, True, False, False], [True, False, False, False], [False] * 4]
+    ]
+    assert answers.guess_digit(some, np.array([[False, True, False]])).sum() == 1
+    empty = answers.guess_roles(cand[:0], 2, "pair")
+    assert empty["pick"].shape == (0, 16) and empty["branch"].shape == (0, 64)
+    with pytest.raises(ValueError, match="A guess has no class of cells `open`"):
+        answers.guess_roles(cand, 2, "open")
+
+
+def test_the_random_states_for_the_choice_of_a_guess(monkeypatch):
+    """`answers.choice_states`: random states in which two random cells are open, so that
+    each cell is the cell of a guess in many states, the first cells more often than the
+    last ones. They are the states of the kind 3 of the random states of the teacher, and
+    no teacher makes them. The random states of the teacher are the states that they were
+    before `trained.choice_states` was a function of its own."""
+    monkeypatch.setattr(trained, "sudoku_roles", no_teacher)
+    for order in (2, 3):
+        side, cells = order * order, order**4
+        states = answers.choice_states(6000, order, 5)
+        assert states.shape == (6000, cells, side) and states.dtype == bool
+        assert (states == answers.choice_states(6000, order, 5)).all()
+        assert (states != answers.choice_states(6000, order, 6)).any()
+        counts = states.sum(axis=2)
+        # A state has one or two chosen cells with 2 candidates or more, and no cell before
+        # the first of them has more than 1 candidate.
+        assert (counts > 1).any(axis=1).all() and counts.max() == side and counts.min() == 0
+        for first in answers.CLASSES:
+            pick = answers.guess_roles(states.reshape(6000, -1), order, first)["pick"]
+            assert (pick.sum(axis=1) == 1).all()
+            where = pick.argmax(axis=1)
+            # Each cell is the cell of the guess in some states: the last cells too, with
+            # a quarter of an even share or more. The first cells have more than this share.
+            shares = np.bincount(where, minlength=cells) * cells / 6000
+            assert shares.min() >= 0.25 and shares[: cells // 4].mean() > 1.1
+            assert shares[-(cells // 4) :].mean() < 0.9
+        # The cases that a random state of a lesson seldom has: the only cell with 2
+        # candidates comes after a cell with more, and no cell has 2 candidates.
+        pairs, wide = counts == 2, counts > 2
+        late = pairs.sum(axis=1) == 1
+        late &= wide.cumsum(axis=1)[np.arange(6000), pairs.argmax(axis=1)] > 0
+        assert late.mean() > 0.05 and (~pairs.any(axis=1)).mean() > 0.1
+    # The parts: each has random numbers of its own.
+    whole = answers.choice_states(70, 2, 5, part=50)
+    parts = [
+        trained.choice_states(count, 2, np.random.default_rng([5, begin, 3]))
+        for begin, count in ((0, 50), (50, 20))
+    ]
+    assert (whole == np.concatenate(parts)).all()
+    assert answers.choice_states(0, 3, 5).shape == (0, 81, 9)
+    # The teacher has these states as the kind 3 of its random states: the half of them.
+    seen = []
+
+    def choice(count, order, rng):
+        seen.append((count, order))
+        return np.zeros((count, order**4, order**2), dtype=bool)
+
+    monkeypatch.setattr(trained, "choice_states", choice)
+    alive = trained.sudoku_random(120, 2, 0)["alive"]
+    assert seen == [(120, 2)] and not alive[np.arange(120) % 6 >= 3].any()
+    assert alive[np.arange(120) % 6 < 3].any(axis=(1, 2)).mean() > 0.9
+    monkeypatch.undo()
+
+    # The random states of the teacher did not change with the new function: these marks
+    # are those of the states of the code before it, with the draws in the same order.
+    def mark(states):
+        whole = hashlib.sha256()
+        for name in ("alive", "recall", "decide"):
+            table = np.ascontiguousarray(states[name])
+            whole.update(f"{name}{table.shape}{table.dtype}".encode())
+            whole.update(np.packbits(table).tobytes())
+        return whole.hexdigest()[:16]
+
+    marks = {
+        (600, 2, 0): "88f2c4ef4b0a6558",
+        (2500, 3, 7, 1000): "8d3b2add891bf1d2",
+        (7, 3, 1): "ce9369c49418ca64",
+    }
+    for given, known in marks.items():
+        assert mark(trained.sudoku_random(*given)) == known, given
+
+
+def test_a_lesson_from_answers_with_the_roles_of_the_guess(monkeypatch):
+    """`_answer_lesson` with `guess`: the cost of a first guess gives the order of the two
+    classes of cells, and the roles of the guess for this order join the roles. The lesson
+    of the module has the states of the other chains and no more. With the share of a
+    control (`GUESS_CHOICE`), random states for the choice of a guess come after the
+    states of the other chains, whose lesson stays as it is."""
+    monkeypatch.setattr(trained, "sudoku_roles", no_teacher)
+    plain = inner._answer_lesson(SIZE, 300, 3000, 1000, 2)
+    # The share of the module is 0: no state for the choice of a guess.
+    assert inner.GUESS_CHOICE == 0
+    bare = inner._answer_lesson(SIZE, 300, 3000, 1000, 2, guess=True)
+    assert bare["first"] == "more" and set(bare) == set(plain)
+    for part, count in (("roles", 4000), ("fresh", 800)):
+        assert tuple(bare[part]) == inner.ANSWER_ROLES + inner.GUESS_ROLES
+        assert all(len(table) == count for table in bare[part].values())
+        assert all((bare[part][name] == plain[part][name]).all() for name in inner.ANSWER_ROLES)
+        roles = answers.guess_roles(bare[part]["cand"], 2, "more")
+        assert all((bare[part][name] == roles[name]).all() for name in inner.GUESS_ROLES)
+    cost = bare["facts"]["guess"]
+    assert (cost["choice_states"], cost["check"]["choice_states"]) == (0, 0)
+    assert (bare["facts"]["states"], bare["facts"]["check"]["states"]) == (4000, 800)
+    # The share of a control: the half, as in the random states of the teacher.
+    monkeypatch.setattr(inner, "GUESS_CHOICE", 0.5)
+    mine = inner._answer_lesson(SIZE, 300, 3000, 1000, 2, guess=True)
+    assert set(plain) == set(mine) == {"roles", "fresh", "causes", "facts", "first"}
+    assert plain["first"] is None and mine["first"] == "more"
+    assert mine["causes"] == plain["causes"] == causes_of(2)
+    # Half as many states for the choice as random states: 1500 of 3000, and 300 of 600.
+    for part, count, more, start in (("roles", 4000, 1500, 2), ("fresh", 800, 300, 7)):
+        assert tuple(plain[part]) == inner.ANSWER_ROLES
+        assert tuple(mine[part]) == inner.ANSWER_ROLES + inner.GUESS_ROLES
+        assert all(len(table) == count for table in plain[part].values())
+        assert all(len(table) == count + more for table in mine[part].values())
+        for name in inner.ANSWER_ROLES:
+            assert (mine[part][name][:count] == plain[part][name]).all()
+        assert all(table.dtype == np.int8 for table in mine[part].values())
+        # The last states: those of `answers.choice_states`, with marks of their own and
+        # with the roles that the causes give each state.
+        last = {name: table[count:] for name, table in mine[part].items()}
+        choice = answers.choice_states(more, 2, start + 4)
+        assert (last["cand"] == choice.reshape(more, -1)).all()
+        recall, decide = answers.marks(more, 2, start + 4)
+        assert (last["recall"] == recall.reshape(more, -1)).all()
+        assert (last["decide"] == decide.reshape(more, -1)).all()
+        told = answers.cause_roles(last["cand"], last["recall"], last["decide"], causes_of(2), 2)
+        for name in inner.ANSWER_ROLES[3:]:
+            assert (last[name] == np.asarray(told[name]).reshape(more, -1)).all()
+        # At 16 cells a guess costs less in a cell with more than 2 candidates.
+        roles = answers.guess_roles(mine[part]["cand"], 2, "more")
+        whole = count + more
+        assert mine[part]["pick"].shape == (whole, 16) and mine[part]["branch"].shape == (whole, 64)
+        assert all((mine[part][name] == roles[name]).all() for name in inner.GUESS_ROLES)
+        other = answers.guess_roles(mine[part]["cand"], 2, "pair")
+        assert (mine[part]["branch"] != other["branch"]).any(axis=1).mean() > 0.1
+    # The facts of the count, for the puzzles of the training and for those of the test:
+    # the seed of the lesson, and 5 more for the test. `states` is the number of the states
+    # of each chain, and the count has the number of the states for the choice.
+    cost = mine["facts"]["guess"]
+    rest = {name: fact for name, fact in mine["facts"].items() if name != "guess"}
+    assert rest == plain["facts"] and rest["states"] == 4000 and rest["check"]["states"] == 800
+    assert (cost["choice_states"], cost["check"]["choice_states"]) == (1500, 300)
+    quiz, grids = answers.puzzles_of(2, 300, 2)
+    first, facts = answers.guess_costs(quiz, grids, mine["causes"], 2, 2)
+    assert first == "more" and facts | {"choice_states": 1500} == {
+        name: fact for name, fact in cost.items() if name != "check"
+    }
+    quiz, grids = answers.puzzles_of(2, 60, 2, fresh=True)
+    first, facts = answers.guess_costs(quiz, grids, mine["causes"], 2, 7)
+    assert first == "more" and facts | {"choice_states": 300} == cost["check"]
+    assert cost["check"]["puzzles"] == 60
+
+    # A count that does not say which class costs less, and a check that gives the other
+    # class: the lesson has no roles of the guess, and it says why.
+    replies, seeds = [], []
+
+    def costs(quiz, grids, found, order, seed):
+        seeds.append((len(quiz), seed))
+        return replies[len(seeds) % 2 - 1], {"first": replies[len(seeds) % 2 - 1]}
+
+    monkeypatch.setattr(answers, "guess_costs", costs)
+    for first, check, text in (
+        (None, "pair", "does not say in which class of cells a guess costs less."),
+        (None, None, "does not say in which class of cells a guess costs less."),
+        ("pair", "more", "in the puzzles of the test does not give the class of the puzzles"),
+        ("more", None, "in the puzzles of the test does not give the class of the puzzles"),
+    ):
+        replies[:] = [first, check]
+        seeds.clear()
+        none = inner._answer_lesson(SIZE, 300, 300, 100, 2, guess=True)
+        assert seeds == [(300, 2), (60, 7)]
+        assert set(none) == {"roles", "fresh", "causes", "facts", "no_guess", "first"}
+        assert none["no_guess"].startswith("The cost of a first guess ")
+        assert text in none["no_guess"] and none["first"] is None
+        assert tuple(none["roles"]) == tuple(none["fresh"]) == inner.ANSWER_ROLES
+        # No roles of the guess, and no states for the choice of a guess.
+        assert (len(none["roles"]["cand"]), len(none["fresh"]["cand"])) == (400, 80)
+        assert none["facts"]["guess"] == {"first": first, "check": {"first": check}}
+    # With the same class in both counts, the roles are those of this class.
+    for first in ("pair", "more"):
+        replies[:] = [first, first]
+        some = inner._answer_lesson(SIZE, 300, 300, 100, 2, guess=True)
+        roles = answers.guess_roles(some["roles"]["cand"], 2, first)
+        assert "no_guess" not in some and (some["roles"]["branch"] == roles["branch"]).all()
+        assert some["first"] == first and len(roles["branch"]) == 400 + 150
+        assert (some["fresh"]["pick"].sum(axis=1) <= 1).all() and len(some["fresh"]["pick"]) == 110
+        assert some["facts"]["guess"] == {
+            "first": first,
+            "choice_states": 150,
+            "check": {"first": first, "choice_states": 30},
+        }
+        assert (some["facts"]["states"], some["facts"]["check"]["states"]) == (400, 80)
+    # With no random state, the lesson has no state for the choice of a guess.
+    none = inner._answer_lesson(SIZE, 300, 0, 100, 2, guess=True)
+    assert len(none["roles"]["cand"]) == 100 and none["facts"]["guess"]["choice_states"] == 0
+    # Too few answers can give causes of other sizes, which the answers of the test fit by
+    # chance. The plain search of the count is not for such causes: no count runs, the
+    # lesson says why, and a chain that learns the guess has no training.
+    monkeypatch.undo()
+    monkeypatch.setattr(inner, "learn", no_teacher)
+    few = inner._answer_lesson(SIZE, 12, 30, 10, 650, guess=True)
+    assert few["facts"]["sizes"] == [3, 4, 5, 6, 7] and few["facts"]["check"]["misfits"] == 0
+    assert few["first"] is None and "guess" not in few["facts"]
+    assert few["no_guess"] == (
+        "A cause has another number of candidates than a cell has digits: the cost of a"
+        " first guess has no count."
+    )
+    assert tuple(few["roles"]) == inner.ANSWER_ROLES and len(few["roles"]["cand"]) == 40
+    with pytest.raises(ValueError, match="A cause has another number of candidates"):
+        answers.search_tables(few["causes"], 2)
+    assert "no_guess" not in inner._answer_lesson(SIZE, 12, 30, 10, 650)
+    model = shared.build(SIZE.rows, SIZE.columns, SIZE.variables, SIZE.clauses, SIZE.order)
+    (chain,) = [one for one in inner.ANSWER_CHAINS["sudoku"] if one.name == "guess"]
+    numbers = {"searches": 12, "random": 30, "few": 10, "spare": 4, "seed": 650}
+    learned, (fact,) = inner.train(SIZE, model, ("sudoku",), {"sudoku": (chain,)}, **numbers)
+    assert learned == {} and not fact["exact"] and fact["failed"] == few["no_guess"]
+
+
+def test_the_chain_guess_learns_from_the_cost_of_a_search(written, monkeypatch):
+    """The chain `guess` of Sudoku with the source "answers": its examples come from
+    puzzles, their answers and the cost of a first guess, its sites are the cells, and its
+    examples of two states have a rule that reads no role of the teacher. The teacher gets
+    no question, and it is a check after the training."""
+    chain = answer_chain("guess")
+    assert (chain.source, chain.sites, chain.late) == ("answers", "cells", ("branch",))
+    sizes = inner.sizes_of(written, "sudoku")
+    assert inner._needs_guess("sudoku", chain, sizes, 4)
+    for name in ("writes", "conflict"):
+        assert not inner._needs_guess("sudoku", answer_chain(name), sizes, 4)
+    # The cells as the sites: the order of the neurons gives them, and they are the sites
+    # that the search with the teacher finds for the chain of the teacher.
+    model = dataclasses.replace(chain, loose=())
+    layout = inner.Layout("sudoku", model, sizes)
+    lesson = inner._answer_lesson(SIZE, 300, 3000, 1000, 2, guess=True)
+    given, targets = inner.examples(layout, lesson["roles"])
+    assert set(given) == {"cand"} and set(targets) == {"branch"}
+    assert (targets["branch"] == lesson["roles"]["branch"]).all()
+    monkeypatch.setattr(inner, "teacher", no_teacher)
+    monkeypatch.setattr(inner, "_found_sites", no_teacher)
+    sites, same, goals, facts = inner.sites_of("sudoku", SIZE, layout, given, targets)
+    assert facts == {"sites": 16} and same is given and goals is targets
+    assert sites.spots.tolist() == [[cell] for cell in range(16)]
+    for name in ("cand", "branch"):
+        assert sites.site[name].tolist() == [place // 4 for place in range(64)]
+        assert sites.kind[name].tolist() == [place % 4 for place in range(64)]
+    assert set(sites.site) == {"cand", "branch"}
+    monkeypatch.undo()
+    base = dataclasses.replace(shared_chain("sudoku", "guess"), loose=())
+    base = inner.Layout("sudoku", base, sizes)
+    taught = inner.states_of("sudoku", SIZE, 30, 3000, 1000, seed=2)
+    found = inner.sites_of("sudoku", SIZE, base, *inner.examples(base, taught))[0]
+    two = inner.two_states("sudoku", base, taught, SIZE, 0)
+    found = inner.late_sites("sudoku", base, found, taught, *two, SIZE)
+    assert (found.spots == sites.spots).all() and set(found.site) == set(sites.site)
+    for name in ("cand", "branch"):
+        assert (found.site[name] == sites.site[name]).all()
+        assert (found.kind[name] == sites.kind[name]).all()
+
+    # The examples of two states: the smallest candidate, in the second state, of the cell
+    # that the first state picks. The pick is the role `pick` of the lesson.
+    monkeypatch.setattr(trained, "sudoku_roles", no_teacher)
+    monkeypatch.setitem(inner.TWO_STATES, ("sudoku", "branch"), no_teacher)
+    pairs, aims = inner.two_states("sudoku", layout, lesson["roles"], SIZE, seed=0)
+    assert set(pairs) == {"cand", inner.later("cand")} and set(aims) == {"branch"}
+    first, second = pairs["cand"], pairs[inner.later("cand")]
+    assert (first == lesson["roles"]["cand"]).all()
+    assert 0 < (first == second).all(axis=1).mean() < 0.5
+    alive = second.reshape(len(second), 16, 4) > 0
+    want = np.zeros_like(alive)
+    for state, cell in zip(*np.nonzero(lesson["roles"]["pick"]), strict=True):
+        if alive[state, cell].any():
+            want[state, cell, alive[state, cell].argmax()] = True
+    assert (aims["branch"].reshape(want.shape) == want).all() and aims["branch"].dtype == np.int8
+    assert (aims["branch"] != targets["branch"]).any()
+    # Each neuron of `branch` has its site already: the examples of two states change none.
+    more = inner.late_sites("sudoku", layout, sites, lesson["roles"], pairs, aims, SIZE)
+    assert all((more.site[name] == sites.site[name]).all() for name in sites.site)
+    assert all((more.kind[name] == sites.kind[name]).all() for name in sites.kind)
+    monkeypatch.undo()
+    # With the rules of the teacher, the roles of the teacher give its own examples: this
+    # is the check of such a chain. The roles of a lesson do not have the picks of the
+    # teacher.
+    teacher = inner.two_states("sudoku", layout, taught, SIZE, seed=0, source="teacher")
+    again = inner.two_states("sudoku", base, taught, SIZE, seed=0)
+    assert all((teacher[0][name] == again[0][name]).all() for name in again[0])
+    assert (teacher[1]["branch"] == again[1]["branch"]).all()
+    with pytest.raises(KeyError, match="pick"):
+        inner.two_states("sudoku", layout, taught, SIZE, seed=0)
+    with pytest.raises(KeyError, match="pick_pair"):
+        inner.two_states("sudoku", layout, lesson["roles"], SIZE, seed=0, source="teacher")
+
+    # `train`. The count of the cost says "more" at 16 cells: here a made-up count says
+    # "pair", and the hand-written weights are then right in each example.
+    seen, calls, order = {}, [], ["pair"]
+    hand = by_hand(written, "sudoku", layout.chain)
+
+    def learn(low, given, targets, seed, **options):
+        calls.append(low.chain.name)
+        if low.chain.name != "guess":
+            return None, {"rounds": [], "in_use": {}, "stopped": "the search"}
+        seen.update(given=given, targets=targets, sites=options["sites"])
+        return hand, {"joined": 0, "rounds": [0], "loss": 0.0, "in_use": {"pair": 16}}
+
+    monkeypatch.setattr(inner, "learn", learn)
+    monkeypatch.setattr(inner, "teacher", no_teacher)
+    monkeypatch.setattr(inner, "_found_sites", no_teacher)
+    real = answers.guess_costs
+    monkeypatch.setattr(answers, "guess_costs", lambda *more: (order[0], {"first": order[0]}))
+    few = {"searches": 300, "random": 6000, "few": 2000, "spare": 2, "device": "cpu", "seed": 2}
+    chains = {"sudoku": (chain,)}
+    # The lesson of the module has no state for the choice of a guess: the share is 0. A
+    # control has half as many of them as random states, and they join the examples.
+    assert inner.GUESS_CHOICE == 0
+    for share, more in ((0.5, 3000), (0.0, 0)):
+        monkeypatch.setattr(inner, "GUESS_CHOICE", share)
+        whole, fresh = 8000 + more, 1600 + more // 5
+        learned, (fact,) = inner.train(SIZE, written, ("sudoku",), chains, **few)
+        assert (fact["chain"], fact["method"], fact["source"]) == ("guess", "shared", "answers")
+        assert fact["exact"] and fact["wrong_examples"] == fact["test_wrong_examples"] == 0
+        # The 8000 states of each chain of the lesson, and the states for the choice of a guess.
+        assert (fact["examples"], fact["test_examples"], fact["sites"]) == (whole, fresh, 16)
+        assert (fact["two_states"], fact["test_two_states"]) == (whole, fresh)
+        assert fact["test_two_states_wrong"] == 0 and "asked" not in fact and fact["made"] == 2048
+        assert fact["answers"]["guess"] == {
+            "first": "pair",
+            "choice_states": more,
+            "check": {"first": "pair", "choice_states": more // 5},
+        }
+        assert (fact["answers"]["states"], fact["answers"]["check"]["states"]) == (8000, 1600)
+        assert fact["answers"]["known"] and fact["answers"]["check"]["misfits"] == 0
+        assert set(learned) == {("sudoku", name) for name in (*chain.inner, *chain.taught)}
+        # The training got the states of the lesson with the targets of `answers.guess_roles`,
+        # then the states with one cell alone and with two cells alone, and then one example of
+        # two states for each state of the lesson. No state of the teacher is among them, and
+        # the teacher gave no target.
+        roles = inner._answer_lesson(SIZE, 300, 6000, 2000, 2, guess=True)["roles"]
+        early, late = seen["given"]["cand"], seen["given"][inner.later("cand")]
+        assert len(roles["cand"]) == whole
+        assert len(early) == len(late) == len(seen["targets"]["branch"]) == 2 * whole + 2048
+        assert early.dtype == late.dtype == seen["targets"]["branch"].dtype == np.int8
+        end = whole + 2048
+        assert (early[:whole] == roles["cand"]).all() and (late[:end] == early[:end]).all()
+        assert (early[end:] == early[:whole]).all() and (late[end:] != early[end:]).any()
+        mine = answers.guess_roles(roles["cand"], 2, "pair")
+        assert (seen["targets"]["branch"][:whole] == mine["branch"]).all()
+        # A cell alone, 2 states for each number of its candidates, and two cells alone, a
+        # state for each two such numbers: 16 * 4 * 2 and 120 * 16 states.
+        alone = early[whole:end]
+        cells = [np.arange(4 * cell, 4 * cell + 4) for cell in range(16)]
+        assert (alone == inner._alone(cells, 64, np.random.default_rng(2))).all()
+        used = (alone.reshape(2048, 16, 4).sum(axis=2) > 0).sum(axis=1)
+        assert np.bincount(used).tolist() == [0, 128, 1920]
+        mine = answers.guess_roles(alone, 2, "pair")
+        assert (seen["targets"]["branch"][whole:end] == mine["branch"]).all()
+        assert mine["pick"].sum(axis=1).tolist().count(1) > 1500
+        pairs, aims = inner.two_states("sudoku", layout, roles, SIZE, seed=2)
+        assert (late[end:] == pairs[inner.later("cand")]).all()
+        assert (seen["targets"]["branch"][end:] == aims["branch"]).all()
+        assert (seen["sites"].site["branch"] == sites.site["branch"]).all()
+        # The check with the teacher: its examples, those of its test, and its examples of two
+        # states. With a cell with 2 candidates first, the rule is the one of the teacher.
+        assert fact["teacher_examples"] > 8000 and fact["teacher_test_examples"] > 1600
+        assert fact["teacher_two_states"] == fact["teacher_test_examples"]
+        assert fact["teacher_wrong_examples"] == fact["teacher_test_wrong_examples"] == 0
+        assert fact["teacher_two_states_wrong"] == 0
+        line = inner._line(fact)
+        head = f"sudoku guess (shared, from answers): solved, 0 of {whole} examples"
+        assert line.startswith(head)
+        text = f"0 of {fact['teacher_two_states']} examples of two states of the teacher wrong,"
+        assert f"0 of {fresh} test examples of two states wrong, " in line
+        assert f"{text} inner" in line
+        assert json.loads(json.dumps(fact)) == fact
+
+    # A teacher that says another thing in each state. The training gets the same examples,
+    # and the chain is still solved, with the same tables: the teacher is a check after the
+    # training, and it does not choose.
+    states_of, before = inner.states_of, dict(seen)
+
+    def opposite(task, size, *numbers, **named):
+        roles = dict(states_of(task, size, *numbers, **named))
+        picks = {name: np.roll(roles[name], 1, axis=1) for name in ("pick_pair", "pick_open")}
+        return roles | picks | {"branch": 1 - roles["branch"]}
+
+    monkeypatch.setattr(inner, "states_of", opposite)
+    again, (told,) = inner.train(SIZE, written, ("sudoku",), chains, **few)
+    monkeypatch.setattr(inner, "states_of", states_of)
+    assert told["exact"] and told["wrong_examples"] == told["test_wrong_examples"] == 0
+    assert told["test_two_states_wrong"] == 0
+    assert told["teacher_wrong_examples"] == told["teacher_examples"] == fact["teacher_examples"]
+    assert told["teacher_test_wrong_examples"] == told["teacher_test_examples"]
+    assert told["teacher_two_states_wrong"] > 0.2 * told["teacher_two_states"]
+    assert set(again) == set(learned)
+    assert all((again[name] == learned[name]).all() for name in learned)
+    for name in ("given", "targets"):
+        assert all((seen[name][key] == value).all() for key, value in before[name].items())
+
+    # With the other order of the classes, the same weights are wrong in examples of the
+    # lesson, and the chain is not solved. They are still right for the teacher: the
+    # teacher does not say if a chain is solved.
+    order[0] = "more"
+    kept, (other,) = inner.train(SIZE, written, ("sudoku",), chains, **few)
+    assert not kept and not other["exact"] and other["wrong_examples"] > 800
+    assert other["test_wrong_examples"] > 160 and other["test_two_states_wrong"] > 160
+    assert other["teacher_wrong_examples"] == other["teacher_two_states_wrong"] == 0
+    # The targets of this training are those of the order "more" in each example: in the
+    # states of the lesson, in the states of cells alone, and in the examples of two
+    # states. The rule of the teacher has the other order, so no target is its role.
+    early, goals = seen["given"]["cand"], seen["targets"]["branch"]
+    assert (whole, end, len(early)) == (8000, 10_048, 18_048)
+    wanted = answers.guess_roles(early[:end], 2, "more")["branch"]
+    theirs = answers.guess_roles(early[:end], 2, "pair")["branch"]
+    assert (goals[:end] == wanted).all()
+    assert (wanted[:whole] != theirs[:whole]).any(axis=1).mean() > 0.05
+    # Two cells alone, one with 2 candidates and one with more: 4 of 16 such states.
+    assert (wanted[whole:] != theirs[whole:]).any(axis=1).sum() == 480
+    roles = inner._answer_lesson(SIZE, 300, 6000, 2000, 2, guess=True)["roles"]
+    assert (roles["cand"] == early[:whole]).all() and (roles["branch"] == wanted[:whole]).all()
+    pairs, aims = inner.two_states("sudoku", layout, roles, SIZE, seed=2)
+    assert (seen["given"][inner.later("cand")][end:] == pairs[inner.later("cand")]).all()
+    assert (goals[end:] == aims["branch"]).all()
+    assert (goals[end:] != before["targets"]["branch"][end:]).any(axis=1).mean() > 0.05
+    # The count of the lesson is the one of `answers.guess_costs`, which says "more" here.
+    monkeypatch.setattr(answers, "guess_costs", real)
+    _, (third,) = inner.train(SIZE, written, ("sudoku",), chains, **few)
+    cost = third["answers"]["guess"]
+    assert cost["first"] == cost["check"]["first"] == "more" and cost["few_clues"]
+    assert third["wrong_examples"] == other["wrong_examples"] and not third["exact"]
+
+    # A count that gives no order: the chain has no training, and the reason is in its
+    # facts. A chain that does not need the roles of the guess still trains.
+    order[0] = None
+    monkeypatch.setattr(answers, "guess_costs", lambda *more: (order[0], {"first": order[0]}))
+    calls.clear()
+    both = {"sudoku": (chain, answer_chain("conflict"))}
+    # The chain `conflict` needs 4 times the neurons of the model for its sites.
+    one = few | {"tries": 1, "spare": 4}
+    learned, (fact, second) = inner.train(SIZE, written, ("sudoku",), both, **one)
+    assert calls == ["conflict"] and not fact["exact"] and fact["examples"] == 0
+    text = "The cost of a first guess does not say in which class of cells a guess costs less."
+    assert fact["failed"] == text and "tried" not in fact and "wrong_examples" not in fact
+    assert fact["answers"]["guess"] == {"first": None, "check": {"first": None}}
+    assert inner._line(fact).startswith("sudoku guess (shared, from answers): not solved, the")
+    assert second["chain"] == "conflict" and second["examples"] == 8000 and "tried" in second
+    # The count is a fact of the chain that needs it, and each other fact of the lesson is
+    # a fact of both.
+    assert "guess" not in second["answers"]
+    assert second["answers"] | {"guess": fact["answers"]["guess"]} == fact["answers"]
+
+    # A chain that does not learn the guess has the lesson without the states for the
+    # choice of a guess, here with the share of a control: its training gets the examples
+    # of a lesson with no guess chain.
+    got = {}
+
+    def learn(low, given, targets, seed, **options):
+        got[low.chain.name] = (given, targets)
+        return None, {"rounds": [], "in_use": {}, "stopped": "the search"}
+
+    monkeypatch.setattr(inner, "learn", learn)
+    monkeypatch.setattr(inner, "GUESS_CHOICE", 0.5)
+    order[0] = "pair"
+    both = {"sudoku": (chain, answer_chain("writes"))}
+    _, (fact, second) = inner.train(SIZE, written, ("sudoku",), both, **one)
+    assert (fact["examples"], second["examples"]) == (11_000, 8000)
+    assert "made" not in second and "guess" not in second["answers"]
+    mixed = got["writes"]
+    alone = {"sudoku": (answer_chain("writes"),)}
+    _, (single,) = inner.train(SIZE, written, ("sudoku",), alone, **one)
+    assert single["examples"] == 8000 and single["answers"] == second["answers"]
+    for old, new in zip(mixed, got["writes"], strict=True):
+        assert set(old) == set(new) and all((old[name] == new[name]).all() for name in old)
+        assert all(len(table) == 8000 for table in new.values())
 
 
 def test_a_soft_example_has_a_factor_and_is_no_mistake(written):
@@ -4992,7 +5822,7 @@ def test_the_script_trains_and_compares(tmp_path, monkeypatch, capsys):
     assert (len(calls["train"]), calls["compare"]) == (before[0] + 27, before[1] + 7)
 
     # `--answers`: each chain of `ANSWER_CHAINS`. The method is "shared" in each of them,
-    # and puzzles with their answers are the source of two chains of Sudoku. With no
+    # and puzzles with their answers are the source of the chains of Sudoku. With no
     # argument for a file, the run has files of its own, and each other file stays.
     def run_answers(*more):
         monkeypatch.setattr("sys.argv", ["inner", "--answers", "--base-file", "base.npz", *more])
@@ -5008,7 +5838,7 @@ def test_the_script_trains_and_compares(tmp_path, monkeypatch, capsys):
     out = capsys.readouterr().out
     assert "sudoku writes (shared, from answers): solved, 0 of 10 examples wrong" in out
     assert "sudoku conflict (shared, from answers): solved, 0 of 10 examples wrong" in out
-    assert "sudoku guess (shared): not solved, 3 of 10 examples wrong" in out
+    assert "sudoku guess (shared, from answers): not solved, 3 of 10 examples wrong" in out
     assert "maze moves (shared): solved, 0 of 10 examples wrong" in out
     assert names == {task: [c.name for c in inner.ANSWER_CHAINS[task]] for task in trained.TASKS}
     assert [call[:2] for call in calls["train"][before[0] :]] == [
@@ -5018,7 +5848,7 @@ def test_the_script_trains_and_compares(tmp_path, monkeypatch, capsys):
     ]
     assert calls["train"][-1][2] == inner.TRAINING
     assert calls["methods"][-3:] == [["shared"] * 3, ["shared"], ["shared"] * 2]
-    sources = [["teacher", "answers", "answers"], ["teacher"], ["teacher"] * 2]
+    sources = [["answers"] * 3, ["teacher"], ["teacher"] * 2]
     assert calls["sources"][-3:] == sources
     assert not any("answers" in sources for sources in calls["sources"][:-3])
     own = [inner.ANSWERS_WEIGHTS_FILE, inner.ANSWERS_TRAINING_FILE, inner.ANSWERS_SUMMARY_FILE]
@@ -5043,7 +5873,7 @@ def test_the_script_trains_and_compares(tmp_path, monkeypatch, capsys):
     # The run is one of its own, and the small model has none.
     refused_answers("--answers is a run of its own", "--shared")
     refused_answers("it has no run with --answers.", "--small")
-    # The two chains of Sudoku make their examples from these states: they need one.
+    # The chains of Sudoku make their examples from these states: they need one.
     refused_answers("one of the two must be 1 or more.", "--random", "0", "--few", "0", "--train")
     text = "--searches must be 1,915,997 or less."
     refused_answers(text, "--searches", "1915998", "--train")
@@ -5089,9 +5919,9 @@ def test_the_script_trains_and_compares(tmp_path, monkeypatch, capsys):
     # The source of a chain in the facts must be its source in the code.
     kept = (tmp_path / own[1]).read_bytes()
 
-    def with_source(chain, source):
+    def with_source(chain, source, model="sudoku-2"):
         facts = json.loads(kept)
-        for fact in facts["weights"]["sudoku-2"]["chains"]:
+        for fact in facts["weights"][model]["chains"]:
             if fact["chain"] in chain:
                 fact.pop("source") if source is None else fact.update(source=source)
         (tmp_path / own[1]).write_text(json.dumps(facts))
@@ -5100,11 +5930,15 @@ def test_the_script_trains_and_compares(tmp_path, monkeypatch, capsys):
         with_source(("writes",), source)
         text = "The chain writes of `sudoku-2` has the source `teacher` in the file with the"
         refused_answers(f"{text} facts, and the source `answers` in the code. Train again with")
-    with_source(("guess",), "answers")
-    text = "The chain guess of `sudoku-2` has the source `answers` in the file with the facts"
+    for source in ("teacher", None):
+        with_source(("guess",), source)
+        text = "The chain guess of `sudoku-2` has the source `teacher` in the file with the"
+        refused_answers(f"{text} facts, and the source `answers` in the code. Train again with")
+    with_source(("moves",), "answers", "maze-3x4")
+    text = "The chain moves of `maze-3x4` has the source `answers` in the file with the facts"
     refused_answers(f"{text}, and the source `teacher` in the code.")
     # With no chain of the source "answers", these are the facts of a run with --shared.
-    with_source(("writes", "conflict"), None)
+    with_source(("guess", "writes", "conflict"), None)
     assert inner._run_of(tmp_path / own[1]) == "shared"
     refused_answers(f"The file `{own[1]}` has the facts of a run with --shared.")
     (tmp_path / own[1]).write_bytes(kept)
@@ -5581,25 +6415,59 @@ def test_the_saved_run_of_the_method_shared(tmp_path):
     assert "- 24,200 of the 24,200 runs of a maze or of a formula stop by themselves." in text
 
 
+# The count of the cost of a first guess in the saved run with `--answers`.
+COST_OF_THE_SAVED_RUN = {
+    "puzzles": 200,
+    "guesses": 40350,
+    "few_clues": False,
+    "kept": 40076,
+    "states": 400,
+    "first_guesses": 4780,
+    "capped": 0,
+    "pair": 1.0776,
+    "more": 1.6211,
+    "gap": -0.5173,
+    "error": 0.0207,
+    "first": "pair",
+    "check": {
+        "puzzles": 200,
+        "guesses": 45950,
+        "few_clues": False,
+        "kept": 45694,
+        "states": 400,
+        "first_guesses": 4785,
+        "capped": 0,
+        "pair": 1.0963,
+        "more": 1.6151,
+        "gap": -0.5014,
+        "error": 0.0217,
+        "first": "pair",
+        "choice_states": 0,
+    },
+    "choice_states": 0,
+}
+
+
 def test_the_saved_run_with_answers_as_a_source(monkeypatch):
     """The files of the run of the script with `--answers`. Each chain has the method
-    "shared", and the two rule chains of Sudoku have puzzles and their answers as the source
-    of their examples. The training solved each chain. The two chains are right in each
+    "shared", and the three chains of Sudoku have puzzles and their answers as the source
+    of their examples. The training solved each chain. The three chains are right in each
     example of the teacher, which their training did not read, and in fresh examples of
-    the teacher and of the causes. The weights are those of the run with `--shared`, with
-    the neurons for a hidden single in other places, and the comparison found no
+    the teacher and of their own source. The weights of the two rule chains are those of
+    the run with `--shared`, with the neurons for a hidden single in other places. The
+    chain `guess` has other whole numbers in its two pick tables. The comparison found no
     difference in the sample."""
     files = (REPO_DIR / inner.ANSWERS_WEIGHTS_FILE, REPO_DIR / inner.ANSWERS_TRAINING_FILE)
     store, training = inner._stored(*files, inner.ANSWER_CHAINS)
     assert training == json.loads(files[1].read_text()) and inner._kind(training) == "answers"
     # The files are those of no other kind of run, and the files of the run with `--shared`
     # are not those of this run.
-    with pytest.raises(shared.WrongArgument, match="writes .* has the source `answers` in the"):
+    with pytest.raises(shared.WrongArgument, match="guess .* has the source `answers` in the"):
         inner._stored(*files, inner.SHARED_CHAINS)
     with pytest.raises(shared.WrongArgument, match="has the method `shared` in the file"):
         inner._stored(*files)
     others = (REPO_DIR / inner.SHARED_WEIGHTS_FILE, REPO_DIR / inner.SHARED_TRAINING_FILE)
-    with pytest.raises(shared.WrongArgument, match="writes .* has the source `teacher` in the"):
+    with pytest.raises(shared.WrongArgument, match="guess .* has the source `teacher` in the"):
         inner._stored(*others, inner.ANSWER_CHAINS)
     chains = {task: [chain.name for chain in inner.ANSWER_CHAINS[task]] for task in trained.TASKS}
     assert training["options"] == inner.TRAINING | {"chains": chains}
@@ -5635,7 +6503,8 @@ def test_the_saved_run_with_answers_as_a_source(monkeypatch):
             assert fact["wrong_examples"] == fact["test_wrong_examples"] == 0
             assert fact.get("test_two_states_wrong", 0) == 0
             assert fact["tried"][-1]["fits"] and fact["tried"][-1]["wrong"] == 0
-            assert [tried["seed"] for tried in fact["tried"]] == [0, 1000][: len(fact["tried"])]
+            seeds = list(range(0, 24_000, 1000))[: len(fact["tried"])]
+            assert [tried["seed"] for tried in fact["tried"]] == seeds
             assert set(fact["weights"]) == {*chain.inner, *chain.taught}
             for block, count in fact["weights"].items():
                 assert count == np.count_nonzero(blocks[block])
@@ -5651,7 +6520,9 @@ def test_the_saved_run_with_answers_as_a_source(monkeypatch):
                 # The search read the answers of 2,000 puzzles, each with another answer.
                 # It found the 324 causes of the rules of Sudoku, and each answer of the
                 # 400 puzzles of the test has exactly one candidate of each of them.
-                assert fact["answers"] == {
+                told = dict(fact["answers"])
+                cost = told.pop("guess", None)
+                assert told == {
                     "answers": 2000,
                     "distinct": 2000,
                     "pairs_apart": 10206,
@@ -5662,6 +6533,18 @@ def test_the_saved_run_with_answers_as_a_source(monkeypatch):
                     "states": 900_000,
                     "check": {"answers": 400, "misfits": 0, "states": 180_000},
                 }
+                # The count of the cost of a first guess is a fact of the chain `guess`
+                # only: a cell with 2 candidates first, for the puzzles of the training
+                # and for those of the test, and no state for the choice of a guess.
+                assert (cost is not None) == (chain.name == "guess")
+                if chain.name == "guess":
+                    assert cost == COST_OF_THE_SAVED_RUN
+                    for count in (cost, cost["check"]):
+                        assert count["first"] == "pair" and count["gap"] < -20 * count["error"]
+                    assert (fact["two_states"], fact["test_two_states"]) == (900_000, 180_000)
+                    assert (fact["sites"], fact["made"]) == (81, 263_898) and "asked" not in fact
+                    assert fact["teacher_two_states"] == fact["teacher_test_examples"]
+                    assert fact["teacher_two_states_wrong"] == 0
                 assert (fact["examples"], fact["test_examples"]) == (900_000, 180_000)
                 # The check with the teacher, after the training.
                 assert (fact["teacher_examples"], fact["teacher_test_examples"]) == (
@@ -5669,22 +6552,35 @@ def test_the_saved_run_with_answers_as_a_source(monkeypatch):
                     192_566,
                 )
                 assert fact["teacher_wrong_examples"] == fact["teacher_test_wrong_examples"] == 0
-                # Fresh examples of the causes, from made-up puzzles.
-                given, targets = inner.examples(layout, own)
+                # Fresh examples of the causes, from made-up puzzles. Those of the chain
+                # `guess` have the guesses of the order of its count, also in two states.
+                mine = own
+                if chain.name == "guess":
+                    mine = own | answers.guess_roles(own["cand"], 3, "pair")
+                given, targets = inner.examples(layout, mine)
                 assert len(next(iter(given.values()))) == 3000
                 assert inner.wrong(layout, layout.join(blocks), given, targets, "cpu") == 0
+                if chain.late:
+                    given, targets = inner.two_states(task, layout, mine, one, seed=5)
+                    assert (targets["branch"] != mine["branch"]).any(axis=1).mean() > 0.1
+                    assert inner.wrong(layout, layout.join(blocks), given, targets, "cpu") == 0
             elif task == "sudoku":
                 assert (fact["examples"], fact["test_examples"]) == (965_874, 192_566)
             trainings[name, chain.name] = len(fact["tried"])
             sources[name, chain.name] = fact["source"]
     assert {key for key, source in sources.items() if source == "answers"} == {
+        ("sudoku-3", "guess"),
         ("sudoku-3", "writes"),
         ("sudoku-3", "conflict"),
     }
-    # The first training solved each chain of Sudoku and of SAT. The chain of the maze
-    # needed a second one, for each of its two models.
+    # The first training solved each rule chain of Sudoku and each chain of SAT. The chain
+    # of the maze needed a second one, for each of its two models, and the chain `guess`
+    # a fifth: the four before it gave no whole numbers.
+    tried = training["weights"]["sudoku-3"]["chains"][0]["tried"]
+    stops = [one.get("stopped") for one in tried]
+    assert stops == ["the search", "the stage of counters", "the fade", "the search", None]
     assert trainings == {
-        ("sudoku-3", "guess"): 1,
+        ("sudoku-3", "guess"): 5,
         ("sudoku-3", "writes"): 1,
         ("sudoku-3", "conflict"): 1,
         ("maze-16x16", "moves"): 2,
@@ -5702,11 +6598,13 @@ def test_the_saved_run_with_answers_as_a_source(monkeypatch):
     assert before["conflict"]["sites"] == 324 and before["conflict"]["asked"] == 380_650
     assert before["conflict"].get("source", "teacher") == "teacher"
 
-    # The weights next to those of the run with `--shared`. The four chains of the teacher
+    # The weights next to those of the run with `--shared`. The three chains of the teacher
     # are the trainings of that run again, with the same seeds: each of their tables is
     # the table of that run. So are the three tables of the chain `conflict`: its sites
     # are the same causes in the same order. The 2,187 neurons for a hidden single have
     # the weights of that run in other places, and the table of `writes` reads them there.
+    # Three tables of the chain `guess` are those of that run, and its two pick tables are
+    # not.
     old = trained.load(others[0])
     differ = set()
     for name, blocks in store.items():
@@ -5715,8 +6613,22 @@ def test_the_saved_run_with_answers_as_a_source(monkeypatch):
             if table.shape != old[name][block].shape or (table != old[name][block]).any():
                 differ.add((name, block))
     assert sum(len(blocks) for blocks in store.values()) == 23
-    assert differ == {("sudoku-3", "hidden"), ("sudoku-3", "writes")}
+    assert differ == {
+        ("sudoku-3", "hidden"),
+        ("sudoku-3", "writes"),
+        ("sudoku-3", "pick_pair"),
+        ("sudoku-3", "pick_open"),
+    }
     mine, theirs = store["sudoku-3"], old["sudoku-3"]
+    # `pick_pair` has its weights in the places of that run: 1,029 of its 3,240 weights
+    # below 0 are -2 where that run has -1. `pick_open` has 81 such weights, and no weight
+    # in 604 places where that run has -1.
+    new, before = mine["pick_pair"], theirs["pick_pair"]
+    assert ((new != 0) == (before != 0)).all() and (before < 0).sum() == 3240
+    assert ((new == -2) & (before == -1)).sum() == (new != before).sum() == 1029
+    new, before = mine["pick_open"], theirs["pick_open"]
+    assert ((new == -2) & (before == -1)).sum() == 81
+    assert ((new == 0) & (before == -1)).sum() == 604 and (new != before).sum() == 685
     rows = {tuple(row): number for number, row in enumerate(theirs["hidden"].tolist())}
     assert len(rows) == 2187
     place = np.array([rows[tuple(row)] for row in mine["hidden"].tolist()])
@@ -5742,15 +6654,20 @@ def test_the_saved_run_with_answers_as_a_source(monkeypatch):
     assert counts["solved"] == counts["same_as_alone"] == counts["same_guesses"] == 4
 
     # The counts of the comparison: the problems are those of the run with `--shared`, and
-    # each count is the count of that run. The two models differ only in the places of
-    # inner neurons, so each number of their graphs is the same too.
+    # each count is the count of that run. The two models are not the same model: this one
+    # has 604 weights fewer between its neurons, those of `pick_open`.
     first = json.loads((REPO_DIR / inner.SHARED_SUMMARY_FILE).read_text())
     assert summary["sample"] == first["sample"] and summary["sample"]["share"] == inner.SAMPLE
-    assert summary["base"] == first["base"]
+    base, other = summary["base"], first["base"]
+    assert {field for field in base if base[field] != other[field]} == {"gx_edges"}
+    assert (base["gx_edges"], other["gx_edges"]) == (270_129, 270_733)
     for name in ("mazes", "formulas"):
         assert summary[name]["seed"] == first[name]["seed"]
         for part, other in zip(summary[name]["sets"], first[name]["sets"], strict=True):
-            assert {field for field in part if part[field] != other[field]} <= {"seconds"}
+            changed = {field for field in part if part[field] != other[field]}
+            # A set has the number of the weights of its model: 604 fewer than in that run.
+            assert {"gx_edges"} <= changed <= {"seconds", "gx_edges"}
+            assert other["gx_edges"] - part["gx_edges"] == 604
     part, other = summary["sudoku"], first["sudoku"]
     assert {field for field in part if part[field] != other[field]} <= {"seconds"}
     assert part["puzzles"] == part["stopped"] == part["solved"] == part["same_as_alone"] == 191_600

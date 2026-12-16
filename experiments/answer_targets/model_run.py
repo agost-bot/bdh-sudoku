@@ -1,14 +1,16 @@
-"""Run the model with learned tables of rule chains of Sudoku, and compare each run with the
-run of the hand-written model for Sudoku alone.
+"""Run the model with learned tables of chains of Sudoku, and compare each run with the run
+of the hand-written model for Sudoku alone.
 
     python model_run.py tables/small_soft0.1
     python model_run.py tables/full_causes size=full puzzles=1000
 
-The first argument is a folder with files of `rate.py` or of `writes.py` (`save=`), or one
-such file. A file of `rate.py` has the tables of the three blocks of the chain `conflict`. A
-file of `writes.py` has the two blocks of the chain `writes`, and with `join=` those of
-`conflict` too. For each file, its tables go into the model for three tasks in the place of
-the hand-written weights of these blocks. Each other weight of the model is hand-written.
+The first argument is a folder with files of `rate.py`, of `writes.py` or of `module.py`
+(`save=`), or one such file. A file of `rate.py` has the tables of the three blocks of the
+chain `conflict`. A file of `writes.py` has the two blocks of the chain `writes`, and with
+`join=` those of `conflict` too. A file of `module.py` has the blocks of its chains: the
+five of the chain `guess` with `chains=guess`. For each file, its tables go into the model
+for three tasks in the place of the hand-written weights of these blocks. Each other weight
+of the model is hand-written.
 The word `hand` in the place of the folder runs the model with no learned table.
 
 The arguments are key=value: `size` (small or full), `puzzles` (the number of puzzles: 2000),

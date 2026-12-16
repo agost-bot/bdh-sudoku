@@ -9,9 +9,12 @@ answers as its source (`Chain.source`), and the script of the module has the opt
 `--answers` ([part 6](#6-the-module-with-puzzles-and-answers-as-the-source)). The targets
 that come straight from the answer of a puzzle stay tries, with one small change in the
 package: a training of `inner.learn` can have soft examples (`inner.SOFT`, see
-[Targets of the answer of a puzzle](#1-targets-of-the-answer-of-a-puzzle)). The last part
-is a measurement and no training: a plain search with other rules of the guess
-([part 7](#7-the-guess-what-the-answers-say-and-what-the-cost-of-a-search-says)).
+[Targets of the answer of a puzzle](#1-targets-of-the-answer-of-a-puzzle)). Part 7 is a
+measurement and no training: a plain search with other rules of the guess
+([part 7](#7-the-guess-what-the-answers-say-and-what-the-cost-of-a-search-says)). In the last
+part the third chain of Sudoku, `guess`, has this source too: a count of the cost of a
+search gives its target one thing, and the package has this count
+([part 8](#8-the-chain-guess-with-no-teacher-the-order-of-its-cells-from-the-cost-of-a-search)).
 
 ## The question
 
@@ -27,7 +30,7 @@ method "shared"). That training has two limits:
    rules. The chain `conflict` of Sudoku also asks the teacher about 380,000 states before
    its training at 81 cells, to find the neurons that share weights.
 
-The tries here ask five things. The first three and the last one are about the first limit,
+The tries here ask six things. The first three and the last two are about the first limit,
 and the fourth is about the second:
 
 - Can the targets of the chain `conflict` of Sudoku come from puzzles and their answers, with
@@ -37,6 +40,7 @@ and the fourth is about the second:
 - Which hand-made choices does the training of the chain `conflict` need?
 - Can puzzles and their answers give the guess of the search, the target of the third chain
   of Sudoku?
+- Can this chain learn with a target that no teacher gives?
 
 ## Words
 
@@ -102,10 +106,11 @@ and the fourth is about the second:
    81 cells with both learned rule chains, each trained with no state of a search, ran
    1,000 puzzles with the answers and the counts of the hand-written model
    ([part 4](#4-the-chain-writes-with-the-causes-of-the-answers)).
-5. **The way of the search still comes from the teacher.** The third chain, `guess`, picks
-   the cell and the digit of a guess. Its target has no row, no column and no box. No
-   training here takes it from answers: the result 8 is a measurement of a guess from the
-   digit of the answer, in a plain search.
+5. **The way of the search comes from the teacher in the parts 1 to 6.** The third chain,
+   `guess`, picks the cell and the digit of a guess. Its target has no row, no column and no
+   box, and no answer says which cell a guess is for. The result 8 is a measurement of
+   other rules of the guess in a plain search, and the result 9 is a training of the chain
+   with no teacher.
 6. **The counts of `conflict` fall without some choices of the layout, and not without
    its numbers.** A run has 18 trainings in the small model with the examples of the
    teacher, and the chain of the module solved 18 of 18. With no shared weights of the
@@ -117,16 +122,18 @@ and the fourth is about the second:
    limit of the weights to `sound` 5 of 12 did, with no limit of the weights for the
    candidates 8 of 12, and with the four numbers of the method 12 of 12
    ([part 5](#5-the-layout-one-hand-made-choice-less)).
-7. **The module now trains both rule chains this way.** A chain of `inner.py` can have
+7. **The module now trains the chains of Sudoku this way.** A chain of `inner.py` can have
    puzzles and their answers as the source of its examples. The teacher is then a check
    after the training, and it does not choose the result. With the states of the module, the
-   first training solved each of the two chains for each of 6 seeds in the small model and
-   for each of 3 seeds at 81 cells, with no wrong example of the teacher. In the run of the
-   module at 81 cells, the weights are those of its run with the teacher: 21 of the 23
-   tables are the same number for number, and the 2,187 inner neurons of `writes` have the
-   same weights in other places. Not each state of a check is new to a chain: the states
-   with few candidates of the teacher are those of the chain, and in the small model about 3
-   of 10 states of the test of a chain have the candidates of a state of its training
+   first training solved each of the two rule chains for each of 6 seeds in the small model
+   and for each of 3 seeds at 81 cells, with no wrong example of the teacher. The third
+   chain, `guess`, has this source too: the result 9 is about it. In the run of the module
+   at 81 cells, the two rule chains have the weights of its run with the teacher: the tables
+   of `conflict` are the same number for number, and the 2,187 inner neurons of `writes`
+   have the same weights in other places. Not each state of a check is new to a chain: the
+   states with few candidates of the teacher are those of the chain, and in the small model
+   about 3 of 10 states of the test of a chain have the candidates of a state of its
+   training
    ([part 6](#6-the-module-with-puzzles-and-answers-as-the-source)).
 8. **In a plain search, a guess from the digit of the answer makes the search longer, and a
    guess from the cost of a search makes it shorter.** This is a measurement with a plain
@@ -147,6 +154,28 @@ and the fourth is about the second:
    teacher with the cells in a random order takes back 23% fewer. The chain `guess` of the
    model cannot make the rules from a table: it reads the candidates of one cell
    ([part 7](#7-the-guess-what-the-answers-say-and-what-the-cost-of-a-search-says)).
+9. **At 81 cells the chain `guess` learns its rule with no target of the teacher, and the
+   rule is that of the teacher again.** A plain search with the causes as its rules and with
+   random guesses counts what a first guess costs in two classes of cells: a cell with 2
+   candidates, and a cell with more. At 81 cells a guess costs less in a cell with 2
+   candidates, in each count of 3 seeds. The targets of the chain are the guesses of this
+   order. It is the order of the search program, and no part of the training reads the rule
+   of that program. The chain was solved for each of 3 seeds, by its fifth, ninth and
+   seventh training, and each result is right in each example of the teacher. That is 3 of
+   21 trainings. With the teacher, 7 of 12 trainings solved the chain, and no run tests why
+   fewer do here. The whole model with the three learned chains of Sudoku ran the 191,600
+   puzzles of the sample of the comparison, and a model with the chain of each of the two
+   other seeds ran 1,000 puzzles: each run ended as the run of the hand-written model. The
+   search does not get shorter, since the rule is the same. The cost chooses between two
+   orders only: the two classes, the order of the cells in a class and the smallest digit
+   are chosen by hand. At 16 cells the count is that of puzzles with few clues, and it gives
+   the other order. None of 36 trainings solved the chain with it. With the order of the
+   search program by hand, each of 6 seeds was solved, in 12 trainings. With the whole
+   numbers of the method, a count finds the two kinds of cells of one of the two orders
+   only. The training of the teacher has random states that are made by hand for the choice
+   of a guess. The lesson here has none: a control with them solved the chain by the seventh
+   and the fourth training of 2 seeds, against the ninth and the seventh without them
+   ([part 8](#8-the-chain-guess-with-no-teacher-the-order-of-its-cells-from-the-cost-of-a-search)).
 
 ## 1. Targets of the answer of a puzzle
 
@@ -703,7 +732,8 @@ teacher, or puzzles and their answers. With the source "answers", `inner.train` 
 examples of the chain itself (`inner.answer_states`), and the causes of the answers are the
 sites of `conflict` (`inner._answer_sites`). The two rule chains of Sudoku have this source
 in `inner.ANSWER_CHAINS`, and the script of the module trains this set of chains with the
-option `--answers`.
+option `--answers`. The third chain of Sudoku, `guess`, has this source too: part 8 has its
+targets, its states and its runs, and this part is about the two rule chains.
 
 Five things differ from the tries of the parts above:
 
@@ -813,31 +843,39 @@ seeds. The seed 0 at 81 cells has the states of the run of the module.
 
 **The run of the module.** The script of the module with the options `--answers` and
 `--train` trains the six chains of the model of the comparison, each with the method
-"shared": the two rule chains of Sudoku with the source "answers", and the four other
-chains with the teacher. Without `--train`, the script trains only the chains that the
-saved files of `results/inner/` do not have: with the files of the repository it trains
-none, and it runs the comparison with the saved weights. In the saved run each chain was
-solved: the chain of the maze by its second training, and each other chain by its first.
-The model with these weights then ran the sample of the comparison of the module: 5% of the
-puzzles of `data/train.csv`, and 5% of each set of mazes and of formulas. It solved each of
-the 191,600 puzzles, and each run ended as the run of the hand-written model for Sudoku
-alone. In the 2,000 puzzles whose guesses the comparison reads, each guess was the guess of
-the program. The runs of the model of parts 3 and 4 had 1,000 puzzles. The 100 mazes of 31
-by 31 of the sample have a second model, for which the chain of the maze trains again, also
-solved by its second training: the first model runs the other 11,000 mazes.
+"shared": the three chains of Sudoku with the source "answers", and the three other chains
+with the teacher. Without `--train`, the script trains only the chains that the saved files
+of `results/inner/` do not have: with the files of the repository it trains none, and it
+runs the comparison with the saved weights. In the saved run each chain was solved: the
+chain `guess` by its fifth training (part 8), the chain of the maze by its second, and each
+other chain by its first. The model with these weights then ran the sample of the comparison
+of the module: 5% of the puzzles of `data/train.csv`, and 5% of each set of mazes and of
+formulas. It solved each of the 191,600 puzzles, and each run ended as the run of the
+hand-written model for Sudoku alone. In the 2,000 puzzles whose guesses the comparison
+reads, each guess was the guess of the program. The runs of the model of parts 3 and 4 had
+1,000 puzzles. The 100 mazes of 31 by 31 of the sample have a second model, for which the
+chain of the maze trains again, also solved by its second training: the first model runs the
+other 11,000 mazes.
 
-**The weights are those that the teacher gives.** The run of the module with `--shared`
-trains the same six chains with the same seeds, and with the teacher as the source of each
-chain. 21 of the 23 tables of weights of the two runs are the same, number for number. 18
-of them are the tables of the four chains of the teacher, which are the same trainings
-again. The 3 others are the tables of `conflict`. The 2 tables that differ are those of
-`writes`. Each of its 2,187 inner neurons has the weights of an inner neuron of the run
-with `--shared`: 45 are in the same place, and the others are in another place. The table
-that reads these neurons reads each of them in its new place, and it has no other
-difference. So the model is the model of that run with inner neurons in other places, and
-the comparison is no new test: each of its counts is the count of that run. The new result
-is that the weights are the same. From puzzles and their answers, the two chains learn the
+**The weights of the two rule chains are those that the teacher gives.** The run of the
+module with `--shared` trains the same six chains with the same seeds, and with the teacher
+as the source of each chain. 19 of the 23 tables of weights of the two runs are the same,
+number for number. 13 of them are the tables of the three chains of the teacher, which are
+the same trainings again. 3 are the tables of `conflict`, and 3 are tables of `guess`:
+`counters`, `kinds` and `branch`. The 4 tables that differ are the 2 of `writes` and the 2
+pick tables of `guess`. Each of the 2,187 inner neurons of `writes` has the weights of an
+inner neuron of the run with `--shared`: 45 are in the same place, and the others are in
+another place. The table that reads these neurons reads each of them in its new place, and
+it has no other difference. So from puzzles and their answers, the two rule chains learn the
 rule that the teacher teaches, weight for weight.
+
+**The chain `guess` has other weights in two tables.** `pick_pair` has its weights in the
+places of the run with `--shared`, and 1,029 of its 3,240 weights below 0 are -2 where that
+run has -1. `pick_open` has 81 such weights, and it has no weight in 604 places where that
+run has -1. Both tables are right in each example of the chain and of the teacher (part 8).
+So the model is not the model of the run with `--shared`: it has 270,129 weights between its
+neurons, and that model has 270,733. The comparison is a test of this model. Each of its
+counts is the count of that run.
 
 **Puzzles of the training in the sample.** The sample of the comparison is drawn from the
 whole file. 96 of the 2,000 puzzles of the training are among its 191,600 puzzles, and 3 of
@@ -845,8 +883,8 @@ them are among the 2,000 whose guesses are compared. No puzzle of `data/test.csv
 
 ## 7. The guess: what the answers say, and what the cost of a search says
 
-The third chain of Sudoku, `guess`, has the target of the teacher: the first cell with 2
-candidates, or the first open cell if there is none, and its smallest digit
+In the parts above, the third chain of Sudoku, `guess`, has the target of the teacher: the
+first cell with 2 candidates, or the first open cell if there is none, and its smallest digit
 ([part 4](#4-the-chain-writes-with-the-causes-of-the-answers)). This part asks if puzzles
 and their answers can give a guess with no teacher. It is a measurement: it trains no
 neuron, and it does not run the model. `guess.py` runs a plain search with other rules of
@@ -1006,6 +1044,214 @@ candidates of each cause, a score for each candidate, and a pick of the best sco
 not built. The rule `shuffled` is the rule of the teacher with the cells in another order,
 and no run tried it in the model.
 
+## 8. The chain `guess` with no teacher: the order of its cells from the cost of a search
+
+Part 7 measured rules of the guess in a plain search, and it trained nothing. This part
+trains the chain `guess` of the model with no target of the teacher. What the chain reads
+does not change: the candidates of one cell at a time. So it cannot hold the rules of part 7
+that take back half as many guesses: they read the three other causes of a candidate too. A
+count of the cost of a search gives the target of the chain one thing: the class of cells
+that a guess is for first.
+
+**Words.** The chain tells two **classes** of cells apart: a cell with 2 candidates
+(`pair`), and a cell with more than 2 (`more`). An **order** names the class that comes
+first. With an order, the guess is the smallest candidate of the first cell of the first
+class. If this class has no cell, it is the smallest candidate of the first cell of the
+other class (`answers.guess_roles`). With the order `pair`, this is the rule of the normal
+search program, so the targets are those of the teacher. The **cost** of a first guess in a
+state is the number of the guesses of a search that starts at the state with this guess,
+makes each later guess at random, and ends with an answer or with no guess left to take
+back.
+
+**The count** (`answers.guess_costs`). A plain search with random guesses runs for 200 of
+the puzzles of a training. Its rules are the causes that the answers of the puzzles give, as
+in part 7. The count keeps each state in which a search makes a guess and which has cells of
+both classes, and it draws 400 of them at most. In each of these states, 6 random candidates
+of each class at most are the first guess of a search of its own. The gap of a state is the
+mean of the logarithm of the cost for its cells with 2 candidates, less this mean for its
+cells with more. The order is `pair` if the mean of the gaps is below 0 by more than 3 times
+its error, and `more` if it is above 0 by as much. Else the count gives no order, and the
+chain has no training. The count reads the puzzles and the causes, and at 16 cells the
+answers in the place of the puzzles (see below). It asks no teacher. No rule of the teacher
+makes a guess in it: the table `costs` of part 7 has such guesses, and this count has random
+ones. The two classes and the numbers of the count are chosen by hand (`answers.GUESS`): the
+four numbers above (200, 400, 6 and 3), a limit of 20,000 guesses for a search, 30 states as
+the least for a result, and the chance of a clue in a puzzle with few clues.
+
+`classes.py` makes the count as a lesson of the module makes it: for the 2,000 puzzles of a
+training, and with another seed for the 400 puzzles of its test. Then it checks the order in
+whole searches: a plain search of each puzzle of the test, once with each order as the rule
+of each guess. It trains nothing.
+
+**81 cells: a cell with 2 candidates first.** The gap is below 0 for each of 3 seeds, in
+both counts. By the mean of the logarithms, a first guess in a cell with 2 candidates costs
+about 0.6 times as many guesses as one in a cell with more. The counting searches of the 200
+puzzles of a count made 37,588 to 47,124 guesses, and a count has 4,773 to 4,790 first
+guesses in 400 states. No search of a first guess ended at the limit of 20,000 guesses. The
+whole searches say the same: with `more` first, the searches of the 400 puzzles make 68 to
+81% more guesses. 352 to 363 of the 400 puzzles need a guess. The order of the count is the
+order of the rule of the search program.
+
+| Seed | Gap, puzzles of the training | Gap, puzzles of the test | Order | Guesses with `pair` first | Guesses with `more` first |
+| --- | --- | --- | --- | --- | --- |
+| 0 | -0.52 ± 0.02 | -0.50 ± 0.02 | `pair` | 26,381 | 47,822 |
+| 1 | -0.46 ± 0.02 | -0.49 ± 0.02 | `pair` | 25,641 | 43,122 |
+| 2 | -0.49 ± 0.02 | -0.49 ± 0.02 | `pair` | 24,241 | 41,593 |
+
+**16 cells: a cell with more candidates first, in puzzles with few clues.** A made-up puzzle
+of 16 cells with one answer needs no guess (part 7): the counting searches of the 200
+puzzles made none, with each seed. The count then runs for puzzles with few clues, which it
+makes from the answers of the training: a puzzle has a random chance from 10 to 30%, and
+each cell of its answer stays a clue with this chance. Most of these puzzles have more than
+one answer. So at 16 cells the count reads the answers, and the puzzles of the training add
+nothing to it. With these puzzles the gap is above 0: a first guess in a cell with 2
+candidates costs about 1.3 times as many guesses as one in a cell with more. The counting
+searches of a count made 458 to 527 guesses, and a count has 3,160 to 3,805 first guesses in
+295 to 352 states. The whole searches say the same: with `more` first, the searches of 400
+such puzzles make 21% fewer guesses than with `pair` first, the order of the search program.
+347 to 358 of the 400 puzzles need a guess, and the searches of a seed take back 0 to 10
+guesses in all: nearly each guess in such a puzzle leads to one of its answers. So the two
+kinds of puzzles give two orders. No run tests why.
+
+| Seed | Gap, puzzles of the training | Gap, puzzles of the test | Order | Guesses with `pair` first | Guesses with `more` first |
+| --- | --- | --- | --- | --- | --- |
+| 0 | +0.26 ± 0.01 | +0.27 ± 0.01 | `more` | 1,230 | 967 |
+| 1 | +0.27 ± 0.01 | +0.27 ± 0.01 | `more` | 1,219 | 964 |
+| 2 | +0.25 ± 0.01 | +0.28 ± 0.01 | `more` | 1,155 | 916 |
+
+A gap is the mean of the gaps of the states and its error. The guesses are those of the
+searches of the 400 puzzles of the test, and at 16 cells of 400 puzzles with few clues made
+from their answers.
+
+**The training.** In the module, the chain `guess` now has puzzles and their answers as its
+source, as the two rule chains have (`inner.ANSWER_CHAINS`,
+[part 6](#6-the-module-with-puzzles-and-answers-as-the-source)). Its targets are the guesses
+of the order of the count. The block `branch` reads the candidates some rounds after the
+counters, so the chain also has examples of two states, as with the teacher: the cell of the
+guess comes from the first state and the digit from the second. The rule for them reads no
+role of the teacher (`inner.ANSWER_TWO`). The sites of the chain are the cells, which the
+order of the neurons gives. They are the sites that the search with the teacher finds for
+this chain: a test compares the two. A lesson makes the count twice, for the puzzles of the
+training and for those of its test. If one count gives no order, or the two orders differ,
+the chain has no training. After a training the teacher checks the result with its own
+examples, also with its examples of two states. It does not choose: a chain is solved if its
+whole numbers are right in each of its own examples and fit the places of the model.
+
+**The states of the lesson.** The chain has the states of the two rule chains: random states
+made from the puzzles and their answers, and random states with few candidates. It has no
+state of a search. It also has states with one cell alone and with two cells alone, in which
+each other cell has no candidate: 263,898 at 81 cells and 2,048 at 16. The method makes such
+states for the sites of a chain. With the teacher, the search for the sites makes them, and
+they join the examples. The chain `conflict` of part 6 has the states of one cause alone in
+the same way. Here the sites are the cells, no search runs, and the module makes the states
+for the cells (`inner._alone_cells`). A cell of such a state has a number of candidates, and
+which digits they are is random. The target of each state of the lesson is the guess of the
+order of the count.
+
+**81 cells: the chain learns the rule of the teacher, with no teacher.** The order of the
+count is `pair` for each seed, so the targets are those of the rule of the search program. A
+training has 900,000 examples of one state, as many examples of two states, and the 263,898
+states with cells alone. Its test has a fifth as many examples of one state and of two
+states. A chain has up to 24 trainings for a seed, each with other first weights, as with
+the teacher. The chain was solved for each of the 3 seeds: the table has the training that
+solved it. Each solved result is right in each example of its training and of its test. Then
+it is right in each example of the teacher: 964,758 to 965,874 examples of one state,
+192,566 to 193,355 of its test, and as many examples of two states, made from the states of
+this test. So 3 of 21 trainings solved the chain. The 18 others stopped 11 in the search for
+whole numbers, 6 when the spare neurons left and 1 after the whole numbers of the counters.
+With the teacher, 7 of 12 trainings at 81 cells solved the chain in the runs of
+`experiments/shared_weights`. So in these runs fewer of the trainings from answers solved
+it, and no run tests why.
+
+| Seed | Solved by its training | Examples of the teacher | Wrong | Its examples of two states | Wrong | Model run: right, and same run |
+| --- | --- | --- | --- | --- | --- | --- |
+| 0 | 5 | 965,874 | 0 | 192,566 | 0 | 191,600 of 191,600 |
+| 1 | 9 | 964,758 | 0 | 193,101 | 0 | 1,000 of 1,000 |
+| 2 | 7 | 965,122 | 0 | 193,355 | 0 | 1,000 of 1,000 |
+
+Logs: `module_guess_full.log`, with the seeds 1 and 2, and `run_full_guess.log`. The seed 0
+is the run of the module with `--answers` (`results/inner/answers_training.json`):
+`module.py` with this seed would do the same trainings again. A model run of a seed puts the
+five tables of the learned chain into the hand-written model and runs 1,000 puzzles of the
+second half of `data/train.csv`: each run ended with a correct grid, with the answer of the
+hand-written model, and with its numbers of guesses, of guesses taken back and of rounds
+(58.15 guesses and 55.38 guesses taken back for a puzzle). For the seed 0, the whole model
+of the run with `--answers` ran the 191,600 puzzles of the sample of the comparison: each
+run ended as the run of the hand-written model, and in the 2,000 puzzles whose guesses the
+comparison reads, each guess was the guess of the program.
+
+**A control: states for the choice of a guess.** The teacher's training of the chain has
+random states that are made by hand for the rule of a guess: the half of its random states.
+One or two random cells of such a state are open, with 2 candidates or with 3 or more, and
+no cell before the first of them is open (`answers.choice_states`). The lesson here has none
+of them. `module_guess_full_choice.log` has the trainings of the seeds 1 and 2 again with
+150,000 such states in the lesson (`choice=0.5`), and with the same first weights. The other
+states of the lesson are the same states, and their examples of two states are drawn again:
+the second state of such an example comes from another state of the lesson, drawn among all
+of them. The chain was solved by the seventh and the fourth training, against the ninth and
+the seventh without these states: 2 of 11 trainings with them, and 2 of 16 without. Each
+result with them is right in each example of the teacher too. So the chain is solved both
+ways. With these states it was solved sooner for both seeds, and 2 seeds are too few to say
+that they help. The lesson stays without them: it then has no state that is made by hand for
+the rule of a guess, and it costs some more trainings in these runs.
+
+**How a training fails.** One training of the seed 1 was right in all but 86 of its
+2,063,898 examples after 7,000 steps, and wrong in 888,695 of them 500 steps later. In each
+of the 86 examples, the cell of the guess was one of the last 10 cells of the grid. In 79 of
+them it was a cell with 2 candidates, and in the median 53 cells with more candidates came
+before it. In the collapse, the kind of neuron that marked each cell with 2 candidates or
+more became a second mark of a cell with exactly 2. A lesson seldom shows this case: 1,199
+of the 900,000 states of the lesson of this seed have a cell with 2 candidates among the
+last 10 cells as the cell of the guess, after 30 or more cells with more candidates, and
+1,784 of 150,000 states for the choice of a guess do. These counts and this training have no
+log. They were the reason for the control, and the control does not show that such states
+help.
+
+**16 cells: no training solves the chain with the order of the count.** The order of the
+count is `more` for each of 6 seeds. A training has 300,000 examples of one state, as many
+examples of two states, and the 2,048 states with cells alone. A seed has 6 trainings here:
+none of the 36 solved the chain. They stopped 29 when the spare neurons left and 7 in the
+search for whole numbers. `order.py` is the control: the same chain, with the same states
+and the same first weights, and the order `pair` by hand in the place of the order of the
+count. With up to 24 trainings for a seed, it solved the chain for each of the 6 seeds, with
+12 trainings in all (3, 3, 2, 1, 1 and 2 for the seeds 0 to 5). Each solved result is right
+in each example of the teacher: 315,469 to 315,854 of one state and 63,059 to 63,230 of two
+states. A model with the tables of each of these seeds ran 2,000 made-up puzzles of 16 cells
+with 10 to 45% of the cells as clues: each run ended with a correct grid and as the run of
+the hand-written model, with 2.09 guesses for a puzzle. So the lesson is enough for the
+chain, and the order `more` is what it does not learn. With the teacher, 15 of 36 trainings
+of the small model solved the chain (`experiments/shared_weights`).
+
+Logs: `module_guess_small.log`, `order_small_pair.log` and `run_small_guess_pair.log`.
+
+**The whole numbers of the blocks.** The chain has the blocks of the hand-written rule. A
+cell has two counters and two kinds. A counter has one weight for the candidates of its cell
+and a bias, and a kind reads the two counters. The first pick block reads one kind of each
+cell, and the second reads both. So the first class of an order needs a kind of its own: 1
+for a cell of this class, and 0 for each other cell. The second pick block needs a kind that
+is 1 for a cell of the other class, and 0 for a cell with fewer than 2 candidates.
+`classes.py` counts the pairs of counters that have both kinds, with whole numbers up to a
+largest one. The method gives an input weight of a neuron a whole number up to 4
+(`inner.MOST`). With numbers up to 4, 6 pairs of counters have the kinds of `pair` first, at
+both sizes: the first of them is the hand-written rule. None has the kinds of `more` first.
+At 16 cells this order needs a number of 9 or more: with numbers up to 12, 3 pairs of
+counters have its kinds, and both counters of such a pair fall with the number of the
+candidates (the first one has 10 less 3 times this number, and 9 less 2 times it). At 81
+cells no pair has them with numbers up to 12. This count is for one form of the two kinds,
+and it is no proof that no other weights give the order. It fits the trainings, and no run
+tests if it is why they stop.
+
+**What this means.** At 81 cells the chain `guess` learns its rule with no target of the
+teacher: the answers give the causes, a plain search with the causes gives the cost of a
+guess, and the cost gives the order of the two classes. The rule that it learns is the rule
+of the search program again, so the model makes the same guesses, and its search does not
+get shorter. The cost chooses between two orders only. The two classes, the order of the
+cells in a class, the smallest digit and the blocks of the chain are chosen by hand, and
+with the whole numbers of the method the blocks have one of the two orders. Where the cost
+gives the other order, in puzzles of 16 cells with few clues, the chain does not learn it.
+The rules of part 7 that take back half as many guesses need another chain, which is not
+built.
+
 ## What these tries do not show
 
 - **The form of a cause is chosen by a person.** The search is told that a cause is a set
@@ -1020,10 +1266,40 @@ and no run tried it in the model.
 - **The rule for the targets of `writes` is written by hand.** The answers give which
   candidates share a cause. How a single, a clue and a guess remove candidates is the
   rule of the teacher, written again with these causes (part 4).
-- **The way of the search still comes from the teacher.** The chain `guess` has the target
-  of the teacher (part 4). Part 7 measures other rules of the guess in a plain search, among
-  them one from the digit of the answer and one from the cost of a search. It has no chain
-  that learns one of them.
+- **The cost of a search gives the chain `guess` one choice of two.** The count of part 8
+  says which of two classes of cells comes first. The two classes, the order of the cells
+  in a class and the smallest digit are chosen by hand: they are those of the search
+  program. At 81 cells the chain then learns the rule of the teacher again. No part of its
+  training reads that rule, and the search of the model does not get shorter. Part 7
+  measures rules of the guess that take back about half as many guesses in a plain search.
+  No chain here learns one of them: they read more than the candidates of one cell.
+- **With the whole numbers of the method, the blocks of the chain `guess` have one of the
+  two orders.** At 16 cells the count gives the other order, a cell with more than 2
+  candidates first, and no training solved the chain with it. With the order of the search
+  program by hand, each of 6 seeds was solved within 3 trainings (part 8). The blocks are
+  those of the hand-written rule: two counters and two kinds for a cell, and a first pick
+  block that reads one kind. A count of whole numbers finds the two kinds of `pair` first
+  with numbers up to 4, the largest of the method for an input weight. For `more` first it
+  finds them at 16 cells with numbers of 9 or more only, and at 81 cells with no number up
+  to 12. The count is for one form of the kinds. It is no proof, and no run tests if this is
+  why the trainings stop. So in the small model the chain does not learn from the cost of a
+  search.
+- **Most trainings of the chain `guess` from answers give no result.** At 81 cells 3 of 21
+  trainings solved the chain, and with the teacher 7 of 12 did. A seed has up to 24
+  trainings, and each of the 3 seeds was solved. No run tests why fewer trainings are
+  solved. The control with states that are made by hand for the choice of a guess solved the
+  chain by the seventh and the fourth training of its 2 seeds, against the ninth and the
+  seventh: 2 seeds are too few to say that these states help, and the lesson has none of
+  them.
+- **The count of the cost has one setting.** Its numbers are chosen by hand, and no run
+  has another setting: 200 puzzles, 400 states, 6 first guesses of a class in a state, 3
+  errors for an order, the limit of a search, the least number of states, and the chance
+  of a clue at 16 cells. A size has 3 seeds in the log of the count. The later guesses of
+  a counting search are random, so the cost is not that of a search with the rule of the
+  order in each guess: the whole searches of `classes.py` have this rule, with 400 puzzles
+  for a seed. At 16 cells the count is for made-up puzzles with few clues, most of which
+  have more than one answer: a puzzle with one answer needs no guess there. No run tests why
+  these puzzles give the other order.
 - **The measurement of the guess is a plain search, and its cost is not that of the model.**
   Part 7 counts the guesses that a plain program takes back. It does not count the rounds of
   the model, and a chain of the model for another rule of the guess would need more neurons,
@@ -1088,15 +1364,17 @@ and no run tried it in the model.
   their answers, as a person makes a set of puzzles. The 2,000 answers of a seed are 96
   different grids, and the puzzles of the check have the same grids as answers.
 - **The package uses a part of this.** The module has the search for the causes and the
-  targets of the causes, for the two rule chains of Sudoku (part 6). The targets of the
+  targets of the causes, for the two rule chains of Sudoku (part 6), and the count of the
+  cost of a guess for the third chain (part 8). The targets of the
   answer of part 1 and the runs of the layout of part 5 are tries only: their scripts put
   their examples and their sites in the place of those of the module while a try runs.
   Without the option `--answers`, the script of the module, its saved results and its
   notebook have the teacher for each chain.
 - **The run of the module is one run.** Part 6 has one run of the whole model at 81 cells,
-  and two more seeds for the two chains alone. Its comparison with the programs is no new
-  test: the model is the model of the run with the teacher, with inner neurons in other
-  places.
+  and two more seeds for each chain alone. For the two rule chains, its comparison with the
+  programs is no new test: their weights are those of the run with the teacher, with inner
+  neurons in other places. For the chain `guess` it is one: two of its tables have other
+  whole numbers.
 
 ## Files
 
@@ -1117,8 +1395,15 @@ and no run tried it in the model.
 - `model_run.py`: runs the model with saved tables on puzzles, and compares each run with
   the hand-written model.
 - `look.py`: names the causes that the inner neurons of saved trainings read.
-- `module.py`: trains the two rule chains with the source "answers" of the module, with
-  `inner.train` as it is, one seed after the other.
+- `module.py`: trains chains with the source "answers" of the module, with `inner.train` as
+  it is, one seed after the other: the two rule chains, or with `chains=guess` the chain
+  `guess`. The key `choice` is for a control of this chain: the share of states for the
+  choice of a guess in its lesson.
+- `classes.py`: makes the count of the cost of a first guess in the two classes of cells of
+  the chain `guess`, as a lesson of the module does, and runs a plain search with each
+  order of the classes. It trains nothing, and it does not run the model.
+- `order.py`: the control of `module.py` for the chain `guess`. It trains the chain with an
+  order of the two classes that is given by hand, in the place of the order of the count.
 - `repeats.py`: counts the states of the checks of these trainings that are states of the
   training too. It trains nothing.
 - `guess.py`: runs a plain search with 12 rules of the guess, with the causes of the answers,
@@ -1126,7 +1411,7 @@ and no run tried it in the model.
   run the model.
 - `table.py`: prints the counts of each log of `rate.py`.
 - `run.sh`: runs a script and writes a log whose first line is the command. `runs.sh`: the
-  runs of the parts 1 to 4, of part 6 and of part 7. `layout.sh`: the runs of
+  runs of the parts 1 to 4 and of the parts 6 to 8. `layout.sh`: the runs of
   [the layout](#5-the-layout-one-hand-made-choice-less) in the small model, and its run
   of 6 trainings on the graphics card. `layout_full.sh`: its four runs at 81 cells.
 - `logs/`: the logs of the runs of this text. The runs write the tables of solved trainings
@@ -1153,6 +1438,22 @@ at 81 cells.
 
 ```bash
 ./runs.sh guess
+```
+
+```bash
+./runs.sh classes
+```
+
+```bash
+./runs.sh guess_chain
+```
+
+```bash
+./runs.sh guess_chain_full
+```
+
+```bash
+./runs.sh guess_control
 ```
 
 ```bash

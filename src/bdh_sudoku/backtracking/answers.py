@@ -15,6 +15,15 @@ answers, and no function here calls that rule function.
   each candidate of a cause is 0, and the neurons that remove candidates count the causes
   in which another candidate is the last one. The answers give which candidates share a
   cause. The sums of `cause_roles` are written by hand.
+- `guess_costs` counts the cost of a first guess: the number of guesses of a plain search
+  that has the causes as its rules and starts with this guess. It says in which of two
+  classes of cells a guess costs less: a cell with 2 candidates, or a cell with more. The
+  two classes are chosen by hand. `guess_roles` gives the roles of a guess for an order
+  of the two classes.
+- `choice_states` makes random states for the choice of the cell of a guess: random
+  numbers of candidates, with no puzzle. They are made by hand for the rule of a guess,
+  and `trained.py` has the function that makes them. They are for a control: a lesson of
+  the module has none.
 
 For 16 cells the puzzles are made up (`unique_puzzles`). For 81 cells they are puzzles of
 `data/train.csv`, which have one answer each (`dataset_puzzles`). No function reads
@@ -397,3 +406,278 @@ def marks(count, order, seed):
     some = np.flatnonzero(rng.random(count) < 0.3)
     decide[some, rng.integers(cells, size=len(some)), rng.integers(side, size=len(some))] = True
     return recall, decide
+
+
+# ---- The guess: a plain search, and the cost of a first guess ---------------------------------
+
+# The numbers of `guess_costs`: the most puzzles whose searches give the states, the most
+# states, the first guesses of a class in a state, the most guesses of a search, the fewest
+# states that a result needs, and how many times its error the difference of the two classes
+# must be. `clues` is for a puzzle with few clues: each cell keeps its digit with a chance,
+# which is random for a puzzle, from the first number to the second.
+GUESS = {"puzzles": 200, "states": 400, "tried": 6, "limit": 20_000, "least": 30, "clear": 3.0}
+GUESS |= {"clues": (0.1, 0.3)}
+# The classes of the cells of a guess: a cell with 2 candidates, and a cell with more.
+CLASSES = ("pair", "more")
+
+
+def search_tables(found, order):
+    """Return what a plain search reads from the causes: the causes as a table (causes,
+    side), and for each candidate the candidates that share a cause with it (candidates,
+    candidates). A cause with another number of candidates than a cell has digits is a
+    `ValueError`."""
+    side = order * order
+    if {len(cause) for cause in found} != {side}:
+        raise ValueError("A cause has another number of candidates than a cell has digits.")
+    causes = np.array(found)
+    members = np.zeros((len(causes), side**3), dtype=np.int32)
+    members[np.arange(len(causes))[:, None], causes] = 1
+    near = ((members.T @ members) > 0) & ~np.eye(side**3, dtype=bool)
+    return causes, near
+
+
+def settle(flat, tables):
+    """Take candidates away from a state until nothing changes: a candidate that is the last
+    one of a cause takes away each candidate that shares a cause with it. Return False if a
+    cause has no candidate left: a conflict. `flat` (candidates,) changes in place. These
+    are the two rules of the model: the removal of candidates, and the conflict."""
+    causes, near = tables
+    while True:
+        counts = flat[causes].sum(axis=1)
+        if not counts.all():
+            return False
+        last = causes[counts == 1]
+        placed = np.zeros_like(flat)
+        placed[last[flat[last]]] = True
+        gone = flat & near[placed].any(axis=0)
+        if not gone.any():
+            return True
+        flat &= ~gone
+
+
+def clue_state(clues, side):
+    """Return the first state of a puzzle (candidates,): a cell with a clue has this digit
+    only, and each other cell has each digit."""
+    clues = np.asarray(clues).reshape(-1)
+    flat = np.ones((len(clues), side), dtype=bool)
+    given = np.flatnonzero(clues)
+    flat[given] = False
+    flat[given, clues[given] - 1] = True
+    return flat.reshape(-1)
+
+
+def random_search(state, tables, side, rng, limit, first=None, seen=None):
+    """Run a plain search with random guesses from a state, and return the number of its
+    guesses.
+
+    The search takes candidates away (`settle`). At a conflict it takes its last guess back:
+    the state before the guess comes again, without the candidate of the guess. With no
+    conflict it makes a guess: a random candidate of a cell with more than one, which then
+    is the only candidate of its cell. It ends with one candidate in each cell, with no
+    guess left to take back, or after `limit` guesses.
+
+    With `first`, the first guess is this candidate. `seen` is a list that gets a copy of
+    each state in which the search makes a guess. No answer and no teacher is read: the
+    causes are the rules of the search.
+    """
+    flat = np.array(state, dtype=bool)
+    stack, guesses, fine = [], 0, settle(flat, tables)
+    while True:
+        if not fine:
+            if not stack:
+                return guesses
+            flat, guess = stack.pop()
+            flat[guess] = False
+        else:
+            if flat.sum() == side * side or guesses >= limit:
+                return guesses
+            if seen is not None:
+                seen.append(flat.copy())
+            guess = first
+            if guesses or first is None:
+                counts = flat.reshape(-1, side).sum(axis=1)
+                guess = int(rng.choice(np.flatnonzero(flat & np.repeat(counts > 1, side))))
+            guesses += 1
+            stack.append((flat.copy(), guess))
+            cell = guess // side
+            flat[cell * side : (cell + 1) * side] = False
+            flat[guess] = True
+        fine = settle(flat, tables)
+
+
+def few_clues(grids, rng, least, most):
+    """Return a puzzle with few clues for each answer. A puzzle has a chance of its own,
+    random from `least` to `most`, and each cell of its answer keeps its digit with this
+    chance: the number of the clues is random too. Such a puzzle can have more than one
+    answer."""
+    grids = np.asarray(grids)
+    share = rng.uniform(least, most, size=(len(grids), 1))
+    return grids * (rng.random(grids.shape) < share)
+
+
+def _classes(state, side):
+    """Return for each candidate of a state if its cell is of each class of `CLASSES`."""
+    counts = np.repeat(np.asarray(state).reshape(-1, side).sum(axis=1), side)
+    return {"pair": counts == 2, "more": counts > 2}
+
+
+def guess_costs(quiz, grids, found, order, seed, **numbers):
+    """Count what a first guess costs in a cell with 2 candidates and in a cell with more.
+    Return the class in which it costs less (a name of `CLASSES`), or None if the count does
+    not say, and facts.
+
+    The **cost** of a first guess in a state is the number of the guesses of a search that
+    starts at the state with this guess, makes each later guess at random, and ends with an
+    answer or with no guess left to take back (`random_search`). The count:
+
+    1. A search with random guesses runs for each of `puzzles` puzzles of `quiz` at most,
+       chosen at random. Each state in which a search makes a guess, and which has cells of
+       both classes, is kept.
+    2. If fewer than `least` states are kept, the puzzles need too few guesses. The same
+       count then runs for puzzles with few clues, made from the answers `grids`
+       (`few_clues`): a puzzle of 16 cells with one answer needs no guess.
+    3. For each of `states` kept states at most, chosen at random, `tried` candidates of
+       each class at most are the first guess of a search, chosen at random. The **gap**
+       of a state is the mean of the logarithm of the cost in its cells with 2 candidates,
+       less that in its cells with more.
+    4. The result is "pair" if the mean of the gaps is below 0 by more than `clear` times
+       its error, and "more" if it is above 0 by as much. Else, and with fewer than `least`
+       states, it is None.
+
+    The count reads the puzzles and the causes `found`: the causes are the rules of its
+    searches. In step 2 it reads the answers in the place of the puzzles: the puzzles with
+    few clues are made from them. It reads no teacher. The two classes are chosen by hand:
+    they are what the chain `guess` of the module tells apart. `numbers` replaces numbers
+    of `GUESS`.
+
+    The facts: `puzzles` and `guesses` (the puzzles of the searches and their guesses),
+    `few_clues` (the puzzles are those of step 2; `guesses_before` is then the number of the
+    guesses of step 1), `kept` and `states` (the kept states, and those of step 3),
+    `first_guesses` and `capped` (the searches of step 3, and those that ended at `limit`),
+    `pair` and `more` (the mean of the logarithm of the cost of a first guess of each
+    class), `gap` and `error` (the mean of the gaps and its error), and `first`, the result.
+    """
+    unknown = set(numbers) - set(GUESS)
+    if unknown:
+        raise ValueError(f"The count of the cost of a guess has no number `{sorted(unknown)[0]}`.")
+    numbers = GUESS | numbers
+    side, limit = order * order, numbers["limit"]
+    tables = search_tables(found, order)
+    rng = np.random.default_rng([seed, 13])
+
+    def searches(some):
+        chosen = rng.permutation(len(some))[: numbers["puzzles"]]
+        seen, guesses = [], 0
+        for clues in np.asarray(some)[chosen]:
+            guesses += random_search(clue_state(clues, side), tables, side, rng, limit, seen=seen)
+        both = []
+        for state in seen:
+            classes = _classes(state, side)
+            if all((state & mine).any() for mine in classes.values()):
+                both.append(state)
+        return len(chosen), guesses, both
+
+    count, guesses, kept = searches(quiz)
+    facts = {"puzzles": count, "guesses": guesses, "few_clues": False}
+    if len(kept) < numbers["least"]:
+        loose = few_clues(grids, rng, *numbers["clues"])
+        before = guesses
+        count, guesses, kept = searches(loose)
+        facts = {"puzzles": count, "guesses": guesses, "few_clues": True}
+        facts |= {"guesses_before": before}
+    chosen = rng.permutation(len(kept))[: numbers["states"]]
+    gaps, logs, capped = [], {name: [] for name in CLASSES}, 0
+    for number in chosen.tolist():
+        state, means = kept[number], []
+        for name, mine in _classes(state, side).items():
+            can = rng.permutation(np.flatnonzero(state & mine))[: numbers["tried"]]
+            costs = [
+                random_search(state, tables, side, rng, limit, first=int(candidate))
+                for candidate in can
+            ]
+            capped += sum(cost >= limit for cost in costs)
+            logs[name] += np.log(costs).tolist()
+            means.append(float(np.mean(np.log(costs))))
+        gaps.append(means[0] - means[1])
+    facts |= {"kept": len(kept), "states": len(gaps)}
+    facts |= {"first_guesses": sum(len(mine) for mine in logs.values()), "capped": int(capped)}
+    first = None
+    if len(gaps) >= max(2, numbers["least"]):
+        gap = float(np.mean(gaps))
+        error = float(np.std(gaps, ddof=1) / np.sqrt(len(gaps)))
+        facts |= {name: round(float(np.mean(mine)), 4) for name, mine in logs.items()}
+        facts |= {"gap": round(gap, 4), "error": round(error, 4)}
+        if abs(gap) > numbers["clear"] * error:
+            first = CLASSES[0] if gap < 0 else CLASSES[1]
+    return first, facts | {"first": first}
+
+
+def _first(table, axis=1):
+    """Return a table with the first True of each line along `axis` only."""
+    return table & (np.cumsum(table, axis=axis, dtype=np.int16) == 1)
+
+
+def guess_digit(alive, pick):
+    """Return the guess (states, cells, side) for the picked cells `pick` (states, cells):
+    the smallest candidate of each of them in `alive` (states, cells, side)."""
+    return pick[:, :, None] & _first(alive, axis=2)
+
+
+def guess_roles(cand, order, first, part=100_000):
+    """Return the roles of the guess in some states, for the class of cells `first` in which
+    a guess costs less (`guess_costs`). `cand` is a table (states, candidates).
+
+    - `pick` (states, cells): the cell of the guess. It is the first cell of the class
+      `first`, and the first cell of the other class if there is none of `first`. The
+      classes are those of `CLASSES`: a cell with 2 candidates, and a cell with more.
+    - `branch` (states, candidates): the guess, the smallest candidate of this cell.
+
+    The count of the cost gives the order of the two classes. The order of the cells in a
+    class and the smallest digit are chosen by hand: they are those of the search of the
+    program. The function does not call the teacher.
+    """
+    if first not in CLASSES:
+        raise ValueError(f"A guess has no class of cells `{first}`.")
+    side = order * order
+    picks, guesses = [], []
+    for begin in range(0, len(cand), part):
+        alive = np.asarray(cand[begin : begin + part])
+        alive = alive.reshape(len(alive), -1, side) > 0
+        count = alive.sum(axis=2)
+        classes = {"pair": count == 2, "more": count > 2}
+        one, two = classes[first], classes[CLASSES[1 - CLASSES.index(first)]]
+        pick = _first(one) | (_first(two) & ~one.any(axis=1, keepdims=True))
+        picks.append(pick)
+        guesses.append(guess_digit(alive, pick).reshape(len(alive), -1))
+    if not picks:
+        return {"pick": np.zeros((0, side * side), bool), "branch": np.zeros((0, side**3), bool)}
+    return {"pick": np.concatenate(picks), "branch": np.concatenate(guesses)}
+
+
+def choice_states(count, order, seed, part=50_000):
+    """Return `count` random states for the choice of the cell of a guess (count, cells,
+    side): those of `trained.choice_states`, in parts of `part` states.
+
+    The rule of a guess reads the number of the candidates of each cell, and the order of
+    the cells. The random states of a lesson seldom show some of its cases: the only cell
+    with 2 candidates is seldom one of the last cells, with many cells with more candidates
+    before it. In these states the two cells of a choice are random cells, so each cell is
+    the cell of the guess in many states: the first cells more often than the last ones,
+    as the first of two random cells is the cell of the guess more often. The teacher's
+    training of the chain has such states too (the kind 3 of `trained.sudoku_random`).
+
+    A state is random numbers of candidates: no puzzle, no answer, no rule of Sudoku and no
+    teacher makes it. The states are chosen by hand for the rule of a guess. Their targets
+    come from `guess_roles`, as those of each other state. A lesson of the module has none
+    of these states (`inner.GUESS_CHOICE` is 0): they are for a control.
+    """
+    side = order * order
+    parts = [
+        trained.choice_states(
+            min(part, count - begin), order, np.random.default_rng([seed, begin, 3])
+        )
+        for begin in range(0, count, part)
+    ]
+    if not parts:
+        return np.zeros((0, side * side, side), dtype=bool)
+    return np.concatenate(parts)

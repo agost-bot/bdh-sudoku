@@ -3,6 +3,7 @@ answers alone give, and the targets that a puzzle and its answer give."""
 
 import collections
 import importlib
+import itertools
 import json
 import multiprocessing
 import re
@@ -22,7 +23,7 @@ from bdh_sudoku.paths import REPO_DIR
 FOLDER = REPO_DIR / "experiments" / "answer_targets"
 SIZE = shared.Sizes(2, 3, 4, 5, 8)
 SCRIPTS = ("answers", "rate", "causes", "table", "model_run", "look", "writes", "other_rules")
-SCRIPTS += ("module", "repeats", "guess")
+SCRIPTS += ("module", "repeats", "guess", "classes", "order")
 
 # A Sudoku of 16 cells and a puzzle of it with one answer: the cells with a 0 have no clue.
 GRID = np.array([1, 2, 3, 4, 3, 4, 1, 2, 2, 1, 4, 3, 4, 3, 2, 1])
@@ -541,11 +542,12 @@ def test_the_states_and_the_roles_of_the_chain_writes(answers, made, written):
 
 
 def test_the_script_of_the_module_trains_with_the_functions_of_the_module(
-    scripts, monkeypatch, capsys
+    scripts, monkeypatch, capsys, tmp_path
 ):
-    """`module.py`: `inner.train` does the work, with the two chains of `inner.ANSWER_CHAINS`
-    that have the source "answers". The script puts nothing in the place of a function of
-    the module, and it counts the seeds with a solved chain."""
+    """`module.py`: `inner.train` does the work, with chains of `inner.ANSWER_CHAINS` that
+    have the source "answers": the two rule chains, or those of the key `chains`. The script
+    puts nothing in the place of a function of the module, and it counts the seeds with a
+    solved chain."""
     module, calls = scripts["module"], []
     kept = {name: getattr(inner, name) for name in ("learn", "sites_of", "_cause_sites")}
     kept |= {name: getattr(inner, name) for name in ("answer_states", "examples", "wrong")}
@@ -607,15 +609,111 @@ def test_the_script_of_the_module_trains_with_the_functions_of_the_module(
     ((size, _, _, chains, named),) = calls
     assert size == shared.Sizes(3, **shared.BASE) and chains == {"sudoku": (known["conflict"],)}
     assert named == numbers | {"seed": 0, "tries": 3}
-    # A chain of the teacher, a key that the script does not have, and a seed or a chain
-    # twice: the last line counts seeds.
-    wrong = ((["chains=guess"], "with the source `answers`"), (["soft=1"], "no key `soft`"))
+    # A chain that Sudoku does not have, a chain of the teacher, a key that the script does
+    # not have, and a seed or a chain twice: the last line counts seeds.
+    wrong = ((["chains=moves"], "There is no chain `moves`"), (["soft=1"], "no key `soft`"))
     wrong += ((["seeds=1,2,1"], "is there twice"), (["chains=conflict,conflict"], "is there twice"))
     for keys, why in wrong:
         monkeypatch.setattr(sys, "argv", ["module.py", *keys])
         with pytest.raises(SystemExit, match=why):
             module.main()
     assert len(calls) == 1
+    teachers = {"sudoku": tuple(inner.SHARED_CHAINS["sudoku"])}
+    monkeypatch.setattr(inner, "ANSWER_CHAINS", teachers)
+    monkeypatch.setattr(sys, "argv", ["module.py", "chains=guess"])
+    with pytest.raises(SystemExit, match="with the source `answers`"):
+        module.main()
+    monkeypatch.undo()
+
+    # The chain for the guess: its examples of two states and those of the teacher are in
+    # the line, and `same` reads them. `save` writes the tables of a seed whose chains are
+    # all solved.
+    def guess(size, model, tasks, chains, **named):
+        learned, (fact,) = train(size, model, tasks, chains, **named)
+        fact |= {"two_states": 30, "test_two_states": 6, "test_two_states_wrong": 0}
+        fact |= {"teacher_two_states": 8, "teacher_two_states_wrong": named["seed"] % 2}
+        fact["answers"] |= {"guess": {"first": "more", "check": {"first": "more"}}}
+        fact["exact"] = named["seed"] != 2
+        tables = {("sudoku", "branch"): np.full((2, 3), named["seed"])}
+        return (tables if fact["exact"] else {}), [fact]
+
+    calls.clear()
+    monkeypatch.setattr(inner, "train", guess)
+    folder = tmp_path / "tables" / "guess"
+    keys = ["chains=guess", "trainings=24", "seeds=0,1,2", f"save={folder}"]
+    monkeypatch.setattr(sys, "argv", ["module.py", *keys])
+    module.main()
+    first, *lines, last = capsys.readouterr().out.splitlines()
+    assert ", trainings=24, (Chain(name='guess'" in first and "source='answers'" in first
+    assert [call[3] for call in calls] == [{"sudoku": (known["guess"],)}] * 3
+    assert [call[4]["tries"] for call in calls] == [24] * 3
+    lines = [json.loads(line) for line in lines]
+    assert [(line["seed"], line["chain"], line["solved"]) for line in lines] == [
+        (0, "guess", True),
+        (1, "guess", True),
+        (2, "guess", False),
+    ]
+    for line in lines:
+        assert (line["two_states"], line["test_two_states"]) == (30, 6)
+        assert line["test_two_states_wrong"] == 0
+        assert line["teacher"] == teacher | {
+            "two_states": 8,
+            "two_states_wrong": line["seed"] % 2,
+            "same": line["seed"] % 2 == 0,
+        }
+        assert line["answers"]["guess"] == {"first": "more", "check": {"first": "more"}}
+    assert json.loads(last.removeprefix("totals ")) == {
+        "guess": {"seeds": 3, "solved": 2, "same": 1}
+    }
+    assert sorted(file.name for file in folder.iterdir()) == ["seed0.npz", "seed1.npz"]
+    with np.load(folder / "seed1.npz") as store:
+        assert store.files == ["branch"] and (store["branch"] == 1).all()
+
+    # The key `choice` is a control: a share of states for the choice of a guess in the
+    # lesson of the chain `guess`, for the trainings of this run only. The module has 0.
+    assert inner.GUESS_CHOICE == 0
+    shares = []
+
+    def share(size, model, tasks, chains, **named):
+        shares.append(inner.GUESS_CHOICE)
+        if named["seed"] == 1:
+            raise RuntimeError("a training that fails")
+        return guess(size, model, tasks, chains, **named)
+
+    monkeypatch.setattr(inner, "train", share)
+    monkeypatch.setattr(sys, "argv", ["module.py", "chains=guess", "choice=0.5"])
+    module.main()
+    first, second, *lines = capsys.readouterr().out.splitlines()
+    assert first.startswith("small size, ") and len(lines) == 2
+    text = "choice=0.5: this share of the number of the random states of a lesson are its"
+    assert second == f"{text} states for the choice of a guess"
+    assert shares == [0.5] and inner.GUESS_CHOICE == 0
+    monkeypatch.setattr(sys, "argv", ["module.py", "chains=guess", "choice=0.25", "seeds=0,1"])
+    with pytest.raises(RuntimeError, match="a training that fails"):
+        module.main()
+    capsys.readouterr()
+    assert shares == [0.5, 0.25, 0.25] and inner.GUESS_CHOICE == 0
+    # With no key the share is the one of the module.
+    monkeypatch.setattr(sys, "argv", ["module.py", "chains=guess"])
+    module.main()
+    assert len(capsys.readouterr().out.splitlines()) == 3 and shares.pop() == 0
+    for value in ("2", "-0.5", "half"):
+        monkeypatch.setattr(sys, "argv", ["module.py", "chains=guess", f"choice={value}"])
+        with pytest.raises(SystemExit, match="The key `choice` is a share from 0 to 1."):
+            module.main()
+    # The lesson of the two rule chains has no such states.
+    for keys in (["choice=0"], ["chains=writes,conflict", "choice=0.5"]):
+        monkeypatch.setattr(sys, "argv", ["module.py", *keys])
+        with pytest.raises(SystemExit, match="The key `choice` is for the chain `guess`."):
+            module.main()
+    assert len(shares) == 3
+    # The share in a lesson: none of these states with 0, as in the module.
+    monkeypatch.undo()
+    for value, count in ((0.0, 0), (0.25, 75), (0.5, 150)):
+        monkeypatch.setattr(inner, "GUESS_CHOICE", value)
+        lesson = inner._answer_lesson(SIZE, 300, 300, 100, 3, guess=True)
+        assert lesson["facts"]["guess"]["choice_states"] == count
+        assert len(lesson["roles"]["cand"]) == 400 + count and lesson["facts"]["states"] == 400
 
 
 def test_the_script_of_the_chain_writes_gives_a_training_no_example_of_the_teacher(
@@ -1150,8 +1248,9 @@ def test_the_logs_of_the_script_of_the_module():
     run = json.loads((REPO_DIR / inner.ANSWERS_TRAINING_FILE).read_text())
     assert run["options"] == inner.TRAINING | {"chains": run["options"]["chains"]}
     assert inner.TRAINING["seed"] == 0
-    facts = [fact for fact in run["weights"]["sudoku-3"]["chains"] if fact["source"] == "answers"]
+    facts = [fact for fact in run["weights"]["sudoku-3"]["chains"] if fact["chain"] in chains]
     assert [fact["chain"] for fact in facts] == list(chains)
+    assert all(fact["source"] == "answers" for fact in facts)
     for fact in facts:
         assert fact["exact"] and fact["tried"] == [{"seed": 0, "fits": True, "wrong": 0}]
         assert fact["wrong_examples"] == fact["test_wrong_examples"] == 0
@@ -1909,6 +2008,602 @@ def test_the_tables_and_the_lines_of_the_script_of_the_guess(scripts, monkeypatc
         monkeypatch.setattr(sys, "argv", ["guess.py", *keys])
         with pytest.raises(SystemExit, match=why):
             guess.main()
+
+
+def test_the_script_of_the_two_classes_of_cells_of_a_guess(scripts, monkeypatch, capsys):
+    """`classes.py`: the count of the cost of a first guess of a lesson of the module, and
+    a plain search with each order of the two classes of cells. With a cell with 2
+    candidates first, the search is the one of the normal search program."""
+    classes, guess = scripts["classes"], scripts["guess"]
+    assert classes.answers is bdh_answers and classes.LIMIT == 200_000
+
+    def by_hand(clues, order, first):
+        """A search with the functions of `guess.py` and a guess by hand: return the
+        numbers of its guesses and of those that it took back."""
+        side = order * order
+        rules = guess.rules_of(bdh_answers.known_causes(order), order)
+        flat = guess.first_state(clues, rules)
+        stack, guesses, back, fine = [], 0, 0, guess.propagate(flat, rules)
+        while True:
+            if not fine:
+                if not stack:
+                    return guesses, back
+                flat, taken = stack.pop()
+                flat[taken] = False
+                back += 1
+            else:
+                counts = flat.reshape(-1, side).sum(axis=1).tolist()
+                if max(counts) == 1:
+                    return guesses, back
+                pairs = [cell for cell, count in enumerate(counts) if count == 2]
+                mores = [cell for cell, count in enumerate(counts) if count > 2]
+                cell = (pairs + mores if first == "pair" else mores + pairs)[0]
+                taken = cell * side + int(np.flatnonzero(flat[cell * side : (cell + 1) * side])[0])
+                guesses += 1
+                stack.append((flat.copy(), taken))
+                flat[cell * side : (cell + 1) * side] = False
+                flat[taken] = True
+            fine = guess.propagate(flat, rules)
+
+    # The hard puzzle: each order by hand, and the order "pair" is the program.
+    clues, _, pushes, pops = hard_puzzle()
+    tables = bdh_answers.search_tables(bdh_answers.known_causes(3), 3)
+    first = bdh_answers.clue_state(clues, 9)
+    found = {name: classes.ordered_search(first, tables, 3, name) for name in ("pair", "more")}
+    assert found["pair"] == (pushes, pops) == by_hand(clues, 3, "pair") and pops > 10
+    assert found["more"] == by_hand(clues, 3, "more") != found["pair"]
+    # With a limit of the guesses, the search stops.
+    few = classes.ordered_search(first, tables, 3, "pair", limit=5)
+    assert few[0] == 5 and few[1] <= 5 < pushes
+    assert bdh_answers.clue_state(clues, 9).tolist() == first.tolist()
+    # Made-up puzzles with more than one answer, of 16 and of 81 cells.
+    for order, count, shares in ((2, 60, (0.1, 0.3)), (3, 4, (0.26, 0.32))):
+        tables = bdh_answers.search_tables(bdh_answers.known_causes(order), order)
+        puzzles, _ = trained.sudoku_puzzles(count, order, 3, *shares)
+        totals = {"pair": [0, 0], "more": [0, 0]}
+        for clues in puzzles:
+            first = bdh_answers.clue_state(clues, order * order)
+            for name in ("pair", "more"):
+                mine = classes.ordered_search(first, tables, order, name)
+                assert mine == by_hand(clues, order, name)
+                totals[name] = [totals[name][0] + mine[0], totals[name][1] + mine[1]]
+            _, pushes, pops = program.search(clues, order)
+            assert classes.ordered_search(first, tables, order, "pair") == (pushes, pops)
+        told = classes.searches(puzzles, tables, order)
+        for name in ("pair", "more"):
+            assert (told[name]["guesses"], told[name]["back"]) == tuple(totals[name])
+            assert told[name]["stopped"] == 0 and 0 < told[name]["with_guess"] <= count
+        assert totals["pair"][0] != totals["more"][0] > count / 2
+        assert told["fewer"] == ("pair" if totals["pair"][0] < totals["more"][0] else "more")
+    # The same number of guesses with both orders: no order has fewer.
+    monkeypatch.setattr(classes, "ordered_search", lambda *given: (3, 1))
+    assert classes.searches(puzzles[:2], tables, 3) == {
+        "pair": {"guesses": 6, "back": 2, "with_guess": 2, "stopped": 0},
+        "more": {"guesses": 6, "back": 2, "with_guess": 2, "stopped": 0},
+        "fewer": None,
+    }
+    monkeypatch.undo()
+
+    # The lines of the script: the two counts of a lesson of the module for the seed, and
+    # the searches of puzzles with few clues that are made from the answers of the check.
+    monkeypatch.setattr(sys, "argv", ["classes.py", "seeds=3,4", "puzzles=300"])
+    classes.main()
+    first, *lines, low, high = capsys.readouterr().out.splitlines()
+    assert first == f"small size, 300 puzzles, {bdh_answers.GUESS}"
+    assert classes.LARGEST == (inner.MOST, 12) == (4, 12)
+    for line, most in zip((low, high), classes.LARGEST, strict=True):
+        assert json.loads(line.removeprefix("settings ")) == classes.settings(4, most)
+    lines = [json.loads(line) for line in lines]
+    assert [line["seed"] for line in lines] == [3, 4] and all(line["known"] for line in lines)
+    tables = bdh_answers.search_tables(bdh_answers.known_causes(2), 2)
+    for line in lines:
+        seed = line["seed"]
+        lesson = inner._answer_lesson(SIZE, 300, 30, 10, seed, guess=True)
+        cost = lesson["facts"]["guess"]
+        assert line["first"] == cost["first"] == "more" == line["cost"]["first"]
+        # The lesson also says how many states for the choice of a guess it has: none.
+        assert line["cost"] | {"choice_states": 0} == {
+            name: fact for name, fact in cost.items() if name != "check"
+        }
+        assert line["check"] | {"choice_states": 0} == cost["check"]
+        assert line["check"]["few_clues"]
+        _, grids = bdh_answers.puzzles_of(2, 60, seed, fresh=True)
+        loose = bdh_answers.few_clues(grids, np.random.default_rng([seed, 17]), 0.1, 0.3)
+        assert line["search"] == {"puzzles": 60, "few_clues": True} | classes.searches(
+            loose, tables, 2
+        )
+        assert line["search"]["more"]["guesses"] < line["search"]["pair"]["guesses"]
+        assert line["search"]["fewer"] == "more"
+    monkeypatch.setattr(sys, "argv", ["classes.py", "state=1"])
+    with pytest.raises(SystemExit, match="There is no key `state`"):
+        classes.main()
+    # Too few puzzles: no causes, or causes that are no rules for a plain search.
+    capsys.readouterr()
+    for keys, why in (
+        (["puzzles=3"], "The seed 0 has no count: "),
+        (["puzzles=12", "seeds=650"], "The seed 650 has no count: A cause has another number"),
+    ):
+        monkeypatch.setattr(sys, "argv", ["classes.py", *keys])
+        with pytest.raises(SystemExit, match=why):
+            classes.main()
+        assert len(capsys.readouterr().out.splitlines()) == 1
+
+
+def test_the_whole_numbers_of_the_blocks_of_the_guess_for_an_order(scripts, written):
+    """`settings` of `classes.py`: the pairs of counters of a cell that have the two kinds of
+    an order of the two classes, next to a count by hand and to the hand-written weights."""
+    classes = scripts["classes"]
+
+    def by_hand(side, most):
+        """Each counter and each kind in a loop of its own: return for each order the set
+        of the pairs of outputs of two counters that have both kinds."""
+        counts, numbers = range(side + 1), range(-most, most + 1)
+        counters = {
+            tuple(max(weight * n + bias, 0) for n in counts)
+            for weight in numbers
+            for bias in numbers
+            if weight
+        }
+        wanted = {"pair": [n == 2 for n in counts], "more": [n > 2 for n in counts]}
+        found = {"pair": set(), "more": set()}
+        for one, two in itertools.combinations(sorted(counters), 2):
+            kinds = {
+                tuple(max(a * first + b * second, 0) for first, second in zip(one, two))
+                for a in numbers
+                for b in numbers
+            }
+            for name, other in (("pair", "more"), ("more", "pair")):
+                lead = tuple(int(value) for value in wanted[name])
+                last = [
+                    kind
+                    for kind in kinds
+                    if kind[0] == kind[1] == 0
+                    and all(value == 1 for value, mine in zip(kind, wanted[other]) if mine)
+                ]
+                if lead in kinds and last:
+                    found[name].add((one, two))
+        return len(counters), found
+
+    for side, most in ((4, 1), (4, 2), (4, 4), (9, 2), (9, 3)):
+        told = classes.settings(side, most)
+        counters, found = by_hand(side, most)
+        assert (told["most"], told["counters"]) == (most, counters)
+        assert {name: told[name] for name in ("pair", "more")} == {
+            name: len(pairs) for name, pairs in found.items()
+        }
+        assert set(told["first"]) == {name for name, pairs in found.items() if pairs}
+        assert set(told) == {"most", "counters", "pair", "more", "first"}
+        # The first pair of counters of an order, and its kinds: the outputs for each
+        # number of candidates of a cell are those that the order needs.
+        counts = np.arange(side + 1)
+        for name, first in told["first"].items():
+            outputs = [np.maximum(weight * counts + bias, 0) for weight, bias in first["counters"]]
+            lead, last = (
+                np.maximum(a * outputs[0] + b * outputs[1], 0) for a, b in first["kinds"]
+            )
+            assert lead.tolist() == [int(n == 2) for n in counts] and name == "pair"
+            assert last[:2].tolist() == [0, 0] and (last[3:] == 1).all()
+    # With the numbers of the method, a cell with 2 candidates first has whole numbers at
+    # both sizes, and a cell with more first has none.
+    for side in (4, 9):
+        told = classes.settings(side, inner.MOST)
+        assert (told["pair"], told["more"]) == (6, 0)
+    # The other order needs larger numbers at 16 cells: a counter with the bias 9. Its two
+    # counters fall with the number of the candidates. At 81 cells it has no setting with
+    # numbers up to 12.
+    assert all(classes.settings(4, most)["more"] == 0 for most in (6, 8))
+    told = classes.settings(4, 9)
+    assert (told["pair"], told["more"]) == (52, 1)
+    assert told["first"]["more"] == {"counters": [[-2, 7], [-2, 9]], "kinds": [[-2, 1], [-8, 5]]}
+    counts = np.arange(5)
+    one, two = (np.maximum(w * counts + b, 0) for w, b in told["first"]["more"]["counters"])
+    assert (one.tolist(), two.tolist()) == ([7, 5, 3, 1, 0], [9, 7, 5, 3, 1])
+    lead, last = (np.maximum(a * one + b * two, 0) for a, b in told["first"]["more"]["kinds"])
+    assert lead.tolist() == [0, 0, 0, 1, 1] and last.tolist() == [0, 0, 1, 7, 5]
+    high = {side: classes.settings(side, 12) for side in (4, 9)}
+    assert [(told["pair"], told["more"]) for told in high.values()] == [(98, 3), (98, 0)]
+    # The hand-written rule is the first setting of the order "pair" with the numbers of
+    # the method. A counter has one weight for each candidate of its cell and a bias, and
+    # a kind reads the two counters of its cell: the 16 neurons `two_up` and `pair` come
+    # first in their tables, then the 16 neurons `three_up` and `open`.
+    blocks = {block.name: block for block in trained.BLOCKS["sudoku"]}
+    counters = np.asarray(trained.hand(written, "sudoku", blocks["counters"]))
+    kinds = np.asarray(trained.hand(written, "sudoku", blocks["kinds"]))
+    assert counters.shape == (32, 65) and kinds.shape == (32, 32)
+    for row in (0, 16):
+        assert (counters[row, :4] == 1).all() and (counters[row, 4:64] == 0).all()
+        assert np.flatnonzero(kinds[row]).tolist() == [0, 16]
+    hand = {
+        "counters": [[1, int(counters[16, 64])], [1, int(counters[0, 64])]],
+        "kinds": [[int(kinds[row, 16]), int(kinds[row, 0])] for row in (0, 16)],
+    }
+    assert hand == {"counters": [[1, -2], [1, -1]], "kinds": [[-4, 1], [-1, 1]]}
+    assert classes.settings(4, inner.MOST)["first"] == {"pair": hand}
+
+
+def test_the_script_with_an_order_of_the_classes_by_hand(scripts, monkeypatch, capsys):
+    """`order.py`: the script of the module trains the chain `guess`, and the order of the
+    two classes of cells is the one of the key `first`, in the place of the counted one.
+    The count itself is made, and the line has its order as `counted`."""
+    order, module = scripts["order"], scripts["module"]
+    assert order.module is module and order.answers is bdh_answers
+    count, calls, seen = bdh_answers.guess_costs, [], []
+
+    def train(size, model, tasks, chains, **named):
+        (chain,) = chains["sudoku"]
+        calls.append((size, chain.name, named["seed"], named["tries"], named["random"]))
+        lesson = inner._answer_lesson(size, 300, 30, 10, named["seed"], guess=True)
+        seen.append(lesson)
+        fact = {"chain": chain.name, "exact": False, "failed": "no training", "seconds": 1.0}
+        return {}, [fact | {"answers": lesson["facts"]}]
+
+    monkeypatch.setattr(inner, "train", train)
+    for first in ("pair", "more"):
+        keys = [f"first={first}", "trainings=7", "seeds=3", "random=50"]
+        monkeypatch.setattr(sys, "argv", ["order.py", *keys])
+        order.main()
+        # The count and the arguments of the script are back in their places.
+        assert bdh_answers.guess_costs is count and sys.argv == ["order.py", *keys]
+        told, start, line, totals = capsys.readouterr().out.splitlines()
+        assert told == f"first={first}: an order by hand in the place of the order of the count"
+        assert start.startswith("small size, ") and ", trainings=7, (Chain(name='guess'" in start
+        assert calls.pop() == (inner.SMALL_SIZES, "guess", 3, 7, 50) and not calls
+        line, lesson = json.loads(line), seen.pop()
+        assert line["answers"] == lesson["facts"] and "no_guess" not in lesson
+        cost = line["answers"]["guess"]
+        assert (cost["first"], cost["counted"]) == (first, "more")
+        assert (cost["check"]["first"], cost["check"]["counted"]) == (first, "more")
+        # The roles of the lesson are those of the order by hand, and the count is the
+        # count of the module.
+        mine = bdh_answers.guess_roles(lesson["roles"]["cand"] > 0, 2, first)
+        assert (lesson["roles"]["branch"] == mine["branch"]).all()
+        assert (lesson["roles"]["pick"] == mine["pick"]).all()
+        other = bdh_answers.guess_roles(lesson["roles"]["cand"] > 0, 2, "pair")
+        assert (mine["branch"] == other["branch"]).all() == (first == "pair")
+        plain = inner._answer_lesson(inner.SMALL_SIZES, 300, 30, 10, 3, guess=True)
+        counted = {name: fact for name, fact in cost.items() if name not in ("counted", "check")}
+        assert counted | {"first": "more"} == {
+            name: fact for name, fact in plain["facts"]["guess"].items() if name != "check"
+        }
+        assert json.loads(totals.removeprefix("totals ")) == {
+            "guess": {"seeds": 1, "solved": 0, "same": 0}
+        }
+    # A key that is not there, and an order that the chain does not have. The count stays
+    # in its place after an error of the script of the module too.
+    wrong = ((["seeds=1"], "The key `first` must be one of: pair, more."),)
+    wrong += ((["first=open"], "The key `first` must be one of"),)
+    wrong += ((["first=pair", "chains=writes"], "There is no key `chains`"),)
+    wrong += ((["first=pair", "soft=1"], "There is no key `soft`"),)
+    for keys, why in wrong:
+        monkeypatch.setattr(sys, "argv", ["order.py", *keys])
+        with pytest.raises(SystemExit, match=why):
+            order.main()
+        assert bdh_answers.guess_costs is count and sys.argv == ["order.py", *keys]
+    assert not calls
+
+
+def test_the_logs_of_the_cost_of_a_guess_in_two_classes_of_cells(scripts):
+    """The logs of `classes.py` have the numbers of the count of part 8 of the README: the
+    order of the two classes of cells at each size, the whole searches with each order,
+    and the whole numbers of the blocks of the chain `guess`."""
+    classes = scripts["classes"]
+    text = (FOLDER / "README.md").read_text()
+    flat = " ".join(text.split())
+    before = "$ CUDA_VISIBLE_DEVICES= OMP_NUM_THREADS=4 MKL_NUM_THREADS=4 PYTHONPATH=../../src"
+    numbers = bdh_answers.GUESS
+    assert (numbers["puzzles"], numbers["states"], numbers["tried"]) == (200, 400, 6)
+    assert (numbers["clear"], numbers["limit"], numbers["clues"]) == (3.0, 20_000, (0.1, 0.3))
+    words = "it draws 400 of them at most. In each of these states, 6 random candidates of each"
+    assert f"{words} class at most are the first guess of a search of its own." in flat
+    assert (numbers["least"], numbers["clues"]) == (30, (0.1, 0.3))
+    words = "the four numbers above (200, 400, 6 and 3), a limit of 20,000 guesses for a search,"
+    assert f"{words} 30 states as the least for a result, and the chance of a clue" in flat
+    words = "a puzzle has a random chance from 10 to 30%, and each cell of its answer stays a"
+    assert f"{words} clue with this chance. Most of these puzzles have more than one" in flat
+
+    def span(values, digits=0):
+        shape = f"{{:,.{digits}f}}"
+        low, high = shape.format(min(values)), shape.format(max(values))
+        return low if low == high else f"{low} to {high}"
+
+    logs, told = {}, {}
+    sizes = (("small", "seeds=0,1,2", "more"), ("full", "size=full seeds=0,1,2", "pair"))
+    for size, keys, order in sizes:
+        first, second, *lines, low, high = (
+            (FOLDER / "logs" / f"classes_{size}.log").read_text().splitlines()
+        )
+        assert first == f"{before} python classes.py {keys}"
+        assert second == f"{size} size, 2000 puzzles, {numbers}"
+        told[size] = [json.loads(line.removeprefix("settings ")) for line in (low, high)]
+        lines = logs[size] = [json.loads(line) for line in lines]
+        assert [line["seed"] for line in lines] == [0, 1, 2]
+        for line in lines:
+            cost, check, search = line["cost"], line["check"], line["search"]
+            # The causes are those of the rules, and both counts and the whole searches
+            # give the same order, each count by more than 10 times its error.
+            assert line["known"] and line["first"] == cost["first"] == check["first"] == order
+            assert search["fewer"] == order and search["puzzles"] == 400
+            for part in (cost, check):
+                assert part["puzzles"] == 200 and part["capped"] == 0
+                assert part["few_clues"] == (size == "small") == search["few_clues"]
+                assert abs(part["gap"]) > 10 * part["error"]
+                assert (part["gap"] < 0) == (order == "pair")
+                assert part["states"] == min(part["kept"], 400) >= 290
+                assert part["first_guesses"] <= 2 * 6 * part["states"]
+            for name in ("pair", "more"):
+                assert search[name]["stopped"] == 0
+                assert search[name]["with_guess"] == search["pair"]["with_guess"]
+            row = "| {} | {:+.2f} ± {:.2f} | {:+.2f} ± {:.2f} | `{}` | {:,} | {:,} |".format(
+                line["seed"],
+                cost["gap"],
+                cost["error"],
+                check["gap"],
+                check["error"],
+                order,
+                search["pair"]["guesses"],
+                search["more"]["guesses"],
+            )
+            assert row in text
+    small, full = logs["small"], logs["full"]
+    # 81 cells: the puzzles of the file need guesses, and a cell with 2 candidates is
+    # the cheaper class.
+    assert all(line["cost"]["states"] == line["check"]["states"] == 400 for line in full)
+
+
+    def both(lines, name):
+        # The numbers of the two counts of each seed: the training, and its test.
+        return [line[part][name] for line in lines for part in ("cost", "check")]
+
+    times = span([np.exp(gap) for gap in both(full, "gap")], 1)
+    words = f"candidates costs about {times} times as many guesses as one in a cell with more. The"
+    words += " counting searches of the 200 puzzles of a count made {} guesses, and a count has {}"
+    guesses, firsts = span(both(full, "guesses")), span(both(full, "first_guesses"))
+    assert words.format(guesses, firsts) + " first guesses in 400 states." in flat
+    # `capped` counts the searches of a first guess that ended at the limit.
+    assert set(both(full, "capped")) == {0}
+    assert "No search of a first guess ended at the limit of 20,000 guesses." in flat
+    change = [
+        100 * (line["search"]["more"]["guesses"] / line["search"]["pair"]["guesses"] - 1)
+        for line in full
+    ]
+    needed = span([line["search"]["pair"]["with_guess"] for line in full])
+    words = f"with `more` first, the searches of the 400 puzzles make {span(change)}% more guesses."
+    assert f"{words} {needed} of the 400 puzzles need a guess." in flat
+    # 16 cells: a puzzle with one answer needs no guess, and in puzzles with few clues a
+    # cell with more candidates is the cheaper class.
+    for line in small:
+        assert line["cost"]["guesses_before"] == line["check"]["guesses_before"] == 0
+    assert "the counting searches of the 200 puzzles made none, with each seed." in flat
+    times = span([np.exp(gap) for gap in both(small, "gap")], 1)
+    words = f"costs about {times} times as many guesses as one in a cell with more. The counting"
+    words += " searches of a count made {} guesses, and a count has {} first guesses in {} states."
+    assert words.format(
+        span(both(small, "guesses")),
+        span(both(small, "first_guesses")),
+        span(both(small, "states")),
+    ) in flat
+    change = [
+        100 * (1 - line["search"]["more"]["guesses"] / line["search"]["pair"]["guesses"])
+        for line in small
+    ]
+    words = f"searches of 400 such puzzles make {span(change)}% fewer guesses than with"
+    assert f"{words} `pair` first" in flat
+    needed = span([line["search"]["pair"]["with_guess"] for line in small])
+    back = span([line["search"][name]["back"] for line in small for name in ("pair", "more")])
+    words = f"{needed} of the 400 puzzles need a guess, and the searches of a seed take back"
+    assert f"{words} {back} guesses in all" in flat
+    # The whole numbers of the blocks: those of the function, at each size.
+    assert classes.LARGEST == (4, 12)
+    for size, side in (("small", 4), ("full", 9)):
+        assert told[size] == [classes.settings(side, most) for most in classes.LARGEST]
+        assert (told[size][0]["pair"], told[size][0]["more"]) == (6, 0)
+    assert (told["small"][1]["more"], told["full"][1]["more"]) == (3, 0)
+    assert told["small"][1]["first"]["more"]["counters"] == [[-3, 10], [-2, 9]]
+    words = "With numbers up to 4, 6 pairs of counters have the kinds of `pair` first, at both"
+    assert f"{words} sizes: the first of them is the hand-written rule." in flat
+    words = "At 16 cells this order needs a number of 9 or more: with numbers up to 12, 3 pairs of"
+    assert f"{words} counters have its kinds" in flat
+    assert "(the first one has 10 less 3 times this number, and 9 less 2 times it)" in flat
+    assert "At 81 cells no pair has them with numbers up to 12." in flat
+    assert classes.settings(4, 8)["more"] == 0 < classes.settings(4, 9)["more"]
+
+
+def test_the_logs_of_the_chain_guess_with_no_teacher():
+    """The logs of the trainings of part 8 of the README, and the facts of the run of the
+    module with `--answers`: the chain `guess` with the source "answers" at 81 cells, the
+    control with states for the choice of a guess, and at 16 cells the order of the count
+    and the control with the order by hand."""
+    text = (FOLDER / "README.md").read_text()
+    flat = " ".join(text.split())
+    before = "$ PYTHONPATH=../../src python"
+    names = ("first", "second", "third", "fourth", "fifth", "sixth", "seventh", "eighth")
+    names += ("ninth", "tenth", "eleventh", "twelfth")
+    names += tuple(f"{count}th" for count in range(13, 25))
+    places = {
+        "the fade": "when the spare neurons left",
+        "the search": "in the search for whole numbers",
+        "the stage of counters": "after the whole numbers of the counters",
+    }
+
+    def read(name, keys):
+        first, *lines = (FOLDER / "logs" / f"{name}.log").read_text().splitlines()
+        assert first == f"{before} {keys}", name
+        return lines
+
+    def stopped(lines):
+        counts = collections.Counter(
+            one["stopped"] for line in lines for one in line["tried"] if "stopped" in one
+        )
+        told = [f"{many} {places[name]}" for name, many in counts.most_common()]
+        return ", ".join(told[:-1]) + (" and " if len(told) > 1 else "") + told[-1]
+
+    def span(values):
+        low, high = f"{min(values):,}", f"{max(values):,}"
+        return low if low == high else f"{low} to {high}"
+
+    # The states of one cell alone and of two cells alone, for 16 and for 81 cells.
+    alone = {cells: cells * side * 2 + cells * (cells - 1) // 2 * side * side
+             for cells, side in ((16, 4), (81, 9))}
+    assert alone == {16: 2048, 81: 263_898}
+    words = "each other cell has no candidate: 263,898 at 81 cells and 2,048 at 16."
+    assert words in flat
+
+    # 81 cells: the seeds 1 and 2 of the log, and the seed 0 of the run of the module.
+    keys = "size=full chains=guess trainings=24 seeds=1,2"
+    second, *lines, last = read("module_guess_full", f"module.py {keys} save=tables/full_guess")
+    numbers = {name: value for name, value in inner.TRAINING.items() if name != "seed"}
+    assert second.startswith(f"full size, {numbers}, trainings=24, (Chain(name='guess', ")
+    assert second.count("source='answers'") == 1 and "source='teacher'" not in second
+    assert json.loads(last.removeprefix("totals ")) == {
+        "guess": {"seeds": 2, "solved": 2, "same": 2}
+    }
+    full = [json.loads(line) for line in lines]
+    assert [(line["seed"], line["chain"], line["solved"]) for line in full] == [
+        (1, "guess", True),
+        (2, "guess", True),
+    ]
+    run = json.loads((REPO_DIR / inner.ANSWERS_TRAINING_FILE).read_text())
+    (zero,) = [fact for fact in run["weights"]["sudoku-3"]["chains"] if fact["chain"] == "guess"]
+    assert zero["source"] == "answers" and zero["exact"] and zero["made"] == alone[81]
+    assert (zero["examples"], zero["two_states"]) == (900_000, 900_000)
+    assert zero["wrong_examples"] == zero["test_wrong_examples"] == 0
+    assert zero["test_two_states_wrong"] == zero["teacher_two_states_wrong"] == 0
+    assert zero["teacher_wrong_examples"] == zero["teacher_test_wrong_examples"] == 0
+    tries = [len(zero["tried"])] + [len(line["tried"]) for line in full]
+    teacher = [zero["teacher_examples"]] + [line["teacher"]["examples"] for line in full]
+    two = [zero["teacher_two_states"]] + [line["teacher"]["two_states"] for line in full]
+    assert f"| 0 | {tries[0]} | {teacher[0]:,} | 0 | {two[0]:,} | 0 | 191,600 of 191,600 |" in text
+    for line in full:
+        cost, check = line["answers"]["guess"], line["teacher"]
+        assert cost["first"] == cost["check"]["first"] == "pair" and not cost["few_clues"]
+        assert (cost["choice_states"], cost["check"]["choice_states"]) == (0, 0)
+        assert (line["examples"], line["two_states"]) == (900_000, 900_000)
+        assert (line["test_examples"], line["test_two_states"]) == (180_000, 180_000)
+        assert line["wrong_examples"] == line["test_wrong_examples"] == 0
+        assert line["test_two_states_wrong"] == 0 and line["tried"][-1]["fits"]
+        assert check["same"] and check["wrong_examples"] == check["test_wrong_examples"] == 0
+        assert check["two_states_wrong"] == 0 and line["answers"]["known"]
+        row = "| {} | {} | {:,} | 0 | {:,} | 0 | 1,000 of 1,000 |"
+        assert row.format(
+            line["seed"], len(line["tried"]), check["examples"], check["two_states"]
+        ) in text
+    cost = zero["answers"]["guess"]
+    assert cost["first"] == cost["check"]["first"] == "pair"
+    assert (cost["choice_states"], cost["check"]["choice_states"]) == (0, 0)
+    words = "A training has 900,000 examples of one state, as many examples of two states, and"
+    assert f"{words} the 263,898 states with cells alone." in flat
+    words = "The chain was solved for each of the 3 seeds: the table has the training that"
+    assert f"{words} solved it." in flat
+    assert zero["teacher_test_examples"] == zero["teacher_two_states"]
+    assert all(line["teacher"]["test_examples"] == line["teacher"]["two_states"] for line in full)
+    words = f"{span(teacher)} examples of one state, {span(two)} of its test, and as many"
+    words += " examples of two states, made from the states of this test. So 3 of"
+    stops = stopped([zero, *full])
+    words += f" {sum(tries)} trainings solved the chain. The {sum(tries) - 3} others stopped"
+    assert f"{words} {stops}." in flat
+    # With the teacher: the counts of the README of the method.
+    other = (REPO_DIR / "experiments" / "shared_weights" / "README.md").read_text()
+    assert "| with the changes | 81 cells | 12 | 7 |" in other
+    assert "4, 2, 2, 2, 4 and 1 of them solved the chain with the seeds 0 to 5" in " ".join(
+        other.split()
+    )
+    assert "With the teacher, 7 of 12 trainings at 81 cells solved the chain" in flat
+    assert "With the teacher, 15 of 36 trainings of the small model solved the chain" in flat
+    # The model with the tables of each seed of the log.
+    second, *lines = read("run_full_guess", "model_run.py tables/full_guess size=full puzzles=1000")
+    assert second == "full size, 1000 puzzles, seed 0"
+    runs = [json.loads(line) for line in lines]
+    assert [line["file"] for line in runs] == ["seed1.npz", "seed2.npz"]
+    for line in runs:
+        assert line["puzzles"] == line["stopped"] == line["right"] == line["same_run"] == 1000
+        assert line["same_answer"] == 1000 and line["rounds"] == line["alone_rounds"]
+        assert (line["guesses"], line["backs"]) == (line["alone_guesses"], line["alone_backs"])
+        assert (line["guesses"], line["backs"]) == (runs[0]["guesses"], runs[0]["backs"])
+    words = f"rounds ({runs[0]['guesses']:.2f} guesses and {runs[0]['backs']:.2f} guesses taken"
+    assert f"{words} back for a puzzle)" in flat
+    summary = json.loads((REPO_DIR / inner.ANSWERS_SUMMARY_FILE).read_text())["sudoku"]
+    assert summary["puzzles"] == summary["solved"] == summary["same_as_alone"] == 191_600
+    assert summary["compared_guesses"] == summary["same_guesses"] == 2000
+
+    # The control at 81 cells: the same seeds with states for the choice of a guess.
+    second, third, *lines, last = read("module_guess_full_choice", f"module.py {keys} choice=0.5")
+    assert second.startswith(f"full size, {numbers}, trainings=24, (Chain(name='guess', ")
+    assert third.startswith("choice=0.5: this share of the number of the random states")
+    control = [json.loads(line) for line in lines]
+    assert [(line["seed"], line["solved"]) for line in control] == [(1, True), (2, True)]
+    for line, plain in zip(control, full, strict=True):
+        cost = line["answers"]["guess"]
+        assert (cost["choice_states"], cost["check"]["choice_states"]) == (150_000, 30_000)
+        assert (line["examples"], line["two_states"]) == (1_050_000, 1_050_000)
+        assert line["teacher"]["same"] and line["teacher"]["two_states_wrong"] == 0
+        # The first weights of each training are those of the run without these states.
+        seeds = [one["seed"] for one in line["tried"]]
+        assert seeds == [line["seed"] + 1000 * number for number in range(len(seeds))]
+        assert [one["seed"] for one in plain["tried"]][: len(seeds)] == seeds[: len(plain["tried"])]
+    with_them = [len(line["tried"]) for line in control]
+    words = "The chain was solved by the {} and the {} training, against the {} and the {}"
+    words += " without these states: 2 of {} trainings with them, and 2 of {} without."
+    assert words.format(
+        *(names[count - 1] for count in (*with_them, *tries[1:])), sum(with_them), sum(tries[1:])
+    ) in flat
+
+    # 16 cells: the order of the count is `more`, and no training solves the chain.
+    keys = "trainings=6 seeds=0,1,2,3,4,5"
+    second, *lines, last = read("module_guess_small", f"module.py chains=guess {keys}")
+    start = f"small size, {inner.SMALL_TRAINING}, trainings=6, (Chain(name='guess', "
+    assert second.startswith(start) and "source='answers'" in second
+    assert json.loads(last.removeprefix("totals ")) == {
+        "guess": {"seeds": 6, "solved": 0, "same": 0}
+    }
+    small = [json.loads(line) for line in lines]
+    assert [line["seed"] for line in small] == list(range(6))
+    for line in small:
+        cost = line["answers"]["guess"]
+        assert cost["first"] == cost["check"]["first"] == "more" and cost["few_clues"]
+        assert (cost["choice_states"], cost["check"]["choice_states"]) == (0, 0)
+        assert (line["examples"], line["two_states"]) == (300_000, 300_000)
+        assert not line["solved"] and len(line["tried"]) == 6 and "teacher" not in line
+        assert line["failed"].startswith("None of 6 trainings")
+    words = "A seed has 6 trainings here: none of the 36 solved the chain. They stopped"
+    assert f"{words} {stopped(small)}." in flat
+    # The control: the order `pair` by hand, with the same states and first weights.
+    keys = "first=pair trainings=24 seeds=0,1,2,3,4,5 save=tables/small_guess_pair"
+    second, *lines, last = read("order_small_pair", f"order.py {keys}")
+    pair = [json.loads(line) for line in lines if line.startswith("{")]
+    assert [line["seed"] for line in pair] == list(range(6))
+    solved = [line for line in pair if line["solved"]]
+    assert json.loads(last.removeprefix("totals ")) == {
+        "guess": {"seeds": 6, "solved": len(solved), "same": len(solved)}
+    }
+    for line, plain in zip(pair, small, strict=True):
+        cost = line["answers"]["guess"]
+        assert (cost["first"], cost["counted"]) == ("pair", "more")
+        assert (line["examples"], line["two_states"]) == (300_000, 300_000)
+        seeds = [one["seed"] for one in line["tried"]]
+        assert seeds[:6] == [one["seed"] for one in plain["tried"]][: len(seeds)]
+    for line in solved:
+        check = line["teacher"]
+        assert check["same"] and check["two_states_wrong"] == 0
+        assert line["wrong_examples"] == line["test_wrong_examples"] == 0
+    assert len(solved) == 6
+    counts = [str(len(line["tried"])) for line in pair]
+    told = ", ".join(counts[:-1]) + f" and {counts[-1]}"
+    words = "it solved the chain for each of the 6 seeds, with"
+    words += f" {sum(len(line['tried']) for line in pair)} trainings in all"
+    assert f"{words} ({told} for the seeds 0 to 5)." in flat
+    words = "Each solved result is right in each example of the teacher: {} of one state and {}"
+    assert words.format(
+        span([line["teacher"]["examples"] for line in solved]),
+        span([line["teacher"]["two_states"] for line in solved]),
+    ) + " of two states." in flat
+    second, *lines = read("run_small_guess_pair", "model_run.py tables/small_guess_pair")
+    runs = [json.loads(line) for line in lines if line.startswith("{")]
+    assert [line["file"] for line in runs] == [f"seed{line['seed']}.npz" for line in solved]
+    for line in runs:
+        assert line["puzzles"] == line["stopped"] == line["right"] == line["same_run"] == 2000
+        assert line["guesses"] == line["alone_guesses"] == runs[0]["guesses"] > 0.5
+    words = "each run ended with a correct grid and as the run of the hand-written model, with"
+    assert f"{words} {runs[0]['guesses']} guesses for a puzzle." in flat
 
 
 def test_the_logs_of_the_rules_of_the_guess(scripts):

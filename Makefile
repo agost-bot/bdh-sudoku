@@ -171,10 +171,10 @@ inner-shared: ## Compare the model with the method shared in each chain with thr
 inner-shared-again: ## Train each chain with the method shared again (GPU, about 50 minutes), then compare.
 	$(DC) python -m bdh_sudoku.backtracking.inner --shared --train
 
-inner-answers: ## Compare the model with two chains of Sudoku trained from puzzles and answers (CPU, 15 minutes).
+inner-answers: ## Compare the model with the three chains of Sudoku trained from puzzles and answers (CPU, 15 minutes).
 	$(DC) python -m bdh_sudoku.backtracking.inner --answers
 
-inner-answers-again: ## Train each chain again, two of Sudoku from puzzles and answers (GPU, about 1 hour), then compare.
+inner-answers-again: ## Train each chain again, the three of Sudoku from puzzles and answers (GPU, about 70 minutes), then compare.
 	$(DC) python -m bdh_sudoku.backtracking.inner --answers --train
 
 inner-small: ## Train each chain of a small model with three seeds (GPU, about 15 minutes).

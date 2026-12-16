@@ -396,6 +396,36 @@ def _two(rng, count, size):
     return items.min(axis=0), items.max(axis=0)
 
 
+def choice_states(count, order, rng):
+    """Return random states of a Sudoku for the choice of the cell of a guess (count, cells,
+    side): the kind 3 of `sudoku_random`. Two random cells are open, or one where the draw
+    gives the same cell twice: each has 2 candidates, or 3 or more. No cell before the first
+    of them is open. The cells between them and after them have random numbers of
+    candidates, in some states with no cell with 2 candidates.
+
+    A state is random numbers of candidates: the function reads no puzzle, no answer and no
+    rule of Sudoku. `rng` is the generator of the random numbers."""
+    side = order * order
+    cells = side * side
+    # `number` is the number of candidates of each cell: 0 or 1 (`few`: the cell is not
+    # open), 3 or more (`wide`), one of these two (`no_pair`), or any number.
+    first, second = _two(rng, count, cells)
+    few = (rng.random((count, cells)) < 0.9).astype(np.int64)
+    wide = rng.integers(3, side + 1, size=(count, cells))
+    no_pair = np.where(rng.random((count, cells)) < 0.5, few, wide)
+    between = np.where(rng.random((count, 1)) < 0.5, few, no_pair)
+    after = np.where(
+        rng.random((count, 1)) < 0.5, no_pair, rng.integers(0, side + 1, size=(count, cells))
+    )
+    position = np.arange(cells)
+    number = np.where(position < first, few, np.where(position < second, between, after))
+    two = rng.random((count, cells)) < 0.5
+    chosen = (position == first) | (position == second)
+    number = np.where(chosen, np.where(two, 2, wide), number)
+    place = rng.random((count, cells, side)).argsort(axis=2).argsort(axis=2)
+    return place < number[:, :, None]
+
+
 def sudoku_random(count, order, seed, part=50_000):
     """Return random states of a Sudoku, which are mostly no states of a search: `alive`,
     `recall` and `decide` (count, cells, side).
@@ -446,23 +476,7 @@ def _sudoku_random(count, order, rng):
     fault[states[whole_cell], rng.integers(cells, size=count)[whole_cell]] = True
     alive = np.where(kind == 2, sound & ~fault, alive)
 
-    # The kind 3. `number` is the number of candidates of each cell: 0 or 1 (`few`: the cell is
-    # not open), 3 or more (`wide`), one of these two (`no_pair`), or any number.
-    first, second = _two(rng, count, cells)
-    few = (rng.random((count, cells)) < 0.9).astype(np.int64)
-    wide = rng.integers(3, side + 1, size=(count, cells))
-    no_pair = np.where(rng.random((count, cells)) < 0.5, few, wide)
-    between = np.where(rng.random((count, 1)) < 0.5, few, no_pair)
-    after = np.where(
-        rng.random((count, 1)) < 0.5, no_pair, rng.integers(0, side + 1, size=(count, cells))
-    )
-    position = np.arange(cells)
-    number = np.where(position < first, few, np.where(position < second, between, after))
-    two = rng.random((count, cells)) < 0.5
-    chosen = (position == first) | (position == second)
-    number = np.where(chosen, np.where(two, 2, wide), number)
-    place = rng.random((count, cells, side)).argsort(axis=2).argsort(axis=2)
-    alive = np.where(kind == 3, place < number[:, :, None], alive)
+    alive = np.where(kind == 3, choice_states(count, order, rng), alive)
 
     recall = np.zeros_like(alive)
     some = np.flatnonzero(rng.random(count) < 0.1)

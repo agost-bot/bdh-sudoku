@@ -32,7 +32,7 @@ A chain has one of four methods (`Chain.method`):
   cell, each digit or each cause of a conflict of the Sudoku, each cell of the maze, each
   variable or each clause of SAT. No chain of `CHAINS` has this method: `SHARED_CHAINS` has
   its chains, and the script trains them with `--shared`. `ANSWER_CHAINS` has them too,
-  with another source of the examples of two chains (`--answers`).
+  with another source of the examples of the chains of Sudoku (`--answers`).
 
 The examples of a task are the states of the searches of made-up problems, the random states
 of `trained.py`, and states with few causes (`sudoku_few`, `sat_few`). In most random states,
@@ -53,6 +53,23 @@ no training if an answer of other puzzles does not fit a cause: the answers were
 few. The teacher checks the result of a training, and it does not choose (`train`). The
 states of this check are not all new to the chain: a part of them are its own states again
 (`train` says which).
+
+The chain `guess` of Sudoku has this source too. No answer says which cell a guess is for.
+A count does (`answers.guess_costs`): a plain search with the causes as its rules and with
+random guesses runs for some of the puzzles, and the **cost** of a first guess in a state
+of such a search is the number of the guesses of a search that starts there with this
+guess. The count says in which of two classes of cells a first guess costs less: a cell
+with 2 candidates, or a cell with more. The target of the chain is the smallest candidate
+of the first cell of this class (`answers.guess_roles`). At 81 cells the class is the cell
+with 2 candidates, and the target is then the rule of the teacher: no part of the training
+reads that rule. The sites of the chain are the cells, which the order of the neurons
+gives. Its lesson has the states of the rule chains, and states with one cell alone and
+with two cells alone (`_alone_cells`): the method makes such states for the sites of a
+chain, and here no teacher gives their targets. A cell of such a state has a number of
+candidates, and which digits they are is random. The target comes from the count, as each
+other target. The teacher's training of the chain also has random states that are made by
+hand for the choice of the cell of a guess. The lesson has none of them: at 81 cells the
+chain was solved without them, and a control with them solved it too (`GUESS_CHOICE`).
 `ANSWER_CHAINS` has these chains, and the script trains them with `--answers`.
 
 What stays chosen by hand: which blocks are inner, the groups that a block can read
@@ -252,16 +269,33 @@ Limits of the methods:
   and boxes only (`experiments/shared_weights/README.md` has the runs).
   The sites of the chains `writes`, `values` and `conflict` of SAT, and of `moves`, do not
   come from the examples: the order of the neurons of the model, or the grid, is given.
-- The source "answers" is for the two rule chains of Sudoku. The search for the causes
+- The source "answers" is for the chains of Sudoku. The search for the causes
   is told the form of a cause: a set of candidates of which each answer has exactly one.
   It is not told what a row or a box is, and it is no search for rules of any form: an
   answer of SAT has one or more true literals in a clause, and not exactly one. The sums
   that make the targets of `writes` from the causes are the rule of the teacher, written
-  again with the causes in the place of the rows, the columns and the boxes. The chain
-  `guess` keeps the teacher. The layout of each chain is as hand-made as with the teacher:
-  the blocks, what they read, the sites of `writes` and the limits of the weights. The
-  search does not prove that a cause holds for an answer that it did not get, and the
-  check with the teacher is a check on examples.
+  again with the causes in the place of the rows, the columns and the boxes. The layout
+  of each chain is as hand-made as with the teacher: the blocks, what they read, the sites
+  of `writes` and of `guess`, and the limits of the weights. The search does not prove
+  that a cause holds for an answer that it did not get, and the check with the teacher is
+  a check on examples.
+- The cost of a search gives one thing of the target of the chain `guess`: which of two
+  classes of cells comes first. The two classes, the order of the cells in a class and the
+  smallest digit are chosen by hand: they are those of the search of the program. So at 81
+  cells the target is the rule of the teacher again, and the search of the model does not
+  get shorter. A measurement with a plain search has rules that take back about half as
+  many guesses (part 7 of `experiments/answer_targets/README.md`): they read more than
+  the candidates of one cell, and the blocks of this chain cannot learn them. At 16 cells
+  a puzzle with one answer needs no guess. The count is then that of puzzles with few
+  clues, most of which have more than one answer, and it gives the other order of the
+  classes: a cell with more than 2 candidates first. No training of the small model solved
+  the chain with this order, and with the other order by hand each of 6 seeds was solved
+  within 3 trainings (part 8 of that README). The blocks of the chain are those of the
+  hand-written rule, with two counters and two kinds for a cell. A count for one form of
+  these kinds finds those of a cell with 2 candidates first with whole numbers up to
+  `MOST`, and not those of the other order. The count is no proof, and no run tests if
+  this is why the trainings stop. So the cost chooses between two orders, and in these
+  runs the method gave whole numbers for one of them.
 - The method "shared" does not solve the chain `guess` of Sudoku in each run: a part of
   its trainings fails, and most of these stop in the search, or when the spare neurons
   have left.
@@ -302,10 +336,11 @@ that the file with the facts does not have: with no files, it trains each chain.
     python -m bdh_sudoku.backtracking.inner --shared
 
 With `--answers`, the script trains each chain of `ANSWER_CHAINS`: the chains of
-`--shared`, with puzzles and their answers as the source of the chains `writes` and
-`conflict` of Sudoku. The numbers of the run are those of the other runs: `--searches` is
-then also the number of the puzzles, and `--random` and `--few` are the numbers of the
-states of these two chains: one of the two must be 1 or more. For 81 cells the puzzles are
+`--shared`, with puzzles and their answers as the source of the three chains of Sudoku.
+The numbers of the run are those of the other runs: `--searches` is then also the number
+of the puzzles, and `--random` and `--few` are the numbers of the states of these chains:
+one of the two must be 1 or more. The chain `guess` has its states of cells alone too.
+For 81 cells the puzzles are
 puzzles of the first half of `data/train.csv`, so `--searches` is 1,915,997 at most, and
 those of the test of a chain are puzzles of the second half. Only the `--random` states are
 made from puzzles: the `--few` states are random candidates, and they are the states with
@@ -357,7 +392,7 @@ SHARED_WEIGHTS_FILE = "results/inner/shared_weights.npz"
 SHARED_TRAINING_FILE = "results/inner/shared_training.json"
 SHARED_SUMMARY_FILE = "results/inner/shared_summary.json"
 # The files of a run of the script with `--answers`: each chain has the method "shared", and
-# two chains of Sudoku have the source "answers" (`ANSWER_CHAINS`).
+# the chains of Sudoku have the source "answers" (`ANSWER_CHAINS`).
 ANSWERS_WEIGHTS_FILE = "results/inner/answers_weights.npz"
 ANSWERS_TRAINING_FILE = "results/inner/answers_training.json"
 ANSWERS_SUMMARY_FILE = "results/inner/answers_summary.json"
@@ -401,6 +436,18 @@ SOURCES = ("teacher", "answers")
 # The roles of Sudoku that the answers of puzzles give (`answer_states`). A chain with the
 # source "answers" reads only these groups, and only these are its targets.
 ANSWER_ROLES = ("cand", "recall", "decide", "naked", "causes", "sound")
+# The roles of the guess of Sudoku that the cost of a search gives (`answers.guess_costs`,
+# `answers.guess_roles`): the cell of the guess, and the guess. A chain with the source
+# "answers" can learn `branch`. `pick` is for the examples of two states (`ANSWER_TWO`).
+GUESS_ROLES = ("pick", "branch")
+# The states for the choice of the cell of a guess (`answers.choice_states`) of a lesson with
+# the roles of the guess, as a share of the number of its random states. These states are
+# made by hand for the rule of a guess, and the half of the random states of the teacher
+# are such states (`trained.sudoku_random`). The lesson has none: at 81 cells the chain
+# `guess` was solved without them. A control with them (0.5) solved it too, some trainings
+# sooner for each of its 2 seeds, which are too few to say that these states help (part 8
+# of `experiments/answer_targets/README.md`). The number is here for that control.
+GUESS_CHOICE = 0.0
 # The largest number of pairs of a state and a cause for which `_answer_roles` makes the
 # roles at a time: a table of 128 MiB of numbers of 4 bytes.
 ANSWER_PAIRS = 2**25
@@ -461,9 +508,9 @@ class Chain:
     teacher too, for a chain with one neuron with a target: a site is a set of given
     neurons, and the target is 0 if each of them is 0. "grid": the cells of the grid of the
     maze.
-    "digits": the digits of the Sudoku. "variables" and "clauses": those of the formula of
-    SAT. "one": the chain is one site, and no two weights are shared. None is "found" for
-    Sudoku and "grid" for the maze.
+    "digits" and "cells": the digits and the cells of the Sudoku. "variables" and "clauses":
+    those of the formula of SAT. "one": the chain is one site, and no two weights are
+    shared. None is "found" for Sudoku and "grid" for the maze.
 
     The neurons of an inner block of `plain` have no sites: such a neuron is not the neuron
     of one site, and it is a kind of its own. It has one weight for the given neurons of a
@@ -478,9 +525,14 @@ class Chain:
     answers, and the teacher makes no state and no target (`answer_states`). The causes of a
     conflict that the answers give are then the sites of a chain with the sites "causes",
     with no question to the teacher. This source is for a chain of Sudoku with the method
-    "shared" whose given groups and targets are among `ANSWER_ROLES`. Such a chain has no
-    `small`, no `late` and no sites "found": these need the teacher. The teacher still
-    checks the result of a training, and it does not choose (`train`).
+    "shared" whose given groups and targets are among `ANSWER_ROLES` and `GUESS_ROLES`: the
+    cost of a first guess in a plain search gives the roles of the guess
+    (`answers.guess_costs`). A chain that needs these roles and has the sites "cells" also
+    trains with states of one cell or two cells alone (`_alone_cells`). A chain with the
+    source "answers" has no `small` and no sites "found": these need the teacher. A block
+    of its `late` needs a rule for two states that reads no role of the teacher
+    (`ANSWER_TWO`). The teacher still checks the result of a training, and it does not
+    choose (`train`).
     """
 
     name: str
@@ -680,19 +732,27 @@ SHARED_CHAINS = {
 }
 
 # The chains of a run of the script with `--answers`: those of `SHARED_CHAINS`, with puzzles
-# and their answers as the source of the two rule chains of Sudoku. `writes` removes
+# and their answers as the source of the three chains of Sudoku. `writes` removes
 # candidates, and `conflict` says if a state has a conflict. In the runs of `module.py` of
 # `experiments/answer_targets`, which trains these two chains with `train` as it is, the
 # first training solved each of them for each of 6 seeds in the small model, with no wrong
 # example of the teacher (part 6 of the README there has the counts at 81 cells). The
 # earlier tries of that folder had other states: `conflict` had no states with few
-# candidates there. The chain `guess` keeps the teacher: its target is the way of the
-# search, and no answer says which cell a guess is for. The chains of the maze and of SAT
-# keep it too: the search for the causes is for one form of rule, which Sudoku has.
+# candidates there. The target of the chain `guess` is the way of the search, and no
+# answer says which cell a guess is for: the cost of a first guess in a plain search does
+# (`answers.guess_costs`; part 8 of that README has the runs). The examples of this chain
+# have the states of the two rule chains, and states with one cell or two cells alone
+# (`_alone_cells`). The chains of the maze and of SAT keep the teacher: the search for the
+# causes is for one form of rule, which Sudoku has.
+# The sites of such a chain, if they are not those of `SHARED_CHAINS`: the search for the
+# sites of `guess` asks the teacher, and the order of the neurons gives the same sites.
+ANSWER_SITES = {"guess": "cells"}
 ANSWER_CHAINS = {
     task: tuple(
-        dataclasses.replace(chain, source="answers")
-        if (task, chain.name) in (("sudoku", "writes"), ("sudoku", "conflict"))
+        dataclasses.replace(
+            chain, source="answers", sites=ANSWER_SITES.get(chain.name, chain.sites)
+        )
+        if task == "sudoku"
         else chain
         for chain in known
     )
@@ -2136,9 +2196,11 @@ def _grid_sites(layout, rows, columns):
 # The sites that the order of the neurons of the model gives (`_counted_sites`), by task and
 # name: the number of sites for the sizes of a model, and if the sites repeat in a group. The
 # digits of a Sudoku repeat: the neuron i of a group with a neuron for each candidate is the
-# digit i % side of its cell. The neurons of one variable of SAT are side by side.
+# digit i % side of its cell. The neurons of one cell of a Sudoku are side by side in such a
+# group, and so are those of one variable of SAT.
 COUNTED = {
     ("sudoku", "digits"): (lambda size: size.order**2, True),
+    ("sudoku", "cells"): (lambda size: size.order**4, False),
     ("sat", "variables"): (lambda size: size.variables, False),
     ("sat", "clauses"): (lambda size: size.clauses, False),
 }
@@ -2511,7 +2573,9 @@ def _answer_numbers(random, few, order=None, puzzles=0):
         raise ValueError(f"{text}: the first half of `data/train.csv`.")
 
 
-def _answer_roles(order, quiz, grids, causes, random, few, start, part=100_000):
+def _answer_roles(
+    order, quiz, grids, causes, random, few, start, part=100_000, first=None, choice=0
+):
     """Return the roles of Sudoku (`ANSWER_ROLES`) in states made from the puzzles `quiz` and
     their answers `grids`, with the targets that `causes` give: `random` random states
     (`answers.random_states`, the seed `start + 1`) with random clues and a random guess
@@ -2522,12 +2586,22 @@ def _answer_roles(order, quiz, grids, causes, random, few, start, part=100_000):
     a table of `answers.cause_roles` has a number for each pair of a state and a cause, and
     with too few answers the search for the causes can return very many sets
     (`ANSWER_PAIRS`). The size of a part changes no number.
+
+    With `first`, the class of cells in which a guess costs less (`answers.guess_costs`),
+    the roles of the guess are there too (`GUESS_ROLES`, `answers.guess_roles`). With
+    `choice`, this number of random states for the choice of the cell of a guess come after
+    the other states (`answers.choice_states`, `start + 4`), with marks of their own: they
+    are for a chain that learns the guess (`_answer_lesson`).
     """
     alive, _ = answers.random_states(quiz, grids, order, random, start + 1)
     recall, decide = answers.marks(len(alive), order, start + 2)
     states = {"alive": alive, "recall": recall, "decide": decide}
     if few:
         states = trained.joined(states, sudoku_few(few, order, start + 3))
+    if choice:
+        alive = answers.choice_states(choice, order, start + 4)
+        recall, decide = answers.marks(len(alive), order, start + 4)
+        states = trained.joined(states, {"alive": alive, "recall": recall, "decide": decide})
     flat = {name: np.asarray(table).reshape(len(table), -1) for name, table in states.items()}
     del states, alive, recall, decide
     part = max(1, min(part, ANSWER_PAIRS // max(1, len(causes))))
@@ -2540,6 +2614,8 @@ def _answer_roles(order, quiz, grids, causes, random, few, start, part=100_000):
         pieces.append(trained._named({name: roles[name] for name in ANSWER_ROLES[3:]}))
     result = {"cand": flat["alive"], "recall": flat["recall"], "decide": flat["decide"]}
     result |= trained.joined(*pieces)
+    if first is not None:
+        result |= answers.guess_roles(flat["alive"], order, first)
     return trained._named(result)
 
 
@@ -2637,16 +2713,38 @@ def _guess_of_two(first, second, size):
     return trained._digit(alive, picked).reshape(len(alive), -1).astype(np.int8)
 
 
+def _answer_guess_of_two(first, second, size):
+    """Return the guess of two states of a Sudoku for a chain with the source "answers"
+    (states, neurons): the smallest candidate, in the second state, of the cell that the
+    first state picks. The pick is the role `pick` of `answers.guess_roles`, which the cost
+    of a search gives: the function reads no role of the teacher."""
+    side = size.order * size.order
+    alive = np.asarray(second["cand"])
+    alive = alive.reshape(len(alive), -1, side) > 0
+    guess = answers.guess_digit(alive, np.asarray(first["pick"]) > 0)
+    return guess.reshape(len(alive), -1).astype(np.int8)
+
+
 # The rule of the program for the target of a block in two states: a function of the roles of
 # the first state, of the outputs of the given groups in the second state, and of the sizes.
 # Only such a block can be in `late` of a chain.
 TWO_STATES = {("sudoku", "branch"): _guess_of_two}
+# The same for a chain with the source "answers": a rule that reads no role of the teacher.
+ANSWER_TWO = {("sudoku", "branch"): _answer_guess_of_two}
 # The given groups of the chain that the rule of a block is for. The rule of `branch` takes
 # the pick neurons from the first state: they must be inner neurons, and not given ones.
 TWO_GIVEN = {("sudoku", "branch"): ("cand",)}
 
 
-def two_states(task, layout, roles, size, seed, part=50_000):
+def _rules_of_two(layout, source=None):
+    """Return the table of the rules for two states of the chain of a layout: `ANSWER_TWO`
+    for the source "answers", and `TWO_STATES` for the teacher. `source` is the source of
+    the roles, if it is not that of the chain."""
+    source = layout.chain.source if source is None else source
+    return ANSWER_TWO if source == "answers" else TWO_STATES
+
+
+def two_states(task, layout, roles, size, seed, part=50_000, source=None):
     """Return examples of two states for a chain with `Chain.late`: the given outputs and
     the targets, as `examples` gives them, one example for each state of `roles`.
 
@@ -2664,18 +2762,23 @@ def two_states(task, layout, roles, size, seed, part=50_000):
     example. Each example has its own share of them, from none to all. The target of a block
     of `late` is the rule of the program for the two states (`TWO_STATES`). `roles` has the
     roles of the first states.
+
+    A chain with the source "answers" has the rules of `ANSWER_TWO`, and `roles` are then
+    the roles of a lesson from answers (`_answer_lesson`). With `source`, the rules are
+    those of this source: "teacher" is for the check of such a chain with the roles of the
+    teacher.
     """
     taught = {block.name for block in layout.blocks if block.name not in layout.inner}
-    rules = {}
+    rules, known = {}, _rules_of_two(layout, source)
     for name in layout.chain.late:
         # A name that is no block of the chain would give examples of one state only.
-        if name not in taught or (task, name) not in TWO_STATES:
+        if name not in taught or (task, name) not in known:
             text = f"The block {name} of {task} has no rule for two states"
             raise ValueError(f"{text}: it cannot be in `late` of a chain.")
         if tuple(layout.given) != TWO_GIVEN[task, name]:
             text = f"The rule of {name} for two states is for a chain with the given groups"
             raise ValueError(f"{text} {', '.join(TWO_GIVEN[task, name])} only.")
-        rules[name] = TWO_STATES[task, name]
+        rules[name] = known[task, name]
     if part < 1:
         raise ValueError("The examples of two states come in parts of 1 state or more.")
     rng = np.random.default_rng([seed, 2])
@@ -4544,8 +4647,12 @@ def sites_of(task, size, layout, given, targets, seed=0, device=None, causes=Non
       the answers of puzzles gave (`_answer_sites`): the teacher gets no question, and the
       states with a cause alone join the examples with the targets of the causes.
     - "grid", for the maze: a site is a cell of the grid (`_grid_sites`). The grid is given.
-    - "digits" for Sudoku, and "variables" and "clauses" for SAT: the order of the neurons
-      of the model gives the sites (`COUNTED`, `_counted_sites`). It is given too.
+    - "digits" and "cells" for Sudoku, and "variables" and "clauses" for SAT: the order of
+      the neurons of the model gives the sites (`COUNTED`, `_counted_sites`). It is given
+      too. The cells are the sites that the search of "found" gives the chain `guess`.
+      That search also makes states with one cell or two cells alone, which join the
+      examples. With the cells as the sites no search runs: `train` makes these states
+      for a chain that learns the guess from answers (`_alone_cells`).
     - "one": the chain is one site. Each neuron is then a kind of its own, and no two
       weights are shared: the training is gradient descent with the options of the method.
       A chain with blocks of `loose` has no such training: a `ValueError`.
@@ -4589,6 +4696,31 @@ def sites_of(task, size, layout, given, targets, seed=0, device=None, causes=Non
     return sites, given, targets, {"sites": len(sites.spots)}
 
 
+def _alone_cells(layout, sites, given, targets, order, first, seed):
+    """Return the examples of a chain that learns the guess from answers with states of one
+    cell alone and of two cells alone at their end, and the number of these states.
+
+    In such a state one cell or two cells have candidates, and each other cell has none
+    (`_alone`): the examples then show what each cell does to each other one. The search
+    for the sites of the chain makes these states for the teacher (`_found_sites`), and
+    they join its examples. Here the sites are the cells in the order of the model
+    (`_counted_sites`), no teacher gets a question, and the targets are the roles of
+    `answers.guess_roles` for the class `first`, as those of each other state.
+    """
+    (source,) = layout.given
+    cells = [np.flatnonzero(sites.site[source] == spot) for spot in range(len(sites.spots))]
+    states = _alone(cells, layout.width[source], np.random.default_rng(seed))
+    more, goals = examples(layout, {source: states} | answers.guess_roles(states, order, first))
+
+    def after(old, new):
+        old = np.asarray(old)
+        return np.concatenate([old, np.asarray(new).astype(old.dtype)])
+
+    given = {name: after(value, more[name]) for name, value in given.items()}
+    targets = {name: after(value, goals[name]) for name, value in targets.items()}
+    return given, targets, len(states)
+
+
 def late_sites(task, layout, sites, roles, given, targets, size):
     """Return the sites of a chain with a site for each neuron that has a target above 0 in
     examples of two states only, or None if such a neuron has no site.
@@ -4601,8 +4733,9 @@ def late_sites(task, layout, sites, roles, given, targets, size):
 
     The site of such a neuron is the site of the given neurons that it needs in the second
     state. In one example with its target, each given neuron of the second state that is 1
-    goes to 0, one at a time, and the rule of the program (`TWO_STATES`) says if the neuron
-    keeps its target. The neurons without which it loses its target must have one site.
+    goes to 0, one at a time, and the rule of the program (`TWO_STATES`, or `ANSWER_TWO` for
+    a chain with the source "answers") says if the neuron keeps its target. The neurons
+    without which it loses its target must have one site.
 
     The kind of the neuron is new. The new neurons of a site get the kinds after the
     largest kind of the group, in the order of the kinds of the given neurons that they
@@ -4618,7 +4751,7 @@ def late_sites(task, layout, sites, roles, given, targets, size):
     for block in layout.blocks:
         if block.name not in layout.chain.late:
             continue
-        rule = TWO_STATES[task, block.name]
+        rule = _rules_of_two(layout)[task, block.name]
         goal, begin = np.asarray(targets[block.name]) > 0, 0
         for aim in block.targets:
             if aim not in site:
@@ -4672,17 +4805,22 @@ def late_sites(task, layout, sites, roles, given, targets, size):
 
 def _answer_form(task, chain, sizes, spare):
     """Raise a `ValueError` if a chain cannot have the source "answers" (`Chain.source`):
-    it is no chain of Sudoku with the method "shared", it has `small`, `late` or the sites
-    "found", its sites are "causes" and it does not have the form of such a chain
-    (`_cause_form`) or a block of `wide` reads its given group, it reads or learns a role
-    that the answers do not give (`ANSWER_ROLES`), or its sites are none that `sites_of`
-    has for Sudoku with no teacher."""
+    it is no chain of Sudoku with the method "shared", it has `small` or the sites "found",
+    a block of its `late` has no rule for two states with no teacher (`ANSWER_TWO`), its
+    sites are "causes" and it does not have the form of such a chain (`_cause_form`) or a
+    block of `wide` reads its given group, it reads or learns a role that neither the
+    answers nor the cost of a search give (`ANSWER_ROLES`, `GUESS_ROLES`), or its sites
+    are none that `sites_of` has for Sudoku with no teacher."""
     start = f"The chain {chain.name} of {task} has the source `answers`"
     if task != "sudoku" or chain.method != "shared":
         raise ValueError(f"{start}: it is for a chain of Sudoku with the method `shared`.")
-    if chain.small is not None or chain.late or chain.sites in (None, "found"):
-        text = "with `small`, with `late` or with the sites `found` needs the teacher"
+    if chain.small is not None or chain.sites in (None, "found"):
+        text = "with `small` or with the sites `found` needs the teacher"
         raise ValueError(f"{start}: a chain {text}.")
+    for name in chain.late:
+        if (task, name) not in ANSWER_TWO:
+            text = f"the block {name} of `late` has no rule for two states"
+            raise ValueError(f"{start}: {text} with no teacher.")
     layout = Layout(task, chain, sizes, spare)
     if chain.sites == "causes":
         _, source = _cause_form(layout)
@@ -4698,7 +4836,7 @@ def _answer_form(task, chain, sizes, spare):
         if block.name not in layout.inner:
             needed += [block.value or name for name in block.targets]
     for name in needed:
-        if name not in ANSWER_ROLES:
+        if name not in ANSWER_ROLES + GUESS_ROLES:
             raise ValueError(f"{start}: the answers do not give the role `{name}`.")
     # The errors of `sites_of` for the name of the sites, before a lesson is made.
     if chain.sites not in ("causes", "one") and (task, chain.sites) not in COUNTED:
@@ -4707,10 +4845,44 @@ def _answer_form(task, chain, sizes, spare):
         raise ValueError("A chain with blocks of `loose` has no training with one site.")
 
 
-def _answer_lesson(size, puzzles, random, few, seed, most=None):
+def _needs_guess(task, chain, sizes, spare):
+    """Return if a chain with the source "answers" needs the roles of the guess
+    (`GUESS_ROLES`): it reads or learns one of them, or it has `late`, whose rules for two
+    states read the role `pick` (`ANSWER_TWO`)."""
+    layout = Layout(task, chain, sizes, spare)
+    needed = list(layout.given)
+    for block in layout.blocks:
+        if block.name not in layout.inner:
+            needed += [block.value or name for name in block.targets]
+    return bool(chain.late) or any(name in GUESS_ROLES for name in needed)
+
+
+def _answer_lesson(size, puzzles, random, few, seed, most=None, guess=False):
     """Return the examples of the chains of Sudoku with the source "answers", for `train`:
     `roles` (the roles of the states of the training), `fresh` (those of its test), `causes`
     and `facts` (those of `answer_states`, with those of the test under `check`).
+
+    With `guess`, a count of the cost of a first guess says in which class of cells a guess
+    costs less (`answers.guess_costs`, with the seed `seed`): a cell with 2 candidates, or
+    a cell with more. The roles of the guess for this order of the classes are then among
+    the roles (`GUESS_ROLES`, `answers.guess_roles`). The same count runs for the puzzles
+    of the test, with the seed `seed + 5`: this is a check with other puzzles, and no
+    teacher. The facts of both are under `guess` of the facts, those of the check under its
+    `check`. If the count does not say which class costs less, or if the check gives
+    another class, the roles of the guess are not there, and `no_guess` of the result has
+    the reason: a chain that needs these roles then has no training (`_needs_guess`). It
+    is so too if a cause has another number of candidates than a cell has digits, which
+    too few answers can give: the plain search of the count is not for such causes, no
+    count runs, and the facts have no `guess`. `first` of the result is the class, or None.
+
+    With the roles of the guess and `GUESS_CHOICE` above 0, the lesson has random states
+    for the choice of the cell of a guess too (`answers.choice_states`): this share of the
+    number of its random states. The module has 0, so a lesson has none: the number is for
+    a control (`experiments/answer_targets/README.md`, part 8, has the runs with and
+    without these states). These states are the last ones of `roles` and of `fresh`, and
+    they are for a chain that needs the roles of the guess: `states` of the facts is the
+    number of the other states, which each chain of the lesson has, and `choice_states` of
+    the facts of the count is the number of these.
 
     The test has a fifth as many states, and one state or more: random states made from a
     fifth as many other puzzles (`fresh` of `answers.puzzles_of`), and states with few
@@ -4744,14 +4916,44 @@ def _answer_lesson(size, puzzles, random, few, seed, most=None):
         return {"failed": f"{text} do not fit: the search for the causes needs more answers."}
     if most is not None and len(causes) > most:
         return {"failed": "There are more causes than places for inner neurons."}
+    first, more = None, {}
+    if guess and {len(cause) for cause in causes} != {order * order}:
+        # The plain search of the count is for causes of this size (`answers.search_tables`).
+        text = "A cause has another number of candidates than a cell has digits:"
+        more = {"no_guess": f"{text} the cost of a first guess has no count."}
+    elif guess:
+        first, cost = answers.guess_costs(quiz, grids, causes, order, seed)
+        other, cost["check"] = answers.guess_costs(other_quiz, other_grids, causes, order, seed + 5)
+        facts["guess"] = cost
+        if first is None:
+            text = "The cost of a first guess does not say in which class of cells"
+            first, more = None, {"no_guess": f"{text} a guess costs less."}
+        elif other != first:
+            text = "The cost of a first guess in the puzzles of the test does not give"
+            first, more = None, {"no_guess": f"{text} the class of the puzzles of the training."}
     # A fifth as many states for the test, and one state or more.
     less = [random // 5, few // 5]
     if not sum(less):
         less = [1, 0] if random else [0, 1]
-    roles = _answer_roles(order, quiz, grids, causes, random, few, seed)
-    fresh = _answer_roles(order, other_quiz, other_grids, causes, *less, seed + 5)
-    facts["states"], check["states"] = len(roles["cand"]), len(fresh["cand"])
-    return {"roles": roles, "fresh": fresh, "causes": causes, "facts": facts | {"check": check}}
+    # The states for the choice of a guess come last, and only with the roles of the guess:
+    # none with the share of the module, which is 0.
+    choice = [0, 0]
+    if first is not None:
+        choice = [int(GUESS_CHOICE * random), int(GUESS_CHOICE * less[0])]
+    roles = _answer_roles(
+        order, quiz, grids, causes, random, few, seed, first=first, choice=choice[0]
+    )
+    fresh = _answer_roles(
+        order, other_quiz, other_grids, causes, *less, seed + 5, first=first, choice=choice[1]
+    )
+    facts["states"], check["states"] = (
+        len(states["cand"]) - more_states
+        for states, more_states in zip((roles, fresh), choice, strict=True)
+    )
+    if first is not None:
+        facts["guess"]["choice_states"], facts["guess"]["check"]["choice_states"] = choice
+    result = {"roles": roles, "fresh": fresh, "causes": causes, "facts": facts | {"check": check}}
+    return result | more | {"first": first}
 
 
 def train(
@@ -4802,8 +5004,24 @@ def train(
     `made`): the causes give their targets too, and `wrong` of a training counts them. So
     `exact` reads examples whose targets the causes gave, and no example of the teacher.
 
+    A chain that learns the guess gets its targets from the cost of a first guess in a
+    plain search (`_answer_lesson` with `guess`, `answers.guess_costs`): the facts of this
+    count are under `guess` of the fact `answers`. Its lesson has the states of the other
+    chains. With `GUESS_CHOICE` above 0, which is for a control, random states for the
+    choice of the cell of a guess come after them (`answers.choice_states`;
+    `choice_states` of the facts of the count is their number, and `examples` counts
+    them). With the cells as its sites, the chain also trains with states of one cell
+    alone and of two cells alone (`_alone_cells`, the fact `made`). The count gives the
+    targets of each of these states. Its examples of two states have the
+    rule of `ANSWER_TWO`, with the states of the lesson as the first states, and those of
+    its test have the states of the test of the lesson. If the count gives no order of
+    the two classes of cells, such a chain has the fact `failed` and no training, and
+    each other chain of the task trains.
+
     The teacher is a check after the training: the facts with `teacher_` count the
-    examples of the teacher that the result gets wrong, and those of its test. It gives
+    examples of the teacher that the result gets wrong, and those of its test. For a
+    chain with `late`, `teacher_two_states_wrong` counts the examples of two states of the
+    teacher too: the states of its test, with its rule (`TWO_STATES`). It gives
     nothing to the training, and it does not choose the result. Its states are not all
     new to the chain: the states with few candidates of the teacher are those of the
     chain, with the same seeds, and only their targets are made in another way. The
@@ -4876,11 +5094,13 @@ def train(
                     sum(wide.places(pool) for pools in wide.pools.values() for pool in pools)
                     for wide in layouts
                 )
-            mine = _answer_lesson(size, searches, random, few, seed + 10 * number, most)
+            guess = any(_needs_guess(task, chain, sizes, spare) for chain in own)
+            mine = _answer_lesson(size, searches, random, few, seed + 10 * number, most, guess)
         # The states of the teacher: the examples of its chains, and the check of a chain
         # with the source "answers" after its training. If each chain of the task has that
         # source and the lesson failed, no chain trains: the states are not made.
         roles = fresh = None
+        whole = mine
         if len(own) < len(chains[task]) or "failed" not in mine:
             roles = states_of(task, size, searches, random, few, seed + 10 * number)
             fresh = states_of(
@@ -4894,6 +5114,19 @@ def train(
             # the source "answers", the examples of the teacher (`given`, `targets`) are
             # a check after the training only.
             from_answers = chain.source == "answers"
+            needs = from_answers and _needs_guess(task, chain, sizes, spare)
+            # The lesson of this chain: a chain that needs the roles of the guess has none
+            # if the count of the cost gave no order of the classes. Each other chain has
+            # the lesson without its last states, which are for the choice of a guess.
+            mine = whole
+            if needs and "no_guess" in whole:
+                mine = {"failed": whole["no_guess"], "facts": whole["facts"]}
+            elif from_answers and not needs and "roles" in whole:
+                counts = whole["facts"]["states"], whole["facts"]["check"]["states"]
+                mine = whole | {
+                    key: {name: value[:count] for name, value in whole[key].items()}
+                    for key, count in zip(("roles", "fresh"), counts, strict=True)
+                }
             lesson, test = (given, targets), None
             if from_answers and "failed" not in mine:
                 lesson, test = examples(layout, mine["roles"]), examples(layout, mine["fresh"])
@@ -4901,7 +5134,11 @@ def train(
             fact |= {"taught": list(chain.taught), "spare": spare, "method": chain.method}
             fact |= {"source": chain.source}
             if from_answers and "facts" in mine:
-                fact["answers"] = mine["facts"]
+                # The count of the cost of a guess is a fact of the chain that needs it.
+                told = mine["facts"]
+                if not needs:
+                    told = {name: value for name, value in told.items() if name != "guess"}
+                fact["answers"] = told
             if chain.method == "build":
                 device = options.get("device")
                 tables, more = build(layout, given, targets, seed, device, progress)
@@ -4951,6 +5188,12 @@ def train(
                     sites, extra, goals, found = sites_of(
                         task, first, low, few_given, few_targets, seed, device, causes
                     )
+                    if needs and sites is not None and chain.sites == "cells":
+                        # The states that the search for the sites makes for the teacher.
+                        extra, goals, made = _alone_cells(
+                            low, sites, extra, goals, first.order, mine["first"], seed
+                        )
+                        found = found | {"made": made}
                 if tight is not None and places is None and sites is not None:
                     # The model has no sites: the reason is the one of its search.
                     found = found | {"failed": there.get("failed", "The model has no sites.")}
@@ -4961,8 +5204,10 @@ def train(
                     # The examples of two states come after the search for sites: their
                     # targets do not come from the given outputs of one state. A neuron
                     # with a target in these examples only gets its site from them.
-                    pairs, aims = two_states(task, low, few_roles, first, seed)
-                    sites = late_sites(task, low, sites, few_roles, pairs, aims, first)
+                    # The roles of the first states: those of the lesson of the chain.
+                    firsts = mine["roles"] if from_answers else few_roles
+                    pairs, aims = two_states(task, low, firsts, first, seed)
+                    sites = late_sites(task, low, sites, firsts, pairs, aims, first)
                     if sites is None:
                         ready = False
                         text = "A neuron with a target in examples of two states only"
@@ -5046,8 +5291,14 @@ def train(
                     fact["teacher_wrong_examples"] = wrong(narrow, tables, given, targets, device)
                     fact["teacher_test_examples"] = len(next(iter(other[0].values())))
                     fact["teacher_test_wrong_examples"] = wrong(narrow, tables, *other, device)
+                if chain.late and from_answers:
+                    # The check with the teacher: its states, and its rule for two states.
+                    pair = two_states(task, narrow, fresh, size, seed + 1, source="teacher")
+                    fact["teacher_two_states"] = len(next(iter(pair[0].values())))
+                    fact["teacher_two_states_wrong"] = wrong(narrow, tables, *pair, device)
                 if chain.late:
-                    given, targets = two_states(task, narrow, fresh, size, seed + 1)
+                    firsts = mine["fresh"] if from_answers else fresh
+                    given, targets = two_states(task, narrow, firsts, size, seed + 1)
                     fact["test_two_states"] = len(next(iter(given.values())))
                     fact["test_two_states_wrong"] = wrong(narrow, tables, given, targets, device)
                 tables = narrow.split(tables)
@@ -5131,6 +5382,9 @@ def _line(fact):
         text += f"{fact['teacher_wrong_examples']} of {fact['teacher_examples']} examples and "
         text += f"{fact['teacher_test_wrong_examples']} of {fact['teacher_test_examples']} test"
         text += " examples of the teacher wrong, "
+    if "teacher_two_states" in fact:
+        text += f"{fact['teacher_two_states_wrong']} of {fact['teacher_two_states']} examples"
+        text += " of two states of the teacher wrong, "
     text += f"inner neurons in use: {use}, {len(fact['rounds']) - 1} repair cycles, "
     text += f"{fact['seconds']} s"
     text += f", {len(fact['tried'])} trainings" if "tried" in fact else ""
@@ -5348,7 +5602,7 @@ def _run(arguments):
         raise shared.WrongArgument(f"{text} give it without --shared.")
     kind = "answers" if arguments.answers else "shared" if arguments.shared else "plain"
     if kind == "answers" and numbers["random"] + numbers["few"] < 1:
-        text = "--answers makes the examples of two chains from --random and --few states:"
+        text = "--answers makes the examples of Sudoku from --random and --few states:"
         raise shared.WrongArgument(f"{text} one of the two must be 1 or more.")
     if kind == "answers" and numbers["searches"] > answers.most_puzzles(3):
         text = "--answers takes its puzzles from the first half of `data/train.csv`:"
@@ -5487,7 +5741,7 @@ def main():
     help_text = "Train each chain of `SHARED_CHAINS`, with the method `shared`: a run with"
     parser.add_argument("--shared", action="store_true", help=f"{help_text} its own files.")
     help_text = "Train each chain of `ANSWER_CHAINS`: the method `shared`, and puzzles with"
-    help_text += " their answers as the source of two chains of Sudoku. A run with its own"
+    help_text += " their answers as the source of the chains of Sudoku. A run with its own"
     parser.add_argument("--answers", action="store_true", help=f"{help_text} files.")
     help_text = "Only do the experiment with a small model, with its own numbers and seeds."
     parser.add_argument("--small", action="store_true", help=help_text)

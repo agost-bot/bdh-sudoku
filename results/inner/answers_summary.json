@@ -6,7 +6,7 @@
     "variables": 50,
     "clauses": 240,
     "neurons": 21145,
-    "gx_edges": 270733,
+    "gx_edges": 270129,
     "gy_edges": 32852,
     "gs_synapses": 438179
   },
@@ -44,7 +44,7 @@
     "guesses_max": 1471,
     "backs_max": 1468,
     "max_sigma": 5880,
-    "seconds": 273
+    "seconds": 272
   },
   "mazes": {
     "seed": 20261209,
@@ -59,7 +59,7 @@
         "variables": 50,
         "clauses": 240,
         "neurons": 21145,
-        "gx_edges": 270733,
+        "gx_edges": 270129,
         "gy_edges": 32852,
         "gs_synapses": 438179,
         "mazes": 5000,
@@ -86,7 +86,7 @@
         "variables": 50,
         "clauses": 240,
         "neurons": 21145,
-        "gx_edges": 270733,
+        "gx_edges": 270129,
         "gy_edges": 32852,
         "gs_synapses": 438179,
         "mazes": 5000,
@@ -101,7 +101,7 @@
         "max_sigma": 20,
         "x_active": 0.029032845961577073,
         "y_active": 0.007805310794386773,
-        "seconds": 46
+        "seconds": 45
       },
       {
         "kind": "corridors",
@@ -113,7 +113,7 @@
         "variables": 50,
         "clauses": 240,
         "neurons": 21145,
-        "gx_edges": 270733,
+        "gx_edges": 270129,
         "gy_edges": 32852,
         "gs_synapses": 438179,
         "mazes": 1000,
@@ -140,7 +140,7 @@
         "variables": 50,
         "clauses": 240,
         "neurons": 40180,
-        "gx_edges": 327538,
+        "gx_edges": 326934,
         "gy_edges": 63872,
         "gs_synapses": 2159789,
         "mazes": 100,
@@ -155,7 +155,7 @@
         "max_sigma": 12,
         "x_active": 0.0540850394030801,
         "y_active": 0.009258170143369427,
-        "seconds": 277
+        "seconds": 276
       }
     ]
   },
@@ -173,7 +173,7 @@
         "variables": 50,
         "clauses": 240,
         "neurons": 21145,
-        "gx_edges": 270733,
+        "gx_edges": 270129,
         "gy_edges": 32852,
         "gs_synapses": 438179,
         "formulas": 5000,
@@ -189,7 +189,7 @@
         "max_sigma": 72,
         "x_active": 0.015859587512501345,
         "y_active": 0.0024698126309547963,
-        "seconds": 94
+        "seconds": 95
       },
       {
         "kind": "3 literals",
@@ -202,7 +202,7 @@
         "variables": 50,
         "clauses": 240,
         "neurons": 21145,
-        "gx_edges": 270733,
+        "gx_edges": 270129,
         "gy_edges": 32852,
         "gs_synapses": 438179,
         "formulas": 2500,
@@ -218,7 +218,7 @@
         "max_sigma": 198,
         "x_active": 0.013389766295437425,
         "y_active": 0.0023249692143213806,
-        "seconds": 96
+        "seconds": 97
       },
       {
         "kind": "3 literals",
@@ -231,7 +231,7 @@
         "variables": 50,
         "clauses": 240,
         "neurons": 21145,
-        "gx_edges": 270733,
+        "gx_edges": 270129,
         "gy_edges": 32852,
         "gs_synapses": 438179,
         "formulas": 500,
@@ -247,7 +247,7 @@
         "max_sigma": 494,
         "x_active": 0.01560933051833184,
         "y_active": 0.0028331656169965002,
-        "seconds": 33
+        "seconds": 32
       },
       {
         "kind": "3 literals",
@@ -260,7 +260,7 @@
         "variables": 50,
         "clauses": 240,
         "neurons": 21145,
-        "gx_edges": 270733,
+        "gx_edges": 270129,
         "gy_edges": 32852,
         "gs_synapses": 438179,
         "formulas": 100,
@@ -289,7 +289,7 @@
         "variables": 50,
         "clauses": 240,
         "neurons": 21145,
-        "gx_edges": 270733,
+        "gx_edges": 270129,
         "gy_edges": 32852,
         "gs_synapses": 438179,
         "formulas": 5000,

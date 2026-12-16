@@ -13,6 +13,10 @@
 #     ./runs.sh module    # part 6: the two chains with the source "answers" of the module
 #     ./runs.sh repeats   # part 6: the states of a check that a training had, on the processor
 #     ./runs.sh guess     # part 7: the rules of a guess in a plain search, on the processor
+#     ./runs.sh classes   # part 8: the cost of a guess in two classes of cells, on the processor
+#     ./runs.sh guess_chain    # part 8: the chain `guess` with the source "answers", 16 cells
+#     ./runs.sh guess_chain_full    # part 8: the same at 81 cells, and runs of the model
+#     ./runs.sh guess_control    # part 8: 81 cells with states for the choice of a guess
 # A run that fails stops its group with an error: the last line says that a group is done
 # only if each of its runs ended with no error.
 # Do not change this file while a copy of it runs: bash reads it as it goes.
@@ -128,9 +132,39 @@ guess)
     CPU=1 SCRIPT=guess.py ./run.sh guess_small seeds=0,1,2
     CPU=1 SCRIPT=guess.py ./run.sh guess_full size=full seeds=0,1,2
     ;;
+classes)
+    # No training and no model: the count of a lesson of the module, and a plain search.
+    CPU=1 SCRIPT=classes.py ./run.sh classes_small seeds=0,1,2
+    CPU=1 SCRIPT=classes.py ./run.sh classes_full size=full seeds=0,1,2
+    ;;
+guess_chain)
+    # The order of the count, with 6 trainings for a seed, and the control with the other
+    # order by hand (`order.py`), with up to 24 trainings as in the module.
+    rm -rf tables/small_guess_pair
+    start env SCRIPT=module.py ./run.sh module_guess_small chains=guess trainings=6 \
+        seeds=0,1,2,3,4,5
+    start env SCRIPT=order.py ./run.sh order_small_pair first=pair trainings=24 \
+        seeds=0,1,2,3,4,5 save=tables/small_guess_pair
+    all_done
+    SCRIPT=model_run.py ./run.sh run_small_guess_pair tables/small_guess_pair
+    ;;
+guess_chain_full)
+    # The seed 0 at 81 cells is the training of the run of the module with --answers.
+    rm -rf tables/full_guess
+    SCRIPT=module.py ./run.sh module_guess_full size=full chains=guess trainings=24 \
+        seeds=1,2 save=tables/full_guess
+    SCRIPT=model_run.py ./run.sh run_full_guess tables/full_guess size=full puzzles=1000
+    ;;
+guess_control)
+    # The seeds of `guess_chain_full` again, with states for the choice of a guess in the
+    # lesson of the chain: half as many as its random states, as the teacher has them. The
+    # first weights of each training are those of that run.
+    SCRIPT=module.py ./run.sh module_guess_full_choice size=full chains=guess \
+        trainings=24 seeds=1,2 choice=0.5
+    ;;
 *)
     echo "A group is needed: digits, causes, small, soft, full, more, writes, writes_full," >&2
-    echo "module, repeats or guess." >&2
+    echo "module, repeats, guess, classes, guess_chain, guess_chain_full or guess_control." >&2
     exit 2
     ;;
 esac
