@@ -539,8 +539,10 @@ The chain `conflict` of the module has hand-made choices (`inner.SHARED_CHAINS`)
 
 `layout.sh` takes one choice away in each run, and counts the trainings that still solve the
 chain. A run has 18 trainings in the small model: 6 for each of 3 seeds. The states and the
-targets are those of the teacher (`labels=teacher`). The runs are on the processor, with 4
-threads. In three cases a run changes more than its one choice:
+targets are those of the teacher (`labels=teacher`). The runs of `layout.sh` in the table
+are on the processor, with 4 threads. The script has one more run, with 6 trainings on the
+graphics card (`layout_no_below_card`, see below the table). In three cases a run changes
+more than its one choice:
 
 - **The states with one cause alone.** The search of the module for the sites adds 320
   states with one cause alone to the examples. In the runs with other sites (the lines 2
@@ -592,13 +594,16 @@ What the counts say, for these 3 seeds in the small model:
   lacks the other things that `excite` does. With the weights from 0 to 1, each of the 18
   trainings stopped in the search for whole numbers, as expected.
 - **The limit of the weights for the candidates.** Without it, 13 of 18 trainings solved
-  the chain. The result of such a training changes with the device. The earlier run of
-  `experiments/shared_weights` without the limit
-  (`logs/rate_conflict_causes_small_not_below.log` there, 5 of 6) has the first 2
-  trainings of each seed of this run, on the graphics card. The run
-  `layout_no_below_card` has these 6 trainings on the graphics card again, and each has
-  the result of the earlier run. On the processor, in the run of the table, 2 of the same
-  6 solved the chain.
+  the chain. The earlier run of `experiments/shared_weights` without the limit
+  (`logs/rate_conflict_causes_small_not_below.log` there, 5 of 6) has the examples and
+  the seeds of the first 2 trainings of each seed of this run, on the graphics card. The
+  run `layout_no_below_card` has these 6 trainings on the graphics card again, and each
+  has the result of the earlier run. On the processor, in the run of the table, 2 of the
+  6 trainings with these seeds solved the chain. These are other trainings: a training
+  makes its random numbers on its device (`inner.learn`), and a seed gives other numbers
+  on the processor than on the graphics card. So the first weights and the order of the
+  examples differ. The processor also has 4 threads. No run tells these differences
+  apart, and 2 and 5 of 6 can come from the random numbers alone.
 - **The four numbers.** With the rate, the cost and the steps of the method and no new
   weights for the idle neurons, one at a time and all four at a time, 18 of 18 trainings
   solved the chain.
@@ -643,9 +648,10 @@ What the counts say, for these 3 seeds at 81 cells:
 
 Each solved training of the two tables has the rule of the teacher. The measurement has
 one chain, 3 seeds, and one choice less at a time, apart from the four numbers. A
-difference such as 13 and 18 of 18, or 8 and 12 of 12, can come from the seeds or from the
-device: the runs of the small model are on the processor, and the runs at 81 cells on the
-graphics card. The counts say nothing of two other choices less at a time.
+difference such as 13 and 18 of 18, or 8 and 12 of 12, can come from the seeds. The two
+tables are no comparison of the two sizes alone: the runs of `layout.sh` in the first table
+are on the processor and the runs of the second table on the graphics card, and the mix of
+the examples differs. The counts say nothing of two other choices less at a time.
 
 ## What these tries do not show
 
@@ -729,7 +735,9 @@ graphics card. The counts say nothing of two other choices less at a time.
 ## Run
 
 In the dev container, from this folder. The trainings use the graphics card if there is
-one. `data/train.csv` must be there for the runs at 81 cells.
+one. `layout.sh` runs on the processor: its last run needs the graphics card, and the
+script leaves this run out if there is none. `data/train.csv` must be there for the runs
+at 81 cells.
 
 ```bash
 ./runs.sh small

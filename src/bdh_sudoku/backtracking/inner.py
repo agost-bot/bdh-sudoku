@@ -525,7 +525,8 @@ CHAINS = {
 # of 12 did.
 # In the runs of `experiments/shared_weights`, 18 of 18 trainings solved the chain in the
 # small model, and 12 of 12 at 81 cells. Without `below`, 5 of 6 and 4 of 6 did. The runs
-# of `experiments/answer_targets` without it have 13 of 18 and 8 of 12: at 81 cells, the 6
+# of `experiments/answer_targets` without it have 13 of 18 in the small model, on the
+# processor, where the seeds give other random numbers, and 8 of 12 at 81 cells: the 6
 # earlier trainings are among these 12, with the same results. With
 # digits as the sites, no training did at 81 cells (see the limits in the text of the
 # module).

@@ -700,11 +700,29 @@ def test_the_tables_of_the_text_have_the_counts_of_the_logs(scripts):
     before = [*digits, *small, *sweep, "small_answers_cause_sites_soft1", *full]
     assert names == [*before, *layout, *large]
     logs = {name: table.lines_of(FOLDER / "logs" / f"{name}.log") for name in names}
+
+    def words(path):
+        return path.read_text().splitlines()[0].split()
+
+    def options(path):
+        # The keys of the command of a log. The scripts take the last value of a key.
+        command = words(path)
+        return dict(word.split("=", 1) for word in command[command.index("rate.py") + 1 :])
+
+    def by_number(lines, numbers, name, seeds=(0, 1, 2)):
+        # Each training of each seed is there one time, and no other line.
+        found = {(line["seed"], line["training"]): line for line in lines}
+        wanted = {(seed, number) for seed in seeds for number in numbers}
+        assert len(lines) == len(found) and found.keys() == wanted, name
+        return found
+
     for what, *cells, name in rows:
         count = table.counts(logs[name])
         assert tuple(cells) == table.cells(count), name
         assert count["trainings"] == (12 if name.startswith("full_") else 18), name
-        command = (FOLDER / "logs" / f"{name}.log").read_text().splitlines()[0].split()
+        command = words(FOLDER / "logs" / f"{name}.log")
+        seeds = [int(seed) for seed in options(FOLDER / "logs" / f"{name}.log")["seeds"].split(",")]
+        by_number(logs[name], range(count["trainings"] // 3), name, seeds)
         keys = set(re.findall(r"`(\w[\w.]*=[\w.+-]+)`", what))
         assert keys <= set(command), name
         assert ("CUDA_VISIBLE_DEVICES=" in command) == name.startswith("layout_"), name
@@ -751,36 +769,45 @@ def test_the_tables_of_the_text_have_the_counts_of_the_logs(scripts):
     # have the first trainings of runs here. On the graphics card, each of them has the
     # same result in both. The text has the count of an earlier log beside its name.
     plain = " ".join(text.split())
+    # The run on the graphics card has the command of the run on the processor, with 2
+    # trainings for a seed.
     card = FOLDER / "logs" / "layout_no_below_card.log"
-    command = card.read_text().splitlines()[0].split()
-    assert command[-4:] == ["labels=teacher", "seeds=0,1,2", "below=False", "trainings=2"]
-    assert "CUDA_VISIBLE_DEVICES=" not in command and "size=full" not in command
+    threads = ["CUDA_VISIBLE_DEVICES=", "OMP_NUM_THREADS=4", "MKL_NUM_THREADS=4"]
+    slow = words(FOLDER / "logs" / "layout_no_below.log")
+    assert words(card) == [word for word in slow if word not in threads] + ["trainings=2"]
+    assert [word for word in slow if word in threads] == threads
     pairs = [
-        ("rate_conflict_causes_full", logs["full_layout_base"], "12 of 12"),
-        ("rate_conflict_causes_full_not_below", logs["full_layout_no_below"], "4 of 6"),
-        ("rate_conflict_causes_small_not_below", table.lines_of(card), "5 of 6"),
+        ("rate_conflict_causes_full", "full_layout_base", "12 of 12", 4),
+        ("rate_conflict_causes_full_not_below", "full_layout_no_below", "4 of 6", 2),
+        ("rate_conflict_causes_small_not_below", "layout_no_below_card", "5 of 6", 2),
     ]
-    for name, ours, share in pairs:
-        lines = table.lines_of(FOLDER.parent / "shared_weights" / "logs" / f"{name}.log")
-        assert f"{sum(line['solved'] for line in lines)} of {len(lines)}" == share, name
+    for name, mine, share, count in pairs:
+        path = FOLDER.parent / "shared_weights" / "logs" / f"{name}.log"
+        first = by_number(table.lines_of(path), range(count), name)
+        mine = FOLDER / "logs" / f"{mine}.log"
+        ours = by_number(table.lines_of(mine), range(2 if mine == card else 4), name)
+        assert f"{sum(line['solved'] for line in first.values())} of {len(first)}" == share, name
         assert f"(`logs/{name}.log` there, {share})" in plain, name
-        ours = {(line["seed"], line["training"]): line for line in ours}
-        numbers = range(4 if share == "12 of 12" else 2)
-        assert len(lines) == 3 * len(numbers), name
-        for line in lines:
-            assert line["training"] in numbers, name
-            same = ours[line["seed"], line["training"]]
+        for key, line in first.items():
             result = line["solved"], table.where(line)
-            assert result == (same["solved"], table.where(same)), name
-    assert len(table.lines_of(card)) == 6
+            assert result == (ours[key]["solved"], table.where(ours[key])), (name, key)
+        # The two scripts get the same keys, apart from the number of trainings. The other
+        # script needs the name of the chain, and it has the targets of the teacher only.
+        theirs, here = options(path), options(mine)
+        assert theirs.pop("chain") == "conflict" and here.pop("labels") == "teacher", name
+        assert int(theirs.pop("trainings")) == count, name
+        assert int(here.pop("trainings")) == (2 if mine == card else 4), name
+        assert theirs == here, name
     # The 6 more trainings at 81 cells, and the 6 trainings of the small model on the
-    # processor.
-    more = [line["solved"] for line in logs["full_layout_no_below"] if line["training"] >= 2]
+    # processor with the seeds of the run on the graphics card.
+    more = by_number(logs["full_layout_no_below"], range(4), "more")
+    more = [line["solved"] for (_, number), line in more.items() if number >= 2]
     assert (sum(more), len(more)) == (4, 6)
     assert "adds 6 trainings to that run, and 4 of these 6 solved the chain" in plain
-    slow = [line["solved"] for line in logs["layout_no_below"] if line["training"] < 2]
+    slow = by_number(logs["layout_no_below"], range(6), "slow")
+    slow = [line["solved"] for (_, number), line in slow.items() if number < 2]
     assert (sum(slow), len(slow)) == (2, 6)
-    assert "On the processor, in the run of the table, 2 of the same 6 solved" in plain
+    assert "2 of the 6 trainings with these seeds solved the chain" in plain
     # No solved training gave an alarm, and each one has a conflict in each dead end of
     # the puzzles of the check.
     for name, lines in logs.items():

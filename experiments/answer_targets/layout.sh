@@ -7,8 +7,9 @@
 # `layout_no_limit` has no limit of the weights to `sound`. `layout_no_inhibit` keeps these
 # weights from 0 to 1 (`excite` alone): a check that no training can give the rule then.
 # The row of the table with a digit of a cell as a site is the run `small_teacher` of
-# `./runs.sh digits`. The last run, `layout_no_below_card`, has the first 2 trainings of
-# each seed of `layout_no_below` on the graphics card.
+# `./runs.sh digits`. The last run, `layout_no_below_card`, has the seeds of the first 2
+# trainings of each seed of `layout_no_below` on the graphics card. With no graphics card
+# the script leaves it out: on the processor it would write the log of another run.
 #     ./layout.sh
 # If a run fails, the script ends with an error and does not say that the runs are done.
 # Do not change this file while a copy of it runs: bash reads it as it goes.
@@ -37,7 +38,11 @@ start ./run.sh layout_plain $all rate=0.01 chain.cost=0.001 chain.steps=10000 ag
 start ./run.sh layout_no_few $all teacher_few=0
 start ./run.sh layout_no_random $all teacher_random=0
 start ./run.sh layout_no_searches $all teacher_searches=0
-start env CPU=0 ./run.sh layout_no_below_card $all below=False trainings=2
+if python -c "import sys, torch; sys.exit(not torch.cuda.is_available())"; then
+    start env CPU=0 ./run.sh layout_no_below_card $all below=False trainings=2
+else
+    echo "No graphics card: the run layout_no_below_card is left out." >&2
+fi
 failed=0
 for job in $jobs; do
     wait "$job" || failed=1
