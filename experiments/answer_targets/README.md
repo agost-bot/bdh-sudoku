@@ -786,16 +786,20 @@ seeds. The seed 0 at 81 cells has the states of the run of the module.
   chain have the candidates of a state of its training: about 3 of 10. 11,676 to 12,146 have
   its clues and its guess too: about 2 of 10.
 
-**The run of the module.** The command `python -m bdh_sudoku.backtracking.inner --answers`
-trains the six chains of the model of the comparison, each with the method "shared": the two
-rule chains of Sudoku with the source "answers", and the four other chains with the
-teacher. Each chain was solved: the chain of the maze by its second training, and each
-other chain by its first. The model with these weights then ran the sample of the
-comparison of the module: 5% of the puzzles of `data/train.csv`, and 5% of each set of
-mazes and of formulas. It solved each of the 191,600 puzzles, and each run ended as the run
-of the hand-written model for Sudoku alone. In the 2,000 puzzles whose guesses the
-comparison reads, each guess was the guess of the program. The runs of the model of parts 3
-and 4 had 1,000 puzzles.
+**The run of the module.** The script of the module with the options `--answers` and
+`--train` trains the six chains of the model of the comparison, each with the method
+"shared": the two rule chains of Sudoku with the source "answers", and the four other
+chains with the teacher. Without `--train`, the script trains only the chains that the
+saved files of `results/inner/` do not have: with the files of the repository it trains
+none, and it runs the comparison with the saved weights. In the saved run each chain was
+solved: the chain of the maze by its second training, and each other chain by its first.
+The model with these weights then ran the sample of the comparison of the module: 5% of the
+puzzles of `data/train.csv`, and 5% of each set of mazes and of formulas. It solved each of
+the 191,600 puzzles, and each run ended as the run of the hand-written model for Sudoku
+alone. In the 2,000 puzzles whose guesses the comparison reads, each guess was the guess of
+the program. The runs of the model of parts 3 and 4 had 1,000 puzzles. The 100 mazes of 31
+by 31 of the sample have a second model, for which the chain of the maze trains again, also
+solved by its second training: the first model runs the other 11,000 mazes.
 
 **The weights are those that the teacher gives.** The run of the module with `--shared`
 trains the same six chains with the same seeds, and with the teacher as the source of each

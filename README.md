@@ -847,8 +847,10 @@ of the rule neurons gets no target (`bdh_sudoku.backtracking.inner`).
   the count of that run. The model solved each of the 191,600 puzzles of the sample, and
   each run ended as the run of the hand-written model for Sudoku alone. In the 2,000 puzzles
   whose guesses the comparison reads, each guess was the guess of the program. The model
-  made the moves of the program on each of 11,100 mazes and the guesses of the program on
-  each of 13,100 formulas. 96 of the 2,000 puzzles of the training are among the 191,600 of
+  made the moves of the program on each of 11,000 mazes and the guesses of the program on
+  each of 13,100 formulas. The 100 mazes of 31 by 31 of the sample have a second model, for
+  which the chain of the maze trains again, with the teacher: it made the moves of the
+  program on each of them. 96 of the 2,000 puzzles of the training are among the 191,600 of
   the sample. The answers do not give the rest. The chain for the cell of a guess, the chain
   of the maze and the two chains of SAT keep the teacher. The search is told the form of a
   cause, the sums that make the targets of the hidden singles from the causes are written by
@@ -992,7 +994,7 @@ Most tests use made-up data. Some tests read real files. One test reads the real
 weights and the counts in `results/trained/`, and one test reads the saved outputs of the notebook
 of the trained rules. Six tests read the files in `results/inner/`. One of them also reads
 the files of two more runs in `experiments/shared_weights/logs/`, and one more test reads
-the logs of the trainings of the conflict chain of SAT there. Four tests read the logs in
+the logs of the trainings of the conflict chain of SAT there. Five tests read the logs in
 `experiments/answer_targets/logs/`, and two of these also read a file of `results/inner/`.
 A last test reads two
 files of `results/inner/` with the saved outputs of the notebook of the inner neurons. This

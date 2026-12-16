@@ -1411,13 +1411,17 @@ def test_the_table_script_reads_the_logs_of_its_script_only(scripts, monkeypatch
     mine = [path for path in logs if " python rate.py " in path.read_text().splitlines()[0]]
     assert len(mine) > 10 and len(logs) - len(mine) > 10
     for path in logs:
+        # A log with results is a log of `rate.py`. A log of `rate.py` can have none: a run
+        # in which no training ran.
         lines = table.lines_of(path)
-        assert bool(lines) == (path in mine), path.name
+        assert not lines or path in mine, path.name
         assert all({"solved", "training", "stopped"} <= set(line) for line in lines)
+    assert sum(bool(table.lines_of(path)) for path in mine) > 10
     for name in ("repeats_small", "repeats_full", "module_small", "module_full"):
         assert not table.lines_of(FOLDER / "logs" / f"{name}.log")
     assert '"training"' in (FOLDER / "logs" / "repeats_small.log").read_text()
     monkeypatch.setattr(sys, "argv", ["table.py"])
     table.main()
     out = capsys.readouterr().out.splitlines()
-    assert [line.split(":")[0] for line in out] == [path.stem for path in mine]
+    told = [path.stem for path in mine if table.lines_of(path)]
+    assert [line.split(":")[0] for line in out] == told
