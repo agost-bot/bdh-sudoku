@@ -793,14 +793,22 @@ of the rule neurons gets no target (`bdh_sudoku.backtracking.inner`).
   makes its targets from them. For each of 3 seeds in the small model and 3 at 81 cells,
   the first training was right in each example of the teacher, and a model at 81 cells
   with both learned rule chains, each trained with no state of a search, ran the 1,000
-  puzzles with the answers and the counts of the hand-written model. The chain for the
-  cell of a guess keeps the target of the teacher: it is the way of the search, with no
-  row, no column and no box in it. For the conflict chain, the tries also take one
-  hand-made choice of the layout away at a time, in the small model, with 18 trainings a
-  run and the examples of the teacher. The chain of the module solved 18 of 18. With no
-  shared weights of the causes, 2 of 18 trainings solved the chain, and with no limit of
-  the weights to `sound`, 10 of 18. With the four numbers of the method in the place of
-  those of the chain (the rate, the cost, the steps, and no new weights for idle
+  puzzles with the answers and the counts of the hand-written model. The chain for the cell
+  of a guess keeps the target of the teacher: it is the way of the search, with no row, no
+  column and no box in it. A measurement with a plain search and no neuron tried other
+  rules for this guess. A rule that guesses the candidate that is most often the digit of
+  the answer is right in 60% of its guesses where a digit can be right, and the rule of the
+  teacher in 49%. On 6,000 puzzles, the searches of that rule still take back 46% more
+  guesses than those of the teacher. A search can count the cost of a first guess itself. A
+  rule from a table of these costs takes back 48% fewer guesses than the rule of the
+  teacher, and 47% fewer if random guesses are in the place of the rule of the teacher in
+  the count. No neuron learns such a rule here: the chain for the guess reads the
+  candidates of one cell, and the rule reads more. For the conflict chain, the tries also
+  take one hand-made choice of the layout away at a time, in the small model, with 18
+  trainings a run and the examples of the teacher. The chain of the module solved 18 of 18.
+  With no shared weights of the causes, 2 of 18 trainings solved the chain, and with no
+  limit of the weights to `sound`, 10 of 18. With the four numbers of the method in the
+  place of those of the chain (the rate, the cost, the steps, and no new weights for idle
   neurons), 18 of 18 did. Four of these runs have a copy at 81 cells, with 12 trainings a
   run: the chain of the module solved 12 of 12 (these are the 12 trainings at 81 cells of
   the bullet above again, and no second measurement), with no limit of the weights to
@@ -994,7 +1002,7 @@ Most tests use made-up data. Some tests read real files. One test reads the real
 weights and the counts in `results/trained/`, and one test reads the saved outputs of the notebook
 of the trained rules. Six tests read the files in `results/inner/`. One of them also reads
 the files of two more runs in `experiments/shared_weights/logs/`, and one more test reads
-the logs of the trainings of the conflict chain of SAT there. Five tests read the logs in
+the logs of the trainings of the conflict chain of SAT there. Six tests read the logs in
 `experiments/answer_targets/logs/`, and two of these also read a file of `results/inner/`.
 A last test reads two
 files of `results/inner/` with the saved outputs of the notebook of the inner neurons. This

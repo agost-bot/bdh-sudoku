@@ -9,7 +9,9 @@ answers as its source (`Chain.source`), and the script of the module has the opt
 `--answers` ([part 6](#6-the-module-with-puzzles-and-answers-as-the-source)). The targets
 that come straight from the answer of a puzzle stay tries, with one small change in the
 package: a training of `inner.learn` can have soft examples (`inner.SOFT`, see
-[Targets of the answer of a puzzle](#1-targets-of-the-answer-of-a-puzzle)).
+[Targets of the answer of a puzzle](#1-targets-of-the-answer-of-a-puzzle)). The last part
+is a measurement and no training: a plain search with other rules of the guess
+([part 7](#7-the-guess-what-the-answers-say-and-what-the-cost-of-a-search-says)).
 
 ## The question
 
@@ -25,14 +27,16 @@ method "shared"). That training has two limits:
    rules. The chain `conflict` of Sudoku also asks the teacher about 380,000 states before
    its training at 81 cells, to find the neurons that share weights.
 
-The tries here ask four things. The first three are about the first limit, and the last one
-is about the second:
+The tries here ask five things. The first three and the last one are about the first limit,
+and the fourth is about the second:
 
 - Can the targets of the chain `conflict` of Sudoku come from puzzles and their answers, with
   no teacher?
 - Can the neurons that share weights come from the answers, with no question to the teacher?
 - Can the other rule chain of Sudoku, `writes`, learn in the same way?
 - Which hand-made choices does the training of the chain `conflict` need?
+- Can puzzles and their answers give the guess of the search, the target of the third chain
+  of Sudoku?
 
 ## Words
 
@@ -99,8 +103,9 @@ is about the second:
    1,000 puzzles with the answers and the counts of the hand-written model
    ([part 4](#4-the-chain-writes-with-the-causes-of-the-answers)).
 5. **The way of the search still comes from the teacher.** The third chain, `guess`, picks
-   the cell and the digit of a guess. Its target has no row, no column and no box. No try
-   here takes it from answers.
+   the cell and the digit of a guess. Its target has no row, no column and no box. No
+   training here takes it from answers: the result 8 is a measurement of a guess from the
+   digit of the answer, in a plain search.
 6. **The counts of `conflict` fall without some choices of the layout, and not without
    its numbers.** A run has 18 trainings in the small model with the examples of the
    teacher, and the chain of the module solved 18 of 18. With no shared weights of the
@@ -123,6 +128,25 @@ is about the second:
    with few candidates of the teacher are those of the chain, and in the small model about 3
    of 10 states of the test of a chain have the candidates of a state of its training
    ([part 6](#6-the-module-with-puzzles-and-answers-as-the-source)).
+8. **In a plain search, a guess from the digit of the answer makes the search longer, and a
+   guess from the cost of a search makes it shorter.** This is a measurement with a plain
+   search. No neuron learns here, so it does not say that a chain can learn such a rule. The
+   search has the rules that the causes give, and it ran 6,000 puzzles of 81 cells with each
+   of 12 rules of the guess. For the chain `guess` as it is, the answers say "a cell with
+   few candidates", which the rule of the teacher has. In a state in which each digit of the
+   answer is still a candidate, a candidate of a cell with n candidates is the digit of the
+   answer in exactly 1 of n cases, and it must be so. A rule that reads more, the numbers of
+   the candidates of the four causes of a candidate, can guess the candidate that is most
+   often the digit of the answer. In such states it is right in 60% of its guesses, and the
+   rule of the teacher in 49%. The searches of this rule still take back 46% more guesses
+   than those of the teacher. A search can count the cost of a first guess itself. A rule
+   from a table of these costs takes back 48% fewer guesses than the rule of the teacher.
+   The rule of the teacher is in this table: it makes the states and the other guesses of
+   the counting searches, and a cost is compared with the cost of its guess. With random
+   guesses in its place, the rule from the table takes back 47% fewer. The rule of the
+   teacher with the cells in a random order takes back 23% fewer. The chain `guess` of the
+   model cannot make the rules from a table: it reads the candidates of one cell
+   ([part 7](#7-the-guess-what-the-answers-say-and-what-the-cost-of-a-search-says)).
 
 ## 1. Targets of the answer of a puzzle
 
@@ -533,8 +557,9 @@ the first cell with 2 candidates, or the first open cell if there is none. The t
 computes the target from the candidates of each cell, with no row, no column and no box
 (`trained.sudoku_roles`). The counts and the picks before it are inner blocks, with no
 target. The target is the way of the search, and not a rule of Sudoku: for a puzzle with
-one answer, another order of the guesses gives the same answer. No try here takes this
-target from answers.
+one answer, another order of the guesses gives the same answer. No training here takes this
+target from answers. [Part 7](#7-the-guess-what-the-answers-say-and-what-the-cost-of-a-search-says)
+measures, with a plain search, what the answers and the cost of a search say about a guess.
 
 ## 5. The layout: one hand-made choice less
 
@@ -818,6 +843,169 @@ rule that the teacher teaches, weight for weight.
 whole file. 96 of the 2,000 puzzles of the training are among its 191,600 puzzles, and 3 of
 them are among the 2,000 whose guesses are compared. No puzzle of `data/test.csv` is read.
 
+## 7. The guess: what the answers say, and what the cost of a search says
+
+The third chain of Sudoku, `guess`, has the target of the teacher: the first cell with 2
+candidates, or the first open cell if there is none, and its smallest digit
+([part 4](#4-the-chain-writes-with-the-causes-of-the-answers)). This part asks if puzzles
+and their answers can give a guess with no teacher. It is a measurement: it trains no
+neuron, and it does not run the model. `guess.py` runs a plain search with other rules of
+the guess, and it counts the guesses that the search takes back. So a result here is the
+count of a rule in a plain program. It does not say that a chain of the model can learn the
+rule.
+
+**The search.** It has the two rules of the model, from the causes that the search of part 2
+finds in the answers of the puzzles of the training. A candidate that is the last of a cause
+takes away each candidate that shares a cause with it, and a cause with no candidate is a
+conflict. With no conflict and nothing to take away, the search makes a guess. At a conflict
+it takes its last guess back. With the rule of the teacher it makes the guesses of the
+normal search program: a test compares the two, guess by guess. A seed has 2,000 puzzles of
+the first half of `data/train.csv` for the training, and 2,000 puzzles of the second half
+for the check. The log has 3 seeds: the counts of a rule below are those of the 6,000
+puzzles of the check. Two seeds have 2 puzzles of the check in common, so 5,994 of them are
+different puzzles. Each search of each rule ended with the answer.
+
+**Words.** A state **fits the answer** if each digit of the answer is a candidate in it. A
+guess is **right** if its state fits the answer and it is the digit of the answer: the
+search of a puzzle with one answer does not take such a guess back, and a puzzle of the file
+has one answer. After a wrong guess that the search has not taken back, the state does not
+fit the answer: no guess leads to the answer there, and the search must find a conflict.
+With the rule of the teacher, the searches of the puzzles of the training made 33,603 of
+their 348,610 guesses in a state that fits the answer: about 1 of 10. The **features** of a
+candidate are the numbers of the candidates of its four causes: that of its cell, then those
+of its digit in its row, its column and its box, in rising order. The search does not know
+which cause is a row. So (2, 2, 3, 5) is a candidate of a cell with 2 candidates whose digit
+has 2 places in one of the three other causes, 3 in another and 5 in the third.
+
+### The first try: a rule from the digit of the answer
+
+**For the chain as it is, the answers say only how many candidates a cell has.** The inner
+neurons of `guess` read the number of the candidates of a cell. In a state that fits the
+answer, a candidate of a cell with n candidates is the digit of the answer in exactly 1 of n
+cases: such a cell has one candidate that is the digit of the answer. This must be so, and
+the counts of the script only check it: 78,319 of 156,638 with 2 candidates, 190,719 of
+572,157 with 3 and 165,904 of 663,616 with 4 (the seed 0, the states that fit the answer in
+which the search makes a guess). In a state that does not fit the answer it is not so, and
+the script does not count there. The block `branch` reads the digits of the cell too, and it
+takes the smallest candidate. This is a measurement: the smallest candidate is the digit of
+the answer as often as another one, in 39,195 of the 78,319 cells with 2 candidates of the
+seed 0 (50.0 to 50.2% by seed), and in 33.3 to 33.5% of the cells with 3. So for this chain
+the answers say "a cell with few candidates", which the rule of the teacher has. They do not
+say which candidate of the cell, by its place among the candidates of the cell. The script
+does not count the shares for each digit.
+
+**With more to read, a rule is right more often, and its search is longer.** The table
+`answers` has the share of the right candidates for each list of features that 20 or more
+candidates have: 381 to 387 rows. Among the rows with 200 or more candidates, the largest
+shares are near 0.6. One of them is the row (2, 2, 2, 2): 0.60 to 0.61, with 19,509 to
+20,800 candidates. The rule `answers` guesses the candidate with the largest share of the
+table. In the states that fit the answer it is right in 60% of its guesses, and the rule of
+the teacher in 49%. Its searches take back 46% more guesses than those of the teacher. This
+rule also guesses in other cells than the rule of the teacher. The rule `answers_digit` has
+the cell of the teacher, and it takes the candidate of this cell with the largest share. It
+is right in 55% of its guesses, and its searches take back 15% more guesses than those of
+the teacher (+14.9 to +15.2% by seed).
+
+**Where the rule loses.** The rule `answers_if_fits` is the rule `answers` in a state that
+fits the answer, and the rule of the teacher in each other state. No model can run it: it
+reads the answer. Its searches still take back 11% more guesses than those of the teacher.
+So a part of the loss is in the states that do not fit the answer, where no guess leads to
+the answer. The other part is in the states that fit it: there the rule makes fewer wrong
+guesses, and each wrong guess costs more. The last column of the table has this cost: the
+guesses taken back over the wrong guesses in a state that fits the answer. A guess that the
+search takes back is such a wrong guess or a guess under one, so this is the mean number of
+guesses that one wrong guess costs. It is 19.2 for the rule of the teacher and 25.6 for
+`answers_if_fits`. The run does not test why. A guess: a candidate that looks right takes
+longer to show a conflict when it is wrong.
+
+### The second try: a rule from the cost of a search
+
+**The table of the costs.** A search can count its own guesses. The script draws random
+states in which the search of a puzzle of the training makes a guess (7,965 to 8,114 states
+for a seed). In each state, each of 24 random candidates at most is the first guess of a
+search of its own. This search starts at the state, and it ends with an answer or with no
+guess left to take back. The cost of the candidate is the number of the guesses of this
+search. The table `costs` has, for each list of features that 20 or more of these candidates
+have (211 to 215 rows from 190,921 to 194,508 candidates), the mean of the logarithm of this
+cost over the cost with the guess of the teacher as the first guess. Below 0 is cheaper than
+the guess of the teacher. The mean is -0.13 to -0.12 for the candidates of a cell with 2
+candidates, and 0.17 to 0.18 for those of a cell with 3.
+
+**What the table takes from the teacher and from the answers.** The count asks no teacher
+for a target, and it does not read the answer of the puzzle of the state. Still, it is not
+free of the answers and of the teacher. The two rules of the counting search are the causes,
+which come from the answers of the puzzles of the training. And the rule of the teacher is
+in the table `costs` in three places: it makes the guesses of the searches that give the
+states, it makes each later guess of a counting search, and its guess is the one that a cost
+is compared with. So the table `costs` is one step that makes the rule of the teacher
+better. The table `costs_random` is the same table with the rule `random` in these three
+places. This rule guesses a random candidate of a cell with more than one candidate. No rule
+of the teacher is in this table (7,987 to 8,090 states, 228 to 232 rows from 191,619 to
+194,097 candidates).
+
+**A rule from such a table takes back fewer guesses.** The rule `cost` guesses the candidate
+with the smallest value of the table `costs`, the first of them. Its searches take back 48%
+fewer guesses than those of the teacher (44 to 52% by seed). It is right about as often as
+the rule of the teacher (48% and 49%), and a wrong guess costs 11.2 guesses and not 19.2.
+The rule `cost_random` does the same with the table `costs_random`. Its searches take back
+47% fewer guesses than those of the teacher (42 to 50% by seed). The rule `random` itself,
+from which this table is made, takes back 3.6 times the guesses of the teacher.
+
+**What the cheap candidates have.** In each of the 8 best rows of the table `costs` of each
+seed, the digit of the candidate has 2 places in one of its three other causes, and in 15 of
+these 24 rows its cell has 2 candidates. In each of the 24 best rows of the table
+`costs_random`, a cause of the candidate has 2 candidates: its cell in 19 rows, and one of
+its three other causes in 19. The rule `removes` is a rule of this kind that is written by
+hand. It looks at the candidates that have a cause with the fewest candidates, 2 or more,
+and it guesses the one that shares a cause with the most candidates: this guess takes away
+the most. Its searches take back 41% fewer guesses. It is right in 40% of its guesses only,
+and a wrong guess of it costs 10.0 guesses. The guesses that a search takes back are its
+wrong guesses in a state that fits the answer, times the cost of each. So the share of the
+right guesses alone does not order these rules, and the cost of a wrong guess alone does
+not: a wrong guess of the rule `random` costs 31.5 guesses, fewer than one of the rule
+`answers` (33.6), and the rule `random` makes more of them.
+
+**The order of the cells.** The rule of the teacher takes the first cell in the order of the
+cells of the grid, row by row. With the cells column by column (`column`), the count does
+not change (-0.1%). With the cells in a random order that does not change (`shuffled`,
+another order for each seed), the searches take back 23% fewer guesses. No run tests why.
+The first cell with the fewest candidates (`fewest`) changes little (-2.6%), and so does the
+first cause with the fewest candidates (`cause`, -4.0%).
+
+| Rule of the guess | Guesses taken back | Against the teacher | By seed | Right guesses | Taken back for a wrong guess |
+| --- | --- | --- | --- | --- | --- |
+| `teacher`: the rule of the teacher | 328,631 |  |  | 49% | 19.2 |
+| `column`: the same, the cells column by column | 328,308 | -0.1% | -0.7 to +0.8% | 49% | 19.3 |
+| `shuffled`: the same, the cells in a random order | 252,573 | -23.1% | -24.5 to -22.0% | 48% | 15.3 |
+| `random`: a random candidate | 1,176,915 | +258.1% | +252.0 to +265.8% | 29% | 31.5 |
+| `fewest`: the first cell with the fewest candidates | 319,940 | -2.6% | -3.5 to -1.8% | 49% | 19.1 |
+| `cause`: the first cause with the fewest candidates | 315,562 | -4.0% | -5.1 to -3.0% | 50% | 19.2 |
+| `removes`: the candidate that takes away the most | 194,486 | -40.8% | -45.1 to -37.1% | 40% | 10.0 |
+| `answers`: the table of the answers | 480,640 | +46.3% | +38.2 to +56.1% | 60% | 33.6 |
+| `answers_if_fits`: this table where the state fits the answer | 366,109 | +11.4% | +7.1 to +18.1% | 60% | 25.6 |
+| `answers_digit`: this table for the digit, in the cell of the teacher | 377,935 | +15.0% | +14.9 to +15.2% | 55% | 25.7 |
+| `cost`: the table of the costs | 169,727 | -48.4% | -51.8 to -44.1% | 48% | 11.2 |
+| `cost_random`: the table of the costs with random guesses | 174,043 | -47.0% | -50.0 to -42.3% | 49% | 11.7 |
+
+The count of the guesses taken back is the sum of the 3 seeds. "Right guesses" is the share
+of the right guesses among the guesses in a state that fits the answer.
+
+**16 cells.** The puzzles of the small model are made up. None of the 400 puzzles of a seed
+(200 of the training and 200 of the check) needs a guess, with each of 3 seeds: the two
+rules solve them. So the small model cannot measure a rule of the guess, and the log of 16
+cells has no number of a search.
+
+**What this means for the chain `guess`.** In this plain search, a rule from the digit of
+the answer makes the search longer, and a rule from the cost of a search makes it shorter.
+No neuron learns one of them here, so the measurement does not say that a chain can learn
+the second, and the count is one of guesses of a program and not of rounds of the model. The
+chain `guess` of the model reads the count of the candidates of a cell, and it takes the
+first cell of a kind: it cannot make the rule `cost` or the rule `removes`, which read the
+three other causes of a candidate too. A chain for such a rule needs neurons that count the
+candidates of each cause, a score for each candidate, and a pick of the best score. This is
+not built. The rule `shuffled` is the rule of the teacher with the cells in another order,
+and no run tried it in the model.
+
 ## What these tries do not show
 
 - **The form of a cause is chosen by a person.** The search is told that a cause is a set
@@ -833,7 +1021,23 @@ them are among the 2,000 whose guesses are compared. No puzzle of `data/test.csv
   candidates share a cause. How a single, a clue and a guess remove candidates is the
   rule of the teacher, written again with these causes (part 4).
 - **The way of the search still comes from the teacher.** The chain `guess` has the target
-  of the teacher (part 4).
+  of the teacher (part 4). Part 7 measures other rules of the guess in a plain search, among
+  them one from the digit of the answer and one from the cost of a search. It has no chain
+  that learns one of them.
+- **The measurement of the guess is a plain search, and its cost is not that of the model.**
+  Part 7 counts the guesses that a plain program takes back. It does not count the rounds of
+  the model, and a chain of the model for another rule of the guess would need more neurons,
+  and maybe more rounds for a guess. Nothing trains on the cost of a search there, so part 7
+  does not show that a chain can learn it as a target. A table of the costs is one step: the
+  later guesses of its searches are those of the teacher, or random ones for the table
+  `costs_random`, and no second table comes from the searches of the rule `cost`. The count
+  does not read the answer of the puzzle of a state, and the rules of its searches are the
+  causes, which come from the answers of the puzzles of the training. A row of a table has
+  20 or more candidates, so some rows are means of few numbers. The features of a candidate
+  are chosen by hand. The puzzles of the check are other puzzles of the file of the
+  training, and the counts say nothing about easier puzzles: the made-up puzzles of 16 cells
+  need no guess. No run tests why a random order of the cells is cheaper than the order of
+  the grid.
 - **The layout is still hand-made.** Which blocks are inner, what a block reads, the causes
   as the sites, the two limits of the weights and the number of spare neurons are chosen
   by hand. Part 5 measures some of these choices for one chain, with the examples of the
@@ -917,9 +1121,12 @@ them are among the 2,000 whose guesses are compared. No puzzle of `data/test.csv
   `inner.train` as it is, one seed after the other.
 - `repeats.py`: counts the states of the checks of these trainings that are states of the
   training too. It trains nothing.
+- `guess.py`: runs a plain search with 12 rules of the guess, with the causes of the answers,
+  and counts the guesses that the search takes back. It trains nothing, and it does not
+  run the model.
 - `table.py`: prints the counts of each log of `rate.py`.
 - `run.sh`: runs a script and writes a log whose first line is the command. `runs.sh`: the
-  runs of the parts 1 to 4 and of part 6. `layout.sh`: the runs of
+  runs of the parts 1 to 4, of part 6 and of part 7. `layout.sh`: the runs of
   [the layout](#5-the-layout-one-hand-made-choice-less) in the small model, and its run
   of 6 trainings on the graphics card. `layout_full.sh`: its four runs at 81 cells.
 - `logs/`: the logs of the runs of this text. The runs write the tables of solved trainings
@@ -942,6 +1149,10 @@ at 81 cells.
 
 ```bash
 ./runs.sh repeats
+```
+
+```bash
+./runs.sh guess
 ```
 
 ```bash

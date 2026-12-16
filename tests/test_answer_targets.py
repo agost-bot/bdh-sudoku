@@ -1,22 +1,28 @@
 """Tests of the experiment `experiments/answer_targets`: the causes of a conflict of Sudoku that
 answers alone give, and the targets that a puzzle and its answer give."""
 
+import collections
 import importlib
 import json
+import multiprocessing
 import re
 import sys
+import types
+import zlib
 
 import numpy as np
 import pytest
 
+from bdh_sudoku import data
 from bdh_sudoku.backtracking import answers as bdh_answers
 from bdh_sudoku.backtracking import inner, shared, trained
+from bdh_sudoku.backtracking import search as program
 from bdh_sudoku.paths import REPO_DIR
 
 FOLDER = REPO_DIR / "experiments" / "answer_targets"
 SIZE = shared.Sizes(2, 3, 4, 5, 8)
 SCRIPTS = ("answers", "rate", "causes", "table", "model_run", "look", "writes", "other_rules")
-SCRIPTS += ("module", "repeats")
+SCRIPTS += ("module", "repeats", "guess")
 
 # A Sudoku of 16 cells and a puzzle of it with one answer: the cells with a 0 have no clue.
 GRID = np.array([1, 2, 3, 4, 3, 4, 1, 2, 2, 1, 4, 3, 4, 3, 2, 1])
@@ -1425,3 +1431,702 @@ def test_the_table_script_reads_the_logs_of_its_script_only(scripts, monkeypatch
     out = capsys.readouterr().out.splitlines()
     told = [path.stem for path in mine if table.lines_of(path)]
     assert [line.split(":")[0] for line in out] == told
+
+
+# A known hard puzzle of 81 cells with one answer: the two rules of the search do not solve
+# it, so each search of it makes guesses and takes guesses back.
+HARD = "800000000003600000070090200050007000000045700000100030001000068008500010090000400"
+
+
+def hard_puzzle():
+    """Return the hard puzzle, its answer, and the numbers of the guesses of the normal
+    search program and of those that it takes back."""
+    clues = np.array([int(digit) for digit in HARD], dtype=np.uint8)
+    assert bdh_answers.solutions(clues, 3) == 1
+    answer, pushes, pops = program.search(clues, 3)
+    return clues, answer, pushes, pops
+
+
+def test_the_plain_search_of_the_guess_makes_the_guesses_of_the_program(scripts, monkeypatch):
+    """`guess.py`: with the rule of the teacher, the plain search with the causes makes the
+    guesses of the normal search program, and it takes the same guesses back."""
+    guess = scripts["guess"]
+    clues, answer, pushes, pops = hard_puzzle()
+    rules = guess.rules_of(bdh_answers.known_causes(3), 3)
+    mine, theirs = [], []
+    facts, kept = guess.search(clues, answer, rules, "teacher", events=mine)
+    assert program.search(clues, 3, theirs)[1:] == (pushes, pops) and mine == theirs
+    assert (facts["guesses"], facts["backs"]) == (pushes, pops) and pops > 10
+    assert facts["solved"] == 1 and facts["stopped"] == 0 and kept == []
+    # The search keeps its right guesses only, and a right guess is one in a state that
+    # fits the answer.
+    assert facts["guesses"] - facts["backs"] == facts["right"] <= facts["fits"] < pushes
+    # With a limit of the guesses, the search stops.
+    few, _ = guess.search(clues, answer, rules, "teacher", limit=3)
+    assert (few["guesses"], few["stopped"], few["solved"]) == (3, 1, 0)
+    # Made-up puzzles with more than one answer, of 16 and of 81 cells.
+    for order, count, shares in ((2, 40, (0.1, 0.3)), (3, 4, (0.26, 0.32))):
+        rules = guess.rules_of(bdh_answers.known_causes(order), order)
+        puzzles, grids = trained.sudoku_puzzles(count, order, 3, *shares)
+        guesses = 0
+        for clues, answer in zip(puzzles, grids, strict=True):
+            mine, theirs = [], []
+            facts, _ = guess.search(clues, answer, rules, "teacher", events=mine)
+            solution, pushes, pops = program.search(clues, order, theirs)
+            assert mine == theirs and (facts["guesses"], facts["backs"]) == (pushes, pops)
+            assert facts["solved"] == int((solution == answer).all())
+            guesses += pushes
+        assert guesses > count
+    # Each rule of the guess finds the answer of the hard puzzle. A rule with a table has a
+    # table with one row here.
+    clues, answer, pushes, pops = hard_puzzle()
+    rules = guess.rules_of(bdh_answers.known_causes(3), 3)
+    backs = {}
+    for rule in guess.RULES:
+        facts, _ = guess.search(clues, answer, rules, rule, table={(2, 2, 2, 2): 0.5})
+        assert facts["solved"] == 1 and facts["guesses"] - facts["backs"] == facts["right"]
+        backs[rule] = facts["backs"]
+    assert backs["teacher"] == pops and len(set(backs.values())) > 3
+    # The search tells a rule if the state fits the answer, in each state of a guess.
+    hot = bdh_answers.one_hot(answer[None], 9).reshape(-1)
+    told, choose = [], guess.choose
+
+    def watched(rule, flat, rules, table=None, fits=False):
+        told.append((fits, bool(flat[hot].all())))
+        return choose(rule, flat, rules, table, fits)
+
+    monkeypatch.setattr(guess, "choose", watched)
+    facts, _ = guess.search(clues, answer, rules, "answers_if_fits", table={(2, 2, 2, 2): 0.5})
+    monkeypatch.setattr(guess, "choose", choose)
+    assert len(told) == facts["guesses"] and all(fits is real for fits, real in told)
+    assert 0 < sum(fits for fits, _ in told) == facts["fits"] < len(told)
+    # So this rule makes other guesses than the two rules that it is made of.
+    assert backs["answers"] != backs["answers_if_fits"] != backs["teacher"]
+
+
+def test_the_rules_of_the_guess_of_the_plain_search(scripts):
+    """`guess.py`: what the search knows from the causes, the features of a candidate, and
+    the guess of each rule, with a count by hand."""
+    guess = scripts["guess"]
+    known = bdh_answers.known_causes(2)
+    rules = guess.rules_of(known, 2, seed=4)
+    assert rules.side == 4 and rules.causes.shape == (64, 4)
+    # The causes of the cells come first.
+    cells = [[cell * 4 + digit for digit in range(4)] for cell in range(16)]
+    assert rules.causes[:16].tolist() == cells
+    assert sorted(rules.causes.tolist()) == sorted(known)
+    for candidate in range(64):
+        assert all(candidate in rules.causes[cause] for cause in rules.of[candidate])
+    assert (rules.of[:, 0] == np.arange(64) // 4).all() and (rules.of[:, 1:] >= 16).all()
+    # Two candidates share a cause: they are in one cell, or they are one digit in two cells
+    # of a row, a column or a box.
+    _, _, peer = trained._sudoku_tables(2)
+    cell, digit = np.divmod(np.arange(64), 4)
+    same = (cell[:, None] == cell) | ((digit[:, None] == digit) & (peer[cell][:, cell] > 0))
+    assert (rules.near == (same & ~np.eye(64, dtype=bool))).all()
+    assert rules.orders["teacher"].tolist() == list(range(16))
+    by_column = [0, 4, 8, 12, 1, 5, 9, 13, 2, 6, 10, 14, 3, 7, 11, 15]
+    assert rules.orders["column"].tolist() == by_column
+    shuffled = rules.orders["shuffled"].tolist()
+    assert sorted(shuffled) == list(range(16)) and shuffled != list(range(16))
+    assert guess.rules_of(known, 2, seed=5).orders["shuffled"].tolist() != shuffled
+    with pytest.raises(ValueError, match="another number of candidates"):
+        guess.rules_of([[0, 1, 2], *known[1:]], 2)
+    with pytest.raises(ValueError, match="not in the cause of a cell and in 3 other causes"):
+        guess.rules_of(known[:-1], 2)
+    # The features: the numbers of the candidates of the four causes, that of the cell first.
+    flat = np.ones(64, dtype=bool)
+    assert (guess.features(flat, rules) == 4).all() and guess.can_be(flat, rules).all()
+    flat[2:4] = False  # The cell 0 has the digits 1 and 2.
+    mine = guess.features(flat, rules)
+    assert mine[0].tolist() == [2, 4, 4, 4]
+    # The digit 3 of the cell 1: its row and its box have 3 places for it, its column 4.
+    assert mine[1 * 4 + 2].tolist() == [4, 3, 3, 4]
+    flat[5:8] = False  # The cell 1 has the digit 1 only: it is no cell for a guess.
+    can = guess.can_be(flat, rules)
+    assert can.sum() == flat.sum() - 1 == 58 and not can[4] and flat[4]
+
+    def by_hand(rule, alive, table, fits):
+        """Return the guess of a rule, with loops."""
+        flat = alive.reshape(-1)
+        counts = alive.sum(axis=1)
+        if rule == "answers_if_fits":
+            rule = "answers" if fits else "teacher"
+        if rule in ("teacher", "column", "shuffled", "answers_digit"):
+            order = rules.orders.get(rule, rules.orders["teacher"]).tolist()
+            pairs = [cell for cell in order if counts[cell] == 2]
+            cell = pairs[0] if pairs else next(cell for cell in order if counts[cell] > 1)
+            digits = np.flatnonzero(alive[cell]).tolist()
+            if rule != "answers_digit":
+                return cell * 4 + digits[0]
+            # The cell of the teacher, and its candidate with the largest share.
+            mine = guess.features(flat, rules).tolist()
+            score = [table.get(tuple(mine[cell * 4 + digit]), guess.MISSING) for digit in digits]
+            return cell * 4 + digits[score.index(max(score))]
+        if rule == "fewest":
+            least = min(count for count in counts.tolist() if count > 1)
+            cell = counts.tolist().index(least)
+            return cell * 4 + int(np.flatnonzero(alive[cell])[0])
+        sizes = [int(flat[cause].sum()) for cause in rules.causes]
+        if rule == "cause":
+            least = min(size for size in sizes if size > 1)
+            cause = rules.causes[sizes.index(least)]
+            return int(next(candidate for candidate in cause if flat[candidate]))
+        can = [number for number in range(64) if flat[number] and counts[number // 4] > 1]
+        if rule == "random":
+            # The bits of the state give a number, and the number gives the candidate.
+            bits = "".join("1" if bit else "0" for bit in flat.tolist())
+            return can[zlib.crc32(int(bits, 2).to_bytes(8, "big")) % len(can)]
+        if rule == "removes":
+            least = {
+                number: min(sizes[cause] for cause in rules.of[number] if sizes[cause] > 1)
+                for number in can
+            }
+            can = [number for number in can if least[number] == min(least.values())]
+            score = {number: int((rules.near[number] & flat).sum()) for number in can}
+        else:
+            sign = 1 if rule == "answers" else -1
+            mine = guess.features(flat, rules).tolist()
+            score = {number: table.get(tuple(mine[number])) for number in can}
+            score = {n: guess.MISSING if v is None else sign * v for n, v in score.items()}
+        return next(number for number in can if score[number] == max(score.values()))
+
+    rng = np.random.default_rng(0)
+    table = {(2, 2, 2, 2): 0.9, (2, 2, 2, 3): 0.5, (3, 2, 2, 3): 0.7, (2, 2, 3, 3): -0.4}
+    table |= {(3, 2, 3, 3): 0.5, (2, 1, 2, 2): 0.1}
+    differ, states, places = set(), 0, []
+    for _ in range(400):
+        alive = rng.random((16, 4)) < rng.uniform(0.3, 0.9)
+        alive[np.arange(16), rng.integers(4, size=16)] = True
+        if alive.sum(axis=1).max() < 2:
+            continue
+        states += 1
+        flat = alive.reshape(-1)
+        # The rule of the teacher is the guess of the rule function of the teacher.
+        branch = trained.sudoku_roles(alive[None], order=2)["branch"][0]
+        assert branch.sum() == 1
+        assert guess.choose("teacher", flat, rules) == int(branch.argmax())
+        mine = {}
+        for rule in guess.RULES:
+            for fits in (False, True):
+                mine[rule, fits] = guess.choose(rule, flat, rules, table, fits)
+                assert mine[rule, fits] == by_hand(rule, alive, table, fits)
+                # A guess is a candidate of a cell with more than one.
+                assert flat[mine[rule, fits]] and alive[mine[rule, fits] // 4].sum() > 1
+        assert mine["answers_if_fits", True] == mine["answers", False]
+        assert mine["answers_if_fits", False] == mine["teacher", False]
+        # The rule `answers_digit` has the cell of the teacher, and a rule with a table of
+        # costs takes the table that it gets.
+        assert mine["answers_digit", True] // 4 == mine["teacher", True] // 4
+        assert mine["cost_random", True] == mine["cost", True]
+        can = np.flatnonzero(guess.can_be(flat, rules)).tolist()
+        places.append(can.index(mine["random", True]) / max(1, len(can) - 1))
+        differ |= {rule for rule in guess.RULES if mine[rule, True] != mine["teacher", True]}
+    # Each other rule makes another guess than the teacher in some state.
+    assert states > 300 and differ == set(guess.RULES) - {"teacher"}
+    # The random candidate is anywhere among the candidates, with no place more often.
+    assert 0.4 < np.mean(places) < 0.6 and min(places) == 0 and max(places) == 1
+    assert 0.2 < np.mean(np.array(places) < 0.25) < 0.3
+    with pytest.raises(ValueError, match="no rule `first`"):
+        guess.choose("first", flat, rules)
+
+
+def test_the_counts_and_the_costs_of_the_plain_search(scripts, monkeypatch):
+    """`guess.py`: the states that a search keeps, the counter of the candidates of the
+    states that fit the answer, and the cost of a first guess, each with a count by hand."""
+    guess = scripts["guess"]
+    clues, answer, pushes, _ = hard_puzzle()
+    rules = guess.rules_of(bdh_answers.known_causes(3), 3)
+    seen = collections.Counter()
+    facts, kept = guess.search(clues, answer, rules, "teacher", keep=1.0, seen=seen)
+    assert len(kept) == pushes == facts["guesses"]
+    hot = bdh_answers.one_hot(answer[None], 9).reshape(-1)
+    fits = [state for state in kept if state[hot].all()]
+    assert len(fits) == facts["fits"] > 1
+    # A state of a guess: nothing to take away, no conflict, and a cell with more than one.
+    for state in kept[:20]:
+        copy = state.copy()
+        assert guess.propagate(copy, rules) and (copy == state).all()
+        assert state.reshape(81, 9).sum(axis=1).max() > 1
+    assert (kept[0] <= guess.first_state(clues, rules)).all()
+    by_hand = collections.Counter()
+    for state in fits:
+        alive = state.reshape(81, 9)
+        mine = guess.features(state, rules).tolist()
+        for cell in np.flatnonzero(alive.sum(axis=1) > 1).tolist():
+            digits = np.flatnonzero(alive[cell]).tolist()
+            by_hand[len(digits), digits[0] == answer[cell] - 1] += 1
+            for digit in digits:
+                by_hand[tuple(mine[cell * 9 + digit]), digit == answer[cell] - 1] += 1
+    assert seen == by_hand
+    # A cell has one right candidate: 1 of n candidates of the cells with n is right.
+    table, cell, about = guess.answer_table(seen)
+    assert len(cell) > 2 and about["candidates"] == sum(v["candidates"] for v in cell.values())
+    for count, counts in cell.items():
+        assert counts["right"] == counts["cells"] >= counts["smallest"] >= 0
+        assert counts["candidates"] == int(count) * counts["cells"]
+    assert sum(counts["smallest"] for counts in cell.values()) > 0
+    # A share of the states: the same ones for a seed, and others for another seed.
+    some = guess.search(clues, answer, rules, "teacher", keep=0.3, seed=[0, 1])[1]
+    again = guess.search(clues, answer, rules, "teacher", keep=0.3, seed=[0, 1])[1]
+    other = guess.search(clues, answer, rules, "teacher", keep=0.3, seed=[0, 2])[1]
+    assert 0 < len(some) < pushes and len(some) == len(again)
+    assert all((one == two).all() for one, two in zip(some, again, strict=True))
+    assert len(other) != len(some) or any((a != b).any() for a, b in zip(some, other))
+
+    def walk(flat, first=None, later="teacher"):
+        """Return the number of the guesses of the search of a state, and if it ends with
+        an answer: a search that calls itself for each guess."""
+        total = 0
+        while flat.sum() > 81:
+            choice = guess.choose(later, flat, rules) if first is None else first
+            first = None
+            total += 1
+            below = flat.copy()
+            below[choice // 9 * 9 : choice // 9 * 9 + 9] = False
+            below[choice] = True
+            if guess.propagate(below, rules):
+                more, found = walk(below, None, later)
+                total += more
+                if found:
+                    return total, True
+            flat[choice] = False
+            if not guess.propagate(flat, rules):
+                return total, False
+        return total, True
+
+    # The cost of the guess of the teacher in the first state is the whole search.
+    first = guess.choose("teacher", kept[0], rules)
+    assert guess.cost_of(kept[0], first, rules) == pushes == walk(kept[0].copy())[0]
+    assert guess.cost_of(kept[0], first, rules, limit=5) == 5
+    state = kept[len(kept) // 2]
+    costs = {}
+    other = {}
+    for candidate in np.flatnonzero(guess.can_be(state, rules))[::7].tolist():
+        costs[candidate] = guess.cost_of(state, candidate, rules)
+        assert costs[candidate] == walk(state.copy(), candidate)[0] >= 1
+        # With the rule `random` for each later guess.
+        other[candidate] = guess.cost_of(state, candidate, rules, "random")
+        assert other[candidate] == walk(state.copy(), candidate, "random")[0] >= 1
+    assert len(set(costs.values())) > 1 and other != costs
+    # The costs of random first guesses: their features, and the logarithm of the cost
+    # over the cost of the guess of the teacher.
+    rows = guess.costs_of(state, rules, 5, seed=[0, 4, 1])
+    assert rows == guess.costs_of(state, rules, 5, seed=[0, 4, 1]) and len(rows) == 5
+    can = np.flatnonzero(guess.can_be(state, rules))
+    drawn = np.random.default_rng([0, 4, 1]).permutation(can)[:5].tolist()
+    base = guess.cost_of(state, guess.choose("teacher", state, rules), rules)
+    mine = guess.features(state, rules).tolist()
+    for (features, value), candidate in zip(rows, drawn, strict=True):
+        assert features == tuple(mine[candidate])
+        assert value == pytest.approx(np.log(guess.cost_of(state, candidate, rules) / base))
+    assert len(guess.costs_of(state, rules, 1000, seed=0)) == len(can)
+    # With another rule, this rule makes the later guesses and the guess of the comparison.
+    rows = guess.costs_of(state, rules, 5, [0, 4, 1], "random")
+    base = guess.cost_of(state, guess.choose("random", state, rules), rules, "random")
+    for (features, value), candidate in zip(rows, drawn, strict=True):
+        cost = guess.cost_of(state, candidate, rules, "random")
+        assert features == tuple(mine[candidate]) and value == pytest.approx(np.log(cost / base))
+    assert rows != guess.costs_of(state, rules, 5, [0, 4, 1])
+    # Each later guess is that of the teacher, also where no cell has 2 candidates: the
+    # first cell with more than one, and not the cell with the fewest.
+    whole = np.ones(729, dtype=bool)
+    assert guess.cost_of(whole, 0, rules) == walk(whole.copy(), 0)[0] > 20
+    # The table of the costs: the mean of the values of the candidates with the same
+    # features, for the features that enough candidates have.
+    monkeypatch.setattr(guess, "LEAST", 3)
+    monkeypatch.setattr(guess, "SHOWN", 4)
+    states = kept[::8]
+    table, about = guess.cost_table(None, rules, states, 6, seed=7)
+    # The table of the rule `random`: other draws, and this rule in the searches.
+    random_table, random_about = guess.cost_table(None, rules, states, 6, 7, "random")
+    values = collections.defaultdict(list)
+    for number, state in enumerate(states):
+        for features, value in guess.costs_of(state, rules, 6, [7, 5, number], "random"):
+            values[features].append(value)
+    means = {mine: float(np.mean(some)) for mine, some in values.items() if len(some) >= 3}
+    assert random_table == pytest.approx(means) and len(means) > 3 and random_table != table
+    assert random_about["guesses"] == sum(len(some) for some in values.values())
+    values, cells = collections.defaultdict(list), collections.defaultdict(list)
+    for number, state in enumerate(states):
+        for features, value in guess.costs_of(state, rules, 6, seed=[7, 4, number]):
+            values[features].append(value)
+            cells[str(features[0])].append(value)
+    means = {mine: float(np.mean(some)) for mine, some in values.items() if len(some) >= 3}
+    assert table == pytest.approx(means) and len(table) > 3
+    assert len(table) < len(values) and len({round(value, 6) for value in table.values()}) > 3
+    tried = sum(len(some) for some in values.values())
+    assert (about["states"], about["guesses"], about["rows"]) == (len(states), tried, len(table))
+    assert about["cell"] == {
+        count: [round(float(np.mean(some)), 4), len(some)] for count, some in sorted(cells.items())
+    }
+    shown = sorted((value, mine) for mine, value in table.items() if len(values[mine]) >= 4)
+    assert about["best"] == [
+        [list(mine), round(value, 4), len(values[mine])] for value, mine in shown[:8]
+    ]
+    assert 1 < len(about["best"]) <= 8 and len(shown) < len(table)
+
+
+def test_the_tables_and_the_lines_of_the_script_of_the_guess(scripts, monkeypatch, capsys):
+    """`guess.py`: the two tables, the line of a seed, and the arguments of the script."""
+    guess = scripts["guess"]
+    seen = collections.Counter({((2, 2, 2, 2), True): 30, ((2, 2, 2, 2), False): 10})
+    seen |= {((3, 2, 2, 2), True): 5, ((3, 2, 2, 2), False): 10, ((2, 2, 2, 3), True): 8}
+    seen |= {((2, 2, 2, 3), False): 12, (2, True): 22, (2, False): 16, (3, False): 5}
+    table, cell, about = guess.answer_table(seen)
+    # A row needs 20 candidates.
+    assert table == {(2, 2, 2, 2): 0.75, (2, 2, 2, 3): 0.4}
+    assert cell == {
+        "2": {"right": 38, "candidates": 60, "smallest": 22, "cells": 38},
+        "3": {"right": 5, "candidates": 15, "smallest": 0, "cells": 5},
+    }
+    assert about == {"rows": 2, "candidates": 75, "best": []}
+    numbers = {(2, 2, 2, 2): 40, (2, 2, 2, 3): 20}
+    monkeypatch.setattr(guess, "SHOWN", 20)
+    assert guess.best(table, numbers, largest=True) == [
+        [[2, 2, 2, 2], 0.75, 40],
+        [[2, 2, 2, 3], 0.4, 20],
+    ]
+    assert guess.best(table, numbers, largest=False)[0] == [[2, 2, 2, 3], 0.4, 20]
+    monkeypatch.setattr(guess, "SHOWN", 21)
+    assert guess.best(table, numbers, largest=True) == [[[2, 2, 2, 2], 0.75, 40]]
+    monkeypatch.undo()
+
+    # Puzzles of 16 cells with few clues need a guess. They have more than one answer.
+    def made(order, count, seed, fresh=False):
+        return trained.sudoku_puzzles(count, order, [seed, int(fresh)], 0.1, 0.3)
+
+    monkeypatch.setattr(bdh_answers, "puzzles_of", made)
+    monkeypatch.setattr(guess, "LEAST", 5)
+    line = guess.measure(2, 200, 60, 6, seed=3)
+    assert line == guess.measure(2, 200, 60, 6, seed=3, workers=2)
+    assert list(line) == ["seed", "causes", "puzzles", "training", "cell", "answers", "costs"] + [
+        "random",
+        "costs_random",
+        "check",
+    ]
+    assert (line["seed"], line["causes"], line["puzzles"]) == (3, 64, 200)
+    assert list(line["check"]) == list(guess.RULES)
+    rules = guess.rules_of(bdh_answers.known_causes(2), 2, 3)
+    names = ("guesses", "backs", "fits", "right", "solved", "stopped")
+    for label, fresh in (("training", False), ("check", True)):
+        total, counted = collections.Counter(), collections.Counter()
+        for clues, answer in zip(*made(2, 200, 3, fresh), strict=True):
+            total.update(guess.search(clues, answer, rules, "teacher", seen=counted)[0])
+        facts = line[label] if label == "training" else line[label]["teacher"]
+        assert facts == {name: total[name] for name in names} and facts["guesses"] > 200
+    by_answers, cell, about = guess.answer_table(counted)
+    for facts in line["check"].values():
+        assert facts["stopped"] == 0 and facts["backs"] < facts["guesses"]
+    assert len({facts["guesses"] for facts in line["check"].values()}) > 3
+    # The tables are those of the puzzles of the training.
+    total, counted = collections.Counter(), collections.Counter()
+    for clues, answer in zip(*made(2, 200, 3), strict=True):
+        guess.search(clues, answer, rules, "teacher", seen=counted)
+    by_answers, cell, about = guess.answer_table(counted)
+    assert (line["cell"], line["answers"]) == (cell, about) and about["rows"] > 3
+    costs = line["costs"]
+    assert 20 < costs["states"] < 120 and costs["guesses"] <= 6 * costs["states"]
+    assert costs["rows"] > 3 and sum(row[1] for row in costs["cell"].values()) == costs["guesses"]
+    # A table of costs: from 60 states of the searches of the puzzles of the training with
+    # its rule, with 6 first guesses at most in a state.
+    training, check = made(2, 200, 3), made(2, 200, 3, True)
+    tables = {"answers": by_answers, "answers_if_fits": by_answers, "answers_digit": by_answers}
+    for name, later in (("cost", "teacher"), ("cost_random", "random")):
+        facts = guess.run(None, rules, *training, later)[0]
+        assert facts == (line["training"] if later == "teacher" else line["random"])
+        kept = guess.run(None, rules, *training, later, keep=60 / facts["guesses"], seed=3)[1]
+        tables[name], about = guess.cost_table(None, rules, kept, 6, 3, later)
+        assert about == line["costs" if later == "teacher" else "costs_random"]
+        assert about["states"] == len(kept) and about["rows"] > 3
+    assert tables["cost"] != tables["cost_random"]
+    # Each rule of the check has its table, and the puzzles of the check.
+    for rule in guess.RULES:
+        facts = guess.run(None, rules, *check, rule, tables.get(rule))[0]
+        assert line["check"][rule] == facts
+    # With the table of another rule, or with the puzzles of the training, the counts are
+    # other ones.
+    for rule, wrong in (("cost", "answers"), ("answers_if_fits", "cost"), ("cost_random", "cost")):
+        facts = guess.run(None, rules, *check, rule, tables[wrong])[0]
+        assert facts != line["check"][rule]
+    assert guess.run(None, rules, *training, "cost", tables["cost"])[0] != line["check"]["cost"]
+    assert len({str(line["check"][rule]) for rule in tables}) == len(tables)
+    # Processes that do not start: the script stops, and it does not wait for ever.
+    class Stuck:
+        def __init__(self, *given):
+            self.given = given
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *error):
+            return False
+
+        def apply_async(self, function):
+            return self
+
+        def get(self, timeout):
+            assert timeout == guess.START == 300 and self.given[0] == 2
+            raise multiprocessing.TimeoutError
+
+    asked, real = [], multiprocessing.get_context
+    context = types.SimpleNamespace(Pool=Stuck)
+    monkeypatch.setattr(multiprocessing, "get_context", lambda name: asked.append(name) or context)
+    with pytest.raises(SystemExit, match="The processes did not start in 300 seconds."):
+        guess.measure(2, 200, 60, 6, seed=3, workers=2)
+    monkeypatch.setattr(multiprocessing, "get_context", real)
+    assert asked == ["forkserver"]
+    # A seed with too few answers, or with other causes than the rules of Sudoku.
+    text = "A candidate is in no answer: the search needs more answers."
+    assert guess.measure(2, 3, 60, 6, seed=3) == {"seed": 3, "failed": text}
+    wrong = [[0, 1, 2, 4], *bdh_answers.known_causes(2)[1:]]
+    monkeypatch.setattr(bdh_answers, "causes", lambda grids, order: (wrong, {}))
+    text = "The causes are not those of the rules of Sudoku: the search needs more answers."
+    assert guess.measure(2, 200, 60, 6, seed=3) == {"seed": 3, "failed": text}
+    monkeypatch.undo()
+    # The script: a line for a seed. The made-up puzzles of 16 cells need no guess.
+    monkeypatch.setattr(sys, "argv", ["guess.py", "seeds=4", "puzzles=30", "workers=1"])
+    guess.main()
+    first, second = capsys.readouterr().out.splitlines()
+    assert first == "small size, {'puzzles': 30, 'states': 500, 'tried': 24}"
+    assert json.loads(second) == guess.measure(2, 30, 500, 24, seed=4)
+    assert json.loads(second)["training"] == dict(zip(names, (0, 0, 0, 0, 30, 0), strict=True))
+    calls = []
+    monkeypatch.setattr(guess, "measure", lambda order, **named: calls.append((order, named)) or {})
+    monkeypatch.setattr(sys, "argv", ["guess.py", "size=full", "seeds=1,2", "workers=7"])
+    guess.main()
+    assert capsys.readouterr().out.splitlines()[0] == (
+        "full size, {'puzzles': 2000, 'states': 8000, 'tried': 24}"
+    )
+    numbers = {"puzzles": 2000, "states": 8000, "tried": 24, "workers": 7}
+    assert calls == [(3, numbers | {"seed": seed}) for seed in (1, 2)]
+    for keys, why in (
+        (["seeds=1,1"], "A seed is there twice."),
+        (["soft=1"], "no key `soft`"),
+        (["tried=0"], "Each number is 1 or more."),
+        (["workers=0"], "Each number is 1 or more."),
+    ):
+        monkeypatch.setattr(sys, "argv", ["guess.py", *keys])
+        with pytest.raises(SystemExit, match=why):
+            guess.main()
+
+
+def test_the_logs_of_the_rules_of_the_guess(scripts):
+    """The logs of `guess.py` have the counts of part 7 of the README, and of the sentences
+    on it in the short results and in the README of the repository."""
+    guess = scripts["guess"]
+    text = (FOLDER / "README.md").read_text()
+    flat = " ".join(text.split())
+    before = "$ CUDA_VISIBLE_DEVICES= OMP_NUM_THREADS=4 MKL_NUM_THREADS=4 PYTHONPATH=../../src"
+    logs = {}
+    for size, keys, numbers in (
+        ("small", "seeds=0,1,2", {"puzzles": 200, "states": 500, "tried": 24}),
+        ("full", "size=full seeds=0,1,2", {"puzzles": 2000, "states": 8000, "tried": 24}),
+    ):
+        first, second, *lines = (FOLDER / "logs" / f"guess_{size}.log").read_text().splitlines()
+        assert first == f"{before} python guess.py {keys}"
+        assert second == f"{size} size, {numbers}"
+        lines = logs[size] = [json.loads(line) for line in lines]
+        assert [line["seed"] for line in lines] == [0, 1, 2]
+        for line in lines:
+            assert line["puzzles"] == numbers["puzzles"]
+            assert list(line["check"]) == list(guess.RULES)
+            for facts in (line["training"], line["random"], *line["check"].values()):
+                # Each search ended with the answer, and it kept its right guesses only.
+                assert facts["solved"] == numbers["puzzles"] and facts["stopped"] == 0
+                assert facts["guesses"] - facts["backs"] == facts["right"] <= facts["fits"]
+    assert "Each search of each rule ended with the answer." in flat
+    # 16 cells: no puzzle needs a guess.
+    for line in logs["small"]:
+        assert line["causes"] == 64 and line["training"]["guesses"] == 0
+        assert all(facts["guesses"] == 0 for facts in line["check"].values())
+        assert line["cell"] == {} and line["answers"]["rows"] == 0 == line["costs"]["states"]
+        assert line["random"]["guesses"] == 0 == line["costs_random"]["states"]
+    words = "None of the 400 puzzles of a seed (200 of the training and 200 of the check) needs"
+    assert f"{words} a guess, with each of 3 seeds" in flat
+    full = logs["full"]
+    assert all(line["causes"] == 324 for line in full)
+
+    def span(values, digits=0, sign=False):
+        shape = f"{{:{'+' if sign else ''},.{digits}f}}"
+        low, high = shape.format(min(values)), shape.format(max(values))
+        return low if low == high else f"{low} to {high}"
+
+    def total(rule, name):
+        return sum(line["check"][rule][name] for line in full)
+
+    def change(rule, line=None):
+        if line is None:
+            return 100 * (total(rule, "backs") / total("teacher", "backs") - 1)
+        return 100 * (line["check"][rule]["backs"] / line["check"]["teacher"]["backs"] - 1)
+
+    def right(rule):
+        return 100 * total(rule, "right") / total(rule, "fits")
+
+    def under(rule):
+        return total(rule, "backs") / (total(rule, "fits") - total(rule, "right"))
+
+    # The table of the rules: the sums of the 3 seeds.
+    names = {
+        "teacher": "the rule of the teacher",
+        "column": "the same, the cells column by column",
+        "shuffled": "the same, the cells in a random order",
+        "random": "a random candidate",
+        "fewest": "the first cell with the fewest candidates",
+        "cause": "the first cause with the fewest candidates",
+        "removes": "the candidate that takes away the most",
+        "answers": "the table of the answers",
+        "answers_if_fits": "this table where the state fits the answer",
+        "answers_digit": "this table for the digit, in the cell of the teacher",
+        "cost": "the table of the costs",
+        "cost_random": "the table of the costs with random guesses",
+    }
+    assert list(names) == list(guess.RULES)
+    words = "counts of a rule below are those of the 6,000 puzzles of the check. Two seeds have 2"
+    words += " puzzles of the check in common, so 5,994 of them are different puzzles."
+    assert words in flat and sum(line["puzzles"] for line in full) == 6000
+    # The numbers of the puzzles of the check in the file: no file is read for them.
+    half = bdh_answers.most_puzzles(3)
+    drawn = [bdh_answers.dataset_lines(2000, seed, half, data.TRAIN_PUZZLES) for seed in range(3)]
+    assert len(set(np.concatenate(drawn).tolist())) == 5994
+    for one, two in ((0, 1), (0, 2), (1, 2)):
+        assert len(set(drawn[one].tolist()) & set(drawn[two].tolist())) == 2
+    for rule, name in names.items():
+        against = "" if rule == "teacher" else f"{change(rule):+.1f}%"
+        seeds = span([change(rule, line) for line in full], 1, sign=True) + "%"
+        seeds = "" if rule == "teacher" else seeds
+        row = f"| `{rule}`: {name} | {total(rule, 'backs'):,} | {against} | {seeds} |"
+        assert f"{row} {right(rule):.0f}% | {under(rule):.1f} |" in text
+    # About 1 of 10 guesses is in a state that fits the answer.
+    fits = sum(line["training"]["fits"] for line in full)
+    guesses = sum(line["training"]["guesses"] for line in full)
+    words = f"made {fits:,} of their {guesses:,} guesses in a state that fits the answer: about"
+    assert f"{words} 1 of 10." in flat and 0.09 < fits / guesses < 0.11
+    # A candidate of a cell with n candidates is right in exactly 1 of n cases, and the
+    # smallest candidate of a cell is right as often as another one.
+    for line in full:
+        for count, counts in line["cell"].items():
+            assert counts["right"] == counts["cells"] >= counts["smallest"]
+            assert counts["candidates"] == int(count) * counts["cells"]
+    cells = [line["cell"] for line in full]
+    cell = cells[0]
+    words = " and ".join(
+        f"{cell[count]['right']:,} of {cell[count]['candidates']:,} with {count}{more}"
+        for count, more in (("2", " candidates,"), ("3", ""), ("4", " (the seed 0, the states"))
+    )
+    assert f"only check it: {words.replace(', and ', ', ', 1)} that fit the answer" in flat
+    shares = {
+        count: [100 * part[count]["smallest"] / part[count]["cells"] for part in cells]
+        for count in ("2", "3")
+    }
+    words = f"in {cell['2']['smallest']:,} of the {cell['2']['cells']:,} cells with 2 candidates"
+    words += f" of the seed 0 ({span(shares['2'], 1)}% by seed), and in {span(shares['3'], 1)}%"
+    assert f"{words} of the cells with 3." in flat
+    assert all(49.5 < share < 50.5 for share in shares["2"])
+    assert all(33 < share < 33.7 for share in shares["3"])
+    # The table of the answers, and its rule.
+    rows = span([line["answers"]["rows"] for line in full])
+    assert f"candidates have: {rows} rows." in flat
+    pairs = [row for line in full for row in line["answers"]["best"] if row[0] == [2, 2, 2, 2]]
+    assert len(pairs) == 3
+    words = f"(2, 2, 2, 2): {span([row[1] for row in pairs], 2)}, with"
+    assert f"{words} {span([row[2] for row in pairs])} candidates." in flat
+    for line in full:
+        assert all(0.5 < row[1] < 0.65 for row in line["answers"]["best"])
+    words = f"it is right in {right('answers'):.0f}% of its guesses, and the rule of the teacher"
+    words += f" in {right('teacher'):.0f}%. Its searches take back {change('answers'):.0f}% more"
+    assert f"{words} guesses than those of the teacher." in flat
+    assert right("answers") > right("teacher") + 10 and change("answers") > 40
+    # The digit of this table in the cell of the teacher.
+    seeds = span([change("answers_digit", line) for line in full], 1, sign=True)
+    words = f"It is right in {right('answers_digit'):.0f}% of its guesses, and its searches take"
+    words += f" back {change('answers_digit'):.0f}% more guesses than those of the teacher"
+    assert f"{words} ({seeds}% by seed)." in flat
+    assert all(change("answers_digit", line) > 10 for line in full)
+    assert right("answers") > right("answers_digit") > right("teacher") + 3
+    words = f"Its searches still take back {change('answers_if_fits'):.0f}% more guesses"
+    assert words in flat and all(change("answers_if_fits", line) > 5 for line in full)
+    words = f"It is {under('teacher'):.1f} for the rule of the teacher and"
+    assert f"{words} {under('answers_if_fits'):.1f} for `answers_if_fits`." in flat
+    # The table of the costs, and its rule.
+    costs = [line["costs"] for line in full]
+    words = f"makes a guess ({span([part['states'] for part in costs])} states for a seed)."
+    assert words in flat
+    words = f"({span([part['rows'] for part in costs])} rows from"
+    assert f"{words} {span([part['guesses'] for part in costs])} candidates)" in flat
+    two = span([part["cell"]["2"][0] for part in costs], 2)
+    three = span([part["cell"]["3"][0] for part in costs], 2)
+    words = f"The mean is {two} for the candidates of a cell with 2 candidates, and {three} for"
+    assert f"{words} those of a cell with 3." in flat
+    assert all(part["cell"]["2"][0] < 0 < part["cell"]["3"][0] for part in costs)
+    words = f"Its searches take back {-change('cost'):.0f}% fewer guesses than those of the"
+    words += f" teacher ({span([-change('cost', line) for line in full])}% by seed). It is right"
+    words += f" about as often as the rule of the teacher ({right('cost'):.0f}% and"
+    words += f" {right('teacher'):.0f}%), and a wrong guess costs {under('cost'):.1f} guesses"
+    assert f"{words} and not {under('teacher'):.1f}." in flat
+    assert abs(right("cost") - right("teacher")) < 1
+    # The table with random guesses in the place of the rule of the teacher, and its rule.
+    other = [line["costs_random"] for line in full]
+    words = f"No rule of the teacher is in this table ({span([part['states'] for part in other])}"
+    words += f" states, {span([part['rows'] for part in other])} rows from"
+    assert f"{words} {span([part['guesses'] for part in other])} candidates)." in flat
+    assert all(7000 < part["states"] < 9000 and part["rows"] > 100 for part in other)
+    seeds = span([-change("cost_random", line) for line in full])
+    words = "The rule `cost_random` does the same with the table `costs_random`. Its searches"
+    words += f" take back {-change('cost_random'):.0f}% fewer guesses than those of the teacher"
+    times = total("random", "backs") / total("teacher", "backs")
+    words += f" ({seeds}% by seed). The rule `random` itself, from which this table is made,"
+    assert f"{words} takes back {times:.1f} times the guesses of the teacher." in flat
+    assert all(change("cost_random", line) < -40 for line in full) and times > 3
+    lowest = [row[0] for part in other for row in part["best"]]
+    assert len(lowest) == 24 and all(2 in row[:2] for row in lowest)
+    assert all(row[1] < 0 for part in other for row in part["best"])
+    words = "In each of the 24 best rows of the table `costs_random`, a cause of the candidate"
+    words += f" has 2 candidates: its cell in {sum(row[0] == 2 for row in lowest)} rows, and one"
+    assert f"{words} of its three other causes in {sum(row[1] == 2 for row in lowest)}." in flat
+    best = [row[0] for part in costs for row in part["best"]]
+    # In each best row the digit has 2 places in one of the three other causes.
+    assert len(best) == 24 and all(row[1] == 2 for row in best)
+    assert all(row[1] < 0 for part in costs for row in part["best"])
+    pair = sum(row[0] == 2 for row in best)
+    assert f"and in {pair} of these 24 rows its cell has 2 candidates." in flat
+    words = f"Its searches take back {-change('removes'):.0f}% fewer guesses. It is right in"
+    words += f" {right('removes'):.0f}% of its guesses only, and a wrong guess of it costs"
+    assert f"{words} {under('removes'):.1f} guesses." in flat
+    assert right("removes") < right("teacher") - 5
+    # The guesses taken back are the wrong guesses times the cost of each: neither number
+    # alone gives the order of the rules.
+    words = f"a wrong guess of the rule `random` costs {under('random'):.1f} guesses, fewer than"
+    words += f" one of the rule `answers` ({under('answers'):.1f}), and the rule `random` makes"
+    assert f"{words} more of them." in flat and under("random") < under("answers")
+    wrong = {rule: total(rule, "fits") - total(rule, "right") for rule in ("random", "answers")}
+    assert wrong["random"] > 2 * wrong["answers"]
+    assert total("random", "backs") > 2 * total("answers", "backs")
+    # The order of the cells.
+    assert f"the count does not change ({change('column'):+.1f}%)." in flat
+    assert all(abs(change("column", line)) < 1 for line in full)
+    assert f"the searches take back {-change('shuffled'):.0f}% fewer guesses." in flat
+    words = f"changes little ({change('fewest'):+.1f}%), and so does the first cause with the"
+    assert f"{words} fewest candidates (`cause`, {change('cause'):+.1f}%)." in flat
+    # The short results, and the README of the repository.
+    numbers = (right("answers"), right("teacher"), change("answers"), -change("cost"))
+    numbers += (-change("cost_random"),)
+    words = "In such states it is right in {:.0f}% of its guesses, and the rule of the teacher in"
+    words += " {:.0f}%. The searches of this rule still take back {:.0f}% more guesses than those"
+    assert words.format(*numbers[:3]) + " of the teacher." in flat
+    words = f"A rule from a table of these costs takes back {numbers[3]:.0f}% fewer guesses than"
+    assert f"{words} the rule of the teacher." in flat
+    words = "With random guesses in its place, the rule from the table takes back"
+    words += f" {numbers[4]:.0f}% fewer. The rule of the teacher with the cells in a random order"
+    assert f"{words} takes back {-change('shuffled'):.0f}% fewer." in flat
+    assert "it ran 6,000 puzzles of 81 cells with each of 12 rules of the guess." in flat
+    assert "- `guess.py`: runs a plain search with 12 rules of the guess" in flat
+    assert len(guess.RULES) == 12
+    whole = " ".join((REPO_DIR / "README.md").read_text().split())
+    words = "is right in {:.0f}% of its guesses where a digit can be right, and the rule of the"
+    words += " teacher in {:.0f}%. On 6,000 puzzles, the searches of that rule still take back"
+    words += " {:.0f}% more guesses than those of the teacher."
+    assert words.format(*numbers[:3]) in whole
+    words = "A rule from a table of these costs takes back {:.0f}% fewer guesses than the rule of"
+    words += " the teacher, and {:.0f}% fewer if random guesses are in the place of the rule of"
+    assert words.format(*numbers[3:]) + " the teacher in the count." in whole

@@ -12,6 +12,7 @@
 #     ./runs.sh writes_full    # part 4: the chain `writes`, 81 cells, after the group `full`
 #     ./runs.sh module    # part 6: the two chains with the source "answers" of the module
 #     ./runs.sh repeats   # part 6: the states of a check that a training had, on the processor
+#     ./runs.sh guess     # part 7: the rules of a guess in a plain search, on the processor
 # A run that fails stops its group with an error: the last line says that a group is done
 # only if each of its runs ended with no error.
 # Do not change this file while a copy of it runs: bash reads it as it goes.
@@ -122,9 +123,14 @@ repeats)
     CPU=1 SCRIPT=repeats.py ./run.sh repeats_small seeds=0,1,2,3,4,5
     CPU=1 SCRIPT=repeats.py ./run.sh repeats_full size=full seeds=0,1,2
     ;;
+guess)
+    # No training and no model: a plain search with the causes of the answers.
+    CPU=1 SCRIPT=guess.py ./run.sh guess_small seeds=0,1,2
+    CPU=1 SCRIPT=guess.py ./run.sh guess_full size=full seeds=0,1,2
+    ;;
 *)
     echo "A group is needed: digits, causes, small, soft, full, more, writes, writes_full," >&2
-    echo "module or repeats." >&2
+    echo "module, repeats or guess." >&2
     exit 2
     ;;
 esac
