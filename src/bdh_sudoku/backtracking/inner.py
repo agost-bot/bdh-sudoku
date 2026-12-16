@@ -519,7 +519,9 @@ CHAINS = {
 # (`inhibit`), and a weight of an inner neuron for a candidate to 0 or below (`below`). The
 # rate is 0.003, and each 1,000 steps the idle inner neurons get new weights, until 70% of
 # the steps (`again`): these two numbers, the cost and the steps are those of the tries
-# with digits as the sites, and no run compares them with other numbers for these sites.
+# with digits as the sites. In the small model, the runs of `experiments/answer_targets`
+# with the numbers of the method in their place solved 18 of 18 trainings too, and 10 of
+# 18 with no limit of the weights to `sound`. No run compares them at 81 cells.
 # In the runs of `experiments/shared_weights`, 18 of 18 trainings solved the chain in the
 # small model, and 12 of 12 at 81 cells. Without `below`, 5 of 6 and 4 of 6 did. With
 # digits as the sites, no training did at 81 cells (see the limits in the text of the
@@ -2487,9 +2489,21 @@ def _forward(layout, tables, values, ones, rest=0.0, generator=None):
     return values, sums
 
 
+# A key of the targets of a chain that is no block: a table (examples, 1) with the factor of
+# the error of each example. An example with a factor of 1 is a normal example. Each other
+# example is a soft example (see `_errors`). A training and each check read the factors as
+# float32 (`_batch`): a factor that is 1 there makes a normal example in each of them.
+SOFT = "soft"
+
+
 def _errors(layout, sums, targets):
     """Return the error of each sum. For a target of 0, only a sum above 0 is an error, as in
-    `trained.learn`. A block with `linear` learns a sum with no relu."""
+    `trained.learn`. A block with `linear` learns a sum with no relu.
+
+    If the targets have the key `SOFT`, the error of each sum of an example is multiplied by
+    the factor of the example. A soft example has a factor below 1: the training wants its
+    target, and it does not need it. This is for a target that the chain cannot give in each
+    such example. No check counts a soft example as a mistake (`_mistakes`, `wrong`)."""
     import torch
 
     errors = []
@@ -2500,19 +2514,28 @@ def _errors(layout, sums, targets):
                 errors.append(total - goal)
             else:
                 errors.append(torch.where(goal > 0, total - goal, torch.relu(total)))
-    return torch.cat(errors, dim=1)
+    errors = torch.cat(errors, dim=1)
+    if SOFT in targets:
+        errors = errors * targets[SOFT]
+    return errors
 
 
 def _batch(given, targets, index, kind):
+    import torch
+
     values = {name: value[index].to(kind) for name, value in given.items()}
     goals = {name: value[index].to(kind) for name, value in targets.items()}
+    if SOFT in goals:
+        # The factor of an example is its float32 number, in an exact check (float64) too:
+        # an example is then soft in a training and in each check, or in none of them.
+        goals[SOFT] = targets[SOFT][index].to(torch.float32).to(kind)
     some = next(iter(values.values()))
     return values, goals, some.new_ones((len(some), 1))
 
 
 def _mistakes(layout, tables, given, targets, limit, kind, part):
     """Return which examples have a sum with an error above `limit`. An error that is no
-    number is a mistake too."""
+    number is a mistake too. A soft example is no mistake (`SOFT`)."""
     import torch
 
     count = len(next(iter(given.values())))
@@ -2525,7 +2548,10 @@ def _mistakes(layout, tables, given, targets, limit, kind, part):
             piece = slice(begin, begin + part)
             values, goals, ones = _batch(given, targets, piece, kind)
             errors = _errors(layout, _sums(layout, used, values, ones), goals)
-            lines.append(~(errors.abs() <= limit).all(dim=1))
+            far = ~(errors.abs() <= limit).all(dim=1)
+            if SOFT in goals:
+                far = far & (goals[SOFT] == 1).all(dim=1)
+            lines.append(far)
     if not lines:
         return torch.zeros(0, dtype=torch.bool, device=next(iter(tables.values())).device)
     return torch.cat(lines)
@@ -2567,7 +2593,8 @@ def wrong(layout, tables, given, targets, device=None):
     """Return the number of examples that tables of whole numbers get wrong: one or more of
     the neurons with a target do not have their target. The sums are exact: float64 holds each
     whole number below 2**53, and `_bound` checks that no sum of the chain can be so large. A
-    table with a weight that is no number is a `ValueError` too."""
+    table with a weight that is no number is a `ValueError` too. A soft example of the
+    targets is never wrong (`SOFT`)."""
     import torch
 
     device = trained._device(device)
@@ -3343,7 +3370,9 @@ def learn(
     (a dictionary from the name of a block to its table), and facts of the training.
 
     `layout` has the spare neurons of the training. `given` and `targets` come from `examples`.
-    The training has these parts (see the module text):
+    The targets can have soft examples (`SOFT`): the loss has their error with their factor,
+    and no check of the training counts them. The number of the examples that `give_up`
+    compares with still counts them. The training has these parts (see the module text):
 
     1. Grow: `steps` steps with the cost `cost` of the size of a weight. In each example, each
        inner neuron rests with the probability `rest`. Each `again` steps, in the first 70% of

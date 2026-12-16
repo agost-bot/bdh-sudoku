@@ -769,6 +769,37 @@ of the rule neurons gets no target (`bdh_sudoku.backtracking.inner`).
   moves of the program on each of them. The weights of the first run are in
   `results/inner/shared_weights.npz`. Without the option, the script, its saved results
   and the notebook do not use the method (`experiments/shared_weights/README.md`).
+- **A try with no teacher for the rules of Sudoku.** The scripts of
+  `experiments/answer_targets` train the two rule chains of Sudoku with no target of the
+  teacher. They are tries: the module does not use them. A search reads the answers of
+  puzzles and returns the sets of candidates of which each answer has exactly one. In each
+  run with 150 to 2,000 answers of 81 cells (3 seeds for each number), these were the 324
+  causes of a conflict: the cells, and each digit in each row, column and box. The search
+  is told this form of a cause. It is not told what a row or a box is. The causes are the
+  places with the same weights of the conflict chain, and they give its targets. With no
+  question to the teacher and with no state of a search, 18 of 18 trainings in the small
+  model and 12 of 12 at 81 cells were right in each example of the teacher. With states
+  of the searches of the normal program too, the counts are the same. A model with the
+  tables of each of these 24 trainings at 81 cells ran 1,000 puzzles of `train.csv`: each
+  run ended with a correct grid, with the answer of the hand-written model and with its
+  numbers of guesses, of guesses taken back and of rounds of the search. With targets that
+  come straight from the answer of each puzzle, 18 of 18 trainings in the small model and
+  19 of 24 at 81 cells were right in each example of the teacher. These runs have the
+  causes as the places with the same weights, states of searches, and one new hand-made
+  number: a weight of 0.1 for the examples whose target a rule cannot always find. The
+  chain of the hidden singles learns from the causes too, with a hand-written rule that
+  makes its targets from them. For each of 3 seeds in the small model and 3 at 81 cells,
+  the first training was right in each example of the teacher, and a model at 81 cells
+  with both learned rule chains, each trained with no state of a search, ran the 1,000
+  puzzles with the answers and the counts of the hand-written model. The chain for the
+  cell of a guess keeps the target of the teacher: it is the way of the search, with no
+  row, no column and no box in it. For the conflict chain, the tries also take one
+  hand-made choice of the layout away at a time, in the small model, with 18 trainings a
+  run and the examples of the teacher. The chain of the module solved 18 of 18. With no
+  shared weights of the causes, 2 of 18 trainings solved the chain, and with no limit of
+  the weights to `sound`, 10 of 18. With the four numbers of the method in the place of
+  those of the chain (the rate, the cost, the steps, and no new weights for idle
+  neurons), 18 of 18 did (`experiments/answer_targets/README.md`).
 - **A small model.** The script trains each chain of a model for a Sudoku of 4 by 4, a maze of
   3 by 4, and formulas with 5 variables, 3 times with different random numbers at the start.
   Each of the 6 chains is solved each time: the hidden singles, the conflict and the cell of a
@@ -816,7 +847,8 @@ of the rule neurons gets no target (`bdh_sudoku.backtracking.inner`).
   formulas. The sample says nothing of the other 95% of the problems. The mazes say nothing
   new about inner neurons: this model has no trained chain of the maze.
 - **Limits.** The teacher still names the role of each rule neuron that a hand-written part
-  reads. With these three methods, the chain of the maze is solved in the small model only:
+  reads. The tries with no teacher are for two chains of Sudoku, and the module does not
+  use them. With these three methods, the chain of the maze is solved in the small model only:
   the method `shared` solves it at the full size. The method `derive` uses
   more than the examples: it asks the teacher for the targets of states that it makes. Its
   324 neurons that count the candidates of a cell at the full size are not learned weight by
@@ -884,7 +916,8 @@ Most tests use made-up data. Some tests read real files. One test reads the real
 weights and the counts in `results/trained/`, and one test reads the saved outputs of the notebook
 of the trained rules. Five tests read the files in `results/inner/`. One of them also reads
 the files of two more runs in `experiments/shared_weights/logs/`, and one more test reads
-the logs of the trainings of the conflict chain of SAT there. A sixth test reads two
+the logs of the trainings of the conflict chain of SAT there. Two tests read the logs in
+`experiments/answer_targets/logs/`. A sixth test reads two
 files of `results/inner/` with the saved outputs of the notebook of the inner neurons. This
 command does the tests that use only the CPU:
 

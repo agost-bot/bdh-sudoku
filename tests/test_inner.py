@@ -1910,6 +1910,51 @@ def test_the_method_shared_solves_the_chain_conflict_of_sudoku(written):
     assert (sound == hand["sound"]).all()
 
 
+def test_a_soft_example_has_a_factor_and_is_no_mistake(written):
+    """`inner.SOFT`: the error of a soft example counts with its factor, and no check counts a
+    soft example as a mistake. A normal example with a wrong target is still a mistake."""
+    layout, given, targets = causes(written, "sudoku", counts=(40, 4000, 1000))
+    narrow = layout.narrow()
+    hand = by_hand(written, "sudoku", chain_of("sudoku", "conflict"))
+    assert inner.wrong(narrow, hand, given, targets, "cpu") == 0
+    assert inner.SOFT not in {b.name for task in trained.TASKS for b in trained.BLOCKS[task]}
+    # Each fifth example gets the other target: the hand-written rule is wrong there.
+    other = np.arange(len(targets["sound"])) % 5 == 0
+    sound = np.where(other[:, None], 1 - targets["sound"], targets["sound"])
+    assert inner.wrong(narrow, hand, given, {"sound": sound}, "cpu") == int(other.sum())
+    # As soft examples, they are no mistakes.
+    factor = np.where(other, 0.5, 1.0)[:, None].astype(np.float32)
+    soft = {"sound": sound, inner.SOFT: factor}
+    assert inner.wrong(narrow, hand, given, soft, "cpu") == 0
+    # A factor of 1 is a normal example. A factor of 0 is a soft example too.
+    normal = {"sound": sound, inner.SOFT: np.ones_like(factor)}
+    assert inner.wrong(narrow, hand, given, normal, "cpu") == int(other.sum())
+    none = {"sound": sound, inner.SOFT: np.where(other, 0.0, 1.0)[:, None].astype(np.float32)}
+    assert inner.wrong(narrow, hand, given, none, "cpu") == 0
+    # A factor that is 1 as a float32 number is a normal example in the exact check too.
+    near = {"sound": sound, inner.SOFT: np.where(other, 0.99999999, 1.0)[:, None]}
+    assert near[inner.SOFT].dtype == np.float64 and (near[inner.SOFT][other] < 1).all()
+    assert inner.wrong(narrow, hand, given, near, "cpu") == int(other.sum())
+    # One normal example with a wrong target among the soft ones is one mistake.
+    mixed = factor.copy()
+    mixed[0] = 1.0
+    assert inner.wrong(narrow, hand, given, {"sound": sound, inner.SOFT: mixed}, "cpu") == 1
+    # The error of each sum has the factor of its example.
+    tables = {name: torch.tensor(table, dtype=torch.float32) for name, table in hand.items()}
+    values = {name: torch.as_tensor(value) for name, value in given.items()}
+    goals = {name: torch.as_tensor(value) for name, value in soft.items()}
+    values, goals, ones = inner._batch(values, goals, slice(None), torch.float32)
+    sums = inner._sums(narrow, tables, values, ones)
+    plain = inner._errors(narrow, sums, {"sound": goals["sound"]})
+    changed = torch.as_tensor(other)
+    assert (plain[changed] != 0).all() and (plain[~changed] == 0).all()
+    assert (inner._errors(narrow, sums, goals) == 0.5 * plain).all()
+    hard = {"sound": goals["sound"]}
+    far = inner._mistakes(narrow, tables, values, hard, 0.3, torch.float32, 999)
+    assert far.tolist() == other.tolist()
+    assert not inner._mistakes(narrow, tables, values, goals, 0.3, torch.float32, 999).any()
+
+
 def test_a_neuron_with_the_same_output_in_each_state_goes_to_the_thresholds(written):
     """`_fold`: an inner neuron with a threshold weight above 0 and no other input weight is
     a second threshold of the neurons that read it."""
