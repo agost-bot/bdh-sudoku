@@ -524,8 +524,9 @@ CHAINS = {
 # too, and 12 of 12 at 81 cells. With no limit of the weights to `sound`, 10 of 18 and 5
 # of 12 did.
 # In the runs of `experiments/shared_weights`, 18 of 18 trainings solved the chain in the
-# small model, and 12 of 12 at 81 cells. Without `below`, 5 of 6 and 4 of 6 did, and 13 of
-# 18 and 8 of 12 in the runs of `experiments/answer_targets`. With
+# small model, and 12 of 12 at 81 cells. Without `below`, 5 of 6 and 4 of 6 did. The runs
+# of `experiments/answer_targets` without it have 13 of 18 and 8 of 12: at 81 cells, the 6
+# earlier trainings are among these 12, with the same results. With
 # digits as the sites, no training did at 81 cells (see the limits in the text of the
 # module).
 # `train(size, model, chains=SHARED_CHAINS)` trains them.

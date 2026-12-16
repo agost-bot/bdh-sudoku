@@ -528,7 +528,9 @@ The chain `conflict` of the module has hand-made choices (`inner.SHARED_CHAINS`)
   them.
 - **Two limits of the weights.** After each step, a weight from an inner neuron to `sound`
   is set to the range from -1 to 1 (`excite` with `inhibit`), and a weight of an inner
-  neuron for a candidate to 0 or below (`below`).
+  neuron for a candidate to 0 or below (`below`). With `below`, such a weight also starts
+  at 0 or below: at the first step, and when an idle neuron gets new weights. A run
+  without `below` has neither the limit nor this start.
 - **Four numbers.** The rate 0.003, the cost 0.0001, 30,000 steps, and new weights for the
   idle inner neurons each 1,000 steps (`again`). The method has the rate 0.01, the cost
   0.001, 10,000 steps and no new weights.
@@ -590,7 +592,13 @@ What the counts say, for these 3 seeds in the small model:
   lacks the other things that `excite` does. With the weights from 0 to 1, each of the 18
   trainings stopped in the search for whole numbers, as expected.
 - **The limit of the weights for the candidates.** Without it, 13 of 18 trainings solved
-  the chain.
+  the chain. The result of such a training changes with the device. The earlier run of
+  `experiments/shared_weights` without the limit
+  (`logs/rate_conflict_causes_small_not_below.log` there, 5 of 6) has the first 2
+  trainings of each seed of this run, on the graphics card. The run
+  `layout_no_below_card` has these 6 trainings on the graphics card again, and each has
+  the result of the earlier run. On the processor, in the run of the table, 2 of the same
+  6 solved the chain.
 - **The four numbers.** With the rate, the cost and the steps of the method and no new
   weights for the idle neurons, one at a time and all four at a time, 18 of 18 trainings
   solved the chain.
@@ -602,7 +610,10 @@ What the counts say, for these 3 seeds in the small model:
 **At 81 cells.** `layout_full.sh` repeats four of the runs at 81 cells. A run has 12
 trainings: 4 for each of 3 seeds. The states and the targets are those of the teacher, and
 the search with the teacher finds the sites, as in the module. The runs are on the graphics
-card.
+card. The examples are those of the module for this size, and their mix is not that of the
+small model: the states of the searches of 2,000 puzzles at both sizes, 300,000 random
+states and 600,000 states with few candidates at 81 cells, and 200,000 and 100,000 in the
+small model.
 
 | Change | Solved | Of these, the rule of the teacher | Where the others stopped | Log |
 |---|---|---|---|---|
@@ -613,27 +624,28 @@ card.
 
 What the counts say, for these 3 seeds at 81 cells:
 
-- **The chain of the module.** 12 of 12 trainings solved the chain. The earlier runs of
-  `experiments/shared_weights` have 18 of 18 in the small model and 12 of 12 at 81 cells
-  (`logs/rate_conflict_causes_small.log` and `logs/rate_conflict_causes_full.log` there).
+- **The chain of the module.** 12 of 12 trainings solved the chain. The earlier run of
+  `experiments/shared_weights` (`logs/rate_conflict_causes_full.log` there, 12 of 12) is
+  no second measurement. It has the same examples and the same random numbers at the
+  start: these are the same 12 trainings.
 - **The limit of the weights to `sound`.** With no limit and neither option, 5 of 12
   trainings solved the chain. The 7 others stopped in the stage of `sound`, as the 8 of
   the small model did. This run also lacks the other things that `excite` does.
 - **The limit of the weights for the candidates.** Without it, 8 of 12 trainings solved
-  the chain. The earlier runs of `experiments/shared_weights` without it have 5 of 6 in
-  the small model and 4 of 6 at 81 cells (`logs/rate_conflict_causes_small_not_below.log`
-  and `logs/rate_conflict_causes_full_not_below.log` there). So some trainings failed in
-  each of the four runs without this limit, and none in these four runs of the chain of
-  the module.
+  the chain. The earlier run of `experiments/shared_weights` without it
+  (`logs/rate_conflict_causes_full_not_below.log` there, 4 of 6) has the first 2 trainings
+  of each seed of this run, with the same results. So the run here adds 6 trainings to
+  that run, and 4 of these 6 solved the chain.
 - **The four numbers.** With the rate, the cost and the steps of the method and no new
   weights for the idle neurons, 12 of 12 trainings solved the chain.
 - **Not at 81 cells.** No run of this part has other sites at 81 cells, one number of the
-  method alone, or one kind of states less.
+  method alone, one kind of states less, or the check with `inhibit=False` alone.
 
 Each solved training of the two tables has the rule of the teacher. The measurement has
 one chain, 3 seeds, and one choice less at a time, apart from the four numbers. A
-difference such as 13 and 18 of 18, or 8 and 12 of 12, can come from the seeds. The counts
-say nothing of two other choices less at a time.
+difference such as 13 and 18 of 18, or 8 and 12 of 12, can come from the seeds or from the
+device: the runs of the small model are on the processor, and the runs at 81 cells on the
+graphics card. The counts say nothing of two other choices less at a time.
 
 ## What these tries do not show
 
@@ -709,8 +721,8 @@ say nothing of two other choices less at a time.
 - `table.py`: prints the counts of each log of `rate.py`.
 - `run.sh`: runs a script and writes a log whose first line is the command. `runs.sh`: the
   runs of the parts 1 to 4. `layout.sh`: the runs of
-  [the layout](#5-the-layout-one-hand-made-choice-less) in the small model.
-  `layout_full.sh`: its four runs at 81 cells.
+  [the layout](#5-the-layout-one-hand-made-choice-less) in the small model, and its run
+  of 6 trainings on the graphics card. `layout_full.sh`: its four runs at 81 cells.
 - `logs/`: the logs of the runs of this text. The runs write the tables of solved trainings
   to `tables/`, which is not in the repository: the files of 81 cells are large.
 

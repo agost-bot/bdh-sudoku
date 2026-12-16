@@ -747,17 +747,40 @@ def test_the_tables_of_the_text_have_the_counts_of_the_logs(scripts):
             assert (keys.get("searches") == "0") == what.endswith("| no"), name
         else:
             assert "searches" not in keys, name
-    # The earlier runs of `experiments/shared_weights` that the text of the layout names.
-    earlier = {"small": (18, 18), "full": (12, 12)}
-    earlier |= {"small_not_below": (5, 6), "full_not_below": (4, 6)}
+    # The earlier runs of `experiments/shared_weights` that the text of the layout names
+    # have the first trainings of runs here. On the graphics card, each of them has the
+    # same result in both. The text has the count of an earlier log beside its name.
     plain = " ".join(text.split())
-    for name, share in earlier.items():
-        path = FOLDER.parent / "shared_weights" / "logs" / f"rate_conflict_causes_{name}.log"
-        lines = table.lines_of(path)
-        assert (sum(line["solved"] for line in lines), len(lines)) == share, name
-        assert f"`logs/{path.name}`" in plain, name
-    assert "have 18 of 18 in the small model and 12 of 12 at 81 cells" in plain
-    assert "have 5 of 6 in the small model and 4 of 6 at 81 cells" in plain
+    card = FOLDER / "logs" / "layout_no_below_card.log"
+    command = card.read_text().splitlines()[0].split()
+    assert command[-4:] == ["labels=teacher", "seeds=0,1,2", "below=False", "trainings=2"]
+    assert "CUDA_VISIBLE_DEVICES=" not in command and "size=full" not in command
+    pairs = [
+        ("rate_conflict_causes_full", logs["full_layout_base"], "12 of 12"),
+        ("rate_conflict_causes_full_not_below", logs["full_layout_no_below"], "4 of 6"),
+        ("rate_conflict_causes_small_not_below", table.lines_of(card), "5 of 6"),
+    ]
+    for name, ours, share in pairs:
+        lines = table.lines_of(FOLDER.parent / "shared_weights" / "logs" / f"{name}.log")
+        assert f"{sum(line['solved'] for line in lines)} of {len(lines)}" == share, name
+        assert f"(`logs/{name}.log` there, {share})" in plain, name
+        ours = {(line["seed"], line["training"]): line for line in ours}
+        numbers = range(4 if share == "12 of 12" else 2)
+        assert len(lines) == 3 * len(numbers), name
+        for line in lines:
+            assert line["training"] in numbers, name
+            same = ours[line["seed"], line["training"]]
+            result = line["solved"], table.where(line)
+            assert result == (same["solved"], table.where(same)), name
+    assert len(table.lines_of(card)) == 6
+    # The 6 more trainings at 81 cells, and the 6 trainings of the small model on the
+    # processor.
+    more = [line["solved"] for line in logs["full_layout_no_below"] if line["training"] >= 2]
+    assert (sum(more), len(more)) == (4, 6)
+    assert "adds 6 trainings to that run, and 4 of these 6 solved the chain" in plain
+    slow = [line["solved"] for line in logs["layout_no_below"] if line["training"] < 2]
+    assert (sum(slow), len(slow)) == (2, 6)
+    assert "On the processor, in the run of the table, 2 of the same 6 solved" in plain
     # No solved training gave an alarm, and each one has a conflict in each dead end of
     # the puzzles of the check.
     for name, lines in logs.items():
