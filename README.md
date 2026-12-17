@@ -431,6 +431,24 @@ make backtracking-notebook
 The module `bdh_sudoku.backtracking.search` has the same search as a normal program. The tests
 use it to check each guess of the model.
 
+### A guess from the four causes of a candidate
+
+The model above makes its guess in the first cell with 2 candidates. `circuit.build` can make a
+second form of the model, with an order of the classes of `bdh_sudoku.backtracking.choice`. This
+form chooses its guess with a rule that reads the four causes of each candidate: its cell, and
+the places of its digit in the row, in the column and in the box. A cause with exactly 2
+candidates is a pair, and the rule has four classes of candidates, by the pairs among the four
+causes of a candidate. The classes are chosen by hand. Their order comes from a count that reads
+puzzles and their answers, and no rule of a search program (`answers.choice_costs`): 6 of 6
+counts at 81 cells give the same order. A program writes the weights of the new neurons from
+this order: no training ran. The search, its memory in the synapses and its timing do not
+change. This form has 17,204 neurons. On 199,391 puzzles of the second half of `train.csv`, it
+takes back 28.15 guesses for a puzzle and the model above 53.70 (47.6% fewer), it needs 42.9%
+fewer rounds, and each answer is right. With this order the model takes back the fewest guesses
+of the 24 orders of the classes. The notebook, `make backtracking` and the models of the next
+parts use the model above. `experiments/guess_causes/README.md` has the rule, the count and the
+runs.
+
 ## Maze model
 
 The [maze notebook](notebooks/maze.ipynb) shows a third model. It is a model of the BDH family
@@ -1022,6 +1040,7 @@ of the trained rules. Six tests read the files in `results/inner/`. One of them 
 the files of two more runs in `experiments/shared_weights/logs/`, and one more test reads
 the logs of the trainings of the conflict chain of SAT there. Six tests read the logs in
 `experiments/answer_targets/logs/`, and two of these also read a file of `results/inner/`.
+One test reads the logs in `experiments/guess_causes/logs/`.
 A last test reads two
 files of `results/inner/` with the saved outputs of the notebook of the inner neurons. This
 command does the tests that use only the CPU:

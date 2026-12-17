@@ -20,6 +20,10 @@ answers, and no function here calls that rule function.
   classes of cells a guess costs less: a cell with 2 candidates, or a cell with more. The
   two classes are chosen by hand. `guess_roles` gives the roles of a guess for an order
   of the two classes.
+- `choice_costs` counts the same cost for the four classes of a candidate of `choice.py`,
+  which read each of the four causes of a candidate. It gives the order of the classes,
+  the cheapest first, or no order. The model of `circuit.build` with this order chooses
+  its guess with it. The four classes are chosen by hand.
 - `choice_states` makes random states for the choice of the cell of a guess: random
   numbers of candidates, with no puzzle. They are made by hand for the rule of a guess,
   and `trained.py` has the function that makes them. They are for a control: a lesson of
@@ -31,10 +35,13 @@ For 16 cells the puzzles are made up (`unique_puzzles`). For 81 cells they are p
 "answers", and the scripts of `experiments/answer_targets` use them for their tries.
 """
 
+import itertools
+import multiprocessing
+
 import numpy as np
 
 from bdh_sudoku import data
-from bdh_sudoku.backtracking import trained
+from bdh_sudoku.backtracking import choice, trained
 from bdh_sudoku.paths import REPO_DIR
 
 TRAIN_FILE = REPO_DIR / "data" / "train.csv"
@@ -613,6 +620,201 @@ def guess_costs(quiz, grids, found, order, seed, **numbers):
         if abs(gap) > max(numbers["clear"] * error, TIE):
             first = CLASSES[0] if gap < 0 else CLASSES[1]
     return first, facts | {"first": first}
+
+
+# ---- The guess: the cost of a first guess in the four classes of a candidate -------------------
+
+# The numbers of `choice_costs`: those of `GUESS`, with more puzzles and more states. Two of
+# the four classes cost nearly the same, and few states say nothing of them.
+CHOICE = GUESS | {"puzzles": 1000, "states": 8000}
+
+
+def other_causes(found, side):
+    """Return which candidates each cause has, as a table (causes, candidates) of 0 and 1,
+    for the causes that are not the candidates of one cell. With these causes, the class of
+    a candidate (`choice.CLASSES`) needs no table of the rows, the columns and the boxes."""
+    others = [cause for cause in found if len({candidate // side for candidate in cause}) > 1]
+    member = np.zeros((len(others), side**3), dtype=np.int32)
+    if others:
+        member[np.arange(len(others))[:, None], np.array(others)] = 1
+    return member
+
+
+def cause_classes(state, others, side):
+    """Return the class of each candidate of a state (candidates,): the place of its class in
+    `choice.CLASSES`, or -1. The cell of a candidate is in the order of the candidates, and
+    its other causes are those of `others` (`other_causes`) that have it. With the causes of
+    the rules of Sudoku, the classes are those of `choice.classes_of`."""
+    state = np.asarray(state, dtype=bool)
+    counts = np.repeat(state.reshape(-1, side).sum(axis=1), side)
+    pairs = ((others @ state.astype(np.int32)) == 2).astype(np.int32) @ others
+    return choice.class_table(state, counts, pairs)
+
+
+_COUNT = {}
+
+
+def _count_start(tables, others, side, limit):
+    """Give a process of `choice_costs` the tables of its searches."""
+    _COUNT.update(tables=tables, others=others, side=side, limit=limit)
+
+
+def _count_states(job):
+    """Run a search with random guesses for a puzzle. Return the number of its guesses, and
+    each state in which it makes a guess and which has candidates of 2 or more classes."""
+    clues, seeds = job
+    tables, side = _COUNT["tables"], _COUNT["side"]
+    rng, seen = np.random.default_rng(seeds), []
+    guesses = random_search(clue_state(clues, side), tables, side, rng, _COUNT["limit"], seen=seen)
+    kept = []
+    for state in seen:
+        classes = cause_classes(state, _COUNT["others"], side)
+        if len(np.unique(classes[classes >= 0])) > 1:
+            kept.append(state)
+    return guesses, kept
+
+
+def _count_costs(job):
+    """Return the costs of first guesses in a state: for each class of `choice.CLASSES`, the
+    costs of `tried` of its candidates at most, chosen at random."""
+    state, tried, seeds = job
+    tables, side, limit = _COUNT["tables"], _COUNT["side"], _COUNT["limit"]
+    rng = np.random.default_rng(seeds)
+    classes = cause_classes(state, _COUNT["others"], side)
+    costs = []
+    for number in range(len(choice.CLASSES)):
+        can = rng.permutation(np.flatnonzero(classes == number))[:tried]
+        costs.append(
+            [random_search(state, tables, side, rng, limit, first=int(one)) for one in can]
+        )
+    return costs
+
+
+def _mapped(function, jobs, start, workers):
+    """Return the results of a function for each job, in the order of the jobs. With more
+    than one worker, processes run the jobs: the results are the same."""
+    if workers <= 1:
+        _count_start(*start)
+        return [function(job) for job in jobs]
+    context = multiprocessing.get_context("forkserver")
+    with context.Pool(workers, _count_start, start) as pool:
+        return pool.map(function, jobs, chunksize=4)
+
+
+def class_order(cheaper):
+    """Return the order of the classes of `choice.CLASSES` that the answers for each two of
+    them give, the cheapest first, or None. `cheaper` has the cheaper class of each two
+    classes, or None where a count does not say. The answers are an order if each two
+    classes have one, and the classes are cheaper than 3, 2, 1 and 0 others: three classes
+    in a circle are no order."""
+    wins = dict.fromkeys(choice.CLASSES, 0)
+    for first in cheaper:
+        if first is not None:
+            wins[first] += 1
+    pairs = len(wins) * (len(wins) - 1) // 2
+    if len(cheaper) != pairs or sorted(wins.values()) != list(range(len(wins))):
+        return None
+    return sorted(wins, key=lambda name: -wins[name])
+
+
+def choice_costs(quiz, grids, found, order, seed, workers=1, **numbers):
+    """Count what a first guess costs in each of the four classes of a candidate
+    (`choice.CLASSES`). Return the order of the classes, the cheapest first, or None if the
+    count does not say, and facts.
+
+    The cost of a first guess is that of `guess_costs`: the number of the guesses of a search
+    that starts at a state with this guess and makes each later guess at random. The count:
+
+    1. A search with random guesses runs for each of `puzzles` puzzles of `quiz` at most,
+       chosen at random. Each state in which a search makes a guess, and which has candidates
+       of 2 or more classes, is kept.
+    2. If fewer than `least` states are kept, the same count runs for puzzles with few
+       clues, made from the answers `grids` (`few_clues`).
+    3. For each of `states` kept states at most, chosen at random, `tried` candidates of
+       each class at most are the first guess of a search, chosen at random. A state gives
+       each of its classes the mean of the logarithm of these costs.
+    4. For each two classes, the **gap** of a state that has both is the difference of
+       their two means. The first class is the cheaper one if the mean of the gaps is below
+       0 by more than `clear` times its error, and the second one if it is above 0 by as
+       much. With fewer than `least` such states, or a mean within `TIE` of 0, the count
+       says nothing of the two.
+    5. The result is the order of the four classes if the count says which is cheaper for
+       each two of them, and these 6 answers are one order (`class_order`). Else it is None.
+
+    The count reads the puzzles and the causes `found`: the causes are the rules of its
+    searches, and they give the classes (`cause_classes`). In step 2 it reads the answers in
+    the place of the puzzles. It reads no teacher. The four classes are chosen by hand.
+    `numbers` replaces numbers of `CHOICE`. Each puzzle and each state has random numbers of
+    its own: the result does not depend on `workers`, the number of the processes.
+
+    The facts: `puzzles`, `guesses`, `few_clues` and `guesses_before`, `kept` and `states`,
+    `first_guesses` and `capped`, as in `guess_costs`; `classes`, which has for each class
+    the mean of the logarithm of the cost of its first guesses (`cost`), their number
+    (`first_guesses`), and the number of the states with the class (`states`); `gaps`,
+    which has for each two classes the mean of the gaps and its error (`gap`, `error`), the
+    number of the states with both (`states`), and the cheaper one (`first`, or None); and
+    `order`, the result.
+    """
+    unknown = set(numbers) - set(CHOICE)
+    if unknown:
+        raise ValueError(f"The count of the cost of a guess has no number `{sorted(unknown)[0]}`.")
+    numbers = CHOICE | numbers
+    side, names = order * order, choice.CLASSES
+    start = (search_tables(found, order), other_causes(found, side), side, numbers["limit"])
+    rng = np.random.default_rng([seed, 17])
+
+    def searches(some, part):
+        chosen = rng.permutation(len(some))[: numbers["puzzles"]]
+        jobs = [(np.asarray(some)[number], [seed, 17, part, int(number)]) for number in chosen]
+        results = _mapped(_count_states, jobs, start, workers)
+        kept = [state for _, states in results for state in states]
+        return len(chosen), sum(guesses for guesses, _ in results), kept
+
+    count, guesses, kept = searches(quiz, 1)
+    facts = {"puzzles": count, "guesses": guesses, "few_clues": False}
+    if len(kept) < numbers["least"]:
+        loose = few_clues(grids, rng, *numbers["clues"])
+        before = guesses
+        count, guesses, kept = searches(loose, 2)
+        facts = {"puzzles": count, "guesses": guesses, "few_clues": True}
+        facts |= {"guesses_before": before}
+    chosen = rng.permutation(len(kept))[: numbers["states"]]
+    jobs = [
+        (kept[number], numbers["tried"], [seed, 17, 3, place])
+        for place, number in enumerate(chosen.tolist())
+    ]
+    costs = _mapped(_count_costs, jobs, start, workers)
+    means = np.full((len(costs), len(names)), np.nan)
+    logs = [[] for _ in names]
+    for place, state in enumerate(costs):
+        for number, mine in enumerate(state):
+            if mine:
+                means[place, number] = np.mean(np.log(mine))
+                logs[number] += np.log(mine).tolist()
+    capped = sum(cost >= numbers["limit"] for state in costs for mine in state for cost in mine)
+    facts |= {"kept": len(kept), "states": len(costs)}
+    facts |= {"first_guesses": sum(len(mine) for mine in logs), "capped": int(capped)}
+    facts["classes"] = {
+        name: {
+            "cost": round(float(np.mean(mine)), 4) if mine else None,
+            "first_guesses": len(mine),
+            "states": int((~np.isnan(means[:, number])).sum()),
+        }
+        for number, (name, mine) in enumerate(zip(names, logs, strict=True))
+    }
+    facts["gaps"] = {}
+    for one, two in itertools.combinations(range(len(names)), 2):
+        both = ~np.isnan(means[:, one]) & ~np.isnan(means[:, two])
+        fact, first = {"states": int(both.sum()), "first": None}, None
+        if both.sum() >= max(2, numbers["least"]):
+            gaps = means[both, one] - means[both, two]
+            gap, error = float(gaps.mean()), float(gaps.std(ddof=1) / np.sqrt(len(gaps)))
+            fact |= {"gap": round(gap, 4), "error": round(error, 4)}
+            if abs(gap) > max(numbers["clear"] * error, TIE):
+                first = names[one] if gap < 0 else names[two]
+        facts["gaps"][f"{names[one]}-{names[two]}"] = fact | {"first": first}
+    result = class_order([fact["first"] for fact in facts["gaps"].values()])
+    return result, facts | {"order": result}
 
 
 def _first(table, axis=1):
