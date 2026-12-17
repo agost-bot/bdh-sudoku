@@ -217,14 +217,47 @@ def test_the_script_of_the_searches(scripts, monkeypatch, capsys, tmp_path):
         fact = {"rule": "turn", "seed": seed, "turn": turn, "cap": 3, "classes": classes}
         lines.append(json.dumps(fact))
     lines.append(json.dumps({"rule": "turn", "seed": 5, "turn": 1, "cap": 3, "classes": None}))
+    lines_of_log = lines[2:]
     (tmp_path / "made_up.log").write_text("\n".join(lines) + "\n")
     assert [(one["seed"], one["turn"]) for one in searches.turns_of("made_up")] == list(rules)
     # The log says the numbers of the puzzles of a seed and of its check, and its seeds: the
     # script leaves out the puzzles of the checks of these seeds.
     assert searches.split_of(tmp_path / "made_up.log") == (150, 40, [0, 5])
 
+    # What the script reads and searches: the puzzles of each seed, the causes that their
+    # answers give, and the causes of each run of searches.
+    asked, given, used = [], [], []
+    puzzles_of, causes, searched_with = answers.puzzles_of, answers.causes, patterns.searches
+
+    def noted_puzzles(*arguments, **more):
+        asked.append((arguments, more))
+        return puzzles_of(*arguments, **more)
+
+    def noted_causes(grids, order):
+        given.append((np.asarray(grids).copy(), causes(grids, order)))
+        return given[-1][1]
+
+    def noted_searches(puzzles, found, *rest):
+        used.append(found)
+        return searched_with(puzzles, found, *rest)
+
+    monkeypatch.setattr(answers, "puzzles_of", noted_puzzles)
+    monkeypatch.setattr(answers, "causes", noted_causes)
+    monkeypatch.setattr(patterns, "searches", noted_searches)
     few = ("log=made_up", "puzzles=60", "limit=5000")
     head, *lines = run(searches, monkeypatch, capsys, *few)
+    for name, real in (("puzzles_of", puzzles_of), ("causes", causes)):
+        monkeypatch.setattr(answers, name, real)
+    monkeypatch.setattr(patterns, "searches", searched_with)
+    # The puzzles of a seed are the 150 puzzles of its count, of the first half of the file.
+    assert asked == [((3, 150, 0), {}), ((3, 150, 5), {})]
+    for (grids, _), seed in zip(given, (0, 5), strict=True):
+        assert np.array_equal(grids, answers.dataset_puzzles(150, seed, 0, 200)[1])
+    # The searches of a seed have the causes of the answers of this seed.
+    mine = {0: given[0][1][0], 5: given[1][1][0]}
+    assert mine[0] is not mine[5]
+    assert [found is mine[0] for found in used] == [True, True, True, True, False]
+    assert used[4] is mine[5]
     puzzles, out = searches.unread_puzzles(60, 0, (0, 5), 40)
     assert head == f"log made_up, {60 - out} puzzles, {out} left out, seed 0" and out > 0
     lines = [json.loads(line) for line in lines]
@@ -260,6 +293,20 @@ def test_the_script_of_the_searches(scripts, monkeypatch, capsys, tmp_path):
         run(searches, monkeypatch, capsys, *few, "cap=4")
     with pytest.raises(SystemExit, match="no argument `check`"):
         run(searches, monkeypatch, capsys, *few, "check=40")
+    # A log of a count for 16 cells is refused: its seeds have no puzzles of the file.
+    small = "\n".join(["$ a command", "small size, made up, lesson 150, check 40", *lines_of_log])
+    (tmp_path / "little.log").write_text(small + "\n")
+    with pytest.raises(SystemExit, match="`little` is not of a count for 81 cells"):
+        run(searches, monkeypatch, capsys, "log=little", "puzzles=60")
+    # More seeds to leave out, one of them with a check of another number of puzzles: the
+    # puzzles of a seed depend on their number.
+    assert searches.skips_of("") == [] and searches.skips_of("7,8:25") == [7, (8, 25)]
+    with pytest.raises(SystemExit, match="seeds like 7 or 7:1000"):
+        searches.skips_of("7:25:3")
+    wide = run(searches, monkeypatch, capsys, *few, "skip=7,8:150")[0]
+    _, more = searches.unread_puzzles(60, 0, [0, 5, 7, (8, 150)], 40)
+    assert wide == f"log made_up, {60 - more} puzzles, {more} left out, seed 0" and more > out
+    assert searches.unread_puzzles(60, 0, [0, 5, 7, 8], 40)[1] < more
     # More seeds whose puzzles of a check are left out.
     head = run(searches, monkeypatch, capsys, *few, "skip=7", "turns=last")[0]
     more = searches.unread_puzzles(60, 0, (0, 5, 7), 40)[1]
@@ -346,7 +393,14 @@ def test_the_texts_of_the_experiment_and_the_logs():
     assert f"With the cap 6 a turn has {min(sizes)} to {max(sizes)} patterns." in flat
     assert all(len(line["patterns"]) == 8 for line in heads[3])
 
-    # The puzzles that no count read.
+    # The puzzles that no count read. Other experiments read some of them: one log has a
+    # run of each puzzle of the file.
+    assert "which no count and no check of this experiment read" in flat
+    assert "that no count and no check of this part read" in main
+    assert "`experiments/guess_causes/logs/model_all.log` has a run of each puzzle" in flat
+    everything = REPO_DIR / "experiments" / "guess_causes" / "logs" / "model_all.log"
+    assert f"{data.TRAIN_PUZZLES} puzzles: the whole file" in everything.read_text()
+    assert "a puzzle can be in both: one with no clue is such a puzzle." in flat
     _, head, unread = logs["searches_full"]
     puzzles = unread[0]["check"]["puzzles"]
     assert head == f"log count_full, {puzzles} puzzles, {20000 - puzzles} left out, seed 0"

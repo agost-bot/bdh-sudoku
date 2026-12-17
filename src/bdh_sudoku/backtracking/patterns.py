@@ -29,9 +29,10 @@ A turn gives each pattern a value from the costs, puts the patterns in the order
 values, and starts a new class where the count is sure that a pattern costs more than a
 pattern of the class before it.
 
-In the runs of `experiments/guess_turns`, the first turn alone gives a worse rule than the
-later turns. A likely cause, which no run there tests alone: a first guess that is cheap
-before random guesses is not the cheapest before the guesses of a good rule.
+In the runs of `experiments/guess_turns` at 81 cells, the rule of the first turn alone takes
+back more guesses than the rules of the later turns. A likely cause, which no run there tests
+alone: a first guess that is cheap before random guesses is not the cheapest before the
+guesses of a good rule.
 The measurements are in `experiments/guess_turns`. What is given by hand: the form of a
 cause, the form of a pattern and the cap, the plain search, the order of the candidates in a
 class, and the numbers of the count. No model has these classes: `circuit.build` keeps the
@@ -59,8 +60,9 @@ class Form:
     """
 
     def __init__(self, found, side, cap):
-        if not 2 <= cap <= side:
-            raise ValueError(f"The cap of a pattern is from 2 to {side}.")
+        # A name has one sign for each number, so the cap is 9 at most.
+        if not 2 <= cap <= min(side, 9):
+            raise ValueError(f"The cap of a pattern is from 2 to {min(side, 9)}.")
         self.side, self.cap = side, cap
         self.others = answers.other_causes(found, side)
         # The most other causes that a candidate has: 3 for the rules of Sudoku.
@@ -365,7 +367,8 @@ def classes_of(means, names, least, clear):
 
     1. A pattern that fewer than `least` states have is **rare**: it gets no value, and it
        is in no class, so the rule has it in its last class. A state with fewer than 2 of
-       the other patterns counts no more.
+       the other patterns counts no more. A comparison needs 2 states: a `least` below 2
+       counts as 2.
     2. The **value** of a pattern says how much a first guess with it costs against the
        other patterns of the same states (`_fit`). The patterns are in the order of their
        values, the cheapest first.
@@ -529,6 +532,8 @@ def counted_classes(quiz, grids, found, order, seed, workers=1, **numbers):
     if unknown:
         raise ValueError(f"The count of the classes has no number `{sorted(unknown)[0]}`.")
     numbers = NUMBERS | numbers
+    if numbers["least"] < 2:
+        raise ValueError("The count needs a `least` of 2 or more: a comparison needs 2 states.")
     form = Form(found, order * order, numbers["cap"])
     tables, limit = answers.search_tables(found, order), numbers["limit"]
     rng = np.random.default_rng([seed, 19])

@@ -459,12 +459,12 @@ of its four causes, up to a cap of 4. It measures what a first guess with each p
 and it puts the patterns in the order of this cost: a pattern starts a new class if the count is
 sure that it costs more than a pattern of the class so far. The count runs in turns: after the
 first turn, its searches guess with the classes of the turn before. It reads puzzles and their
-answers, and no teacher. On 19,955 puzzles of the second half of `train.csv` that no count read,
-the classes of three counts take back 1.1% to 5.4% more guesses than the four classes, and 45.2%
-to 47.4% fewer than the rule of the model above. The classes of the first turn alone, whose
-searches guess at random, take back 31.7% to 32.8% more than the four classes. No model has the
-counted classes: this part has plain searches only, and no training ran.
-`experiments/guess_turns/README.md` has the count and the runs.
+answers, and no teacher. On 19,955 puzzles of the second half of `train.csv` that no count and
+no check of this part read, the classes of three counts take back 1.1% to 5.4% more guesses than
+the four classes, and 45.2% to 47.4% fewer than the rule of the model above. The classes of the
+first turn alone, whose searches guess at random, take back 31.7% to 32.8% more than the four
+classes. No model has the counted classes: this part has plain searches only, and no training
+ran. `experiments/guess_turns/README.md` has the count and the runs.
 
 ## Maze model
 

@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # The runs of the logs of this folder, in their order. Each one is on the processor.
-set -u
+# A run that fails ends the script: the runs after it read its log.
+set -eu
 cd "$(dirname "$0")"
 ./run.sh count_small count.py size=small seeds=0,1,2 workers=24
 ./run.sh count_full count.py size=full seeds=0,1,2 workers=24

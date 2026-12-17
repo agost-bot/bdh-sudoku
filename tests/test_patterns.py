@@ -60,6 +60,11 @@ def test_the_names_and_the_codes_of_the_patterns():
     for cap in (1, 5):
         with pytest.raises(ValueError, match="The cap of a pattern is from 2 to 4"):
             patterns.Form(answers.known_causes(2), 4, cap)
+    # A name has one sign for a number: with 256 cells the cap is 9 at most, and not 16.
+    wide = answers.known_causes(4)
+    assert patterns.Form(wide, 16, 9).name(patterns.Form(wide, 16, 9).code("9:999")) == "9:999"
+    with pytest.raises(ValueError, match="The cap of a pattern is from 2 to 9"):
+        patterns.Form(wide, 16, 10)
 
 
 def test_the_patterns_of_a_state_are_those_of_the_text():
@@ -210,6 +215,38 @@ def test_the_first_guess_the_states_and_the_limit_of_a_search():
         assert patterns.rule_search(state, tables, form, ranks, limit) == (limit, 0, False)
 
 
+def test_a_search_with_no_answer_takes_each_guess_back():
+    # 81 cells, and the first three cells have the digits 1 and 2 only: three cells of a
+    # row with two digits. No cell and no place of a digit says so alone, so the state is
+    # at rest, and the search must guess. It has no answer: each guess is taken back.
+    found = answers.known_causes(3)
+    tables, form = answers.search_tables(found, 3), patterns.Form(found, 9, 4)
+    state = np.ones(729, dtype=bool)
+    for cell in range(3):
+        state[cell * 9 + 2 : cell * 9 + 9] = False
+    rest = state.copy()
+    assert answers.settle(rest, tables) and (rest == state).all()
+    for rule in (patterns.present_classes(form), patterns.hand_classes(form)):
+        events = []
+        result = patterns.rule_search(state, tables, form, form.ranks(rule), LIMIT, events=events)
+        assert result == (1, 1, False)
+        assert events == [("guess", 0, 0), ("back", 0, 0)]
+    # A first guess in another cell: it is taken back after the guess in the first cell,
+    # and the search then goes on without it, to the same end.
+    ranks, events = form.ranks(patterns.present_classes(form)), []
+    first = 40 * 9 + 4
+    result = patterns.rule_search(state, tables, form, ranks, LIMIT, first=first, events=events)
+    assert result == (3, 3, False)
+    steps = [("guess", 40, 4), ("guess", 0, 0), ("back", 0, 0), ("back", 40, 4)]
+    assert events == [*steps, ("guess", 0, 0), ("back", 0, 0)]
+    # The searches of puzzles count such a search as not solved.
+    clues = np.zeros((1, 81), dtype=np.int64)
+    clues[0, :8] = np.arange(1, 9)
+    clues[0, 17] = 9
+    facts = patterns.searches(clues, found, 3, patterns.present_classes(form), 4)
+    assert facts == {"puzzles": 1, "guesses": 0, "backs": 0, "solved": 0, "capped": 0}
+
+
 def test_the_values_of_the_patterns_are_the_least_squares_answer():
     rng = np.random.default_rng(0)
     states, value = rng.normal(size=(200, 1)), np.array([0.5, -1.0, 0.25, 2.0, -0.75])
@@ -228,12 +265,16 @@ def test_the_values_of_the_patterns_are_the_least_squares_answer():
     assert np.abs(patterns._fit(noisy) - (answer - answer.mean())).max() < 1e-7
     # Two pairs of patterns that one state of 7,999 joins: the steps of the fit come to
     # rest too slowly, and the values are then the answer of the equations themselves.
+    # Each group of states has a number of its own, so the mean of a column is not the
+    # value of its pattern.
     exact = np.log([1.0, 8.0, 9.0, 72.0])
     sparse = np.full((7999, 4), np.nan)
-    sparse[:3999, :2] = exact[:2]
-    sparse[3999:7998, 2:] = exact[2:]
-    sparse[7998] = exact
+    sparse[:3999, :2] = exact[:2] + 0.7
+    sparse[3999:7998, 2:] = exact[2:] - 1.3
+    sparse[7998] = exact + 0.4
     assert np.abs(patterns._fit(sparse) - (exact - exact.mean())).max() < 1e-9
+    columns = np.nanmean(sparse, axis=0)
+    assert np.abs(columns - columns.mean() - (exact - exact.mean())).max() > 0.5
 
 
 def made_up_means(values, noise, states=480):
@@ -315,6 +356,30 @@ def test_a_pattern_is_compared_with_each_pattern_of_the_last_class():
     assert facts["c"] == facts["c"] | {"with": "b", "both": 30}
 
 
+def test_a_comparison_against_the_order_of_the_values_ends_no_class():
+    # 200 states have `a` and `c`, and `a` costs 1 more. 200 states have `b` and `c`, and `b`
+    # costs 1.6 more. So the values say that `b` costs more than `a`. The 40 states with `a`
+    # and `b` say the other way, and surely: there `b` costs 0.5 less. A class ends where the
+    # count is sure that the next pattern costs MORE than a pattern of the class. A sure
+    # comparison the other way ends no class.
+    rng = np.random.default_rng(1)
+    means = np.full((440, 3), np.nan)
+    state = rng.normal(size=440)
+    wave = 0.05 * (-1.0) ** np.arange(440)
+    means[:200, 2], means[:200, 0] = state[:200], state[:200] + 1 + wave[:200]
+    means[200:400, 2], means[200:400, 1] = state[200:400], state[200:400] + 1.6 + wave[200:400]
+    means[400:, 0], means[400:, 1] = state[400:] + 0.5 + wave[400:], state[400:] - wave[400:]
+    classes, facts = patterns.classes_of(means, ["a", "b", "c"], 30, 3.0)
+    assert facts["c"]["value"] < facts["a"]["value"] < facts["b"]["value"]
+    assert classes == [["c"], ["a", "b"]]
+    assert facts["b"] == facts["b"] | {"with": "a", "gap": 0.5, "both": 40}
+    assert facts["b"]["gap"] > 3 * facts["b"]["error"] + answers.TIE
+    # With the gap of these 40 states the other way, the count is sure, and `b` is a class.
+    means[400:, 0], means[400:, 1] = state[400:] - wave[400:], state[400:] + 0.5 + wave[400:]
+    classes, facts = patterns.classes_of(means, ["a", "b", "c"], 30, 3.0)
+    assert classes == [["c"], ["a"], ["b"]] and facts["b"]["gap"] == -0.5
+
+
 def test_a_rare_pattern_and_a_count_that_says_nothing():
     names = ["a", "b", "c"]
     means = made_up_means([0.0, 1.0, 2.0], 0.1)
@@ -392,6 +457,31 @@ def test_the_costs_of_the_first_guesses_of_a_state(monkeypatch):
         assert short == patterns._costs((state, 2, [0, 1]))
         # No search of a first guess changes the state of the job.
         assert (state == rest).all()
+    # Which candidates are the first guesses: 2 of each pattern, drawn with the random
+    # numbers of the seeds. With a rule, only these draws take random numbers.
+    monkeypatch.setattr(answers, "random_search", real)
+    search, chosen = patterns.rule_search, []
+
+    def followed(state, tables, form, ranks, limit, first=None, **more):
+        chosen.append(first)
+        return search(state, tables, form, ranks, limit, first=first, **more)
+
+    monkeypatch.setattr(patterns, "rule_search", followed)
+    patterns._begin(tables, form, LIMIT, rule)
+    kinds = np.unique(codes[codes >= 0]).tolist()
+    assert max(int((codes == code).sum()) for code in kinds) > 3
+    picks = set()
+    for seed in range(12):
+        chosen.clear()
+        patterns._costs((state, 2, [seed, 7]))
+        rng, wanted = np.random.default_rng([seed, 7]), []
+        for code in kinds:
+            wanted += rng.permutation(np.flatnonzero(codes == code))[:2].tolist()
+        assert chosen == wanted
+        picks.add(tuple(chosen))
+    # They are not the first candidates of a pattern each time: the seeds give other ones.
+    lowest = tuple(one for code in kinds for one in np.flatnonzero(codes == code)[:2].tolist())
+    assert len(picks) > 6 and picks != {lowest}
 
 
 def test_the_states_the_costs_and_the_means_of_a_turn():
@@ -491,11 +581,14 @@ def test_the_count_in_turns_at_16_cells(monkeypatch):
     form = patterns.Form(found, order * order, 4)
     real, starts, counts = patterns._mapped, [], []
 
+    searched = []
+
     def noted(function, jobs, start, workers):
         starts.append((function.__name__, start[3], len(jobs)))
         results = real(function, jobs, start, workers)
         if function.__name__ == "_states":
             counts.append(sum(guesses for guesses, _ in results))
+            searched.append(np.stack([clues for clues, _ in jobs]))
         return results
 
     monkeypatch.setattr(patterns, "_mapped", noted)
@@ -507,6 +600,17 @@ def test_the_count_in_turns_at_16_cells(monkeypatch):
     assert facts["few_clues"] is True
     calls = ["_states"] * 2 + ["_costs"] + ["_states", "_costs"] * 2
     assert [name for name, _, _ in starts] == calls
+    # The first searches are those of 60 puzzles, drawn with the seed. Each later search
+    # is of the puzzles with few clues that are made from the answers of these 60 puzzles:
+    # the same puzzles in each turn.
+    rng = np.random.default_rng([0, 19])
+    drawn = rng.permutation(len(quiz))[:60]
+    assert (searched[0] == np.asarray(quiz)[drawn]).all() and len(set(drawn.tolist())) == 60
+    few = answers.few_clues(np.asarray(grids)[drawn], rng, *answers.CHOICE["clues"])
+    assert len(searched) == 4 and all((one == few).all() for one in searched[1:])
+    assert ((few == 0) | (few == np.asarray(grids)[drawn])).all()
+    assert (few != 0).sum() < (searched[0] != 0).sum() / 2
+    assert not ((few == 0) | (few == np.asarray(grids)[:60])).all()
     # The first turn keeps the numbers of the searches of the puzzles themselves too.
     assert (turns[0]["guesses_before"], turns[0]["capped_before"]) == (counts[0], 0)
     assert [turn["guesses"] for turn in turns] == counts[1:] and counts[0] < counts[1]
@@ -539,9 +643,11 @@ def test_the_count_in_turns_at_16_cells(monkeypatch):
     assert one[1]["turns"] == turns[:1] and one[0] == turns[0]["classes"]
     with pytest.raises(ValueError, match="has no number `turn`"):
         patterns.counted_classes(quiz, grids, found, order, 0, turn=2)
+    with pytest.raises(ValueError, match="needs a `least` of 2 or more"):
+        patterns.counted_classes(quiz, grids, found, order, 0, least=1)
 
 
-def test_a_count_with_too_few_states_says_nothing():
+def test_a_count_with_too_few_states_says_nothing(monkeypatch):
     order = 2
     quiz, grids = answers.puzzles_of(order, 40, 0)
     found, _ = answers.causes(grids, order)
@@ -559,8 +665,35 @@ def test_a_count_with_too_few_states_says_nothing():
     assert classes is None and facts["few_clues"] is True and len(facts["turns"]) == 1
     assert (turn["guesses_before"], turn["capped_before"]) == (12, 12)
     assert (turn["guesses"], turn["capped_puzzles"], turn["kept"]) == (0, 0, 0)
-    # Puzzles that need guesses: no puzzles with few clues, and no numbers of them.
+    # A limit of 2 guesses, and a `least` that no turn reaches: the first turn searches the
+    # puzzles and then puzzles with few clues. Some searches of each part end at the limit
+    # and some before it. The facts have the numbers of each part, and those of the
+    # searches of the first guesses.
+    real, parts = patterns._mapped, []
+
+    def noted(function, jobs, start, workers):
+        parts.append((function.__name__, real(function, jobs, start, workers)))
+        return parts[-1][1]
+
+    monkeypatch.setattr(patterns, "_mapped", noted)
+    numbers = FEW | {"puzzles": 40, "limit": 2, "least": 10**6}
     some = made_up(40, order, 2)
+    classes, facts = patterns.counted_classes(some, grids, found, order, 0, **numbers)
+    monkeypatch.setattr(patterns, "_mapped", real)
+    assert classes is None and facts["few_clues"] is True and len(facts["turns"]) == 1
+    assert [name for name, _ in parts] == ["_states", "_states", "_costs"]
+    before, after = ([guesses for guesses, _ in results] for _, results in parts[:2])
+    turn = facts["turns"][0]
+    assert turn["guesses_before"] == sum(before) and turn["guesses"] == sum(after)
+    assert turn["capped_before"] == sum(one >= 2 for one in before)
+    assert turn["capped_puzzles"] == sum(one >= 2 for one in after)
+    assert 0 < turn["capped_before"] < 40 and 0 < turn["capped_puzzles"] < 40
+    assert turn["capped_before"] != turn["capped_puzzles"]
+    assert len({turn["guesses_before"], turn["capped_before"], turn["guesses"]}) == 3
+    costs = [cost for state in parts[2][1] for _, mine in state for cost in mine]
+    assert turn["first_guesses"] == len(costs) and max(costs) == 2
+    assert 0 < turn["capped"] == sum(cost >= 2 for cost in costs) < len(costs)
+    # Puzzles that need guesses: no puzzles with few clues, and no numbers of them.
     _, facts = patterns.counted_classes(some, grids, found, order, 0, **(FEW | {"turns": 1}))
     assert facts["few_clues"] is False and "guesses_before" not in facts["turns"][0]
 

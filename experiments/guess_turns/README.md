@@ -8,11 +8,12 @@ order of this cost. A pattern starts a new class if the count is sure that it co
 pattern of the class so far. The count runs in turns: after the first turn, its searches guess with
 the classes of the turn before.
 
-On 19,955 puzzles of the second half of `data/train.csv`, which no count read, the classes of the
-last turn take back 595,859, 571,942 and 586,392 guesses: three counts, each with other puzzles. The
-four classes that a person chose take back 565,560, and the rule of the present model 1,087,032. So
-the counted classes take back 1.1% to 5.4% more guesses than the four classes, and 45.2% to 47.4%
-fewer than the rule of the present model. They do not beat the four classes.
+On 19,955 puzzles of the second half of `data/train.csv`, which no count and no check of this
+experiment read, the classes of the last turn take back 595,859, 571,942 and 586,392 guesses: three
+counts, each with other puzzles. The four classes that a person chose take back 565,560, and the
+rule of the present model 1,087,032. So the counted classes take back 1.1% to 5.4% more guesses than
+the four classes, and 45.2% to 47.4% fewer than the rule of the present model. They do not beat the
+four classes.
 
 Two more results. The classes of the first turn alone, whose searches guess at random, take back
 31.7% to 32.8% more guesses than the four classes: in each of the three counts, the later turns give
@@ -116,15 +117,18 @@ searches of a first guess. Each turn has each of the 30 patterns in a class.
 
 The choices of this experiment were made with searches of these puzzles: the cap, the number of the
 turns, and the rule that ends a class. So these numbers are no fair measure. The next section has
-puzzles that nothing read.
+puzzles that no count and no check of this experiment read.
 
 ## 3. 81 cells: puzzles that no count read
 
 `searches.py` searches 19,955 other puzzles of the second half of the file with the classes of each
 turn of each seed. They are 20,000 puzzles, chosen at random, less the 45 that are also puzzles of a
-check. Each search ends with a correct grid, as above. The rule of the present model takes back
-1,087,032 guesses, and the four classes 565,560. The table has the guesses taken back with the
-counted classes, and in brackets the difference to the four classes.
+check. No count of this experiment read them, and no choice of it was made with them. Other
+experiments of this repository read some of them: `experiments/guess_causes/logs/model_all.log` has
+a run of each puzzle of the file, and the checks of `experiments/answer_targets` have other puzzles
+of the second half. Each search ends with a correct grid, as above. The rule of the present model
+takes back 1,087,032 guesses, and the four classes 565,560. The table has the guesses taken back
+with the counted classes, and in brackets the difference to the four classes.
 
 | Classes | Seed 0 | Seed 1 | Seed 2 |
 |---|---|---|---|
@@ -136,11 +140,11 @@ counted classes, and in brackets the difference to the four classes.
 | Cap 6, turn 3 | 572,940 (+1.3%) | 481,067 (-14.9%) | 571,676 (+1.1%) |
 
 - **The later turns give better classes.** The classes of the turn 0 come from searches that guess
-  at random after the first guess. In each of the three counts, one more turn takes most of the
-  difference to the four classes away, and the turns after it change little. A likely cause, which
-  no run here tests alone: a first guess that is cheap before random guesses is not the cheapest
-  before the guesses of a good rule. A turn changes the states of the count and its later guesses
-  together.
+  at random after the first guess. At 81 cells, in each of the three counts, one more turn takes
+  most of the difference to the four classes away, and the turns after it change little. A likely
+  cause, which no run here tests alone: a first guess that is cheap before random guesses is not the
+  cheapest before the guesses of a good rule. A turn changes the states of the count and its later
+  guesses together.
 - **The counted classes with the cap 4 do not beat the four classes.** Each of the three counts is
   behind them, by 1.1% to 5.4%.
 - **The cap counts.** With the cap 3 a pattern says only if a cause has 2 candidates or more than 2,
@@ -159,9 +163,10 @@ A made-up puzzle of 16 cells with one answer needs no guess. So the count runs f
 clues, made from the answers of the puzzles of the seed. Each puzzle has a chance of its own, from
 10% to 30%, and each of its cells is a clue with this chance: most such puzzles have many answers.
 The puzzles of the check are 2,000 puzzles with few clues, made in the same way with other random
-numbers. A Sudoku of 16 cells has 288 answers only, so a check has answers that a count has too: the
-clues differ. A search ends with the first answer that it finds, and few of its guesses are taken
-back. So the table has the guesses (`logs/count_small.log`).
+numbers. A Sudoku of 16 cells has 288 answers only, so a check has answers that a count has too. The
+clues of the two are drawn apart, and a puzzle can be in both: one with no clue is such a puzzle. No
+run counts these puzzles. A search ends with the first answer that it finds, and few of its guesses
+are taken back. So the table has the guesses (`logs/count_small.log`).
 
 | Seed | Present model | Four classes | Turn 0 | Turn 1 | Turn 2 | Turn 3 |
 |---|---|---|---|---|---|---|
@@ -217,8 +222,8 @@ are in the best class of the last turn.
   means in the least squares answer, with the mean of the values at 0. A rule is measured by the sum
   of its guesses taken back, where a long search counts more than in such a mean. No count of this
   folder has another mean.
-- **The count does not beat the choice of a person at the cap 4.** It gives classes that are a few
-  percent behind, with no class given to it.
+- **The count does not beat the choice of a person at the cap 4.** At 81 cells it gives classes that
+  are a few percent behind, with no class given to it.
 
 ## 7. How to run
 
