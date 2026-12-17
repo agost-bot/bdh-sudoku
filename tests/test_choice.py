@@ -449,6 +449,13 @@ def test_the_count_of_the_cost_gives_the_order_of_the_classes(monkeypatch):
     low = answers.choice_costs(loose, grids, found, 2, seed=3, **whole)[1]
     assert low["few_clues"] and low["capped_puzzles"] == low["guesses"] == 0
     assert 0 < low["capped_before"] == low["guesses_before"] <= 200
+    # With a limit of 2 guesses, some searches of the first step reach it and some do not,
+    # and with the limit of the count none does: `capped_before` is no number of guesses.
+    low = answers.choice_costs(loose, grids, found, 2, seed=3, **(whole | {"limit": 2}))[1]
+    assert 0 < low["capped_before"] < low["guesses_before"] - low["capped_before"] < 400
+    del whole["limit"]
+    low = answers.choice_costs(loose, grids, found, 2, seed=3, **whole)[1]
+    assert low["few_clues"] and low["guesses_before"] > 200 and low["capped_before"] == 0
     assert facts["order"] == first and set(facts["classes"]) == set(choice.CLASSES)
     assert sum(one["first_guesses"] for one in facts["classes"].values()) == facts["first_guesses"]
     assert all(one["states"] <= facts["states"] for one in facts["classes"].values())
