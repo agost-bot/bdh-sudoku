@@ -451,6 +451,20 @@ puzzles of `train.csv`, this form ends with a right answer. The notebook, `make 
 and the models of the next parts use the model above. `experiments/guess_causes/README.md` has
 the rule, the count and the runs.
 
+### Classes of the guess from a count in turns
+
+A person chose the four classes of the rule above. `bdh_sudoku.backtracking.patterns` lets a
+count make the classes. It gives each candidate a pattern: the number of the candidates of each
+of its four causes, up to a cap of 4. It measures what a first guess with each pattern costs,
+and it puts two patterns in one class if it cannot tell their costs apart. The count runs in
+turns: after the first turn, its searches guess with the classes of the turn before. It reads
+puzzles and their answers, and no teacher. On 19,955 puzzles of the second half of `train.csv`
+that no count read, the classes of three counts take back 1.1% to 5.4% more guesses than the
+four classes, and 45.2% to 47.4% fewer than the rule of the model above. The classes of the
+first turn alone, whose searches guess at random, take back 31.7% to 32.8% more than the four
+classes. No model has the counted classes: this part has plain searches only, and no training
+ran. `experiments/guess_turns/README.md` has the count and the runs.
+
 ## Maze model
 
 The [maze notebook](notebooks/maze.ipynb) shows a third model. It is a model of the BDH family
@@ -1042,7 +1056,8 @@ of the trained rules. Six tests read the files in `results/inner/`. One of them 
 the files of two more runs in `experiments/shared_weights/logs/`, and one more test reads
 the logs of the trainings of the conflict chain of SAT there. Six tests read the logs in
 `experiments/answer_targets/logs/`, and two of these also read a file of `results/inner/`.
-One test reads the logs in `experiments/guess_causes/logs/`.
+One test reads the logs in `experiments/guess_causes/logs/`, and one those in
+`experiments/guess_turns/logs/`.
 A last test reads two
 files of `results/inner/` with the saved outputs of the notebook of the inner neurons. This
 command does the tests that use only the CPU:

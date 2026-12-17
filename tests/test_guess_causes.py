@@ -433,7 +433,7 @@ def test_the_texts_of_the_experiment_and_the_logs():
     words += f" and the model above {old['backs'] / puzzles:.2f} ({gains[0]} fewer), it needs"
     assert f"{words} {rounds[0]} fewer rounds, and each answer is right." in main
     assert "6 of 6 counts at 81 cells give the same order." in main
-    assert "One test reads the logs in `experiments/guess_causes/logs/`." in main
+    assert "One test reads the logs in `experiments/guess_causes/logs/`, and one" in main
 
     # The small model: each guess of each run is that of the program.
     _, head, (base, *lines) = logs["model_small"]
