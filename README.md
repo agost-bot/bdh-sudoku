@@ -466,6 +466,24 @@ first turn alone, whose searches guess at random, take back 31.7% to 32.8% more 
 classes. No model has the counted classes: this part has plain searches only, and no training
 ran. `experiments/guess_turns/README.md` has the count and the runs.
 
+### A learned score for the guess
+
+The classes above come from a person, or from a count of patterns whose form a person chose.
+`bdh_sudoku.backtracking.scored` has a small net that gives each candidate a cost. The net reads
+how many candidates each of the four causes of the candidate has: no class is given, and no cap.
+`bdh_sudoku.backtracking.learned` sets its weights by gradient descent, in turns, from the costs
+of first guesses that plain searches measure. It reads puzzles and their answers, and no
+teacher. `circuit.build(3, score=...)` writes the net into the model as neurons, so the model
+makes the guess itself. On 19,955 puzzles of the second half of `train.csv` that no training and
+no check of this part read, plain searches with the scores of three trainings take back 4.2% to
+9.8% fewer guesses than the four classes. Three more trainings, measured on 19,898 of these
+puzzles, give -11.0%, -2.2% and -10.7% against the four classes: the scores of two trainings
+differ by several percent. The model with a learned score has 44,351 to 49,454 neurons. On
+199,391 puzzles that no training read, each of its runs ends with a correct grid that has the
+clues, and it takes back 4.4% to 10.6% fewer guesses than the model with the four classes. A
+person still chose what the net reads. `experiments/guess_learned/README.md` has the training
+and the runs.
+
 ## Maze model
 
 The [maze notebook](notebooks/maze.ipynb) shows a third model. It is a model of the BDH family
@@ -1058,7 +1076,8 @@ the files of two more runs in `experiments/shared_weights/logs/`, and one more t
 the logs of the trainings of the conflict chain of SAT there. Six tests read the logs in
 `experiments/answer_targets/logs/`, and two of these also read a file of `results/inner/`.
 One test reads the logs in `experiments/guess_causes/logs/`, and one those in
-`experiments/guess_turns/logs/`.
+`experiments/guess_turns/logs/`. One test reads the logs in
+`experiments/guess_learned/logs/`.
 A last test reads two
 files of `results/inner/` with the saved outputs of the notebook of the inner neurons. This
 command does the tests that use only the CPU:

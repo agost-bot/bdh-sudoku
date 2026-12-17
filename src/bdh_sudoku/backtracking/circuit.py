@@ -12,7 +12,8 @@ stops changing.
 The guess is the smallest digit of the first cell with 2 candidates, or of the first open cell
 if no cell has 2. With an order of the classes of `choice.py`, `build` gives a second form of
 the model: the neurons of `choice.wire` choose the guess, with a rule that reads the four causes
-of each candidate. The search and its memory are the same.
+of each candidate. With a score of `scored.py`, the neurons of `scored.wire` choose the guess:
+the first candidate of the best class of a learned cost. The search and its memory are the same.
 
 The model reads the puzzle as a sequence of tokens, one token in each round: the digit of each
 cell, 0 for an empty cell. Two embedding tables and an encoder make neuron activity from a token
@@ -95,24 +96,25 @@ def units(order):
     return np.concatenate([cells, cells.T, boxes])
 
 
-def build(order=3, classes=None):
+def build(order=3, classes=None, score=None):
     """Return the model for a Sudoku whose boxes have the side `order`. With `classes`, an
     order of the classes of `choice.py`, the model chooses its guess with the four causes of
-    a candidate."""
+    a candidate. With `score`, a `scored.Score`, it chooses the guess with a learned cost of
+    each candidate."""
     side = order * order
     cells = side * side
     c = Circuit(side + 1, cells)
     # The start neuron is active only in the round that reads the token of the last cell. Then
     # the bias neuron has an output, and `begin` gives three pulses, one after the other.
     begin = parts.begin(c, 3)
-    clue = rules(c, begin, order, classes=classes)
+    clue = rules(c, begin, order, classes=classes, score=score)
     # A clue neuron is active only in the round that reads the token of its cell, if the token
     # has its digit.
     parts.read_grid(c, clue, side, side)
     return c.model()
 
 
-def rules(c, begin, order=3, search=None, classes=None):
+def rules(c, begin, order=3, search=None, classes=None, score=None):
     """Give a circuit the rules of Sudoku and the search. Return the `clue` neurons.
 
     `c` is a `parts.Circuit` or a `parts.Task`, and `begin` has its three pulses of
@@ -121,7 +123,12 @@ def rules(c, begin, order=3, search=None, classes=None):
     task uses this search of a circuit with more than one task, and makes no search of its own.
     With `classes`, an order of the classes of `choice.py`, the neurons of `choice.wire` choose
     the guess, and the circuit has no group `pair`, `open`, `pick_pair` and `pick_open`.
+    With `score`, a `scored.Score`, the neurons of `scored.wire` choose it, and the circuit
+    has no group `two_up` and `three_up` either. A circuit has one rule of the guess:
+    `classes` and `score` together are a `ValueError`.
     """
+    if classes is not None and score is not None:
+        raise ValueError("A model has an order of the classes or a score, and not both.")
     side = order * order
     cells = side * side
     levels = cells + 1
@@ -184,7 +191,11 @@ def rules(c, begin, order=3, search=None, classes=None):
     g.excite(sound, no_place, -1)
 
     # --- The choice of the next guess -------------------------------------------------------
-    if classes is not None:
+    if score is not None:
+        from bdh_sudoku.backtracking import scored  # `scored` reads this module.
+
+        branch, can_branch = scored.wire(c, cand, order, score)
+    elif classes is not None:
         from bdh_sudoku.backtracking import choice  # `choice` reads this module.
 
         branch, can_branch = choice.wire(c, cand, order, classes)
