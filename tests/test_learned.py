@@ -104,6 +104,17 @@ def test_the_targets_and_the_values_of_the_patterns():
     joined = np.vstack([apart, [[np.nan, 2.0, 2.5, np.nan]]])
     assert learned.values_of(joined) == pytest.approx([-1.5, -0.5, 0.0, 2.0])
     assert learned.values_of(none[1]) is None
+    # Many states with the same three patterns, and two other patterns apart from them: no
+    # values. The sums of the thirds of these states are not exact, and that changes nothing.
+    rng = np.random.default_rng(1)
+    many = np.full((3000, 5), np.nan)
+    many[:2000, :3] = rng.normal(size=(2000, 3))
+    many[2000:, 3:] = rng.normal(size=(1000, 2))
+    assert learned.values_of(many) is None
+    many[-1, 2] = 0.0
+    assert learned.values_of(many) is not None
+    # A pattern that no state has is joined with no other one.
+    assert learned.values_of(np.array([[1.0, 2.0, np.nan], [0.0, 1.0, np.nan]])) is None
 
 
 def test_the_weights_and_the_square_form_of_the_loss():
@@ -180,7 +191,7 @@ def test_the_fit_and_its_whole_numbers(seed):
     # With no step, the weights are the random numbers of the start.
     start = learned.fit(code, shape, 12, 0, [seed, 7])
     assert learned.loss_of(np.maximum(code @ start[0].T + start[1], 0) @ start[2], shape) > loss
-    # The whole numbers: a cost of them is `fine` times a cost of the fit.
+    # The whole numbers: a cost of them is about `fine` times a cost of the fit.
     marks, bias, out = learned.whole(weights, code, shape, 256, 2**20)
     assert marks.dtype == bias.dtype == out.dtype == np.int64
     assert 0 < len(bias) <= 12 and marks.shape == (len(bias), 6) and out.shape == bias.shape
@@ -201,7 +212,105 @@ def test_the_fit_and_its_whole_numbers(seed):
     assert learned.loss_of(lost, shape) > rounded
 
 
+def test_the_slopes_of_the_loss_and_the_steps_of_the_fit():
+    rng = np.random.default_rng(5)
+    code = rng.integers(0, 4, size=(7, 5)).astype(float)
+    shape = learned.square(rng.normal(size=7), rng.integers(1, 6, size=7))
+
+    def loss(tables):
+        return learned.loss_of(np.maximum(code @ tables[0].T + tables[1], 0) @ tables[2], shape)
+
+    def moved(tables, number, place, step):
+        new = [one.copy() for one in tables]
+        new[number][place] += step
+        return new
+
+    # Each weight of a net: the slope is the change of the loss for a small change of the
+    # weight. No mark of a pattern is near 0, where the loss has a bend.
+    weights = [rng.normal(size=(3, 5)), rng.normal(size=3), rng.normal(size=3)]
+    hidden = code @ weights[0].T + weights[1]
+    assert (np.abs(hidden) > 1e-3).all() and (hidden > 0).any() and (hidden < 0).any()
+    slopes = learned.slopes_of(code, shape, weights)
+    assert [one.shape for one in slopes] == [(3, 5), (3,), (3,)]
+    for number, slope in enumerate(slopes):
+        assert np.abs(slope).max() > 1e-3
+        for place in np.ndindex(slope.shape):
+            up, down = moved(weights, number, place, 1e-6), moved(weights, number, place, -1e-6)
+            slow = (loss(up) - loss(down)) / 2e-6
+            assert slope[place] == pytest.approx(slow, rel=1e-5, abs=1e-8)
+    # Two steps of the fit from its start, with the rule of Adam and the rate of each step:
+    # the whole rate in the first of two steps, and half of it in the second one.
+    start = learned.fit(code, shape, 3, 0, [1, 2])
+    first = learned.slopes_of(code, shape, start)
+    one = [table - 0.01 * slope / (np.abs(slope) + 1e-8) for table, slope in zip(start, first)]
+    two = learned.fit(code, shape, 3, 2, [1, 2])
+    second = learned.slopes_of(code, shape, one)
+    for table, before, old, new in zip(two, one, first, second, strict=True):
+        mean = (0.9 * 0.1 * old + 0.1 * new) / (1 - 0.9**2)
+        wide = (0.999 * 0.001 * old**2 + 0.001 * new**2) / (1 - 0.999**2)
+        assert table == pytest.approx(before - 0.005 * mean / (np.sqrt(wide) + 1e-8), abs=1e-12)
+        assert np.abs(table - before).max() > 1e-3
+    for table, right in zip(learned.fit(code, shape, 3, 1, [1, 2]), one, strict=True):
+        assert table == pytest.approx(right, abs=1e-12)
+
+
+def slow_refit(hidden, values, weights, before, pull):
+    """Return the weights of the marks in the cost from the text of `learned.whole`: the
+    least squares fit of the values, after the marks and the values have lost their mean
+    with the weights, with a pull to the weights `before`."""
+    roots = np.sqrt(weights / weights.sum())[:, None]
+    marks = (hidden - weights @ hidden / weights.sum()) * roots
+    right = (values - weights @ values / weights.sum()) * roots[:, 0]
+    size = hidden.shape[1]
+    pull = pull * (marks**2).sum() / size
+    lines = np.vstack([marks, np.sqrt(pull) * np.eye(size)])
+    return np.linalg.lstsq(lines, np.concatenate([right, np.sqrt(pull) * before]), rcond=None)[0]
+
+
+def test_whole_numbers_fit_the_weights_of_the_cost_again():
+    code = np.array([[1.0, 0.0], [0.0, 1.0], [1.0, 1.0], [2.0, 1.0], [0.0, 3.0]])
+    values, counts = np.array([-0.5, 0.25, 0.5, 1.0, -1.0]), np.array([1.0, 2.0, 1.0, 3.0, 2.0])
+    shape = learned.square(values, counts)
+    # Two marks, with weights in the cost that are far from the best ones.
+    weights = [np.array([[1.0, 0.5], [-0.25, 1.0]]), np.array([0.0, 0.5]), np.array([5.0, -3.0])]
+    marks, bias, out = learned.whole(weights, code, shape, 8, 1000)
+    assert marks.tolist() == [[8, 4], [-2, 8]] and bias.tolist() == [0, 4]
+    hidden = np.maximum(code @ marks.T + bias, 0)
+    before = weights[2] / 8
+    slow = slow_refit(hidden, values, counts, before, learned.PULL)
+    assert out.tolist() == np.rint(1000 * slow).astype(int).tolist()
+    assert np.abs(out - 1000 * before).min() > 300
+    # The cost of the result is nearer to the values than the cost of the weights before.
+    assert learned.loss_of(hidden @ out / 1000, shape) < 0.1 * learned.loss_of(
+        hidden @ before, shape
+    )
+    # Two marks that are the same: the patterns say only their sum. The pull keeps the
+    # difference of the two weights of the fit.
+    twice = [np.array([[1.0, 0.5], [1.0, 0.5]]), np.zeros(2), np.array([0.7, 0.1])]
+    marks, bias, out = learned.whole(twice, code, shape, 8, 10**6)
+    assert marks.tolist() == [[8, 4], [8, 4]] and bias.tolist() == [0, 0]
+    alone = learned.whole([twice[0][:1], np.zeros(1), np.array([0.8])], code, shape, 8, 10**6)
+    assert abs(int(out.sum()) - int(alone[2][0])) <= 2
+    assert out[0] - out[1] == pytest.approx(10**6 * (0.7 - 0.1) / 8, abs=2)
+    # A number that a score cannot have is an error, and not a wrong whole number.
+    for scale, fine in ((2.0**60, 1000), (8, 2.0**70), (8, np.inf)):
+        with pytest.raises(ValueError, match="too large for a whole number of a score"):
+            learned.whole(weights, code, shape, scale, fine)
+
+
 def test_whole_numbers_leave_out_marks_that_say_nothing():
+    # A mark that is the same for each pattern says nothing about the difference of two
+    # costs: the fit of its weight would be a rest of the rounding.
+    same = np.ones((3, 1))
+    flat = learned.square(np.zeros(3), np.ones(3))
+    ones = [np.ones((1, 1)), np.zeros(1), np.ones(1)]
+    marks, bias, out = learned.whole(ones, same, flat, 1, 1000)
+    assert marks.shape == (0, 1) and bias.shape == out.shape == (0,)
+    code = np.array([[1.0, 0.0, 1.0], [0.0, 1.0, 1.0], [1.0, 1.0, 1.0]])
+    shape = learned.square(np.array([-0.5, 0.0, 0.5]), np.ones(3))
+    both = [np.array([[0.5, 1.0, 0.0], [0.0, 0.0, 2.0]]), np.array([0.0, 1.0]), np.ones(2)]
+    marks, bias, out = learned.whole(both, code, shape, 8, 1000)
+    assert marks.tolist() == [[4, 8, 0]] and bias.tolist() == [0] and out.tolist() == [125]
     code = np.array([[1.0, 0.0], [0.0, 1.0], [1.0, 1.0]])
     shape = learned.square(np.array([-0.5, 0.0, 0.5]), np.ones(3))
     weights = [
@@ -256,6 +365,11 @@ def test_the_levels_lose_least_against_a_class_for_each_cost():
             if classes >= len(distinct):
                 # A class for each cost loses nothing.
                 assert lost == 0 and levels.tolist() == distinct[:-1].tolist()
+            # The same number more for each cost, also a large one: the same cuts, that
+            # number more, and the same loss.
+            for more in (1000, 2**52 - 100, -(2**52) + 100):
+                moved = learned.levels_of(targets, costs + more, classes)
+                assert moved[0].tolist() == (levels + more).tolist() and moved[1] == lost
     # Three states with the costs 10, 20, 40, with 10, 30, and with 30, 40. Two classes: with
     # a cut after the cost 10, the first two states guess with the cost 10, and the third
     # one with 30 or 40: it loses 5. A cut after 20 loses 5 in the first state and 5 in the
@@ -270,6 +384,10 @@ def test_the_levels_lose_least_against_a_class_for_each_cost():
     levels, lost = learned.levels_of(targets, costs, 1)
     assert levels.tolist() == [] and lost == pytest.approx(((70 / 3 - 10) + 10 + 5) / 3)
     assert learned.levels_of(targets[:0], costs, 3)[0].tolist() == []
+    # A cost that a score cannot have is an error: the sums of the costs would be wrong.
+    for wrong in (costs + 2**52, costs - 2**53, costs * 2**60):
+        with pytest.raises(ValueError, match="The costs are too large"):
+            learned.levels_of(targets, wrong, 2)
 
 
 def few_clue_check(order, count, seed):
@@ -331,7 +449,50 @@ def test_the_training_in_turns_at_16_cells(seed, monkeypatch):
     assert one[1]["turns"] == turns[:1] and one[0].lists() == turns[0]["score"]
 
 
-def test_a_training_with_too_few_states_says_nothing():
+def test_the_puzzles_and_the_first_searches_of_a_training(monkeypatch):
+    order, seed = 2, 3
+    quiz, grids = answers.puzzles_of(order, 300, seed)
+    found, _ = answers.causes(grids, order)
+    real, seen = patterns.states_of, []
+
+    def noted(puzzles, start, draws, workers):
+        seen.append((np.array(puzzles), start, draws))
+        return real(puzzles, start, draws, workers)
+
+    monkeypatch.setattr(patterns, "states_of", noted)
+    score, facts = learned.learned_score(quiz, grids, found, order, seed, **(FEW | {"turns": 2}))
+    assert score is not None and facts["few_clues"] is True
+    # The first turn searches drawn puzzles, and then puzzles with few clues from the
+    # answers of the same drawn puzzles. The next turn searches these again.
+    rng = np.random.default_rng([seed, 41])
+    chosen = rng.permutation(300)[:150]
+    few = answers.few_clues(np.asarray(grids)[chosen], rng, *answers.CHOICE["clues"])
+    assert [draws for _, _, draws in seen] == [[seed, 41, 0, 1], [seed, 41, 0, 2], [seed, 41, 1, 1]]
+    assert np.array_equal(seen[0][0], np.asarray(quiz)[chosen])
+    assert np.array_equal(seen[1][0], few) and np.array_equal(seen[2][0], few)
+    assert sorted(chosen.tolist()) != list(range(150))
+    assert ((few == 0) | (few == np.asarray(grids)[chosen])).all() and (few == 0).mean() > 0.5
+    assert not ((few == 0) | (few == np.asarray(grids)[:150])).all()
+    # With a limit of 2 guesses, searches end at the limit in both parts of the first turn:
+    # the facts have the guesses and the searches at the limit of each part.
+    rng = np.random.default_rng(0)
+    hard = answers.few_clues(np.asarray(grids), rng, *answers.CHOICE["clues"])
+    numbers = FEW | {"limit": 2, "least": 10**6}
+    score, facts = learned.learned_score(hard, grids, found, order, seed, **numbers)
+    (turn,) = facts["turns"]
+    assert score is None and turn["score"] is None and len(seen) == 5
+    first, second = (real(puzzles, start, draws, 1)[0] for puzzles, start, draws in seen[3:])
+    assert seen[3][1][2] == 2 and seen[3][1][3] is None
+    assert turn["guesses_before"] == first["guesses"]
+    assert turn["capped_before"] == first["capped_puzzles"]
+    assert turn["guesses"] == second["guesses"]
+    assert turn["capped_puzzles"] == second["capped_puzzles"]
+    assert 0 < turn["capped_before"] < turn["guesses_before"]
+    assert 0 < turn["capped_puzzles"] < turn["guesses"]
+    assert turn["capped_before"] != turn["capped_puzzles"]
+
+
+def test_a_training_with_too_few_states_says_nothing(monkeypatch):
     quiz, grids = answers.puzzles_of(2, 40, 0)
     found, _ = answers.causes(grids, 2)
     numbers = FEW | {"puzzles": 3, "least": 500}
@@ -343,6 +504,13 @@ def test_a_training_with_too_few_states_says_nothing():
     # A pattern has one sign for a number: no training for 256 cells.
     with pytest.raises(ValueError, match="is for 16 or for 81 cells"):
         learned.learned_score(quiz, grids, answers.known_causes(4), 4, 0)
+    # A number that is not above 0, or no whole number, is an error before each search.
+    monkeypatch.setattr(patterns, "_mapped", None)
+    for name in ("turns", "marks", "steps", "scale", "fine", "classes"):
+        for wrong in (0, -3, 2.5):
+            text = f"`{name}` of a training is a whole number above 0"
+            with pytest.raises(ValueError, match=text):
+                learned.learned_score(quiz, grids, found, 2, 0, **{name: wrong})
 
 
 def test_a_training_whose_targets_give_no_values_says_nothing(monkeypatch):

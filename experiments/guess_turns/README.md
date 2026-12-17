@@ -223,7 +223,8 @@ are in the best class of the last turn.
   of its guesses taken back, where a long search counts more than in such a mean. No count of this
   folder has another mean.
 - **The count does not beat the choice of a person at the cap 4.** At 81 cells it gives classes that
-  are a few percent behind, with no class given to it.
+  are a few percent behind, with no class given to it. A score that gradient descent learns, with no
+  cap, is in `experiments/guess_learned`.
 
 ## 7. How to run
 

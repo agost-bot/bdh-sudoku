@@ -21,8 +21,9 @@ experiment were made with searches of those puzzles, so a run has some puzzles f
 `puzzles`. The log says how many puzzles a seed and its check have. With `puzzles=all` the
 puzzles are each puzzle of the file, also those that a training read: this is a check that
 each run ends with a correct grid, and no measure for puzzles that no training read. For 16
-cells the puzzles are made up (`trained.sudoku_puzzles`, with 10% to 45% of the cells as
-clues), and most have more than one answer. No run reads `data/test.csv`.
+cells the puzzles are made up (`trained.sudoku_puzzles`): each puzzle has a chance of its
+own, from 10% to 45%, and each of its cells is a clue with this chance. Most have more than
+one answer. No run reads `data/test.csv`.
 
 The first line is the present model, which guesses in the first cell with 2 candidates
 (`rule` "present"). The second is the model with the four classes of `choice.py` (`rule`

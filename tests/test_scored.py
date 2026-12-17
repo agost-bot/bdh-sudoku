@@ -6,6 +6,7 @@ numbers. `tests/test_learned.py` has the scores that a training makes.
 """
 
 import itertools
+import json
 
 import numpy as np
 import pytest
@@ -14,7 +15,7 @@ from test_choice import HARD, causes_of, depths, model_events, random_states, sm
 
 from bdh_sudoku.backtracking import answers, choice, circuit, patterns, scored
 from bdh_sudoku.backtracking.circuit import build
-from bdh_sudoku.backtracking.fast import FastKernel, solve
+from bdh_sudoku.backtracking.fast import FastKernel, reference_checksums, solve
 
 LIMIT = 1_000_000
 
@@ -92,9 +93,79 @@ def test_a_score_has_whole_numbers_and_the_forms_of_its_marks():
             scored.Score(4, *wrong, [3])
     with pytest.raises(ValueError, match="do not have the forms of its marks"):
         scored.Score(9, marks, bias, out, [3])
-    for levels in ([3, 3], [5, 3]):
+    for levels in ([3, 3], [5, 3], [-(2**51), 2**51, 0]):
         with pytest.raises(ValueError, match="The levels of a score rise"):
             scored.Score(4, marks, bias, out, levels)
+    # A score comes back from the lists of a text file, also one with no mark.
+    for one in (score, flat, none):
+        back = scored.Score.of(4, json.loads(json.dumps(one.lists())))
+        assert back.lists() == one.lists() and back.marks.shape == one.marks.shape
+        assert back.marks.dtype == back.levels.dtype == np.int64
+    assert none.marks.shape == (0, 6) and none.lists()["marks"] == []
+    # A list with a number that is no whole number is an error, and not a number near it.
+    lists = score.lists()
+    for name, wrong in (("marks", [[1, 1, 1, 1, 1, 1.5]] * 2), ("out", [1, 2.0])):
+        with pytest.raises(ValueError, match=f"`{name}` of a score are whole numbers"):
+            scored.Score.of(4, lists | {name: wrong})
+    with pytest.raises(ValueError, match="`bias` of a score are whole numbers"):
+        scored.Score(4, marks, np.array([True, False]), out, [3])
+
+
+def test_a_score_with_a_sum_that_is_too_large_is_an_error():
+    marks, zero = np.ones((2, 6), dtype=int), np.zeros(2, dtype=int)
+    # A number that 64 bits with a sign do not hold is no other number.
+    for wrong in (np.array([2**63, 1], dtype=np.uint64), [2**64, 1], [-(2**70), 1]):
+        with pytest.raises(ValueError, match="`out` of a score are too large"):
+            scored.Score(4, marks, zero, wrong, [])
+    with pytest.raises(ValueError, match="`levels` of a score are too large"):
+        scored.Score(4, marks, zero, [1, 1], [2**62, -(2**62) - 1])
+    assert scored.LARGEST == 2**52
+    # Each number is small, but the cost is 32 marks of 2**28 times 2**30: 2**63.
+    wide = np.tile([0, 2**28, -(2**28), 0, 0, 0], (32, 1))
+    with pytest.raises(ValueError, match="too large: a sum of its rule is"):
+        scored.Score(4, wide, np.zeros(32, dtype=int), np.full(32, 2**30), [])
+    # A cost of -2**54: a float does not hold that cost and that cost plus 1 apart.
+    with pytest.raises(ValueError, match="too large: a sum of its rule is"):
+        scored.Score(4, [[0] * 6], [2**27], [-(2**27)], [0])
+    # The number that no sum is above: for one mark, the sum of the weights times the
+    # largest counters (3, 2, 1 for the cell and 9, 6, 3 for the other causes), the bias,
+    # and this times the weight in the cost.
+    one = scored.Score(4, [[1, -2, 0, 0, 3, 0]], [-5], [-7], [-40, 11])
+    mark = 1 * 3 + 2 * 2 + 3 * 6 + 5
+    assert one.largest() == 2 * 5 * (mark + 1) + 8 * (7 * mark + 40 + 1)
+    assert type(one.largest()) is int and scored.Score(4, marks[:0], [], [], []).largest() == 18
+    # The largest sum of the neurons of this score is not above it, in each state.
+    states = random_states(40, 2, seed=1)
+    roles = [scored.roles(alive, one, 2) for alive in states]
+    assert max(int(np.abs(part[name]).max()) for part in roles for name in NEW) < one.largest()
+
+
+def test_the_model_of_a_score_with_large_sums_in_both_kernels():
+    # Two marks with large weights in the cost take each other back: each cost is that of
+    # the small marks, but a sum of the model is near 2**50 on its way. The model makes the
+    # guesses of the plain search, and both kernels give the same numbers.
+    small = made_up_score(4, 3, 3, 0)
+    large = np.array([[2**16, 0, 0, 0, 0, 0]] * 2)
+    marks = np.concatenate([large[:1], small.marks, large[1:]])
+    bias = [0, *small.bias.tolist(), 0]
+    out = [2**30, *small.out.tolist(), -(2**30)]
+    score = scored.Score(4, marks, bias, out, small.levels)
+    assert 2**50 < score.largest() <= scored.LARGEST
+    form = patterns.Form(answers.known_causes(2), 4, 4)
+    assert score.classes(form) == small.classes(form) and len(score.classes(form)) > 1
+    puzzles = small_puzzles(40, seed=3)
+    fast, less = FastKernel(build(2, score=score)), FastKernel(build(2, score=small))
+    result, right = solve(fast, puzzles, LIMIT), solve(less, puzzles, LIMIT)
+    assert np.array_equal(result.pushes, right.pushes) and result.pushes.sum() > 40
+    assert np.array_equal(result.digits, right.digits) and result.done.any()
+    for number, puzzle in enumerate(puzzles[:12]):
+        rounds = int(result.rounds[number])
+        assert model_events(fast, puzzle, rounds) == plain_events(puzzle, 2, small)[0]
+        sums = fast.checksums(puzzle, rounds)
+        assert np.array_equal(sums, reference_checksums(fast, puzzle, rounds))
+    # With weights 16 times as large, the sums are too large, and the score is an error.
+    with pytest.raises(ValueError, match="too large: a sum of its rule is"):
+        scored.Score(4, np.where(marks == 2**16, 2**20, marks), bias, out, small.levels)
 
 
 def test_the_cost_and_the_class_of_a_candidate():

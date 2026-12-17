@@ -12,7 +12,10 @@ and `workers` (1).
 The puzzles are puzzles of the second half of `data/train.csv`: no training of this
 experiment reads them. The puzzles of the checks of the seeds of the log are left out, and
 those of the seeds `skip`: the choices of this experiment were made with searches of those
-puzzles. So a run has some puzzles fewer than `puzzles`. Other experiments read some of the
+puzzles. So a run has some puzzles fewer than `puzzles`. The puzzles of a check of a seed
+below 1000 are another draw than those of a run, and the draw of a run with the seed s is
+that of a check with the seed 1000 + s: `skip=1000:20000` leaves out the 20,000 puzzles of
+a run with the seed 0. Other experiments read some of the
 puzzles of a run: `experiments/guess_causes/logs/model_all.log` has a run of each puzzle of
 the file. The log says how many puzzles a seed and its check have. With the same seeds and
 numbers, the puzzles are those of `experiments/guess_turns/searches.py`.

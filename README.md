@@ -377,7 +377,9 @@ python -m bdh_sudoku.rule_copy.probabilistic --file data/train.csv --limit 10
 
 The [backtracking notebook](notebooks/backtracking.ipynb) shows a second model. It is a model of
 the BDH family that solves a Sudoku with a backtracking search inside the model. Nobody trained
-it: the module `bdh_sudoku.backtracking.circuit` writes each weight. This part of the project does
+it: the module `bdh_sudoku.backtracking.circuit` writes each weight. The last three parts of this
+section have other rules for its guess. In the last of them gradient descent learns the rule, and
+a program still writes the rest of the model. This part of the project does
 not use the split, the trained models or the rules of the official test. It never reads
 `test.csv`. The parts of the search that know nothing about Sudoku are in
 `bdh_sudoku.backtracking.parts` (see "Maze model" below).
@@ -448,8 +450,8 @@ takes back 28.15 guesses for a puzzle and the model above 53.70 (47.6% fewer), i
 fewer rounds, and each answer is right. In a run of 1,992 puzzles with each of the 24 orders of
 the classes, the model with this order takes back the fewest guesses. On each of the 3,831,994
 puzzles of `train.csv`, this form ends with a right answer. The notebook, `make backtracking`
-and the models of the next parts use the model above. `experiments/guess_causes/README.md` has
-the rule, the count and the runs.
+and the models of the later sections (the maze, SAT and the three tasks) use the model above.
+`experiments/guess_causes/README.md` has the rule, the count and the runs.
 
 ### Classes of the guess from a count in turns
 
@@ -474,11 +476,11 @@ how many candidates each of the four causes of the candidate has: no class is gi
 `bdh_sudoku.backtracking.learned` sets its weights by gradient descent, in turns, from the costs
 of first guesses that plain searches measure. It reads puzzles and their answers, and no
 teacher. `circuit.build(3, score=...)` writes the net into the model as neurons, so the model
-makes the guess itself. On 19,955 puzzles of the second half of `train.csv` that no training and
-no check of this part read, plain searches with the scores of three trainings take back 4.2% to
-9.8% fewer guesses than the four classes. Three more trainings, measured on 19,898 of these
-puzzles, give -11.0%, -2.2% and -10.7% against the four classes: the scores of two trainings
-differ by several percent. The model with a learned score has 44,351 to 49,454 neurons. On
+makes the guess itself. On 19,645 puzzles of the second half of `train.csv` that no training and
+no check of this part read, and with which no choice of it was made, plain searches with the
+last scores of six trainings take back 1.7% to 11.0% fewer guesses than the four classes: each
+of the six is ahead, and the scores of two trainings differ by several percent. The model was
+run with the scores of three of the trainings, and has 44,351 to 49,454 neurons with them. On
 199,391 puzzles that no training read, each of its runs ends with a correct grid that has the
 clues, and it takes back 4.4% to 10.6% fewer guesses than the model with the four classes. A
 person still chose what the net reads. `experiments/guess_learned/README.md` has the training
@@ -913,6 +915,9 @@ of the rule neurons gets no target (`bdh_sudoku.backtracking.inner`).
   trainings, and with the teacher 7 of 12 trainings solved the chain. The cost chooses
   between two orders of two classes of cells, and the classes are chosen by hand. The rule
   is the rule of the search program again, so the search of the model does not get shorter.
+  A rule that makes it shorter is in the hand-written model for Sudoku alone, and in no chain
+  of this section: a score of a candidate that gradient descent learns from the cost of a
+  search ("A learned score for the guess" above).
   In the small model the count gives the other order, for puzzles with few clues, and no
   training solved the chain with it (part 8 of `experiments/answer_targets/README.md`). The
   weights of the two rule chains are those that the teacher gives. The three tables of the

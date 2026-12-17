@@ -26,8 +26,10 @@ candidate, in this form:
   candidate has the class 0, and the guess is the first candidate.
 
 The guess is the first candidate of the best class that a candidate of the state has: the
-first in the order of the cells, and then of the digits. Each weight is a whole number, so
-the model and a normal program get the same guess.
+first in the order of the cells, and then of the digits. Each weight is a whole number, and
+no sum of the rule is above 2**52 in size (`Score.largest`): a score with larger numbers is
+an error. So the model and a normal program get the same guess, also with a kernel that
+counts with floats.
 
 `classes_of` and `choose` are the rule as a normal program, and `Score.classes` gives it as
 the classes of `patterns.py`, for the plain search `patterns.rule_search`. `wire` gives a
@@ -95,6 +97,25 @@ ROLES = {name: role for name, role in circuit.ROLES.items() if name not in _OLD}
 
 
 _TABLES = ("marks", "bias", "out", "levels")
+# The largest size of a sum of the rule of a score. Each sum of the program and of the
+# neurons is then a whole number that 64 bits hold, and that a float with 53 bits holds too:
+# a kernel that counts with floats gives the same guess.
+LARGEST = 2**52
+
+
+def _whole(name, table):
+    """Return a table of a score as 64-bit whole numbers. A number that is no whole number,
+    or one above `LARGEST` in size, is an error."""
+    table = np.asarray(table)
+    if not table.size:
+        return table.astype(np.int64)
+    numbers = table.ravel().tolist()
+    whole = np.issubdtype(table.dtype, np.integer) or table.dtype == object
+    if not whole or not all(type(one) is int for one in numbers):
+        raise ValueError(f"The numbers `{name}` of a score are whole numbers.")
+    if max(abs(one) for one in numbers) > LARGEST:
+        raise ValueError(f"The numbers `{name}` of a score are too large.")
+    return table.astype(np.int64)
 
 
 def counters(counts, side):
@@ -131,22 +152,40 @@ class Score:
     levels: np.ndarray
 
     def __post_init__(self):
-        for name in ("marks", "bias", "out", "levels"):
-            table = np.asarray(getattr(self, name))
-            if table.size and not np.issubdtype(table.dtype, np.integer):
-                raise ValueError(f"The numbers `{name}` of a score are whole numbers.")
-            object.__setattr__(self, name, table.astype(np.int64))
+        for name in _TABLES:
+            object.__setattr__(self, name, _whole(name, getattr(self, name)))
         count = len(self.bias)
         fine = self.marks.shape == (count, 2 * (self.side - 1)) and self.out.shape == (count,)
         if not fine or self.bias.ndim != 1 or self.levels.ndim != 1:
             raise ValueError("The tables of a score do not have the forms of its marks.")
-        if (np.diff(self.levels) <= 0).any():
+        if (self.levels[1:] <= self.levels[:-1]).any():
             raise ValueError("The levels of a score rise.")
+        if self.largest() > LARGEST:
+            raise ValueError("The numbers of a score are too large: a sum of its rule is.")
 
     @classmethod
     def of(cls, side, lists):
-        """Return the score of the lists of `lists`."""
-        return cls(side, *(np.asarray(lists[name], dtype=np.int64) for name in _TABLES))
+        """Return the score of the lists of `lists`. A score with no mark has an empty list
+        of marks."""
+        tables = {name: np.asarray(lists[name]) for name in _TABLES}
+        if not tables["marks"].size:
+            tables["marks"] = np.zeros((0, 2 * (side - 1)), dtype=np.int64)
+        return cls(side, *tables.values())
+
+    def largest(self):
+        """Return a number that no sum of the rule is above in size, as a whole number of
+        Python, which has no largest number: the sum of a mark with its gate, a cost, and a
+        cost with a level or with the bound of a state."""
+        steps = [self.side - k + 1 for k in range(2, self.side + 1)]
+        most = steps + [3 * step for step in steps]
+        mark, cost = 0, 0
+        tables = zip(self.marks.tolist(), self.bias.tolist(), self.out.tolist(), strict=True)
+        for weights, bias, out in tables:
+            mine = sum(abs(weight) * high for weight, high in zip(weights, most, strict=True))
+            mark = max(mark, mine + abs(bias))
+            cost += abs(out) * (mine + abs(bias))
+        level = max((abs(one) for one in self.levels.tolist()), default=0)
+        return 2 * (self.side + 1) * (mark + 1) + 8 * (cost + level + 1)
 
     def lists(self):
         """Return the tables of the score as lists, for a text file."""
@@ -168,7 +207,7 @@ class Score:
         return (self.costs(cell, others)[..., None] > self.levels).sum(axis=-1)
 
     def bounds(self):
-        """Return the levels, and one more number that no cost of a candidate is below: the
+        """Return the levels, and one more number that no cost of a candidate is above: the
         bound of a state in which each level is absent. It is the largest cost of a
         candidate with a mark, or the last level if that is larger."""
         cell, *others = np.indices((self.side,) * 4).reshape(4, -1) + 1

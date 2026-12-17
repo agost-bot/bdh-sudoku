@@ -29,10 +29,12 @@ guess before the guesses of a rule like its own. A turn:
 4. Gradient descent fits the weights of the net to the values (`fit`). A pattern has a
    **weight** in the loss (`weights_of`): the number of its states. With `near` above 0, a
    state in which the pattern is near the best one of the state counts more. In the runs
-   of `experiments/guess_learned` at 81 cells this gave no better score: each of three
-   trainings with `near` at 50 takes back more guesses. So `near` is 0.
+   of `experiments/guess_learned` at 81 cells this gave no better score: on the puzzles of
+   `searches_full_near.log`, each of three trainings with `near` at 50 takes back more
+   guesses. So `near` is 0.
 5. The weights become whole numbers (`whole`): first those of the marks, then those of the
-   cost, which are the least squares answer for these marks.
+   cost, which are the least squares answer for these marks. A mark that is the same for
+   each pattern is left out.
 6. The levels cut the cost into classes (`levels_of`). A rule with a class for each cost
    needs a level for each: too many neurons. The levels are those that lose least against
    it, for a number of classes.
@@ -98,17 +100,16 @@ def values_of(targets):
     """Return the value of each pattern (patterns,) from the targets of the states: the
     least squares answer of target = number of the state + value of the pattern, with the
     mean of the values at 0. Return None if the targets do not say it: states with both do
-    not join each two patterns, so one number more for some patterns fits as well."""
+    not join each two patterns (`patterns._joined`), so one number more for some patterns
+    fits as well."""
     there = ~np.isnan(targets)
-    if not there.any():
+    if not there.any() or not patterns._joined(there):
         return None
     filled = np.where(there, targets, 0.0)
     sizes = np.maximum(there.sum(axis=1, keepdims=True), 1)
     centred = (filled - filled.sum(axis=1, keepdims=True) / sizes) * there
     matrix = np.diag(there.sum(axis=0).astype(float)) - there.T @ (there / sizes)
-    values, _, rank, _ = np.linalg.lstsq(matrix, centred.sum(axis=0), rcond=None)
-    if rank < targets.shape[1] - 1:
-        return None
+    values = np.linalg.lstsq(matrix, centred.sum(axis=0), rcond=None)[0]
     return values - values.mean()
 
 
@@ -151,6 +152,17 @@ def loss_of(values, form):
     return float(base - 2 * line @ values + values @ matrix @ values) / rows
 
 
+def slopes_of(code, form, weights):
+    """Return the slope of the loss of a net for each of its weights: for those of the marks
+    (marks, inputs), for the bias of each mark, and for the weight of each mark in the cost.
+    `code` and `form` are those of `fit`, and `weights` has the three tables of the net."""
+    matrix, line, _, rows = form
+    hidden = np.maximum(code @ weights[0].T + weights[1], 0)
+    slope = 2 * (matrix @ (hidden @ weights[2]) - line) / max(rows, 1e-12)
+    back = slope[:, None] * weights[2] * (hidden > 0)
+    return [back.T @ code, back.sum(axis=0), hidden.T @ slope]
+
+
 def fit(code, form, marks, steps, seed):
     """Fit a net to the square form of a loss with gradient descent, and return its weights:
     those of the marks (marks, inputs), the bias of each mark, and the weight of each mark
@@ -158,10 +170,10 @@ def fit(code, form, marks, steps, seed):
 
     `code` (patterns, inputs) has what the marks of each pattern read (`scored.inputs`). The
     cost of a pattern is relu(code @ weights.T + bias) @ out. The weights start as random
-    numbers of `seed`. Each step moves each weight against the slope of the loss, with the
-    rule of Adam: a mean of the last slopes, divided by the root of a mean of their squares.
+    numbers of `seed`. Each step moves each weight against the slope of the loss
+    (`slopes_of`), with the rule of Adam: a mean of the last slopes, divided by the root of
+    a mean of their squares.
     """
-    matrix, line, _, rows = form
     rng = np.random.default_rng(seed)
     size = code.shape[1]
     weights = [
@@ -172,10 +184,7 @@ def fit(code, form, marks, steps, seed):
     first = [np.zeros_like(one) for one in weights]
     second = [np.zeros_like(one) for one in weights]
     for step in range(1, steps + 1):
-        hidden = np.maximum(code @ weights[0].T + weights[1], 0)
-        slope = 2 * (matrix @ (hidden @ weights[2]) - line) / max(rows, 1e-12)
-        back = slope[:, None] * weights[2] * (hidden > 0)
-        slopes = [back.T @ code, back.sum(axis=0), hidden.T @ slope]
+        slopes = slopes_of(code, form, weights)
         rate = RATE * 0.5 * (1 + np.cos(np.pi * (step - 1) / steps))
         for number, one in enumerate(slopes):
             first[number] = 0.9 * first[number] + 0.1 * one
@@ -186,33 +195,44 @@ def fit(code, form, marks, steps, seed):
     return weights
 
 
+def _rounded(numbers):
+    """Return numbers rounded to 64-bit whole numbers. A number that is no number, or that
+    a score cannot have (`scored.LARGEST`), is an error."""
+    numbers = np.rint(np.asarray(numbers, dtype=float))
+    if not np.isfinite(numbers).all() or (np.abs(numbers) > scored.LARGEST).any():
+        raise ValueError("A weight of the net is too large for a whole number of a score.")
+    return numbers.astype(np.int64)
+
+
 def whole(weights, code, form, scale, fine):
     """Return the weights of a net as whole numbers: those of the marks, the bias of each
     mark, and the weight of each mark in the cost.
 
     Each mark is multiplied by a number of its own, so that its largest weight is `scale`,
-    and its weights and its bias are rounded. A mark that is 0 for each pattern is left out.
-    The weights of the cost are then fitted again for these marks: the least squares answer
-    of the square form, with a small pull (`PULL`) to the weights of the fit, which holds a
-    weight that the patterns of the form say little about. They are multiplied by `fine`
-    and rounded: the cost of the result is `fine` times a cost of the fit. A mark whose
-    weight in the cost is rounded to 0 is left out too.
+    and its weights and its bias are rounded. A mark that is the same for each pattern says
+    nothing about the difference of two costs: it is left out, and so a mark that is 0 for
+    each pattern. The weights of the cost are then fitted again for the marks that are
+    left: the least squares answer of the square form, with a small pull (`PULL`) to the
+    weights of the fit, which holds a weight that the patterns of the form say little
+    about. They are multiplied by `fine` and rounded: a cost of the result is about `fine`
+    times a cost of the fit, and not exactly, because the marks are rounded too. A mark
+    whose weight in the cost is rounded to 0 is left out too.
     """
     matrix, line, _, _ = form
     most = np.abs(weights[0]).max(axis=1) if len(weights[1]) else np.zeros(0)
     keep = most > 1e-9
-    marks = np.rint(weights[0][keep] * (scale / most[keep])[:, None]).astype(np.int64)
-    bias = np.rint(weights[1][keep] * scale / most[keep]).astype(np.int64)
+    marks = _rounded(weights[0][keep] * (scale / most[keep])[:, None])
+    bias = _rounded(weights[1][keep] * scale / most[keep])
     before = weights[2][keep] * most[keep] / scale
     hidden = np.maximum(code @ marks.T + bias, 0)
-    alive = hidden.any(axis=0)
+    alive = (hidden != hidden[:1]).any(axis=0)
     marks, bias, hidden, before = marks[alive], bias[alive], hidden[:, alive], before[alive]
     if not len(bias):
         return marks, bias, np.zeros(0, dtype=np.int64)
     left = hidden.T @ matrix @ hidden
     pull = PULL * np.trace(left) / len(left) + 1e-300
     out = np.linalg.solve(left + pull * np.eye(len(left)), hidden.T @ line + pull * before)
-    out = np.rint(out * fine).astype(np.int64)
+    out = _rounded(out * fine)
     return marks[out != 0], bias[out != 0], out[out != 0]
 
 
@@ -228,8 +248,16 @@ def levels_of(targets, costs, classes):
     of the costs of these patterns less the cost of the cheapest one. The function tries
     each way to cut the costs into classes (a dynamic programme) and returns the levels with
     the smallest sum of the losses. A level is the largest cost of its class.
+
+    A cost is a whole number of a score, `scored.LARGEST` at most in size. A loss is a sum
+    of what the costs of a state have above its cheapest one, so the same number more for
+    each cost gives the same levels, that number more, and the same loss.
     """
-    distinct, rank = np.unique(np.asarray(costs, dtype=np.int64), return_inverse=True)
+    costs = np.asarray(costs, dtype=np.int64)
+    largest = int(np.abs(costs).max()) if costs.size else 0
+    if largest > scored.LARGEST or 2 * largest * len(costs) >= 2**63:
+        raise ValueError("The costs are too large for the sums of the levels.")
+    distinct, rank = np.unique(costs, return_inverse=True)
     count, there = len(distinct), ~np.isnan(targets)
     if not there.any():
         return np.zeros(0, dtype=np.int64), 0.0
@@ -240,7 +268,8 @@ def levels_of(targets, costs, classes):
     for state in there:
         mine = np.sort(rank[state])
         if len(mine):
-            means = np.cumsum(distinct[mine]) / np.arange(1, len(mine) + 1) - distinct[mine[0]]
+            over = np.cumsum(distinct[mine] - distinct[mine[0]])
+            means = over / np.arange(1, len(mine) + 1)
             last = np.searchsorted(mine, ends[mine[0] :], side="right") - 1
             lost[mine[0], mine[0] :] += means[last]
     # of[first, last]: the loss of a class from the cost `first` to the cost `last`.
@@ -311,6 +340,9 @@ def learned_score(quiz, grids, found, order, seed, workers=1, **numbers):
     side = order * order
     if side > 9:
         raise ValueError("The training of a score is for 16 or for 81 cells.")
+    for name in ("turns", "marks", "steps", "scale", "fine", "classes"):
+        if numbers[name] != int(numbers[name]) or numbers[name] < 1:
+            raise ValueError(f"The number `{name}` of a training is a whole number above 0.")
     form = patterns.Form(found, side, side)
     tables, limit = answers.search_tables(found, order), numbers["limit"]
     rng = np.random.default_rng([seed, 41])

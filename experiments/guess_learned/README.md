@@ -4,35 +4,38 @@
 candidates, and a person chose them. The count of `experiments/guess_turns` makes classes from
 patterns, and a person chose the form of a pattern and its cap. Here gradient descent learns a
 **score**: a small net that reads how many candidates each of the four causes of a candidate has,
-and gives the candidate a cost. No class is given, and no cap. The guess is the first candidate with
-the smallest cost, where 15 levels cut the cost into 16 classes. A program writes the net into the
-model as neurons, so the model makes this guess itself.
+and gives the candidate a cost. No class is given, and no cap. 15 levels cut the cost into 16
+classes, and the guess is the first candidate of the best class that a candidate of the state has. A
+program writes the net into the model as neurons, so the model makes this guess itself.
 
-On 19,955 puzzles of the second half of `data/train.csv`, which no training and no check of this
-experiment read, a plain search with the score of the last turn takes back 510,377, 535,778 and
-541,702 guesses: three trainings, each with other puzzles. The four classes that a person chose take
-back 565,560, and the rule of the present model 1,087,032. So the learned scores take back 4.2% to
-9.8% fewer guesses than the four classes, and 50.2% to 53.0% fewer than the rule of the present
-model. Each of the three trainings is ahead of the four classes. On the same puzzles, the counted
-classes of `experiments/guess_turns` take back 1.1% to 5.4% more than the four classes.
+A training reads puzzles of the first half of `data/train.csv`, and each measure is on puzzles of
+its second half. Six trainings, each with other puzzles, are measured on 19,645 puzzles that no
+training and no check of this experiment read, and with which no choice of it was made. A plain
+search with the score of the last turn takes back 501,573, 529,130, 533,944, 492,501, 543,961 and
+495,907 guesses. The four classes that a person chose take back 553,396, and the rule of the present
+model 1,079,043. So the learned scores take back 1.7% to 11.0% fewer guesses than the four classes,
+and 49.6% to 54.4% fewer than the rule of the present model. Each of the 6 trainings is ahead of the
+four classes. The scores of two trainings differ by several percent, so one training does not say
+how large the gain is.
 
-Three more trainings with other puzzles (the seeds 3 to 5) are measured on 19,898 of these puzzles:
--11.0%, -2.2% and -10.7% against the four classes. So each of the 6 trainings is ahead of the four
-classes. The scores of two trainings differ by several percent, so one training does not say how
-large the gain is.
+An earlier draw of 19,955 puzzles gives the same picture: the three first trainings take back 4.2%
+to 9.8% fewer guesses than the four classes, and three more trainings, on 19,898 of these puzzles,
+-11.0%, -2.2% and -10.7% against them. The form of the loss was chosen with this draw, so it is no
+fair measure of the chosen form: the puzzles above are another draw. On the earlier draw, the
+counted classes of `experiments/guess_turns` take back 1.1% to 5.4% more than the four classes.
 
-The model with a learned score has 44,351, 47,267 and 49,454 neurons for the three scores. The model
-with the four classes has 17,204, and the present model 12,178. On 199,391 puzzles that no training
-read, each run of each model ends with a correct grid that has the clues. The model with a learned
-score takes back 4.4% to 10.6% fewer guesses than the model with the four classes, and it needs 5.1%
-to 10.0% fewer rounds. For each of the first 2,000 puzzles it makes, guess by guess, the guesses of
-the plain search with its score.
+The model was run with the scores of the three first trainings. It has 44,351, 47,267 and 49,454
+neurons for them. The model with the four classes has 17,204, and the present model 12,178. On
+199,391 puzzles that no training read, each run of each model ends with a correct grid that has the
+clues. The model with a learned score takes back 4.4% to 10.6% fewer guesses than the model with the
+four classes, and it needs 5.1% to 10.0% fewer rounds. For each of the first 2,000 puzzles it makes,
+guess by guess, the guesses of the plain search with its score.
 
 At 16 cells, on puzzles with few clues, the learned scores need 32.1% to 33.4% fewer guesses than
 the four classes.
 
 A person still chose what the net reads: the number of the candidates of each of the four causes.
-Section 8 has the list.
+Section 9 has the list.
 
 ## The words
 
@@ -102,8 +105,11 @@ one neuron for each candidate, so a class for each cost would be a model with fa
 4. Gradient descent fits the weights of the net to the values, in 64,000 steps with the rule of
    Adam. The loss is the mean square of value less cost. A pattern counts with the number of its
    states, and one number more for each pattern does not count.
-5. The weights become whole numbers. The largest weight of a mark becomes 256, and a cost of 1
-   becomes 1,048,576. A mark that is 0 for each pattern is left out.
+5. The weights become whole numbers. The largest weight of a mark becomes 256, and its weights and
+   its bias are rounded. The weights of the cost are fitted again for the rounded marks, and rounded
+   with a unit of 1,048,576 for a cost of 1: a cost of the whole numbers is about 1,048,576 times a
+   cost of the fit. A mark that is the same for each pattern is left out: it says nothing about two
+   candidates.
 6. The 15 levels are those that lose least against a class for each cost: in each state, the mean
    cost of the patterns in the class of the cheapest one, less the cost of the cheapest one.
 
@@ -116,7 +122,8 @@ In the 9 turns of the three trainings (`logs/train_full.log`): the first turn ke
 patterns. The turns ran 8,727,660 searches of a first guess. The loss is 0.017 to 0.096 for a net
 that gives each pattern one cost, 0.00038 at most after the fit, and 0.00040 at most with whole
 numbers. 23 to 32 of the 48 marks are left. Against a class for each cost, the 16 classes lose
-0.00021 at most for a state, as a logarithm of a cost.
+0.00021 at most as a mean of the states of a turn, as a logarithm of a cost. No log has the largest
+loss of one state.
 
 ## 3. 81 cells: the puzzles of the checks
 
@@ -147,19 +154,20 @@ The table has the guesses taken back.
 
 The choices of this experiment were made with searches of these puzzles: the target, the form of the
 loss, the numbers of the marks and of the steps, the whole numbers and the levels. So these numbers
-are no fair measure. The next section has puzzles that no training and no check of this experiment
-read.
+are no fair measure. The next sections have other puzzles.
 
 ## 4. 81 cells: puzzles that no training read
 
 `searches.py` searches 19,955 other puzzles of the second half of the file with the score of each
 turn of each seed. They are 20,000 puzzles, chosen at random, less the 45 that are also puzzles of a
-check: the puzzles of the same section of `experiments/guess_turns`. No training of this experiment
-read them, and no choice of it was made with them. Other experiments of this repository read some of
-them: `experiments/guess_causes/logs/model_all.log` has a run of each puzzle of the file. Each
-search ends with a correct grid, as above. The rule of the present model takes back 1,087,032
-guesses, and the four classes 565,560. The table has the guesses taken back with the learned scores,
-and in brackets the difference to the four classes (`logs/searches_full.log`).
+check of the seeds 0 to 2: the puzzles of the same section of `experiments/guess_turns`. No training
+of this experiment read them. 57 of them are puzzles of a check of the seeds 3 to 5, and one choice
+was made with them: the form of the loss (section 5). Section 6 has puzzles with neither. Other
+experiments of this repository read some of them: `experiments/guess_causes/logs/model_all.log` has
+a run of each puzzle of the file. Each search ends with a correct grid, as above. The rule of the
+present model takes back 1,087,032 guesses, and the four classes 565,560. The table has the guesses
+taken back with the learned scores, and in brackets the difference to the four classes
+(`logs/searches_full.log`).
 
 | Score | Seed 0 | Seed 1 | Seed 2 |
 |---|---|---|---|
@@ -191,11 +199,11 @@ model takes back 1,083,967 guesses of them, and the four classes 563,957.
 
 ## 5. A control: states near the best pattern
 
-The guess of a state is one of its cheapest patterns. So a first form of the loss gave a state more
-weight for a pattern whose value is near the best value of the state: no more than 0.05 above it.
-`train.py` with `near=50` runs this form: such a state counts 51 times for the pattern. The table
-has the guesses taken back with the score of the last turn on the 19,955 puzzles
-(`logs/searches_full_near.log`).
+The guess of a state is a candidate of its best class: one of its cheaper patterns. So a first form
+of the loss gave a state more weight for a pattern whose value is near the best value of the state:
+no more than 0.05 above it. `train.py` with `near=50` runs this form: such a state counts 51 times
+for the pattern. The table has the guesses taken back with the score of the last turn on the 19,955
+puzzles (`logs/searches_full_near.log`).
 
 | Loss | Seed 0 | Seed 1 | Seed 2 |
 |---|---|---|---|
@@ -207,12 +215,35 @@ of its 3 trainings are behind the four classes. The trainings of one form differ
 too, so three trainings do not say how large the difference of the two forms is. The runs show no
 gain from the more complex loss, and the training has the simple one.
 
-## 6. The model with a learned score
+On the puzzles of the checks of section 3, the form with `near=50` takes back more guesses in 2 of
+the 3 trainings. The simple form became the form of the training with the table above. So the 19,955
+puzzles chose between two forms, and they are no fair measure of the form that they chose. The next
+section has one.
+
+## 6. 81 cells: puzzles that no choice was made with
+
+`logs/fresh_full.log` and `logs/fresh_more.log` have searches with the score of the last turn of
+each of the six trainings on another draw of puzzles of the second half of the file: 20,000 puzzles,
+chosen at random with another seed, less the 355 that are in the draw of section 4 or are puzzles of
+a check of one of the six seeds. That leaves 19,645 puzzles. No training and no check of this
+experiment read them, and no choice of it was made with them: the two runs were made once, after the
+choices. The rule of the present model takes back 1,079,043 guesses, and the four classes 553,396.
+
+| Score | Seed 0 | Seed 1 | Seed 2 | Seed 3 | Seed 4 | Seed 5 |
+|---|---|---|---|---|---|---|
+| Turn 2 | 501,573 (-9.4%) | 529,130 (-4.4%) | 533,944 (-3.5%) | 492,501 (-11.0%) | 543,961 (-1.7%) | 495,907 (-10.4%) |
+
+Each of the 6 trainings is ahead of the four classes: they take back 1.7% to 11.0% fewer guesses.
+For each training, the difference to the four classes is within 0.9 points of that on the puzzles of
+section 4. So the gain is no effect of the choice of the loss with those puzzles.
+
+## 7. The model with a learned score
 
 `model.py` builds the model with the score of the last turn of each seed (`circuit.build(3,
 score=...)`) and runs it on 199,391 puzzles of the second half of the file: 200,000 puzzles, chosen
-at random, less the 609 of the checks. No training of this experiment read them. It also runs the
-present model and the model with the four classes (`logs/model_full.log`).
+at random, less the 609 of the checks of the seeds 0 to 2. No training of this experiment read them.
+It also runs the present model and the model with the four classes (`logs/model_full.log`). The runs
+are for the scores of the seeds 0 to 2: no run has the model with a score of the seeds 3 to 5.
 
 | Model | Neurons | Edges | Guesses taken back | Rounds | Active outputs |
 |---|---|---|---|---|---|
@@ -235,7 +266,7 @@ present model and the model with the four classes (`logs/model_full.log`).
   marks and levels for each of the 729 candidates. The last column has the share of the neurons with
   an output above 0 in a round, as a mean of the runs.
 
-## 7. 16 cells
+## 8. 16 cells
 
 A made-up puzzle of 16 cells with one answer needs no guess. So the training runs for puzzles with
 few clues, made from the answers of the puzzles of the seed. Each puzzle has a chance of its own,
@@ -253,12 +284,13 @@ and few of its guesses are taken back. So the table has the guesses (`logs/train
 
 The learned scores need 32.0% to 33.4% fewer guesses than the four classes, from the first turn on.
 The model with a learned score has 3,548, 3,676 and 3,932 neurons for the three scores, and the
-model with the four classes 1,744. On 2,000 made-up puzzles, where 10% to 45% of the cells are clues
-(`logs/model_small.log`), each run of each model ends with a correct grid, and the model with a
-learned score makes the guesses of the plain search with its score for 2,000 of 2,000 puzzles. It
-needs 28.8% to 28.9% fewer guesses than the model with the four classes.
+model with the four classes 1,744. On 2,000 made-up puzzles (`logs/model_small.log`), where each
+puzzle has a chance of its own from 10% to 45% and each of its cells is a clue with this chance,
+each run of each model ends with a correct grid, and the model with a learned score makes the
+guesses of the plain search with its score for 2,000 of 2,000 puzzles. It needs 28.8% to 28.9% fewer
+guesses than the model with the four classes.
 
-## 8. What is by hand, and what is open
+## 9. What is by hand, and what is open
 
 - **By hand: what the net reads.** The net reads the number of the candidates of each of the four
   causes of a candidate, as counters, and the three other causes share their weights. The causes
@@ -268,8 +300,11 @@ needs 28.8% to 28.9% fewer guesses than the model with the four classes.
   numbers of `learned.NUMBERS`.
 - **Learned:** the weights of the marks and of the cost, and with them which candidates are in one
   class and the order of the classes.
-- **The cost is measured by plain searches, and not by the model.** The model with a score makes the
-  same guesses as the plain search with this score, so the costs are also those of the model. A
+- **The cost is measured by plain searches, and not by the model.** A search of the training starts
+  in a state of a search with a first guess that is given, and its later guesses are random or those
+  of the score of the turn before. No run compares the model with such a search. The runs of section
+  7 compare the model with a plain search that starts at the clues of a puzzle and guesses with the
+  score of the model: the same guesses for 2,000 of 2,000 puzzles, for each of three scores. A
   training that runs the model itself is not here.
 - **Two trainings differ by several percent.** Section 4 has the size, and the trainings of section
   5 show it too. No run here has more turns, more states, a mean of some scores, or a choice of the
@@ -277,7 +312,7 @@ needs 28.8% to 28.9% fewer guesses than the model with the four classes.
 - **Each puzzle of the file.** No run here has the model with a learned score on each of the
   3,831,994 puzzles of `data/train.csv`.
 
-## 9. How to run
+## 10. How to run
 
 `runs.sh` has the runs of the logs of this folder, in their order. `run.sh` runs one script and
 writes its output to a log whose first line is the command. The scripts say their arguments and the
@@ -288,3 +323,7 @@ lines of their output at their top. Each run is on the processor, in the dev con
 ./run.sh searches_full searches.py log=train_full puzzles=20000 workers=40
 ./run.sh model_full model.py log=train_full puzzles=200000 compare=2000
 ```
+
+The runs of section 6 have `seed=1` for another draw, and `skip=3,4,5,1000:20000`: the checks of
+three more seeds, and the 20,000 puzzles of the draw with the seed 0, which is that of a check with
+the seed 1000.
