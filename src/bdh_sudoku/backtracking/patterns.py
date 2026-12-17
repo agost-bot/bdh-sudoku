@@ -29,8 +29,9 @@ A turn gives each pattern a value from the costs, puts the patterns in the order
 values, and starts a new class where the count is sure that a pattern costs more than a
 pattern of the class before it.
 
-The first turn alone gives a worse rule than the four classes of `choice.py`: a first guess
-that is cheap before random guesses is not the cheapest before the guesses of a good rule.
+In the runs of `experiments/guess_turns`, the first turn alone gives a worse rule than the
+later turns. A likely cause, which no run there tests alone: a first guess that is cheap
+before random guesses is not the cheapest before the guesses of a good rule.
 The measurements are in `experiments/guess_turns`. What is given by hand: the form of a
 cause, the form of a pattern and the cap, the plain search, the order of the candidates in a
 class, and the numbers of the count. No model has these classes: `circuit.build` keeps the
@@ -118,7 +119,8 @@ class Form:
         """Return the code of a name. A name that is no pattern of this form is a
         `ValueError`."""
         cell, colon, text = str(name).partition(":")
-        fine = bool(colon) and cell.isdigit() and (text.isdigit() or not text)
+        fine = bool(colon) and cell.isascii() and cell.isdigit() and cell == str(int(cell))
+        fine = fine and (not text or (text.isascii() and text.isdigit()))
         numbers = [int(sign) for sign in text] if fine else []
         fine = fine and all(level in self.levels for level in [int(cell), *numbers])
         if not fine or numbers != sorted(numbers) or len(numbers) > self.most:
@@ -155,9 +157,18 @@ class Form:
         return ranks
 
 
+def _needs_three(form):
+    """Refuse a form with the cap 2 for a rule that is given: each candidate of a state at
+    rest then has the same pattern."""
+    if form.cap < 3:
+        raise ValueError(f"The rule needs patterns with numbers up to 3 or more, not {form.cap}.")
+
+
 def hand_classes(form):
     """Return the rule of `choice.py` with the order of `choice.CLASSES` as classes of
-    patterns: "both", "cell", "place" and "open"."""
+    patterns: "both", "cell", "place" and "open". The rule needs patterns that say if a
+    cause has 2 candidates or more than 2: a form with the cap 2 is a `ValueError`."""
+    _needs_three(form)
     groups = [[], [], [], []]
     for name in form.names(fewer=True):
         pairs = name.partition(":")[2].count("2")
@@ -170,7 +181,8 @@ def hand_classes(form):
 
 def present_classes(form):
     """Return the rule of the present model as classes of patterns: a candidate of a cell
-    with 2 candidates, and each other one."""
+    with 2 candidates, and each other one. A form with the cap 2 is a `ValueError`."""
+    _needs_three(form)
     names = form.names(fewer=True)
     return [
         [name for name in names if name.startswith("2:")],
@@ -290,9 +302,11 @@ def _search(clues):
 
 def _mapped(function, jobs, start, workers):
     """Return the results of a function for each job, in the order of the jobs. With more
-    than one worker, processes run the jobs: the results are the same."""
+    than one worker, processes run the jobs: the results are the same. This process begins
+    too: a rule that is no rule is an error here, and not in each process of a pool, which
+    would start new processes with no end."""
+    _begin(*start)
     if workers <= 1:
-        _begin(*start)
         return [function(job) for job in jobs]
     context = multiprocessing.get_context("forkserver")
     with context.Pool(workers, _begin, start) as pool:
@@ -306,7 +320,12 @@ def _fit(means):
     """Return the value of each pattern (patterns,) from the means of the states (states,
     patterns), with `nan` where a state has no candidate of a pattern: the least squares
     answer of mean = number of the state + value of the pattern. The mean of the values is
-    0."""
+    0.
+
+    The function takes steps: the number of each state from the values, then the value of
+    each pattern from these numbers. If few states join two groups of patterns, the steps
+    come to rest too slowly. After 10,000 steps the function solves the equations of the
+    least squares answer themselves."""
     value = np.zeros(means.shape[1])
     for _ in range(10_000):
         state = np.nanmean(means - value, axis=1, keepdims=True)
@@ -314,8 +333,14 @@ def _fit(means):
         new -= new.mean()
         change, value = np.abs(new - value).max(), new
         if change < 1e-12:
-            break
-    return value
+            return value
+    there = ~np.isnan(means)
+    filled = np.where(there, means, 0.0)
+    sizes = np.maximum(there.sum(axis=1, keepdims=True), 1)
+    centred = (filled - filled.sum(axis=1, keepdims=True) / sizes) * there
+    matrix = np.diag(there.sum(axis=0).astype(float)) - there.T @ (there / sizes)
+    value = np.linalg.lstsq(matrix, centred.sum(axis=0), rcond=None)[0]
+    return value - value.mean()
 
 
 def _joined(there):
@@ -496,7 +521,9 @@ def counted_classes(quiz, grids, found, order, seed, workers=1, **numbers):
     and `capped_puzzles` (the searches of step 1, their guesses, and those that ended at
     the limit), `kept` and `states`, `first_guesses` and `capped` (the searches of step 3,
     and those that ended at the limit), `patterns` (the facts of `classes_of`, with the
-    number of the `first_guesses` of each pattern) and `classes`.
+    number of the `first_guesses` of each pattern) and `classes`. With puzzles of few clues,
+    the first turn also has `guesses_before` and `capped_before`: the guesses of the
+    searches of the puzzles themselves, and those of them that ended at the limit.
     """
     unknown = set(numbers) - set(NUMBERS)
     if unknown:
@@ -513,9 +540,12 @@ def counted_classes(quiz, grids, found, order, seed, workers=1, **numbers):
         start = (tables, form, limit, classes)
         fact, kept = states_of(puzzles, start, [seed, 19, turn, 1], workers)
         if turn == 0 and len(kept) < numbers["least"]:
+            before = {"guesses_before": fact["guesses"]}
+            before |= {"capped_before": fact["capped_puzzles"]}
             puzzles = answers.few_clues(np.asarray(grids)[chosen], rng, *numbers["clues"])
             facts["few_clues"] = True
             fact, kept = states_of(puzzles, start, [seed, 19, turn, 2], workers)
+            fact |= before
         costs = costs_of(kept, start, [seed, 19, turn, 3], numbers, workers)
         codes, means, firsts = means_of(costs)
         names = [form.name(code) for code in codes]

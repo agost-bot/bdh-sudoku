@@ -116,6 +116,54 @@ def test_the_script_of_the_count(scripts, monkeypatch, capsys):
     assert np.array_equal(check, clues[answers.dataset_lines(50, 1, 200, 400)])
 
 
+def test_the_script_of_the_count_at_81_cells(scripts, monkeypatch, capsys):
+    count = scripts["count"]
+    clues = made_up_file(monkeypatch, 400)
+    grids = np.asarray(data.load_train("the file").solutions).reshape(400, -1)
+    real = {"causes": answers.causes, "count": patterns.counted_classes}
+    real["searches"] = patterns.searches
+    seen = {"checks": []}
+
+    def causes(mine, order):
+        seen["causes"] = np.asarray(mine)
+        return real["causes"](mine, order)
+
+    def counted(quiz, mine, found, order, seed, workers=1, **numbers):
+        seen["count"] = (np.asarray(quiz), np.asarray(mine), seed)
+        return real["count"](quiz, mine, found, order, seed, workers, **numbers)
+
+    def searched(puzzles, *rest):
+        seen["checks"].append(np.asarray(puzzles))
+        return real["searches"](puzzles, *rest)
+
+    monkeypatch.setattr(answers, "causes", causes)
+    monkeypatch.setattr(patterns, "counted_classes", counted)
+    monkeypatch.setattr(patterns, "searches", searched)
+    few = ("lesson=100", "check=20", "puzzles=20", "states=30", "tried=1", "least=5")
+    head, *lines = run(count, monkeypatch, capsys, "size=full", "seeds=1", "turns=1", *few)
+    assert head.startswith("full size, ") and head.endswith(", lesson 100, check 20")
+    lines = [json.loads(line) for line in lines]
+    assert [line["rule"] for line in lines] == ["present", "hand", "turn"]
+    # The count and its causes read puzzles and answers of the first half of the file.
+    first = answers.dataset_lines(100, 1, 0, 200)
+    assert first.max() < 200 and seen["count"][2] == 1
+    assert np.array_equal(seen["count"][0], clues[first])
+    assert np.array_equal(seen["count"][1], grids[first])
+    assert np.array_equal(seen["causes"], grids[first])
+    assert all(line["causes"] == 324 and line["known"] for line in lines)
+    # Each search of the check has the puzzles of the check: of the second half.
+    second = answers.dataset_lines(20, 1, 200, 400)
+    assert second.min() >= 200 and len(seen["checks"]) == 3
+    assert all(np.array_equal(one, clues[second]) for one in seen["checks"])
+    # The puzzles of the file need guesses: the count makes no puzzles with few clues.
+    turn = lines[2]
+    assert turn["few_clues"] is False and turn["kept"] >= 5 and "guesses_before" not in turn
+    assert turn["classes"] is not None and turn["check"]["puzzles"] == 20
+    # The two rules that are given need the cap 3 or more.
+    with pytest.raises(SystemExit, match="The cap is 3 or more"):
+        run(count, monkeypatch, capsys, "size=small", "cap=2")
+
+
 def test_the_puzzles_of_the_searches_leave_out_those_of_the_checks(scripts, monkeypatch):
     searches = scripts["searches"]
     # A made-up file of 6,000 puzzles: the first four cells of the puzzle of the line n have
@@ -163,15 +211,19 @@ def test_the_script_of_the_searches(scripts, monkeypatch, capsys, tmp_path):
         (0, 1): [["3:333"], ["2:333", "2:233"]],
         (5, 0): [["3:222", "3:223"]],
     }
-    lines = ["$ a command", "full size, made up", json.dumps({"rule": "present", "seed": 0})]
+    head = "full size, made up, lesson 150, check 40"
+    lines = ["$ a command", head, json.dumps({"rule": "present", "seed": 0})]
     for (seed, turn), classes in rules.items():
         fact = {"rule": "turn", "seed": seed, "turn": turn, "cap": 3, "classes": classes}
         lines.append(json.dumps(fact))
     lines.append(json.dumps({"rule": "turn", "seed": 5, "turn": 1, "cap": 3, "classes": None}))
     (tmp_path / "made_up.log").write_text("\n".join(lines) + "\n")
     assert [(one["seed"], one["turn"]) for one in searches.turns_of("made_up")] == list(rules)
+    # The log says the numbers of the puzzles of a seed and of its check, and its seeds: the
+    # script leaves out the puzzles of the checks of these seeds.
+    assert searches.split_of(tmp_path / "made_up.log") == (150, 40, [0, 5])
 
-    few = ("log=made_up", "puzzles=60", "lesson=150", "check=40", "skip=0,5", "limit=5000")
+    few = ("log=made_up", "puzzles=60", "limit=5000")
     head, *lines = run(searches, monkeypatch, capsys, *few)
     puzzles, out = searches.unread_puzzles(60, 0, (0, 5), 40)
     assert head == f"log made_up, {60 - out} puzzles, {out} left out, seed 0" and out > 0
@@ -206,11 +258,22 @@ def test_the_script_of_the_searches(scripts, monkeypatch, capsys, tmp_path):
     assert {tuple(one) for one in puzzles} <= {tuple(one) for one in clues[200:]}
     with pytest.raises(SystemExit, match="no argument `cap`"):
         run(searches, monkeypatch, capsys, *few, "cap=4")
+    with pytest.raises(SystemExit, match="no argument `check`"):
+        run(searches, monkeypatch, capsys, *few, "check=40")
+    # More seeds whose puzzles of a check are left out.
+    head = run(searches, monkeypatch, capsys, *few, "skip=7", "turns=last")[0]
+    more = searches.unread_puzzles(60, 0, (0, 5, 7), 40)[1]
+    assert head == f"log made_up, {60 - more} puzzles, {more} left out, seed 0" and more > out
     with pytest.raises(SystemExit, match="No puzzle is left"):
-        run(searches, monkeypatch, capsys, "log=made_up", "puzzles=40", "check=40", "skip=1000")
-    (tmp_path / "empty.log").write_text("$ a command\nfull size, made up\n")
+        run(searches, monkeypatch, capsys, "log=made_up", "puzzles=40", "skip=1000")
+    (tmp_path / "empty.log").write_text("$ a command\nfull size, made up, lesson 9, check 9\n")
     with pytest.raises(SystemExit, match="The log `empty` has no turn with classes"):
         run(searches, monkeypatch, capsys, "log=empty")
+    # A log whose first line does not say the numbers of its puzzles.
+    old = (tmp_path / "made_up.log").read_text().replace(", lesson 150, check 40", "")
+    (tmp_path / "old.log").write_text(old)
+    with pytest.raises(SystemExit, match="The log `old` does not say the numbers"):
+        run(searches, monkeypatch, capsys, "log=old")
 
 
 def test_the_texts_of_the_experiment_and_the_logs():
@@ -280,7 +343,7 @@ def test_the_texts_of_the_experiment_and_the_logs():
     searches = sum(line["first_guesses"] for line in heads[4])
     assert f"The 12 turns ran {searches:,} searches of a first guess." in flat
     sizes = [len(line["patterns"]) for line in heads[6]]
-    assert f"With the cap 6 a turn has {min(sizes)} to {max(sizes)} patterns," in flat
+    assert f"With the cap 6 a turn has {min(sizes)} to {max(sizes)} patterns." in flat
     assert all(len(line["patterns"]) == 8 for line in heads[3])
 
     # The puzzles that no count read.
@@ -331,13 +394,21 @@ def test_the_texts_of_the_experiment_and_the_logs():
     words += f" four classes, and {fewer(last[4], present)} fewer than the rule of the model above."
     assert words in main and f"On {puzzles:,} puzzles of the second half of `train.csv`" in main
     start = [free[seed, 0]["check"]["backs"] for seed in seeds]
-    words = f"take back {more(start, hand)} more guesses than the four classes: the turns are"
-    assert f"{words} needed." in flat and min(start) > 1.2 * max(last[4])
+    words = f"take back {more(start, hand)} more guesses than the four classes: in each of the"
+    words += " three counts, the later turns give better classes."
+    assert words in flat and min(start) > 1.2 * max(last[4])
+    # In each count, one more turn takes most of the difference to the four classes away.
+    for seed in seeds:
+        backs = [free[seed, turn]["check"]["backs"] for turn in range(4)]
+        assert max(backs[1:]) - hand < 0.3 * (backs[0] - hand)
     assert f"take back {more(start, hand)} more than the four classes." in main
     behind = sorted(one for one in last[6] if one > hand)
     words = f"two of the three counts take back {more(behind, hand)} more guesses than the four"
     words += f" classes, and one takes back {100 * (1 - min(last[6]) / hand):.1f}% fewer."
     assert words in flat and len(behind) == 2
+    words = f"Two of its three counts take back {more(behind, hand)} more guesses than the four"
+    words += f" classes, and one takes back {100 * (1 - min(last[6]) / hand):.1f}% fewer."
+    assert words in flat
     words = f"and the classes take back {more(last[3], hand)} more guesses than the four classes."
     assert words in flat and min(last[3]) > max(last[4])
     spread = 100 * (max(last[6]) / min(last[6]) - 1)

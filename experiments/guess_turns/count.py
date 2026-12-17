@@ -72,6 +72,8 @@ def main():
         raise SystemExit(f"A seed is from 0 to {CHECK - 1}.")
     numbers = patterns.NUMBERS | numbers
     cap, limit = numbers["cap"], numbers["limit"]
+    if cap < 3:
+        raise SystemExit("The cap is 3 or more: the two rules that are given need it.")
     size = "full" if order == 3 else "small"
     print(f"{size} size, {numbers}, lesson {lesson}, check {check}", flush=True)
     for seed in seeds:
