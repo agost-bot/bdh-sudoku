@@ -432,9 +432,23 @@ def test_the_count_of_the_cost_gives_the_order_of_the_classes(monkeypatch):
     assert 100 < facts["states"] <= min(300, facts["kept"]) and facts["capped"] == 0
     assert facts["capped_puzzles"] == 0
     # With a limit of 1 guess, each search that makes a guess reaches the limit.
+    # The puzzles of the first step need no guess, and those with few clues do.
     low = answers.choice_costs(quiz, grids, found, 2, seed=3, **(few | {"limit": 1}))[1]
     assert 0 < low["capped_puzzles"] == low["guesses"] <= 200 and low["order"] is None
     assert low["capped"] == low["first_guesses"] > 0
+    assert (low["capped_before"], facts["capped_before"]) == (0, 0)
+    # Puzzles of the first step that need a guess: the count has no second step, and
+    # `capped_puzzles` is of the first one.
+    loose = answers.few_clues(grids, np.random.default_rng(5), 0.1, 0.3)
+    low = answers.choice_costs(loose, grids, found, 2, seed=3, **(few | {"limit": 1}))[1]
+    assert not low["few_clues"] and "capped_before" not in low and "guesses_before" not in low
+    assert 0 < low["capped_puzzles"] == low["guesses"] <= 200
+    # With the limit of 1 guess for the first step, and no guess in the second one (each
+    # puzzle with "few clues" has each clue here): `capped_before` is of the first step.
+    whole = few | {"limit": 1, "clues": (1.0, 1.0), "least": 10**6}
+    low = answers.choice_costs(loose, grids, found, 2, seed=3, **whole)[1]
+    assert low["few_clues"] and low["capped_puzzles"] == low["guesses"] == 0
+    assert 0 < low["capped_before"] == low["guesses_before"] <= 200
     assert facts["order"] == first and set(facts["classes"]) == set(choice.CLASSES)
     assert sum(one["first_guesses"] for one in facts["classes"].values()) == facts["first_guesses"]
     assert all(one["states"] <= facts["states"] for one in facts["classes"].values())

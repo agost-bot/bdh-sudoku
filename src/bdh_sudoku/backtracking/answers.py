@@ -751,7 +751,9 @@ def choice_costs(quiz, grids, found, order, seed, workers=1, **numbers):
 
     The facts: `puzzles`, `guesses`, `few_clues` and `guesses_before`, `kept` and `states`,
     `first_guesses` and `capped`, as in `guess_costs`; `capped_puzzles`, the number of the
-    searches of step 1 that reached the limit; `classes`, which has for each class
+    searches for the puzzles that reached the limit: those of step 1, or, with `few_clues`,
+    those of step 2, and `capped_before` then has the number of step 1; `classes`, which has
+    for each class
     the mean of the logarithm of the cost of its first guesses (`cost`), their number
     (`first_guesses`), and the number of the states with the class (`states`); `gaps`,
     which has for each two classes the mean of the gaps and its error (`gap`, `error`), the
@@ -779,9 +781,10 @@ def choice_costs(quiz, grids, found, order, seed, workers=1, **numbers):
     facts |= {"few_clues": False}
     if len(kept) < numbers["least"]:
         loose = few_clues(grids, rng, *numbers["clues"])
-        before = facts["guesses"]
+        before = facts
         facts, kept = searches(loose, 2)
-        facts |= {"few_clues": True, "guesses_before": before}
+        facts |= {"few_clues": True, "guesses_before": before["guesses"]}
+        facts |= {"capped_before": before["capped_puzzles"]}
     chosen = rng.permutation(len(kept))[: numbers["states"]]
     jobs = [
         (kept[number], numbers["tried"], [seed, 17, 3, place])

@@ -44,7 +44,23 @@ def read(name):
 
 def test_the_script_of_the_count(scripts, monkeypatch, capsys):
     few = ("lesson=200", "puzzles=200", "states=200", "tried=3", "least=10", "clear=2.5")
+    # The seeds that the script gives to the count, in their order.
+    real, given = answers.choice_costs, []
+
+    def noted(quiz, grids, found, order, seed, *others, **numbers):
+        given.append(seed)
+        return real(quiz, grids, found, order, seed, *others, **numbers)
+
+    monkeypatch.setattr(answers, "choice_costs", noted)
     head, *lines = run(scripts["count"], monkeypatch, capsys, "size=small", "seeds=0,4", *few)
+    monkeypatch.setattr(answers, "choice_costs", real)
+    # The count of a check has the seed plus 1,000: random numbers of its own. With those
+    # of the count of the training, its puzzles with few clues would have the same empty
+    # cells.
+    assert given == [0, 1000, 4, 1004] and scripts["count"].CHECK == 1000
+    for seeds in ("seeds=0,1000", "seeds=-1", "seeds=2,1004"):
+        with pytest.raises(SystemExit, match="A seed is from 0 to 999"):
+            run(scripts["count"], monkeypatch, capsys, "size=small", seeds, *few)
     numbers = answers.CHOICE | {"puzzles": 200, "states": 200, "tried": 3, "least": 10}
     assert head == f"small size, {numbers | {'clear': 2.5}}"
     lines = [json.loads(line) for line in lines]
@@ -55,20 +71,21 @@ def test_the_script_of_the_count(scripts, monkeypatch, capsys):
         (4, False),
         (4, True),
     ]
-    quiz, grids = answers.puzzles_of(2, 200, seed=0)
-    found, _ = answers.causes(grids, 2)
     other = {"puzzles": 200, "states": 200, "tried": 3, "least": 10, "clear": 2.5}
-    for fresh, line in zip((False, True), lines, strict=False):
-        if fresh:
-            quiz, grids = answers.puzzles_of(2, 200, seed=0, fresh=True)
-        mine = scripts["count"].CHECK if fresh else 0
-        first, facts = answers.choice_costs(quiz, grids, found, 2, mine, **other)
-        assert line["causes"] == 64 and line["known"] and line["seconds"] >= 0
-        assert {name: line[name] for name in facts} == facts and line["order"] == first
-    # The count of a check has random numbers of its own: with those of the count of the
-    # training, its puzzles with few clues would have the same empty cells.
-    same = answers.choice_costs(quiz, grids, found, 2, 0, **other)[1]
-    assert same != {name: lines[1][name] for name in same} and scripts["count"].CHECK == 1000
+    for seed, pair in ((0, lines[:2]), (4, lines[2:])):
+        quiz, grids = answers.puzzles_of(2, 200, seed=seed)
+        found, _ = answers.causes(grids, 2)
+        for fresh, line in zip((False, True), pair, strict=True):
+            if fresh:
+                quiz, grids = answers.puzzles_of(2, 200, seed=seed, fresh=True)
+            mine = seed + 1000 if fresh else seed
+            first, facts = answers.choice_costs(quiz, grids, found, 2, mine, **other)
+            assert line["causes"] == 64 and line["known"] and line["seconds"] >= 0
+            assert {name: line[name] for name in facts} == facts and line["order"] == first
+            assert facts["few_clues"] and facts["capped_before"] == 0
+        # With the seed of the training, the count of the check is another one.
+        same = answers.choice_costs(quiz, grids, found, 2, seed, **other)[1]
+        assert same != {name: pair[1][name] for name in same}
     assert lines[0]["gaps"] != lines[1]["gaps"] and lines[0]["gaps"] != lines[2]["gaps"]
     with pytest.raises(SystemExit, match="no argument `order`"):
         run(scripts["count"], monkeypatch, capsys, "size=small", "order=2")
@@ -158,7 +175,10 @@ def test_the_puzzles_of_a_run_of_the_model_leave_out_those_of_the_checks(scripts
     monkeypatch.setattr(model, "LESSON", 300)
     table = np.zeros((6000, 9, 9), dtype=np.int64)
     table[:, 0, :4] = np.arange(6000)[:, None] // 10 ** np.arange(4) % 10
-    file = types.SimpleNamespace(clues=table, solutions=table)
+    # The answers of the file have a 9 in the last cell, and the puzzles a 0.
+    full = table.copy()
+    full[:, 8, 8] = 9
+    file = types.SimpleNamespace(clues=table, solutions=full)
     monkeypatch.setattr(data, "load_train", lambda name: file)
 
     def lines_of(puzzles):
@@ -259,14 +279,16 @@ def test_the_texts_of_the_experiment_and_the_logs():
         assert line["order"] is None and line["causes"] == 64 and line["known"]
         assert {name: fact["first"] for name, fact in line["gaps"].items()} == cheaper
         assert line["capped"] == line["capped_puzzles"] == 0 and line["states"] == line["kept"]
+        assert line["capped_before"] == line["guesses_before"] == 0
     words = "Each of the 6 counts gives no order: none says which of `cell` and `open` is"
     words += " cheaper. The 5 other answers are the same in each count: `cell` and `open` are"
     assert f"{words} cheaper than `both` and `place`, and `both` is cheaper than `place`." in flat
     assert "- **The counts of 16 cells give no order**, and the answers that they do" in flat
-    # The count of a check has other random numbers than the count of the training.
+    # The two counts of a seed are not one count. (`test_the_script_of_the_count` reads the
+    # seeds that the script gives to the count.)
     for one, two in zip(count[::2] + small[::2], count[1::2] + small[1::2], strict=True):
         assert (one["seed"], one["fresh"], two["fresh"]) == (two["seed"], False, True)
-        assert one["gaps"] != two["gaps"] and one["kept"] != two["kept"]
+        assert one["gaps"] != two["gaps"]
 
     # The model: the neurons of the table, and the sizes of the two models.
     model, present = build(3, classes=choice.CLASSES), build(3)
