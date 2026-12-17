@@ -9,16 +9,23 @@ the puzzles of a seed: 2000), `workers` (the number of the processes: 1), and ea
 
 For each seed, the puzzles of a training and their answers give the causes
 (`answers.causes`), and the count runs two times with these causes: for these puzzles, and
-for as many puzzles of a check, which no line before it read (`fresh`). For 81 cells the
-puzzles are those of the first half of `data/train.csv`, and those of the check are of the
-second half. For 16 cells they are made up. No run reads `data/test.csv`, and none reads a
-rule of the search program.
+for as many puzzles of a check (`fresh`). For 81 cells the puzzles are those of the first
+half of `data/train.csv`, and those of the check are of the second half: no count of a
+training reads them, and the checks of two seeds can share a few of them. For 16 cells the
+puzzles are made up, those of the check with another seed, and a puzzle of the training can
+come again in the check (`answers.puzzles_of`). The count of a check has random numbers of
+its own: its seed is the seed plus `CHECK`.
+
+No run reads `data/test.csv`, and none reads the teacher: the rule function of the normal
+search program. The searches of the count are plain searches that are written by hand,
+with the causes as their rules.
 
 A line has the facts of one count (`answers.choice_costs`), and:
 
 - `seed`, `fresh`, and `seconds`,
 - `causes`: the number of the causes that the answers give, and `known`: if they are the
-  causes of the rules of Sudoku.
+  causes of the rules of Sudoku. `known` is a check of the causes, with a table of the
+  rules. The count does not read it.
 """
 
 import json
@@ -28,6 +35,8 @@ import time
 from bdh_sudoku.backtracking import answers
 
 WHOLE = ("puzzles", "states", "tried", "limit", "least")
+# The count of a check has the seed of its line plus this number for its random numbers.
+CHECK = 1000
 
 
 def main():
@@ -48,7 +57,8 @@ def main():
             if fresh:
                 quiz, grids = answers.puzzles_of(order, lesson, seed, fresh=True)
             begun = time.monotonic()
-            _, facts = answers.choice_costs(quiz, grids, found, order, seed, workers, **numbers)
+            mine = seed + CHECK if fresh else seed
+            _, facts = answers.choice_costs(quiz, grids, found, order, mine, workers, **numbers)
             line = {"seed": seed, "fresh": fresh, "causes": len(found), "known": known}
             line |= facts | {"seconds": round(time.monotonic() - begun, 1)}
             print(json.dumps(line), flush=True)

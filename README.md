@@ -438,16 +438,18 @@ second form of the model, with an order of the classes of `bdh_sudoku.backtracki
 form chooses its guess with a rule that reads the four causes of each candidate: its cell, and
 the places of its digit in the row, in the column and in the box. A cause with exactly 2
 candidates is a pair, and the rule has four classes of candidates, by the pairs among the four
-causes of a candidate. The classes are chosen by hand. Their order comes from a count that reads
-puzzles and their answers, and no rule of a search program (`answers.choice_costs`): 6 of 6
+causes of a candidate. The classes are chosen by hand. Their order comes from a count over
+puzzles and their answers (`answers.choice_costs`). The count runs plain searches with random
+guesses, whose rules are the causes that the answers give, and it reads no teacher. 6 of 6
 counts at 81 cells give the same order. A program writes the weights of the new neurons from
 this order: no training ran. The search, its memory in the synapses and its timing do not
 change. This form has 17,204 neurons. On 199,391 puzzles of the second half of `train.csv`, it
 takes back 28.15 guesses for a puzzle and the model above 53.70 (47.6% fewer), it needs 42.9%
-fewer rounds, and each answer is right. With this order the model takes back the fewest guesses
-of the 24 orders of the classes. The notebook, `make backtracking` and the models of the next
-parts use the model above. `experiments/guess_causes/README.md` has the rule, the count and the
-runs.
+fewer rounds, and each answer is right. In a run of 1,992 puzzles with each of the 24 orders of
+the classes, the model with this order takes back the fewest guesses. On each of the 3,831,994
+puzzles of `train.csv`, this form ends with a right answer. The notebook, `make backtracking`
+and the models of the next parts use the model above. `experiments/guess_causes/README.md` has
+the rule, the count and the runs.
 
 ## Maze model
 

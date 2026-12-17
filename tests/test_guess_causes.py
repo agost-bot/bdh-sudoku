@@ -61,9 +61,14 @@ def test_the_script_of_the_count(scripts, monkeypatch, capsys):
     for fresh, line in zip((False, True), lines, strict=False):
         if fresh:
             quiz, grids = answers.puzzles_of(2, 200, seed=0, fresh=True)
-        first, facts = answers.choice_costs(quiz, grids, found, 2, 0, **other)
+        mine = scripts["count"].CHECK if fresh else 0
+        first, facts = answers.choice_costs(quiz, grids, found, 2, mine, **other)
         assert line["causes"] == 64 and line["known"] and line["seconds"] >= 0
         assert {name: line[name] for name in facts} == facts and line["order"] == first
+    # The count of a check has random numbers of its own: with those of the count of the
+    # training, its puzzles with few clues would have the same empty cells.
+    same = answers.choice_costs(quiz, grids, found, 2, 0, **other)[1]
+    assert same != {name: lines[1][name] for name in same} and scripts["count"].CHECK == 1000
     assert lines[0]["gaps"] != lines[1]["gaps"] and lines[0]["gaps"] != lines[2]["gaps"]
     with pytest.raises(SystemExit, match="no argument `order`"):
         run(scripts["count"], monkeypatch, capsys, "size=small", "order=2")
@@ -78,16 +83,22 @@ def test_the_script_of_the_model(scripts, monkeypatch, capsys):
     ]
     with pytest.raises(ValueError, match="each of these names one time"):
         model.orders_of("open,place")
-    # A correct grid with the clues, a grid with a digit twice in a column, and a correct
-    # grid that does not have a clue.
+    # A correct grid with the clues, and four grids with one fault each. Two digits of a
+    # row and of one box change places: only two columns are wrong. Two digits of a column
+    # and of one box change places: only two rows are wrong. A grid with correct rows and
+    # columns and wrong boxes. A correct grid that does not have a clue.
     grid = np.array([1, 2, 3, 4, 3, 4, 1, 2, 2, 1, 4, 3, 4, 3, 2, 1])
-    clues = np.where(np.arange(16) % 3 == 0, grid, 0)
-    wrong = grid.copy()
-    wrong[[0, 1]] = wrong[[1, 0]]
+    clues = np.where(np.arange(16) % 3 == 2, grid, 0)
+    columns, rows = grid.copy(), grid.copy()
+    columns[[0, 1]] = columns[[1, 0]]
+    rows[[0, 4]] = rows[[4, 0]]
+    boxes = np.array([1, 2, 3, 4, 2, 3, 4, 1, 3, 4, 1, 2, 4, 1, 2, 3])
     other = clues.copy()
-    other[0] = 2
-    fine = model.correct([grid, wrong, grid], [clues, clues, other], 2)
-    assert fine.tolist() == [True, False, False]
+    other[2] = 4
+    grids, given = [grid, columns, rows, boxes, grid], [clues, clues, clues, 0 * clues, other]
+    for mine, one in zip(grids[:4], given[:4], strict=True):
+        assert (mine[one > 0] == one[one > 0]).all()
+    assert model.correct(grids, given, 2).tolist() == [True, False, False, False, False]
 
     orders = "orders=both,cell,place,open/open,cell,both,place"
     arguments = ("size=small", "puzzles=60", "seed=3", orders, "compare=25", "threads=2")
@@ -116,6 +127,15 @@ def test_the_script_of_the_model(scripts, monkeypatch, capsys):
         assert line["stopped"] == line["right"] == 0 and line["rounds"] == 200
     with pytest.raises(SystemExit, match="no argument `classes`"):
         run(model, monkeypatch, capsys, "size=small", "classes=all")
+    # With this limit, the run of the present model on the last puzzle does not stop by
+    # itself, and that of the other model does, with the same digits: it is no run with the
+    # answer of the present model.
+    lines = run(model, monkeypatch, capsys, "size=small", "puzzles=7", "limit=116")[1:]
+    old, new = map(json.loads, lines)
+    assert (old["stopped"], old["same_answer"]) == (4, 4)
+    assert (new["stopped"], new["right"], new["same_answer"]) == (5, 5, 4)
+    whole = run(model, monkeypatch, capsys, "size=small", "puzzles=7", "limit=117")[1:]
+    assert [json.loads(line)["same_answer"] for line in whole] == [5, 5]
     # The kernel gets some puzzles at a time: the result is the same.
     monkeypatch.setattr(model, "PART", 7)
     head, *again = run(model, monkeypatch, capsys, *arguments)
@@ -132,26 +152,41 @@ def test_the_script_of_the_model(scripts, monkeypatch, capsys):
 
 def test_the_puzzles_of_a_run_of_the_model_leave_out_those_of_the_checks(scripts, monkeypatch):
     model = scripts["model"]
-    # A made-up file of 6,000 puzzles: the puzzle of the line n has the clue n % 10 in each
-    # cell. The checks of `count.py` have 300 puzzles here.
+    # A made-up file of 6,000 puzzles: the first four cells of the puzzle of the line n have
+    # the four digits of n. The checks of `count.py` have 300 puzzles here.
     monkeypatch.setattr(data, "TRAIN_PUZZLES", 6000)
     monkeypatch.setattr(model, "LESSON", 300)
-    table = np.repeat(np.arange(6000)[:, None] % 10, 81, axis=1)
-    monkeypatch.setattr(data, "load_train", lambda file: types.SimpleNamespace(clues=table))
-    lines = answers.dataset_lines(1000, 1000, 3000, 6000)
-    assert lines.min() >= 3000 and len(set(lines.tolist())) == 1000
+    table = np.zeros((6000, 9, 9), dtype=np.int64)
+    table[:, 0, :4] = np.arange(6000)[:, None] // 10 ** np.arange(4) % 10
+    file = types.SimpleNamespace(clues=table, solutions=table)
+    monkeypatch.setattr(data, "load_train", lambda name: file)
+
+    def lines_of(puzzles):
+        return (puzzles[:, :4] * 10 ** np.arange(4)).sum(axis=1)
+
     whole, none = model.check_puzzles(1000, 0, ())
-    assert none == 0 and whole.shape == (1000, 81) and (whole[:, 0] == lines % 10).all()
-    # The puzzles of the checks with the seeds 0 and 2 are the puzzles of
-    # `answers.puzzles_of` for a check: the lines of the second half with these seeds.
-    used = np.concatenate([answers.dataset_lines(300, seed, 3000, 6000) for seed in (0, 2)])
-    keep = ~np.isin(lines, used)
-    assert 100 < (~keep).sum() < 300
+    lines = lines_of(whole)
+    assert none == 0 and whole.shape == (1000, 81) and not whole[:, 4:].any()
+    # Each puzzle is of the second half of the file, and no puzzle comes two times.
+    assert lines.min() >= 3000 and (np.diff(lines) > 0).all()
+    # The puzzles of the checks with the seeds 0 and 2: `answers.puzzles_of` for a check.
+    checks = [lines_of(answers.puzzles_of(3, 300, seed, fresh=True)[0]) for seed in (0, 2)]
+    used = np.concatenate(checks)
+    assert used.min() >= 3000 and 100 < np.isin(lines, used).sum() < 300
     some, out = model.check_puzzles(1000, 0, (0, 2))
-    assert out == (~keep).sum() and len(some) == 1000 - out
-    assert (some[:, 0] == lines[keep] % 10).all()
+    assert out == np.isin(lines, used).sum() and some.shape == (1000 - out, 81)
+    assert np.array_equal(lines_of(some), lines[~np.isin(lines, used)])
+    # The puzzles of a training are of the first half: the run has none of them.
+    first = lines_of(answers.puzzles_of(3, 300, 0)[0])
+    assert first.max() < 3000 and not np.isin(lines, first).any()
     # Another seed of the run has other puzzles.
     assert not np.array_equal(model.check_puzzles(1000, 1, ())[0], whole)
+    # A run whose puzzles are all puzzles of a check has no puzzle left.
+    empty, out = model.check_puzzles(300, 0, (1000,))
+    assert empty.shape == (0, 81) and out == 300
+    monkeypatch.setattr(sys, "argv", ["model.py", "size=full", "puzzles=300", "skip=1000"])
+    with pytest.raises(SystemExit, match="No puzzle is left"):
+        model.main()
 
 
 def test_the_texts_of_the_experiment_and_the_logs():
@@ -183,11 +218,13 @@ def test_the_texts_of_the_experiment_and_the_logs():
     assert [(line["seed"], line["fresh"]) for line in count] == [
         (seed, fresh) for seed in range(3) for fresh in (False, True)
     ]
-    searches, nearest = 0, []
+    searches, nearest, means, errors = 0, [], [], []
     for line in count:
         assert line["order"] == order and line["known"] and line["causes"] == 324
         assert (line["puzzles"], line["states"], line["capped"]) == (1000, 8000, 0)
-        assert not line["few_clues"]
+        assert not line["few_clues"] and line["capped_puzzles"] == 0
+        means.append(line["gaps"]["cell-place"]["gap"])
+        errors.append(line["gaps"]["cell-place"]["error"])
         gap = line["gaps"]["cell-place"]
         where = "second half" if line["fresh"] else "first half"
         row = f"| {line['seed']} | {where} | {line['kept']:,} | {gap['gap']:.4f} |"
@@ -200,22 +237,36 @@ def test_the_texts_of_the_experiment_and_the_logs():
     assert f"Each of the 6 counts gives the order {named(order)}." in flat
     words = f"Each other two classes are {int(min(nearest))} errors or more apart in each"
     assert f"{words} count." in flat and min(nearest) > 20
-    assert f"limit of 20,000 guesses ({searches:,} searches of a first guess)" in flat
+    words = f"reached its limit of 20,000 guesses: none of the {searches:,} searches of a first"
+    assert f"{words} guess, and none of the 6,000 searches of the step 1." in flat
+    # The six counts read other puzzles, and their means are no more apart than the error
+    # of one count says.
+    spread = float(np.std(means, ddof=1))
+    words = f"their six means of the table have a standard deviation of {spread:.4f}: no more"
+    assert f"{words} than the error of one count." in flat and spread < min(errors)
     costs = [count[0]["classes"][name]["cost"] for name in order]
     words = ", ".join(f"{cost:.2f} for `{name}`" for name, cost in zip(order, costs, strict=True))
     assert f"the mean of the logarithm of the cost is {words}." in flat and costs == sorted(costs)
     # The count at 16 cells.
     _, head, small = logs["count_small"]
     assert head == f"small size, {answers.CHOICE}" and all(line["few_clues"] for line in small)
-    none = [line for line in small if line["order"] is None]
-    (other,) = [line for line in small if line["order"] is not None]
-    assert all(line["gaps"]["cell-open"]["first"] is None for line in none)
-    assert other["gaps"]["cell-open"]["first"] is not None
-    words = f"{len(none)} of {len(small)} counts give no order: in each of them the count does"
-    assert f"{words} not say which of `cell` and `open` is cheaper." in flat
-    assert f"The other one gives the order {named(other['order'])}." in flat
+    assert [(line["seed"], line["fresh"]) for line in small] == [
+        (seed, fresh) for seed in range(3) for fresh in (False, True)
+    ]
+    cheaper = {"both-cell": "cell", "both-place": "both", "both-open": "open"}
+    cheaper |= {"cell-place": "cell", "cell-open": None, "place-open": "open"}
     for line in small:
-        assert line["gaps"]["both-open"]["first"] == line["gaps"]["place-open"]["first"] == "open"
+        assert line["order"] is None and line["causes"] == 64 and line["known"]
+        assert {name: fact["first"] for name, fact in line["gaps"].items()} == cheaper
+        assert line["capped"] == line["capped_puzzles"] == 0 and line["states"] == line["kept"]
+    words = "Each of the 6 counts gives no order: none says which of `cell` and `open` is"
+    words += " cheaper. The 5 other answers are the same in each count: `cell` and `open` are"
+    assert f"{words} cheaper than `both` and `place`, and `both` is cheaper than `place`." in flat
+    assert "- **The counts of 16 cells give no order**, and the answers that they do" in flat
+    # The count of a check has other random numbers than the count of the training.
+    for one, two in zip(count[::2] + small[::2], count[1::2] + small[1::2], strict=True):
+        assert (one["seed"], one["fresh"], two["fresh"]) == (two["seed"], False, True)
+        assert one["gaps"] != two["gaps"] and one["kept"] != two["kept"]
 
     # The model: the neurons of the table, and the sizes of the two models.
     model, present = build(3, classes=choice.CLASSES), build(3)
@@ -238,9 +289,9 @@ def test_the_texts_of_the_experiment_and_the_logs():
     assert (old["classes"], new["classes"]) == (None, order)
     assert (new["neurons"], new["weights"]) == (model.count, len(model.gx_weight))
     assert (old["neurons"], old["weights"]) == (present.count, len(present.gx_weight))
-    words = f"The model has {model.count:,} neurons and {len(model.gx_weight):,} weights between"
-    words += f" them (the edges of gx), and the present model {present.count:,} and"
-    assert f"{words} {len(present.gx_weight):,}." in flat
+    words = f"With the order of the count, the model has {model.count:,} neurons and"
+    words += f" {len(model.gx_weight):,} weights between them (the edges of gx), and the present"
+    assert f"{words} model {present.count:,} and {len(present.gx_weight):,}." in flat
     words = f"{100 * new['x_active']:.2f}% of its neurons have an input above 0 in a round and"
     words += f" {100 * new['y_active']:.2f}% an output above 0, and in the present model"
     assert f"{words} {100 * old['x_active']:.2f}% and {100 * old['y_active']:.2f}%." in flat
@@ -249,6 +300,10 @@ def test_the_texts_of_the_experiment_and_the_logs():
     _, head, (base, *lines) = logs["orders_full"]
     assert head == f"full size, {base['puzzles']} puzzles, 8 left out, seed 0, limit 1000000"
     assert base["classes"] is None and [tuple(line["classes"]) for line in lines] == choice.orders()
+    assert {line["neurons"] for line in lines} == {model.count}
+    weights = [line["weights"] for line in lines]
+    words = f"Each order has the same number of neurons, and {min(weights):,} to"
+    assert f"{words} {max(weights):,} weights." in flat and min(weights) < max(weights)
     for line in (base, *lines):
         assert line["stopped"] == line["right"] == line["same_answer"] == line["puzzles"] == 1992
         name = "the present model" if line["classes"] is None else named(line["classes"])
@@ -271,17 +326,33 @@ def test_the_texts_of_the_experiment_and_the_logs():
     # The rows of the table are in the order of the guesses taken back.
     backs = [int(row.split("|")[5].replace(",", "")) for row in rows if "| 1,992 | 1,992 |" in row]
     assert len(backs) == 25 and backs[1:] == sorted(backs[1:])
-    words = f"the {base['puzzles']:,} puzzles took {best['seconds']} seconds with it and"
-    assert f"{words} {base['seconds']} seconds with the present model" in flat
+    words = f"the {base['puzzles']:,} puzzles took {best['seconds']} seconds with the model of"
+    assert f"{words} this order and {base['seconds']} seconds with the present model." in flat
+    # The puzzles of the runs, counted again: the lines of the file that a run has. The
+    # count needs no file.
+    half, end = answers.most_puzzles(3), data.TRAIN_PUZZLES
+    used = np.concatenate([answers.dataset_lines(2000, seed, half, end) for seed in range(3)])
+    assert f"({len(np.unique(used)):,} different puzzles)" in flat
+
+    def lines_of(count, seed):
+        chosen = answers.dataset_lines(count, 1000 + seed, half, end)
+        return chosen[~np.isin(chosen, used)]
+
+    few = lines_of(2000, 0)
+    assert len(few) == base["puzzles"]
+    shared = int(np.isin(few, lines_of(200_000, 0)).sum())
+    assert f"{shared} of these puzzles are also in the first run of part 5." in flat
 
     # The model with the order of the count, for three seeds.
-    gains, rounds, compared, outs = [], [], [], []
+    gains, rounds, compared, outs, different = [], [], [], [], []
     for seed, name in enumerate(("model_full", "model_full_seed1", "model_full_seed2")):
         _, head, (old, new) = logs[name]
         puzzles = old["puzzles"]
         out = int(head.split(" puzzles, ")[1].split(" left out")[0])
         assert head == f"full size, {puzzles} puzzles, {out} left out, seed {seed}, limit 4000000"
         assert puzzles + out == (200_000 if seed == 0 else 20_000)
+        different.append(lines_of(puzzles + out, seed))
+        assert len(different[-1]) == puzzles
         assert (old["classes"], new["classes"]) == (None, order)
         for kind, line in (("present", old), ("four causes", new)):
             assert line["stopped"] == line["right"] == line["same_answer"] == puzzles
@@ -299,14 +370,42 @@ def test_the_texts_of_the_experiment_and_the_logs():
     words = "In the first {}, {} and {} puzzles of the three runs, each guess of the model and"
     assert words.format(*compared) in flat
     assert "The runs left out {}, {} and {} puzzles that the checks".format(*outs) in flat
+    different = len(np.unique(np.concatenate(different)))
+    assert f"they have {different:,} different puzzles in all." in flat
+    assert different < 199_391 + 19_941 + 19_925
+    # Each puzzle of the file: a check that each search ends with a right answer.
+    _, head, (old, new) = logs["model_all"]
+    whole = old["puzzles"]
+    assert head == f"full size, {whole} puzzles: the whole file, limit 4000000"
+    assert whole == data.TRAIN_PUZZLES and (old["classes"], new["classes"]) == (None, order)
+    for line in (old, new):
+        assert line["stopped"] == line["right"] == line["same_answer"] == line["puzzles"] == whole
+    words = f"Both models also ran on each of the {whole:,} puzzles of `data/train.csv`"
+    assert words in flat
+    # The line of the present model has the numbers of its stored run on the whole file.
+    stored = json.loads((REPO_DIR / "results" / "backtracking" / "summary.json").read_text())
+    stored = stored["all"]
+    assert (stored["puzzles"], stored["solved"], stored["no_stop"]) == (whole, whole, 0)
+    for name, mine in (("guesses", "guesses"), ("taken_back", "backs"), ("rounds", "rounds")):
+        assert round(stored[name]["mean"] * whole) == old[mine]
+    words = f"The model takes back {new['backs'] / whole:.2f} guesses for a puzzle and the"
+    words += f" present model {old['backs'] / whole:.2f}, and it needs"
+    words += f" {new['rounds'] / whole:.2f} rounds for a puzzle and the present model"
+    assert f"{words} {old['rounds'] / whole:.2f}." in flat
+    assert f"On each of the {whole:,} puzzles of the file, the model ends with a right" in flat
+    words = f"On each of the {whole:,} puzzles of `train.csv`, this form ends with a right"
+    assert f"{words} answer." in main
     # The short result, and the same numbers in the main text.
     _, _, (old, new) = logs["model_full"]
     puzzles = old["puzzles"]
-    words = f"On {puzzles:,} puzzles of `data/train.csv` that no count and no try here read, it"
+    words = f"On {puzzles:,} puzzles of the second half of `data/train.csv`, it"
     words += f" takes back {new['backs'] / puzzles:.2f} guesses for a puzzle, and the present"
     words += f" model {old['backs'] / puzzles:.2f}: {gains[0]} fewer. It needs {rounds[0]} fewer"
     assert f"{words} rounds, and each answer is right." in flat
-    assert "6 of 6 counts at 81 cells give the same order, and the model with this order" in flat
+    words = "6 of 6 counts at 81 cells give the same order. In a run of 1,992 puzzles with each"
+    assert f"{words} of the 24 orders, the model with this order takes back the fewest" in flat
+    words = "In a run of 1,992 puzzles with each of the 24 orders of the classes, the model with"
+    assert f"{words} this order takes back the fewest guesses." in main
     words = f"This form has {model.count:,} neurons. On {puzzles:,} puzzles of the second half"
     words += f" of `train.csv`, it takes back {new['backs'] / puzzles:.2f} guesses for a puzzle"
     words += f" and the model above {old['backs'] / puzzles:.2f} ({gains[0]} fewer), it needs"

@@ -23,8 +23,9 @@ A candidate that is alive, in a cell with 2 or more candidates, has one of four 
 The guess is the first candidate of the best class that a candidate of the state has: the
 first in the order of the cells, and then of the digits. An **order** of the classes says
 which class is the best: the four names, the best first. The four classes are chosen by
-hand. The order can come from a count of the cost of a guess, which reads puzzles and their
-answers and no rule of a search program (`answers.choice_costs`).
+hand. The order can come from a count of the cost of a guess (`answers.choice_costs`). The
+count reads puzzles and their answers, and no teacher: the rule function of the normal
+search program.
 
 `classes_of` and `choose` are the rule as a normal program, and `search.search` runs a
 search with it. `wire` gives a circuit the neurons of the rule: `circuit.build` and
@@ -49,11 +50,12 @@ The neurons, in the order of the rounds after the candidates (`ROLES` has each g
 7. `branch` is 1 for the guess: the first picked candidate of the first cell that has one.
 
 The number of a line is the number of rounds after a change of the candidates in which the
-group has its last change. The search reads `can_branch` 5 rounds after the candidates at the
-latest, and `branch` 8 rounds after them (`parts.Search`, with the window of `circuit.py`):
-`can_branch` is in the round 4 here, and `branch` in the round 7. While the search is not at
-rest, the groups hold numbers of different rounds. `branch` is then still 0 or 1 for each
-candidate. The neuron `decide` of the search needs this: with a `branch` of 2 it would
+group has its last change. The search does not read `can_branch` before the round 5 after
+the last change of the candidates, and `branch` not before the round 8 (`parts.Search`, with
+the window of `circuit.py`). So a group that the search reads must have its last change by
+then: `can_branch` is in the round 4 here, and `branch` in the round 7. While the search is
+not at rest, the groups hold numbers of different rounds. `branch` is then still 0 or 1 for
+each candidate. The neuron `decide` of the search needs this: with a `branch` of 2 it would
 write a guess with no pulse of the search.
 
 The measurements are in `experiments/guess_causes`.

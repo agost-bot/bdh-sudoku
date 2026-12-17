@@ -27,13 +27,14 @@ The first line is the present model, which guesses in the first cell with 2 cand
 - `neurons`, `weights`: the neurons of the model, and the edges of its graph gx.
 - `stopped`: the runs that stopped by themselves before the limit. `right`: the runs that
   ended with a grid that is a correct Sudoku and has the clues. `same_answer`: the runs with
-  the answer of the present model.
+  the answer of the present model, where both runs stopped by themselves.
 - `guesses`, `backs`, `rounds`: the guesses, the guesses taken back and the rounds of all
   runs. A run that the limit ended counts up to the limit.
 - `x_active`, `y_active`: the share of the neurons with an input x above 0, and with an
   output y above 0, in a round: the mean of the runs.
-- `compared`, `same_guesses`: the first puzzles of the run, and how many of them have, guess
-  by guess, the guesses and the guesses taken back of `search.search` with this order.
+- `compared`, `same_guesses`: the first puzzles of the run that stopped by themselves, and
+  how many of them have, guess by guess, the guesses and the guesses taken back of
+  `search.search` with this order.
 """
 
 import json
@@ -107,7 +108,8 @@ def check_puzzles(count, seed, skip):
     tried = [answers.dataset_lines(LESSON, one, half, end) for one in skip]
     keep = ~np.isin(lines, np.concatenate(tried)) if tried else np.ones(len(lines), dtype=bool)
     clues = np.asarray(data.load_train(answers.TRAIN_FILE).clues)
-    return clues[lines[keep]].reshape(int(keep.sum()), -1), int((~keep).sum())
+    clues = clues.reshape(len(clues), -1)
+    return clues[lines[keep]], int((~keep).sum())
 
 
 def orders_of(text):
@@ -138,6 +140,8 @@ def main():
         else:
             clues, _ = trained.sudoku_puzzles(int(count), order, 1000 + seed, least=0.1, most=0.45)
         text = f"{size} size, {len(clues)} puzzles, {left_out} left out, seed {seed}"
+    if not len(clues):
+        raise SystemExit("No puzzle is left for the run: each one is a puzzle of a check.")
     print(f"{text}, limit {limit}", flush=True)
     alone = None
     for classes in (None, *orders):
@@ -147,7 +151,7 @@ def main():
         alone = result if alone is None else alone
         stopped = result.rounds > 0
         right = stopped & result.done & ~result.failed & correct(result.digits, clues, order)
-        same = stopped & (result.digits == alone.digits).all(axis=1)
+        same = stopped & (alone.rounds > 0) & (result.digits == alone.digits).all(axis=1)
         same &= (result.done == alone.done) & (result.failed == alone.failed)
         line = {"classes": classes, "neurons": int(fast.model.count)}
         line |= {"weights": int(len(fast.model.gx_weight)), "puzzles": len(clues)}

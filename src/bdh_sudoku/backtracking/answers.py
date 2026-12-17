@@ -743,12 +743,15 @@ def choice_costs(quiz, grids, found, order, seed, workers=1, **numbers):
 
     The count reads the puzzles and the causes `found`: the causes are the rules of its
     searches, and they give the classes (`cause_classes`). In step 2 it reads the answers in
-    the place of the puzzles. It reads no teacher. The four classes are chosen by hand.
+    the place of the puzzles. Its searches are plain searches that are written by hand
+    (`random_search`). It reads no teacher: the rule function of the normal search program,
+    which knows the rows, the columns and the boxes. The four classes are chosen by hand.
     `numbers` replaces numbers of `CHOICE`. Each puzzle and each state has random numbers of
     its own: the result does not depend on `workers`, the number of the processes.
 
     The facts: `puzzles`, `guesses`, `few_clues` and `guesses_before`, `kept` and `states`,
-    `first_guesses` and `capped`, as in `guess_costs`; `classes`, which has for each class
+    `first_guesses` and `capped`, as in `guess_costs`; `capped_puzzles`, the number of the
+    searches of step 1 that reached the limit; `classes`, which has for each class
     the mean of the logarithm of the cost of its first guesses (`cost`), their number
     (`first_guesses`), and the number of the states with the class (`states`); `gaps`,
     which has for each two classes the mean of the gaps and its error (`gap`, `error`), the
@@ -768,16 +771,17 @@ def choice_costs(quiz, grids, found, order, seed, workers=1, **numbers):
         jobs = [(np.asarray(some)[number], [seed, 17, part, int(number)]) for number in chosen]
         results = _mapped(_count_states, jobs, start, workers)
         kept = [state for _, states in results for state in states]
-        return len(chosen), sum(guesses for guesses, _ in results), kept
+        long = sum(guesses >= numbers["limit"] for guesses, _ in results)
+        facts = {"puzzles": len(chosen), "guesses": sum(guesses for guesses, _ in results)}
+        return facts | {"capped_puzzles": int(long)}, kept
 
-    count, guesses, kept = searches(quiz, 1)
-    facts = {"puzzles": count, "guesses": guesses, "few_clues": False}
+    facts, kept = searches(quiz, 1)
+    facts |= {"few_clues": False}
     if len(kept) < numbers["least"]:
         loose = few_clues(grids, rng, *numbers["clues"])
-        before = guesses
-        count, guesses, kept = searches(loose, 2)
-        facts = {"puzzles": count, "guesses": guesses, "few_clues": True}
-        facts |= {"guesses_before": before}
+        before = facts["guesses"]
+        facts, kept = searches(loose, 2)
+        facts |= {"few_clues": True, "guesses_before": before}
     chosen = rng.permutation(len(kept))[: numbers["states"]]
     jobs = [
         (kept[number], numbers["tried"], [seed, 17, 3, place])

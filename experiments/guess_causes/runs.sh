@@ -9,3 +9,4 @@ cd "$(dirname "$0")"
 ./run.sh model_full model.py size=full puzzles=200000 compare=2000
 ./run.sh model_full_seed1 model.py size=full puzzles=20000 seed=1 compare=500
 ./run.sh model_full_seed2 model.py size=full puzzles=20000 seed=2 compare=500
+./run.sh model_all model.py size=full puzzles=all

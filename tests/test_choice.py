@@ -218,10 +218,13 @@ def depths(model, names):
     pairs = set(zip(owner[model.gx_target[inside]], owner[model.gx_source[inside]], strict=True))
     depth = {names.index("cand"): 0}
     while len(depth) < len(names):
+        before = len(depth)
         for number in range(len(names)):
             sources = [source for target, source in pairs if target == number]
             if number not in depth and all(source in depth for source in sources):
                 depth[number] = 1 + max(depth[source] for source in sources)
+        left = [name for number, name in enumerate(names) if number not in depth]
+        assert len(depth) > before, f"The groups {left} are in a circle, or read none of them."
     return {names[number]: rounds for number, rounds in depth.items()}
 
 
@@ -250,8 +253,9 @@ def test_the_groups_and_the_times_of_the_choice():
         # candidate, and the neurons of the pick.
         new = 3 * 4 * cells + 4 * cells * side + 4 + 2 * cells * side + 2 * cells
         assert model.count - present.count == new - (2 + 4) * cells
-        # The search reads `can_branch` 5 rounds after the candidates at the latest, and
-        # `branch` 8 rounds after them (`parts.Search`, with the window of `circuit.py`).
+        # The search does not read `can_branch` before the round 5 after the last change of
+        # the candidates, and `branch` not before the round 8 (`parts.Search`, with the
+        # window of `circuit.py`): each has its last change by then.
         rounds = depths(model, ["cand", *NEW])
         assert [rounds[name] for name in NEW[:6]] == [1] * 6
         assert [rounds[name] for name in NEW[6:10]] == [2] * 4
@@ -387,12 +391,33 @@ def test_the_classes_from_the_causes_of_the_answers():
         for state in random_states(40, order, seed=30 + order):
             mine = answers.cause_classes(state.reshape(-1), others, side)
             assert (mine.reshape(state.shape) == choice.classes_of(state, order)).all()
-    # With no cause of a row, a column or a box, no candidate has such a pair.
+    # With no cause of a row, a column or a box, no candidate has such a pair. In this state
+    # the digit 1 has two places in the first row, and each cell has 8 candidates or more:
+    # the two candidates are of the class "place" with the causes of the rows, and "open"
+    # with none.
     cells = [cause for cause in known if len({number // side for number in cause}) == 1]
-    assert len(cells) == side * side and answers.other_causes(cells, side).shape == (0, side**3)
-    state = random_states(1, 3, seed=1)[0]
-    mine = answers.cause_classes(state.reshape(-1), answers.other_causes(cells, side), side)
-    assert set(np.unique(mine).tolist()) <= {-1, 1, 3}
+    none = answers.other_causes(cells, side)
+    assert len(cells) == side * side and none.shape == (0, side**3)
+    place, opened = choice.CLASSES.index("place"), choice.CLASSES.index("open")
+    state = np.ones((side * side, side), dtype=bool)
+    state[2:side, 0] = False
+    whole = answers.cause_classes(state.reshape(-1), others, side).reshape(state.shape)
+    alone = answers.cause_classes(state.reshape(-1), none, side).reshape(state.shape)
+    assert whole[:2, 0].tolist() == [place, place] and alone[:2, 0].tolist() == [opened, opened]
+    assert (whole != alone).sum() == 2 and (whole == choice.classes_of(state, 3)).all()
+    differ = 0
+    for state in random_states(40, 3, seed=7):
+        counts = np.repeat(state.sum(axis=1), side)
+        alone = answers.cause_classes(state.reshape(-1), none, side)
+        assert (alone == choice.class_table(state.reshape(-1), counts, 0)).all()
+        differ += (alone.reshape(state.shape) != choice.classes_of(state, 3)).any()
+    assert differ > 20
+    # A made-up cause of two candidates that share no cell, no row and no digit: in the
+    # state with each candidate alive, the two are a pair, and no other candidate has one.
+    made = answers.other_causes([(3, 40 * side + 5)], side)
+    mine = answers.cause_classes(np.ones(side**3, dtype=bool), made, side)
+    assert np.flatnonzero(mine == place).tolist() == [3, 40 * side + 5]
+    assert (np.delete(mine, [3, 40 * side + 5]) == opened).all()
 
 
 def test_the_count_of_the_cost_gives_the_order_of_the_classes(monkeypatch):
@@ -405,6 +430,11 @@ def test_the_count_of_the_cost_gives_the_order_of_the_classes(monkeypatch):
     # few clues, made from the answers.
     assert facts["few_clues"] and facts["guesses_before"] == 0 and facts["puzzles"] == 200
     assert 100 < facts["states"] <= min(300, facts["kept"]) and facts["capped"] == 0
+    assert facts["capped_puzzles"] == 0
+    # With a limit of 1 guess, each search that makes a guess reaches the limit.
+    low = answers.choice_costs(quiz, grids, found, 2, seed=3, **(few | {"limit": 1}))[1]
+    assert 0 < low["capped_puzzles"] == low["guesses"] <= 200 and low["order"] is None
+    assert low["capped"] == low["first_guesses"] > 0
     assert facts["order"] == first and set(facts["classes"]) == set(choice.CLASSES)
     assert sum(one["first_guesses"] for one in facts["classes"].values()) == facts["first_guesses"]
     assert all(one["states"] <= facts["states"] for one in facts["classes"].values())
@@ -425,13 +455,13 @@ def test_the_count_of_the_cost_gives_the_order_of_the_classes(monkeypatch):
     # A made-up cost: the search of a first guess has as many guesses as the place of the
     # class of the guess in an order says. The count then gives this order.
     real, others = answers.random_search, answers.other_causes(found, 4)
-    cost = {}
+    cost = {"noise": 2}
 
     def made_up(state, tables, side, rng, limit, first=None, seen=None):
         if first is None:
             return real(state, tables, side, rng, limit, first, seen)
         mine = answers.cause_classes(state, others, side)[first]
-        return cost[choice.CLASSES[mine]] + int(rng.integers(2))
+        return cost[choice.CLASSES[mine]] + int(rng.integers(cost["noise"]))
 
     monkeypatch.setattr(answers, "random_search", made_up)
     for classes in (choice.CLASSES, ("open", "cell", "both", "place")):
@@ -451,14 +481,34 @@ def test_the_count_of_the_cost_gives_the_order_of_the_classes(monkeypatch):
         name = next(name for name in facts["gaps"] if set(name.split("-")) == {best, second})
         gap = facts["gaps"][name]["gap"] * (1 if name.startswith(best) else -1)
         assert np.log(10 / 31) < gap < np.log(11 / 30)
-    # Two classes with one cost: the count says nothing of the two, and gives no order.
-    cost.update(both=10, cell=30, place=30, open=90)
+    # The rule of the errors. With a larger `clear`, the count says nothing of each two
+    # classes whose mean gap is fewer errors from 0: `clear` is between two of the 6.
+    assert first == ["open", "cell", "both", "place"]
+    far = {name: abs(fact["gap"]) / fact["error"] for name, fact in facts["gaps"].items()}
+    ranked = sorted(far.values())
+    steps = [ranked[number + 1] / ranked[number] for number in range(5)]
+    number = int(np.argmax(steps))
+    assert steps[number] > 1.05
+    clear = float(np.sqrt(ranked[number] * ranked[number + 1]))
+    none, fewer = answers.choice_costs(quiz, grids, found, 2, seed=3, **(few | {"clear": clear}))
+    assert none is None and fewer["order"] is None
+    for name, fact in fewer["gaps"].items():
+        assert (fact["first"] is None) == (far[name] < clear)
+        assert fact | {"first": None} == facts["gaps"][name] | {"first": None}
+    assert sum(fact["first"] is None for fact in fewer["gaps"].values()) == number + 1
+    # Two classes with one cost, and no random part of a cost: each gap of the two is 0.
+    # The count says nothing of the two, and gives no order. The gap of each other two
+    # classes is the same in each state, with an error of 0, and it has an answer.
+    cost.update(both=10, cell=30, place=30, open=90, noise=1)
     first, facts = answers.choice_costs(quiz, grids, found, 2, seed=3, **few)
     assert first is None and facts["order"] is None
-    assert facts["gaps"]["cell-place"]["first"] is None
+    assert facts["gaps"]["cell-place"] == facts["gaps"]["cell-place"] | {"gap": 0, "first": None}
+    assert facts["gaps"]["cell-place"]["error"] == 0
     assert [fact["first"] for fact in facts["gaps"].values()].count(None) == 1
+    assert facts["gaps"]["both-cell"]["gap"] == round(float(np.log(10 / 30)), 4)
+    assert facts["gaps"]["both-cell"]["error"] < 1e-9
     # Too few states with two classes say nothing of them.
-    cost.update(both=10, cell=30, place=90, open=270)
+    cost.update(both=10, cell=30, place=90, open=270, noise=2)
     least = min(fact["states"] for fact in facts["gaps"].values()) + 1
     first, facts = answers.choice_costs(quiz, grids, found, 2, seed=3, **(few | {"least": least}))
     assert first is None and sum("gap" not in fact for fact in facts["gaps"].values()) >= 1
