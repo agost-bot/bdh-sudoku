@@ -11,22 +11,31 @@ examples from mazes and their ways, and no function here calls that rule functio
 - `planted` makes mazes with a way each. The way comes first: a random walk in the grid.
   Then each cell that is not on the way is a wall or free, at random. No program solves a
   maze.
-- `links` reads the ways and returns the **links**: the pairs of two cells of which the
-  second follows the first in a way. These are the pairs of two neighbors of the grid.
-  The function is not told what a row or a column is. `misfits` counts the steps of other
-  ways that are no links.
+- `steps` makes the states of the **steps** of the ways: the search is in a cell of a
+  way, it entered the cells of the way before this cell, and the step enters the next
+  cell of the way.
+- `common` reads the states of the steps and returns what the steps into a cell have in
+  common: the neurons of the state that were on in each of them, and those that were on
+  in none. It is not told what a row, a column or a free cell is. With ways enough, the
+  steps into a cell have two things in common: the search was in one of some cells, which
+  are the neighbors of the cell in the grid, and the cell was free. The first of the two
+  is the **links**: the pairs of two cells of which the second follows the first in a way
+  (`links`). `misfits` counts the steps of other ways that do not have these things.
+- `possible` says for a state which cells a step can enter: those whose common things the
+  state has.
 - `states` makes states of a search from the mazes and their ways: the search is in a cell
   of the way, and it entered the cells of the way before this cell. In a part of the
   states some more cells count as entered, at random. They are made up: a search need
   not reach each of them.
-- `link_roles` gives the roles of the rule neurons in a state from the links. The ways
-  give which cells are neighbors. The sums of `link_roles` are written by hand. The role
-  `arrived` does not come from the links: it says that the search is in the goal.
+- `move_roles` gives the roles of the rule neurons in a state: the search enters the first
+  cell that it can enter (`possible`). `link_roles` is the same rule as sums that a person
+  wrote, with the links and with the free cells: no lesson calls it, and it is a check.
+  The role `arrived` does not come from the ways: it says that the search is in the goal.
 
 A way gives no order of the neighbors of a cell. A depth-first search may try each free
 neighbor that it did not enter: such a cell can be a dead end, and then it is no step of a
 way. A way does not say which of them a search tries first. The rule that the search
-enters the first free neighbor is the rule of the search of a program, and `link_roles`
+enters the first free neighbor is the rule of the search of a program, and `move_roles`
 takes the order of the cells for it, which the order of the neurons of the model gives.
 The hand-written model and the teacher have another order: up, right, down, left. In the
 order of the cells the directions are up, left, right, down (`maze.CELL_ORDER`). So a
@@ -131,6 +140,143 @@ def misfits(ways, found):
     return count
 
 
+def misfit_steps(mazes, ways, found):
+    """Return the number of the steps of some ways that `found` does not allow (`moves`,
+    `possible`): the step enters a cell from a place that no step of `found` had, or in a
+    state without a thing that each of them had."""
+    given, chosen = steps(mazes, ways)
+    if not len(chosen):
+        return 0
+    allowed = possible(given, found)
+    return int((~allowed[np.arange(len(chosen)), chosen]).sum())
+
+
+def steps(mazes, ways):
+    """Return the states of the steps of some ways, and the cell that each step enters:
+    `here` and `free` (steps, cells), as `states` has them, and a list (steps,) of cells.
+    `mazes` has the form (mazes, rows, columns).
+
+    A way with n cells has n - 1 steps. In the state of a step, the search is in a cell of
+    the way and it entered each cell of the way up to this cell. `free` has the cells that
+    are no wall and that the search did not enter. The step enters the next cell of the
+    way. These are the states of a search that goes along the way with no step back.
+    """
+    mazes = np.asarray(mazes)
+    tokens = mazes.reshape(len(mazes), mazes.shape[1] * mazes.shape[2])
+    here, free, chosen = [], [], []
+    for grid, way in zip(tokens, ways, strict=True):
+        way = np.asarray(way, dtype=np.int64)
+        open_cells = grid != maze.WALL
+        for place in range(len(way) - 1):
+            open_cells = open_cells.copy()
+            open_cells[way[place]] = False
+            spot = np.zeros(len(grid), dtype=bool)
+            spot[way[place]] = True
+            here.append(spot)
+            free.append(open_cells)
+            chosen.append(int(way[place + 1]))
+    shape = (len(here), tokens.shape[1])
+    given = {
+        name: np.array(value, dtype=bool).reshape(shape)
+        for name, value in (("here", here), ("free", free))
+    }
+    return given, np.array(chosen, dtype=np.int64)
+
+
+def common(given, chosen, choices):
+    """Return what the states of each choice have in common. `given` has the groups of
+    neurons of a state: a dictionary from a name to a table (states, neurons), above 0 for
+    a neuron that is on. `chosen` (states,) has the choice of each state, a number below
+    `choices`: for a step of a way, the cell that it enters.
+
+    The result has `always` and `never`, a dictionary each from the name of a group to a
+    table (choices, neurons) of True and False, and `seen` (choices,). `always[b, n]`: the
+    neuron n was on in each state of the choice b. `never[b, n]`: it was on in none.
+    `seen[b]`: the choice b has a state. A choice with no state has False in each table.
+
+    The function knows no task: it counts. It reads no state in which a choice was not
+    made, so what it returns is the narrowest rule of this form that each state allows: a
+    neuron that was on each time must be on, and a neuron that was on no time must be off.
+    """
+    chosen = np.asarray(chosen, dtype=np.int64)
+    if len(chosen) and not (0 <= chosen.min() and chosen.max() < choices):
+        raise ValueError(f"A choice is a number from 0 to {choices - 1}.")
+    if any(len(table) != len(chosen) for table in given.values()):
+        raise ValueError("Each group of neurons has a line for each state.")
+    counts = np.bincount(chosen, minlength=choices)
+    seen = counts > 0
+    always, never = {}, {}
+    for name, table in given.items():
+        table = np.asarray(table) > 0
+        on = np.zeros((choices, table.shape[1]), dtype=np.int64)
+        np.add.at(on, chosen, table)
+        always[name] = (on == counts[:, None]) & seen[:, None]
+        never[name] = (on == 0) & seen[:, None]
+    return {"always": always, "never": never, "seen": seen}
+
+
+def possible(given, found):
+    """Return which choices a state allows (states, choices), for what the states of each
+    choice have in common (`found` of `common`): each neuron that was on each time is on,
+    and each neuron that was on no time is off. A choice with no state is never possible.
+    `given` has the groups of `found`, in the form of `common`."""
+    result = None
+    for name, table in given.items():
+        table = (np.asarray(table) > 0).astype(np.float32)
+        on_wrongly = table @ found["never"][name].T.astype(np.float32)
+        off_wrongly = (1 - table) @ found["always"][name].T.astype(np.float32)
+        fine = (on_wrongly == 0) & (off_wrongly == 0)
+        result = fine if result is None else result & fine
+    if result is None:
+        raise ValueError("A state has one group of neurons or more.")
+    return result & found["seen"]
+
+
+def moves(mazes, ways):
+    """Return what the steps of some ways into each cell have in common: `common` of the
+    states of `steps`, with the cells as the choices."""
+    given, chosen = steps(mazes, ways)
+    return common(given, chosen, given["here"].shape[1])
+
+
+def links_of(found):
+    """Return the links in what the steps have in common (`moves`), as `links` returns
+    them from the ways: True at (a, b) if the search was in the cell a in a step into the
+    cell b."""
+    return (~found["never"]["here"] & found["seen"][:, None]).T
+
+
+def known_moves(rows, columns):
+    """Return what the steps into each cell have in common by the rule of the grid, in the
+    form of `moves`: the search is in a neighbor of the cell, and the cell is free. This
+    is a check: no training reads it.
+
+    A cell with one neighbor only, as the end of a grid of one row, has two things more:
+    the search is in this neighbor in each step into the cell, and the neighbor is never
+    free, since the search is there. A grid with two rows and two columns or more has no
+    such cell."""
+    cells = rows * columns
+    near = known_links(rows, columns)
+    only = near.T & (near.sum(axis=0) == 1)[:, None]
+    return {
+        "always": {"here": only, "free": np.eye(cells, dtype=bool)},
+        "never": {"here": ~near.T, "free": only.copy()},
+        "seen": near.any(axis=0),
+    }
+
+
+def same_moves(found, other):
+    """Return if two results of `moves` are the same."""
+    return bool(
+        np.array_equal(found["seen"], other["seen"])
+        and all(
+            np.array_equal(found[kind][name], other[kind][name])
+            for kind in ("always", "never")
+            for name in ("here", "free")
+        )
+    )
+
+
 def states(mazes, ways, seed, keep=KEEP):
     """Return states of a search made from mazes and their ways: `here`, `free` and `arrive`
     (states, cells), as the teacher has them (`trained.maze_roles`). `mazes` has the form
@@ -173,13 +319,39 @@ def states(mazes, ways, seed, keep=KEEP):
     }
 
 
+def move_roles(here, free, arrive, found):
+    """Return roles of the rule neurons of the maze in some states, from what the steps of
+    the ways have in common (`found` of `moves`). The function does not call the teacher,
+    and it has no row, no column and no rule for a free cell: `possible` says which cells
+    a step can enter. Two things are written by hand here: the search takes the first of
+    these cells, in the order of the cells, and it has arrived if it is in the goal.
+
+    With what the steps of ways enough have in common in a grid of two rows and two
+    columns or more (`known_moves`), these are the roles of `link_roles` in each state. In
+    a grid of one row or one column they are not: a step into the cell at an end needs
+    that its one neighbor is not free, which each state of a search has, and a random
+    state does not.
+
+    `here`, `free` and `arrive` are tables (states, cells).
+
+    - `enters`: the first cell, in the order of the cells, that a step can enter.
+    - `can_move`: there is such a cell. `arrived`: the search is in the goal.
+    """
+    option = possible({"here": here, "free": free}, found)
+    enters = option & (np.cumsum(option, axis=1) == 1)
+    return {
+        "enters": enters.astype(np.int64),
+        "can_move": enters.any(axis=1, keepdims=True).astype(np.int64),
+        "arrived": (np.asarray(arrive) > 0).any(axis=1, keepdims=True).astype(np.int64),
+    }
+
+
 def link_roles(here, free, arrive, found):
-    """Return roles of the rule neurons of the maze in some states, from the links of the
-    ways. The function does not call the teacher, and it has no row and no column: the
-    links say which cells are neighbors. It is not free of the rules of the search: the
-    sums below are the hand-written rule of `trained.maze_roles`, with the links of the
-    ways in the place of the neighbors of the grid, and with the order of the cells in
-    the place of the order of the four directions.
+    """Return the roles of `move_roles` with sums that a person wrote, from the links of
+    the ways (`links`): the hand-written rule of `trained.maze_roles`, with the links in
+    the place of the neighbors of the grid, and with the order of the cells in the place
+    of the order of the four directions. No lesson calls this function: it is a check of
+    `move_roles`, which gets the same from what the steps have in common.
 
     `here`, `free` and `arrive` are tables (states, cells), and `found` is the table of
     `links`.

@@ -110,9 +110,12 @@ true member of each cause. What the ways give is the **links**: the pairs of two
 which the second follows the first in a way. With ways enough these are the pairs of two
 neighbors of the grid, which the teacher finds from the rows and the columns.
 
-- `moves` gets its targets from the links: the search enters the first free cell that a
-  link from its place enters. A way gives no order of the neighbors of a cell, so "first"
-  is in the order of the cells, which the order of the neurons gives: up, left, right,
+- `moves` gets its targets from what the steps of the ways into a cell have in common
+  (`maze_moves`, `maze_answers.common`): the search was in one of some cells, which is
+  the links, and the cell was free. The search enters the first cell that a step can
+  enter. No sum of the lesson says that such a cell is free or a neighbor: a count over
+  the steps finds both. A way gives no order of the neighbors of a cell, so "first" is
+  in the order of the cells, which the order of the neurons gives: up, left, right,
   down. The hand-written model and the teacher have the order up, right, down, left. A
   model with these weights thus makes another search than the hand-written model. The
   chain has `small` and the grid as its sites, as with the teacher: the lesson of the
@@ -539,8 +542,8 @@ SAT_ANSWER_ROLES = ("alive", "tight", "force", "decide", "undecide")
 SAT_ANSWER_ROLES += ("force_input", "pick", "can_branch", "falsify", "sound")
 # The roles of the maze that mazes and their ways give (`_maze_roles`): the state, and the
 # targets. A chain of the maze with the source "answers" reads only these groups, and only
-# these are its targets. The targets come from the links of the ways
-# (`maze_answers.link_roles`).
+# these are its targets. The targets come from what the steps of the ways have in common
+# (`maze_answers.move_roles`).
 MAZE_ANSWER_ROLES = ("here", "free", "arrive", "can_move", "arrived", "enters")
 # The states for the choice of the cell of a guess (`answers.choice_states`) of a lesson with
 # the roles of the guess, as a share of the number of its random states. These states are
@@ -5344,24 +5347,26 @@ def _formula_lesson(size, formulas, random, few, seed):
 
 def _maze_roles(size, quiz, ways, found, random, start):
     """Return the roles of the maze (`MAZE_ANSWER_ROLES`) in states made from the mazes
-    `quiz` and their ways, with the targets that the links `found` give: the states of
+    `quiz` and their ways, with the targets that `found` gives, which is what the steps of
+    the ways of a training have in common (`maze_moves`): the states of
     `maze_answers.states` (the seed `start + 1`), and then `random` random states
     (`trained.maze_random`, `start + 4`), which need no maze: a random place of the search
     and random free cells. The teacher makes its states of this kind with the seed
     `start + 2` (`states_of`): with another seed here, its check has other states.
 
-    The targets `enters` and `can_move` come from the links (`maze_answers.link_roles`).
-    The target `arrived` reads no link: it is `arrive` of the state, which is the last
-    cell of the way in a state of a way, and a random draw of `trained.maze_random` in a
-    random state. The random states are those of the trainings with the teacher: their
-    generator has the rows and the columns of the model for the number of the cells only,
-    and no target of a move comes from it.
+    The targets `enters` and `can_move` come from what the steps of the ways have in
+    common (`maze_answers.move_roles`, with `found` of `maze_answers.moves`). The target
+    `arrived` reads none of it: it is `arrive` of the state, which is the last cell of the
+    way in a state of a way, and a random draw of `trained.maze_random` in a random state.
+    The random states are those of the trainings with the teacher: their generator has
+    the rows and the columns of the model for the number of the cells only, and no target
+    of a move comes from it.
     """
     states = maze_answers.states(quiz, ways, start + 1)
     if random:
         more = trained.maze_random(random, size.rows, size.columns, start + 4)
         states = trained.joined(states, more)
-    roles = maze_answers.link_roles(states["here"], states["free"], states["arrive"], found)
+    roles = maze_answers.move_roles(states["here"], states["free"], states["arrive"], found)
     return trained._named(states | roles)
 
 
@@ -5396,42 +5401,77 @@ def maze_links(size, mazes, seed):
     return result | {"links": found, "facts": facts, "check": check}
 
 
-def _maze_lesson(size, mazes, random, few, seed):
-    """Return the examples of the chains of the maze with the source "answers", for
-    `train`: `roles` (the roles of the states of the training), `fresh` (those of its
-    test), `links` and `facts`, as `_formula_lesson` returns them for SAT.
+def maze_moves(size, mazes, seed):
+    """Return the result of `maze_links` with what the steps of the ways of the training
+    have in common, `moves` (`maze_answers.moves`): for each cell, the neurons of the state
+    that were on in each step into the cell, and those that were on in none. The links are
+    a part of it: the places of the search that a step into the cell had.
 
-    The mazes are made up, with a way each: `mazes` of them for the training, and a fifth
-    as many others for the test (`maze_links`). A maze of the test can still be one of the
-    training: many small mazes are alike. The links come from the ways of the training.
-    The states are those of `_maze_roles`: the states of the ways, which are a state for
-    each cell of a way and 48 for a way with more cells, and `random` random states. The
-    test has the states of the ways of its mazes and a fifth as many random states, with
-    the targets of the links of the training. `states` of the facts is the number of the
-    states, and those of the test are under `check`. The maze has no states with few
-    causes: `few` is not read.
+    The facts get `needs`, the number of the neurons that were on in each step into their
+    cell, and `rule`: what the steps have in common is the rule of the grid, that the
+    search is in a neighbor and that the cell is free (`maze_answers.known_moves`), which
+    nothing reads. With ways enough, `needs` is the number of the cells: the neuron that
+    says that the cell is free. The check gets `strays`: the number of the steps of the
+    ways of the test that do not have each of these things.
 
-    The result has `failed` only, the reason, if a step of a way of the test is no link
-    of the ways of the training (`maze_links`). No training of such a chain starts then,
-    and no roles are made. A lesson with a missing link that no way of the test has does
-    not fail: `known` of its facts says so, and nothing reads it.
-
-    The mazes come from a function that walks the rows and the columns of the grid
-    (`maze_answers.planted`), and `known` compares the links with the grid. What reads the
-    ways (`maze_answers.links`) and what makes the targets (`maze_answers.link_roles`) get
-    no row, no column and no table of neighbors.
+    The result has `failed` only, the reason, if `maze_links` fails or if a step of a way
+    of the test is such a step: the ways of the training are then too few. This check
+    reads mazes and ways only, and no teacher.
     """
-    del few
     found = maze_links(size, mazes, seed)
     if "failed" in found:
         return found
-    found_links, facts, check = found["links"], found["facts"], found["check"]
-    roles = _maze_roles(size, found["quiz"], found["ways"], found_links, random, seed)
-    places = size, found["fresh_quiz"], found["fresh_ways"], found_links
+    common = maze_answers.moves(found["quiz"], found["ways"])
+    known = maze_answers.known_moves(size.rows, size.columns)
+    needs = int(sum(table.sum() for table in common["always"].values()))
+    facts = found["facts"] | {"needs": needs, "rule": maze_answers.same_moves(common, known)}
+    strays = maze_answers.misfit_steps(found["fresh_quiz"], found["fresh_ways"], common)
+    if strays:
+        text = f"{strays} steps of the ways of the mazes of the test do not have what the"
+        text = f"{text} steps of the ways of the training have in common"
+        return {"failed": f"{text}: the ways of the training are too few."}
+    check = found["check"] | {"strays": strays}
+    return found | {"moves": common, "facts": facts, "check": check}
+
+
+def _maze_lesson(size, mazes, random, few, seed):
+    """Return the examples of the chains of the maze with the source "answers", for
+    `train`: `roles` (the roles of the states of the training), `fresh` (those of its
+    test), `links`, `moves` and `facts`, as `_formula_lesson` returns them for SAT.
+
+    The mazes are made up, with a way each: `mazes` of them for the training, and a fifth
+    as many others for the test (`maze_links`). A maze of the test can still be one of the
+    training: many small mazes are alike. The links and what the steps into a cell have in
+    common (`moves`) come from the ways of the training (`maze_moves`). The states are
+    those of `_maze_roles`: the states of the ways, which are a state for each cell of a
+    way and 48 for a way with more cells, and `random` random states. The test has the
+    states of the ways of its mazes and a fifth as many random states, with the targets
+    that the steps of the training give. `states` of the facts is the number of the
+    states, and those of the test are under `check`. The maze has no states with few
+    causes: `few` is not read.
+
+    The result has `failed` only, the reason, if the ways are too few (`maze_moves`). No
+    training of such a chain starts then, and no roles are made.
+
+    A lesson with a missing link that no way of the test has does not fail: `known` of
+    its facts says so, and nothing reads it. The mazes come from a function that walks the
+    rows and the columns of the grid (`maze_answers.planted`), and `known` and `rule`
+    compare what the ways give with the grid. What reads the ways (`maze_answers.links`,
+    `maze_answers.moves`) and what makes the targets (`maze_answers.move_roles`) get no
+    row, no column and no table of neighbors.
+    """
+    del few
+    found = maze_moves(size, mazes, seed)
+    if "failed" in found:
+        return found
+    common, facts, check = found["moves"], found["facts"], found["check"]
+    roles = _maze_roles(size, found["quiz"], found["ways"], common, random, seed)
+    places = size, found["fresh_quiz"], found["fresh_ways"], common
     fresh = _maze_roles(*places, random // 5, seed + 5)
     for told, states in ((facts, roles), (check, fresh)):
         told["states"] = len(states["here"])
-    return {"roles": roles, "fresh": fresh, "links": found_links, "facts": facts | {"check": check}}
+    result = {"roles": roles, "fresh": fresh, "links": found["links"], "moves": common}
+    return result | {"facts": facts | {"check": check}}
 
 
 def _lesson_of(whole, layout, needs=False):

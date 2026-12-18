@@ -19,10 +19,13 @@ training is made up with a way out (`maze_answers.planted`): the way is drawn fi
 then each other cell is a wall or free at random. No program solves a maze. The trainings
 read one thing of the ways:
 
-- **The links.** A link is a pair of two cells of which the second follows the first in a
-  way (`maze_answers.links`). With ways enough, the links are the pairs of two neighbors of
-  the grid. The targets are sums over the links (`maze_answers.link_roles`): the search
-  enters the first free cell that a link from its place enters.
+- **What the steps into a cell have in common.** A step of a way enters a cell. A count
+  over the steps into a cell finds the neurons of the state that were on in each of them,
+  and those that were on in none (`maze_answers.moves`). With ways enough it finds two
+  things. The search was in one of some cells: these pairs of two cells are the **links**,
+  and they are the pairs of two neighbors of the grid. And the cell was free. The targets
+  come from this (`maze_answers.move_roles`): the search enters the first cell that a
+  step can enter.
 
 A way gives no order of the neighbors of a cell: a search may try each free neighbor that
 it did not enter, and a way does not say which one first. The targets take the order of

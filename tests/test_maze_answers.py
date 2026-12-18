@@ -152,6 +152,204 @@ def test_the_links_of_many_ways_are_the_neighbors_of_the_grid(size, monkeypatch)
     assert maze_answers.misfits(others, few) > 0
 
 
+def test_what_the_states_of_a_choice_have_in_common():
+    """`common` counts, and knows no task: two made-up groups of neurons, four choices."""
+    first = np.array([[1, 0, 1], [1, 1, 0], [0, 0, 1], [1, 0, 0]])
+    second = np.array([[0, 2.5], [0, 1], [1, 1], [0, 0]])
+    found = maze_answers.common({"first": first, "second": second}, [0, 0, 2, 0], 4)
+    assert set(found) == {"always", "never", "seen"}
+    assert found["seen"].tolist() == [True, False, True, False]
+    off = [False] * 3
+    # The choice 0 has the states 0, 1 and 3, and the choice 2 has the state 2. A neuron
+    # is on if its value is above 0.
+    always = found["always"]
+    assert always["first"].tolist() == [[True, False, False], off, [False, False, True], off]
+    assert found["never"]["first"].tolist() == [off, off, [True, True, False], off]
+    assert always["second"].tolist() == [[False] * 2, [False] * 2, [True] * 2, [False] * 2]
+    never = found["never"]["second"].tolist()
+    assert never == [[True, False], [False] * 2, [False] * 2, [False] * 2]
+    for kind in ("always", "never"):
+        assert set(found[kind]) == {"first", "second"}
+        assert all(table.dtype == bool for table in found[kind].values())
+    # The choices that a state allows: each neuron that was on each time is on, and each
+    # neuron that was on no time is off. A choice with no state is never possible.
+    states = {
+        "first": np.array([[1, 1, 1], [0, 0, 1], [1, 0, 0], [0, 0, 1]]),
+        "second": np.array([[0, 0], [1, 1], [1, 0], [1, 0]]),
+    }
+    allowed = maze_answers.possible(states, found)
+    assert allowed.dtype == bool and allowed.tolist() == [
+        [True, False, False, False],
+        [False, False, True, False],
+        [False] * 4,
+        [False] * 4,
+    ]
+    # Each state of the count allows its own choice.
+    own = maze_answers.possible({"first": first, "second": second}, found)
+    assert own[np.arange(4), [0, 0, 2, 0]].all()
+    # No state: no choice is possible.
+    none = maze_answers.common({"first": first[:0]}, [], 2)
+    assert not none["seen"].any() and none["always"]["first"].shape == (2, 3)
+    assert not none["always"]["first"].any() and not none["never"]["first"].any()
+    assert not maze_answers.possible({"first": first}, none).any()
+    with pytest.raises(ValueError, match="one group of neurons or more"):
+        maze_answers.possible({}, found)
+    with pytest.raises(ValueError, match="A choice is a number from 0 to 1"):
+        maze_answers.common({"first": first}, [0, 0, 2, 0], 2)
+    with pytest.raises(ValueError, match="A choice is a number from 0 to 3"):
+        maze_answers.common({"first": first}, [0, 0, -1, 0], 4)
+    with pytest.raises(ValueError, match="a line for each state"):
+        maze_answers.common({"first": first, "second": second[:1]}, [0, 0, 2, 0], 4)
+
+
+def test_the_steps_of_a_way():
+    """A step: the place of the search, the cells that are free, and the cell that the
+    step enters. A wall is 1, the start is 2 and the goal is 3."""
+    grid = np.array([[[3, 1, 0, 1], [0, 0, 2, 0], [0, 0, 1, 0]]])
+    given, chosen = maze_answers.steps(grid, [[6, 5, 4, 0]])
+    assert set(given) == {"here", "free"} and chosen.tolist() == [5, 4, 0]
+    assert chosen.dtype == np.int64 and all(table.dtype == bool for table in given.values())
+    assert [np.flatnonzero(line).tolist() for line in given["here"]] == [[6], [5], [4]]
+    # The cells 1, 3 and 10 are walls, and the search entered the cells of the way up to
+    # its place.
+    assert [np.flatnonzero(line).tolist() for line in given["free"]] == [
+        [0, 2, 4, 5, 7, 8, 9, 11],
+        [0, 2, 4, 7, 8, 9, 11],
+        [0, 2, 7, 8, 9, 11],
+    ]
+    # The cell of a step is free in its state, and the place is not.
+    assert given["free"][np.arange(3), chosen].all() and not (given["free"] & given["here"]).any()
+    # A way of one cell has no step, and no maze has none.
+    for mazes, ways in ((grid, [[6]]), (grid[:0], [])):
+        given, chosen = maze_answers.steps(mazes, ways)
+        assert given["here"].shape == given["free"].shape == (0, 12) and chosen.shape == (0,)
+    with pytest.raises(ValueError):
+        maze_answers.steps(grid, [])
+
+
+@pytest.mark.parametrize("size", [SIZE, FULL, LINE, COLUMN])
+def test_what_the_steps_of_many_ways_have_in_common_is_the_rule_of_the_grid(size, monkeypatch):
+    """The count is not told what a neighbor or a free cell is. It finds that the search
+    was in a neighbor of the cell that a step enters, and that this cell was free."""
+    monkeypatch.setattr(trained, "maze_roles", no_teacher)
+    monkeypatch.setattr(trained, "maze_steps", no_teacher)
+    monkeypatch.setattr(maze, "neighbors", no_teacher)
+    monkeypatch.setattr(maze_answers, "known_links", no_teacher)
+    monkeypatch.setattr(maze_answers, "known_moves", no_teacher)
+    cells = size.rows * size.columns
+    mazes, ways = maze_answers.planted(3000, size, 2)
+    found = maze_answers.moves(mazes, ways)
+    monkeypatch.undo()
+    # The pairs of two neighbors, with no table of the model: line a, column b.
+    near = np.array([[beside(a, b, size.columns) for b in range(cells)] for a in range(cells)])
+    assert found["seen"].all()
+    assert (found["never"]["here"] == ~near.T).all()
+    assert (maze_answers.links_of(found) == near).all()
+    assert (maze_answers.links_of(found) == maze_answers.links(ways, cells)).all()
+    assert found["always"]["free"][np.arange(cells), np.arange(cells)].all()
+    # A cell with one neighbor: the search was in this neighbor in each step, which was
+    # thus never free. A grid with two rows and two columns or more has no such cell.
+    only = near.T & (near.sum(axis=0) == 1)[:, None]
+    assert only.sum() == (2 if 1 in (size.rows, size.columns) else 0)
+    assert (found["always"]["here"] == only).all() and (found["never"]["free"] == only).all()
+    assert found["always"]["free"].sum() == cells
+    known = maze_answers.known_moves(size.rows, size.columns)
+    assert maze_answers.same_moves(found, known) and maze_answers.same_moves(known, found)
+    # Another table in one place is another result.
+    for kind in ("always", "never"):
+        for name in ("here", "free"):
+            other = {key: dict(value) for key, value in known.items() if key != "seen"}
+            other["seen"] = known["seen"]
+            other[kind][name] = known[kind][name].copy()
+            other[kind][name][0, cells - 1] ^= True
+            assert not maze_answers.same_moves(found, other), (kind, name)
+    unseen = known | {"seen": ~known["seen"]}
+    assert not maze_answers.same_moves(found, unseen)
+    # Each step of other ways has these things.
+    others = maze_answers.planted(600, size, 7)
+    assert maze_answers.misfit_steps(*others, found) == 0
+    assert maze_answers.misfit_steps(others[0][:0], [], found) == 0
+    if size != FULL:
+        return
+    # Too few ways: steps of other ways are no links, and more steps do not have a thing
+    # that the few steps have in common by chance.
+    few = maze_answers.moves(mazes[:100], ways[:100])
+    assert few["always"]["free"].sum() > cells
+    no_links = maze_answers.misfits(others[1], maze_answers.links_of(few))
+    assert maze_answers.misfit_steps(*others, few) > no_links > 0
+
+
+def slow_moves(here, free, arrive, found):
+    """The roles of `move_roles`, with a loop for each state and each cell."""
+    state = {"here": here > 0, "free": free > 0}
+    enters = np.zeros(here.shape, dtype=np.int64)
+    for number in range(len(here)):
+        for cell in range(here.shape[1]):
+            fine = found["seen"][cell]
+            for name, table in state.items():
+                fine = fine and not (found["always"][name][cell] & ~table[number]).any()
+                fine = fine and not (found["never"][name][cell] & table[number]).any()
+            if fine:
+                enters[number, cell] = 1
+                break
+    can_move = enters.sum(axis=1, keepdims=True)
+    return {"enters": enters, "can_move": can_move, "arrived": arrive.any(axis=1, keepdims=True)}
+
+
+def test_what_the_steps_have_in_common_gives_the_roles_of_a_state(monkeypatch):
+    """`move_roles` has no row, no column and no rule for a free cell: the tables of the
+    common things are any tables."""
+    monkeypatch.setattr(trained, "maze_roles", no_teacher)
+    monkeypatch.setattr(maze, "neighbors", no_teacher)
+    monkeypatch.setattr(maze_answers, "link_roles", no_teacher)
+    monkeypatch.setattr(maze_answers, "known_links", no_teacher)
+    rng = np.random.default_rng(0)
+    found = {
+        "always": {"here": np.zeros((9, 9), dtype=bool), "free": rng.random((9, 9)) < 0.1},
+        "never": {"here": rng.random((9, 9)) < 0.6, "free": rng.random((9, 9)) < 0.1},
+        "seen": rng.random(9) < 0.8,
+    }
+    here = np.eye(9, dtype=bool)[rng.integers(9, size=500)]
+    free = rng.random((500, 9)) < rng.random((500, 1))
+    arrive = here & (rng.random((500, 1)) < 0.3)
+    roles = maze_answers.move_roles(here, free, arrive, found)
+    expected = slow_moves(here, free, arrive, found)
+    assert set(roles) == set(expected) == {"enters", "can_move", "arrived"}
+    for name, table in roles.items():
+        assert table.dtype == np.int64 and (table == expected[name]).all(), name
+    assert roles["enters"].shape == (500, 9)
+    assert roles["can_move"].shape == roles["arrived"].shape == (500, 1)
+    assert 0.2 < roles["can_move"].mean() < 0.8 and 0.2 < roles["arrived"].mean() < 0.4
+    assert (roles["enters"].sum(axis=1) == roles["can_move"][:, 0]).all()
+    # A cell that no step entered is never the target.
+    assert not roles["enters"][:, ~found["seen"]].any() and (~found["seen"]).any()
+    none = maze_answers.move_roles(here[:0], free[:0], arrive[:0], found)
+    assert none["enters"].shape == (0, 9) and none["can_move"].shape == (0, 1)
+    monkeypatch.undo()
+    # With the rule of the grid, the roles are those of the sums over the links that a
+    # person wrote, in each random state: the steps give the same targets.
+    for size in (SIZE, FULL):
+        known = maze_answers.known_moves(size.rows, size.columns)
+        states = trained.maze_random(3000, size.rows, size.columns, 8)
+        place = states["here"], states["free"], states["arrive"]
+        mine = maze_answers.move_roles(*place, known)
+        theirs = maze_answers.link_roles(*place, maze_answers.known_links(size.rows, size.columns))
+        for name, table in mine.items():
+            assert table.dtype == theirs[name].dtype and (table == theirs[name]).all(), name
+    # A grid of one row: a step into the cell at an end needs that its one neighbor is not
+    # free. The place of a search is never free, and that of a random state can be: the
+    # roles are the same for the first kind only.
+    known = maze_answers.known_moves(1, 6)
+    states = trained.maze_random(3000, 1, 6, 8)
+    place = states["here"], states["free"], states["arrive"]
+    mine = maze_answers.move_roles(*place, known)
+    theirs = maze_answers.link_roles(*place, maze_answers.known_links(1, 6))
+    entered = ~(states["here"] & states["free"]).any(axis=1)
+    assert 0.2 < entered.mean() < 0.8
+    assert (mine["enters"][entered] == theirs["enters"][entered]).all()
+    assert (mine["enters"][~entered] != theirs["enters"][~entered]).any()
+
+
 def test_the_states_of_the_ways():
     mazes, ways = maze_answers.planted(400, FULL, 3)
     states = maze_answers.states(mazes, ways, 5)

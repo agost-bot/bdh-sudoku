@@ -3272,13 +3272,17 @@ def test_the_lesson_of_the_maze(written, monkeypatch):
     monkeypatch.undo()
     # The mazes of the training, and a fifth as many others for the test.
     assert drawn == [(300, SIZE, 7), (60, SIZE, 12)]
-    assert set(lesson) == {"roles", "fresh", "links", "facts"}
+    assert set(lesson) == {"roles", "fresh", "links", "moves", "facts"}
     links = lesson["links"]
     assert links.shape == (12, 12) and (links == maze_answers.known_links(3, 4)).all()
     facts = lesson["facts"]
     assert (facts["answers"], facts["links"], facts["known"]) == (300, 34, True)
+    # What the steps into a cell have in common: the search is in a neighbor, and the cell
+    # is free. The second is one neuron for each of the 12 cells.
+    assert maze_answers.same_moves(lesson["moves"], maze_answers.known_moves(3, 4))
+    assert (facts["needs"], facts["rule"]) == (12, True)
     check = facts["check"]
-    assert (check["answers"], check["misfits"]) == (60, 0)
+    assert (check["answers"], check["misfits"], check["strays"]) == (60, 0, 0)
     assert json.loads(json.dumps(facts)) == facts
     numbers = {"roles": (300, 4000, 7, facts), "fresh": (60, 800, 12, check)}
     for key, (count, random, seed, told) in numbers.items():
@@ -3335,38 +3339,52 @@ def test_the_lesson_of_the_maze(written, monkeypatch):
     assert inner._maze_lesson(SIZE, 300, 4, 0, 7)["facts"]["check"] == none["facts"]["check"]
 
 
-def test_the_lesson_of_the_maze_has_the_targets_of_its_links(monkeypatch):
-    """The links of a lesson are those of its ways, and no table of the grid. The check
-    gives a lesson more links than the grid has: each target then follows these links."""
-    real = maze_answers.links
-    more = np.zeros((12, 12), dtype=bool)
-    # A link from each cell to the cell 7, and from the cell 0 to each cell.
-    more[:, 7] = more[0, :] = True
-    monkeypatch.setattr(maze_answers, "links", lambda ways, cells: real(ways, cells) | more)
-    monkeypatch.setattr(maze_answers, "known_links", no_teacher)
+def test_the_lesson_of_the_maze_has_the_targets_of_its_steps(monkeypatch):
+    """The targets of a lesson follow what the steps of its ways have in common, and no
+    table of the grid. The check gives a lesson other common things: a step enters the
+    cell 7 from each cell, and a cell of the last row with no need that it is free. Each
+    target then follows these."""
+    real, grid = maze_answers.moves, maze_answers.known_moves(3, 4)
+    near = maze_answers.known_links(3, 4)
+
+    def changed(mazes, ways):
+        found = real(mazes, ways)
+        found["never"]["here"][7, :] = False
+        found["always"]["free"][8:, :] = False
+        return found
+
+    monkeypatch.setattr(maze_answers, "moves", changed)
+    # The two tables of the grid are for the facts `known` and `rule` only.
+    monkeypatch.setattr(maze_answers, "known_links", lambda rows, columns: near)
+    monkeypatch.setattr(maze_answers, "known_moves", no_teacher)
+    monkeypatch.setattr(maze_answers, "link_roles", no_teacher)
     monkeypatch.setattr(trained, "maze_roles", no_teacher)
     monkeypatch.setattr(maze, "neighbors", no_teacher)
     with pytest.raises(AssertionError, match="The teacher got a question"):
-        inner.maze_links(SIZE, 300, 3)
-    monkeypatch.setattr(maze_answers, "known_links", lambda rows, columns: more)
+        inner.maze_moves(SIZE, 300, 3)
+    monkeypatch.setattr(maze_answers, "known_moves", lambda rows, columns: grid)
     lesson = inner._maze_lesson(SIZE, 300, 3000, 0, 3)
     monkeypatch.undo()
-    grid = maze_answers.known_links(3, 4)
-    found = lesson["links"]
-    assert (found == (grid | more)).all() and found.sum() > grid.sum() + 10
-    assert not lesson["facts"]["known"] and lesson["facts"]["links"] == int(found.sum())
-    assert lesson["facts"]["check"]["misfits"] == 0
+    facts = lesson["facts"]
+    # The links are those of the ways: nothing changed them.
+    assert (lesson["links"] == near).all() and facts["known"] and facts["links"] == 34
+    assert not facts["rule"] and facts["needs"] == 8
+    assert facts["check"]["misfits"] == facts["check"]["strays"] == 0
     for roles in (lesson["roles"], lesson["fresh"]):
         here, free, enters = roles["here"] > 0, roles["free"] > 0, roles["enters"]
         other = 0
         for number in range(len(here)):
             (place,) = np.flatnonzero(here[number])
-            cells = [cell for cell in range(12) if found[place, cell] and free[number, cell]]
+            cells = [
+                cell
+                for cell in range(12)
+                if (near[place, cell] or cell == 7) and (free[number, cell] or cell >= 8)
+            ]
             assert enters[number].tolist() == [int(cell in cells[:1]) for cell in range(12)]
             assert roles["can_move"][number, 0] == bool(cells)
-            near = [cell for cell in cells if grid[place, cell]]
-            other += cells[:1] != near[:1]
-        # Many states have another target than with the links of the grid.
+            plain = [cell for cell in range(12) if near[place, cell] and free[number, cell]]
+            other += cells[:1] != plain[:1]
+        # Many states have another target than with the rule of the grid.
         assert other > 0.1 * len(here)
 
     # Too few ways give too few links: a step of a way of the test is no link, the lesson
@@ -3388,6 +3406,39 @@ def test_the_lesson_of_the_maze_has_the_targets_of_its_links(monkeypatch):
     )
     assert inner.maze_links(SIZE, 300, 3)["failed"].startswith("2 steps of the ways")
     assert seen == [(60, 34)]
+    monkeypatch.undo()
+    # Ways enough for each link can be too few for what the steps have in common: a step
+    # of a way of the test does not have a thing that each step of the training had. The
+    # lesson fails then too, with its own reason.
+    monkeypatch.setattr(inner, "_maze_roles", no_teacher)
+    kinds = {"links": 0, "steps": 0, "fine": 0}
+    for seed in range(40):
+        found, links = inner.maze_moves(SIZE, 50, seed), inner.maze_links(SIZE, 50, seed)
+        if "failed" in links:
+            assert found == links
+            kinds["links"] += 1
+        elif "failed" in found:
+            count, rest = found["failed"].split(" ", 1)
+            assert int(count) > 0 and rest == (
+                "steps of the ways of the mazes of the test do not have what the steps of the "
+                "ways of the training have in common: the ways of the training are too few."
+            )
+            assert inner._maze_lesson(SIZE, 50, 3000, 0, seed) == found
+            kinds["steps"] += 1
+        else:
+            assert found["check"]["strays"] == 0 and found["facts"]["needs"] >= 12
+            kinds["fine"] += 1
+    assert min(kinds.values()) >= 1, kinds
+    # The check reads the mazes and the ways of the test, with the things of the training.
+    seen = []
+
+    def strays(mazes, ways, found):
+        seen.append((len(mazes), len(ways), int(found["always"]["free"].sum())))
+        return 3
+
+    monkeypatch.setattr(maze_answers, "misfit_steps", strays)
+    assert inner.maze_moves(SIZE, 300, 3)["failed"].startswith("3 steps of the ways")
+    assert seen == [(60, 60, 12)]
 
 
 def cell_order_tables(size, chains=inner.ANSWER_MAZE):
