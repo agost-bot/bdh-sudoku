@@ -672,6 +672,11 @@ def test_the_texts_of_the_experiment_and_the_logs():
     first = firsts["train_full"] + firsts["fresh_full"]
     assert f"the first training solves `values` for {first} of the 12 seeds." in flat
     assert "up to 8 times, and one seed needed the 8 (sections 4 and 6)" in flat
+    # The count is for these seeds: a check with no log had a seed that was not solved.
+    assert "are a count of these seeds with these numbers, and no promise for another" in flat
+    assert "`values` was solved for 15 of its 16 seeds, and one seed failed each of" in flat
+    text_of = "no promise for another seed: in a check with the small numbers of the tests"
+    assert text_of in main
     # What the checks say, over the twelve seeds of a size.
     values = new_of([line for line in big if line["chain"] == "values"], "teacher")
     conflict = new_of([line for line in big if line["chain"] == "conflict"], "teacher")

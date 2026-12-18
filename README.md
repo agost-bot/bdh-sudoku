@@ -1219,20 +1219,22 @@ Each of the four chains is solved for each of 6 seeds at the small size, 5 varia
 and at the full size, 50 variables and 240 clauses. It is also solved for each of 6 more seeds of
 each size, which no trial ran: 96 of 96 chains, with 116 trainings. The first training solves each
 chain but `values`: at the full size it solves `values` for 5 of the 12 seeds. The module trains a
-chain again, with the same examples, up to 8 times, and one seed needed the 8. 166 of the 168
-learned tables are the hand-written ones, weight for weight. The 2 others are the table of the block
-`sound` of one seed at each size: the same lesson of the small sizes and the same seed, trained two
-times. In a replay of these trainings the table has the weight -2 where the hand-written table has
--1, and it gives the same output in each state. The model with the tables of a seed makes the
-guesses of the normal program, in the same order, on each of the 1,000 formulas of its comparison at
-the full size, for each of the 12 seeds. The program gets the 50 variables of the model there, also
-for a formula with fewer. The teacher is a check after a training: it makes states of its own, with
-the targets of its rule function. Most of them are states that it draws at random, 1,080,000 for a
-seed, and the others are the states of its searches, about 81,000 for a seed at the full size. At
-the full size, 0 of its 55,732,912 examples are wrong, and 34,647,794 of them are new to their
-chain: no example of the training has the same values of the neurons that the chain reads. At the
-small size 0 of 52,988,732 are wrong and 7,251,920 are new: a model with 5 variables has few states,
-and its checks say little that the training did not see.
+chain again, with the same examples, up to 8 times, and one seed needed the 8. So the count is for
+these seeds with these numbers, and no promise for another seed: in a check with the small numbers
+of the tests, which has no log, `values` was solved for 15 of 16 seeds, and one seed failed each of
+its 8 trainings. 166 of the 168 learned tables are the hand-written ones, weight for weight. The 2
+others are the table of the block `sound` of one seed at each size: the same lesson of the small
+sizes and the same seed, trained two times. In a replay of these trainings the table has the weight
+-2 where the hand-written table has -1, and it gives the same output in each state. The model with
+the tables of a seed makes the guesses of the normal program, in the same order, on each of the
+1,000 formulas of its comparison at the full size, for each of the 12 seeds. The program gets the 50
+variables of the model there, also for a formula with fewer. The teacher is a check after a
+training: it makes states of its own, with the targets of its rule function. Most of them are states
+that it draws at random, 1,080,000 for a seed, and the others are the states of its searches, about
+81,000 for a seed at the full size. At the full size, 0 of its 55,732,912 examples are wrong, and
+34,647,794 of them are new to their chain: no example of the training has the same values of the
+neurons that the chain reads. At the small size 0 of 52,988,732 are wrong and 7,251,920 are new: a
+model with 5 variables has few states, and its checks say little that the training did not see.
 
 So no state and no target of a training of the Sudoku or of the SAT of a model with the net comes
 from the teacher. The chain of the maze still has it. Still by hand for the formulas: the clauses

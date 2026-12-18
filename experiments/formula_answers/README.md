@@ -41,8 +41,11 @@ The results:
   (sections 5 and 6).
 - **One chain often needs more than one training.** At the full size the first training solves
   `values` for 5 of the 12 seeds. The module trains a chain again, with the same examples, up to 8
-  times, and one seed needed the 8 (sections 4 and 6). Each other chain is solved at the first
-  training of each seed.
+  times, and one seed needed the 8 (sections 4 and 6). After one more failed training, this chain is
+  not solved for that seed. So the 96 of 96 are a count of these seeds with these numbers, and no
+  promise for another seed. A check with the small numbers of the tests on the processor, 3,000
+  steps and 25,000 states, has no log here: `values` was solved for 15 of its 16 seeds, and one seed
+  failed each of its 8 trainings. Each other chain is solved at the first training of each seed.
 - **Few answers are enough for the causes.** With 20 formulas or more, each of 40 draws gives the
   two literals of each of the 50 variables. A training here has 2,000 formulas (section 3).
 
