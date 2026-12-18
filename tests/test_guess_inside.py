@@ -222,6 +222,23 @@ def test_the_scripts_with_each_chain_of_sudoku(scripts, monkeypatch, capsys, tmp
     capsys.readouterr()
     (line,) = run(model, monkeypatch, capsys, "log=alone", "check=20", "weights=net")[1:]
     assert json.loads(line)["blocks"] == len(relayed.BLOCKS)
+    # A chain that the log does not call solved has no table in the file of its run: the
+    # file with the tables of the net only is then the file of this log. The folder is the
+    # last `save` of the command line, as for the script of the training.
+    unsolved = [json.loads(line) for line in lines]
+    unsolved = [
+        fact | ({"exact": False} if fact.get("chain") == "conflict" else {}) for fact in unsolved
+    ]
+    assert [fact["exact"] for fact in unsolved if fact["rule"] == "chain"] == [True, False]
+    text = "\n".join([command + " save=net", head, *map(json.dumps, unsolved)]) + "\n"
+    (tmp_path / "unsolved.log").write_text(text)
+    *_, blocks, saved = model.log_of("unsolved")
+    assert blocks == {2: set(relayed.BLOCKS)} and saved == "net"
+    (line,) = run(model, monkeypatch, capsys, "log=unsolved", "check=20")[1:]
+    assert json.loads(line)["blocks"] == len(relayed.BLOCKS)
+    with pytest.raises(SystemExit, match="in `weights` has not the tables of the solved chains"):
+        run(model, monkeypatch, capsys, "log=unsolved", "check=20", "weights=weights")
+    capsys.readouterr()
     with pytest.raises(SystemExit, match="The argument `chains` is guess or sudoku"):
         run(train, monkeypatch, capsys, "size=small", *SMALL, "chains=all")
     # A guess with no rule: the other chain is solved, and the run has no file.
