@@ -486,7 +486,10 @@ def test_the_script_of_the_tables(scripts, monkeypatch, capsys):
 
 CHAINS = tuple(BLOCKS)
 TRAININGS = ("train_small", "train_full", "fresh_small", "fresh_full")
-LOGS = ("causes_small", "causes_full", *TRAININGS, "tables_small", "tables_full")
+COUNTS = ("values_full", "values_small")
+LOGS = ("causes_small", "causes_full", *TRAININGS, "tables_small", "tables_full", *COUNTS)
+# The seeds of the count of the chain `values` alone.
+MORE = list(range(200, 230))
 STATES = "{'random': 300000, 'few': 600000}"
 # The one learned table of the logs that is not the hand-written one: its seed, its chain
 # and its block.
@@ -593,6 +596,10 @@ def test_the_texts_of_the_experiment_and_the_logs():
     rows = text.splitlines()
     # Each log is a run of `runs.sh`, with its command.
     runs_text = " ".join((FOLDER / "runs.sh").read_text().replace("\\\n", " ").split())
+    # The two runs of the count have their 30 seeds as a variable of the script.
+    assert runs_text.count("more=$(seq -s, 200 229) ") == 1
+    assert runs_text.count('seeds="$more" ') == len(COUNTS)
+    runs_text = runs_text.replace('"$more"', ",".join(map(str, MORE)))
     for name in LOGS:
         command, _, _ = read(name)
         start = "$ OMP_NUM_THREADS=1 PYTHONPATH=../../src python "
@@ -702,6 +709,64 @@ def test_the_texts_of_the_experiment_and_the_logs():
     first = firsts["train_full"] + firsts["fresh_full"]
     assert f"the first training solves `values` for {first} of the 12 seeds." in flat
     assert "up to 8 times, and one seed needed the 8 (sections 4 and 6)" in flat
+    # The count of 30 more seeds of the chain `values` alone (section 7).
+    counted = {}
+    for name in COUNTS:
+        size = name.split("_")[1]
+        command, head, lines = read(name)
+        seeds = ",".join(map(str, MORE))
+        assert command.endswith(f" train.py size={size} seeds={seeds} device=cuda chains=values")
+        assert head == f"{size} size, {STATES}, device cuda, lesson 2000, compare 0, chains values"
+        assert [line["seed"] for line in lines] == MORE
+        stopped = no_fit = 0
+        for line in lines:
+            assert line["chain"] == "values" and line["source"] == "answers" and line["known"]
+            assert line["exact"] and line["tried"][-1] == {"fits": True, "wrong": 0}
+            assert line["trainings"] == len(line["tried"]) <= 8
+            assert all(line["hand"].values()) and set(line["hand"]) == set(BLOCKS["values"])
+            for key in ("wrong_examples", "test_wrong_examples"):
+                assert line[key] == line[f"teacher_{key}"] == 0
+            for tried in line["tried"][:-1]:
+                # A training that did not solve the chain was stopped, or its inner
+                # neurons did not fit: none had a wrong example.
+                assert tried["fits"] is False and not tried.get("wrong")
+                stopped += "stopped" in tried
+                no_fit += "stopped" not in tried
+        numbers = collections.Counter(line["trainings"] for line in lines)
+        spread = ", ".join(
+            f"{count} with {number} training{'s' if number > 1 else ''}"
+            for number, count in sorted(numbers.items())
+        )
+        whole = sum(line["trainings"] for line in lines)
+        assert stopped + no_fit == whole - 30
+        row = f"| {size} | 30 | 30 of 30 | {numbers[1]} of 30 | {spread} | {max(numbers)} |"
+        assert f"{row} {whole} |" in rows
+        counted[size] = (numbers[1], max(numbers), stopped, no_fit)
+    big_first, big_most, big_stopped, big_no_fit = counted["full"]
+    few_first, few_most, few_stopped, few_no_fit = counted["small"]
+    text_of = "A count with 30 more seeds for this chain alone had no seed that failed: 30 of 30"
+    text_of += f" at each size, with up to {big_most} trainings for a seed at the full size"
+    assert text_of in flat
+    text_of = f"At the full size the first training solved {big_first} of the 30 seeds, and at the"
+    text_of += f" small size {few_first}. The seed with the most trainings needed {big_most} at the"
+    assert f"{text_of} full size and {few_most} at the small size, of 8 at most." in flat
+    text_of = f"Of the {big_stopped + big_no_fit} trainings at the full size that did not solve"
+    text_of += f" the chain, the module stopped {big_stopped} at a check, with more than a tenth"
+    text_of += f" of the examples far from their targets, and {big_no_fit} gave right whole numbers"
+    text_of += " whose inner neurons did not fit the places of the model. At the small size these"
+    text_of += " are"
+    assert f"{text_of} {few_stopped} and {few_no_fit} of {few_stopped + few_no_fit}." in flat
+    assert "No training ended with whole numbers that fit and a wrong example." in flat
+    # What 30 seeds with no failure say.
+    assert round(1 / 0.9**30) == 24 and 0.45 < (1 - 1 / 40) ** 30 < 0.5
+    text_of = "If one seed in ten failed, 30 seeds with no failure would come up about 1 time in"
+    assert f"{text_of} 24." in flat
+    assert "with one seed in 40, 30 seeds have no failure about every second time." in flat
+    assert "The two sizes have the same 30 seeds, so they are two counts and not 60" in flat
+    text_of = "**The seconds of these two logs say little.** Other runs shared the graphics"
+    assert f"{text_of} card." in flat
+    text_of = "A count of 30 more seeds of `values` alone had no seed that failed, at each size,"
+    assert f"{text_of} with {big_most} trainings at most for a seed." in main
     # The count is for these seeds: a check with no log had a seed that was not solved.
     assert "are a count of these seeds with these numbers, and no promise for another" in flat
     assert "`values` was solved for 15 of its 16 seeds, and one seed failed each of" in flat

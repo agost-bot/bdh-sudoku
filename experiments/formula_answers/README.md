@@ -43,9 +43,11 @@ The results:
   `values` for 5 of the 12 seeds. The module trains a chain again, with the same examples, up to 8
   times, and one seed needed the 8 (sections 4 and 6). After one more failed training, this chain is
   not solved for that seed. So the 96 of 96 are a count of these seeds with these numbers, and no
-  promise for another seed. A check with the small numbers of the tests on the processor, 3,000
-  steps and 25,000 states, has no log here: `values` was solved for 15 of its 16 seeds, and one seed
-  failed each of its 8 trainings. Each other chain is solved at the first training of each seed.
+  promise for another seed. A count with 30 more seeds for this chain alone had no seed that failed:
+  30 of 30 at each size, with up to 5 trainings for a seed at the full size (section 7). A check
+  with the small numbers of the tests on the processor, 3,000 steps and 25,000 states, has no log
+  here: `values` was solved for 15 of its 16 seeds, and one seed failed each of its 8 trainings.
+  Each other chain is solved at the first training of each seed.
 - **Few answers are enough for the causes.** With 20 formulas or more, each of 40 draws gives the
   two literals of each of the 50 variables. A training here has 2,000 formulas (section 3).
 
@@ -61,7 +63,7 @@ What this does not do:
   rule, and a person chose which states have the mark.
 - **The layout is by hand.** Which blocks there are, what each reads, which neurons are inner, the
   sites of the shared weights, the two kinds of states and their shares, and the settings of each
-  chain are chosen by a person, with knowledge of the rules (section 7).
+  chain are chosen by a person, with knowledge of the rules (section 8).
 - **The search does not get better.** The learned tables give the outputs of the hand-written ones,
   so the model guesses the first variable with no value, as before. A guess that learns from the
   cost of a search, as the Sudoku of this repository has, is a later step.
@@ -449,7 +451,42 @@ The small size, the seeds 100 to 105 (`logs/fresh_small.log`):
 - So the training does not always end at the weights that a person wrote. It ends at whole numbers
   that give each target of each example, and for this block more than one table does.
 
-## 7. What this changes, and what is still by hand
+## 7. Thirty more seeds for the chain `values`
+
+`values` is the one chain that often needs more than one training, and one of the 12 seeds above
+needed the 8 trainings that the module runs at most. Twelve seeds say little about how often a seed
+fails. So `train.py` trained this chain alone (`chains=values`) for 30 seeds more at each size, the
+seeds 200 to 229. No trial, no test and no other run had made the lessons of these seeds before, and
+the code was not changed after the count. With `chains`, the script makes the lesson of each chain
+as before and trains the chains of the argument only: for the seed 103 at the small size, the run of
+`values` alone gave the line of `logs/fresh_small.log` again but for its seconds.
+
+| Size | Seeds | Solved | By the first training | Trainings of the seeds | Most trainings of a seed | Trainings in all |
+|---|---|---|---|---|---|---|
+| full | 30 | 30 of 30 | 17 of 30 | 17 with 1 training, 7 with 2 trainings, 4 with 3 trainings, 1 with 4 trainings, 1 with 5 trainings | 5 | 52 |
+| small | 30 | 30 of 30 | 20 of 30 | 20 with 1 training, 7 with 2 trainings, 2 with 3 trainings, 1 with 4 trainings | 4 | 44 |
+
+- **No seed failed.** The chain was solved for each of the 30 seeds at each size
+  (`logs/values_full.log`, `logs/values_small.log`), with the same checks as above: 0 wrong examples
+  of its own, of its test and of the teacher, and whole numbers that are those of the hand-written
+  tables.
+- **How many trainings a seed needs.** At the full size the first training solved 17 of the 30
+  seeds, and at the small size 20. The seed with the most trainings needed 5 at the full size and 4
+  at the small size, of 8 at most.
+- **How a training fails.** Of the 22 trainings at the full size that did not solve the chain, the
+  module stopped 15 at a check, with more than a tenth of the examples far from their targets, and 7
+  gave right whole numbers whose inner neurons did not fit the places of the model. At the small
+  size these are 5 and 9 of 14. The next training of the seed followed each of them, with the same
+  examples. No training ended with whole numbers that fit and a wrong example.
+- **What 30 of 30 says.** If one seed in ten failed, 30 seeds with no failure would come up about 1
+  time in 24. So a share of failing seeds of a tenth or more is unlikely. A share of some percent is
+  not ruled out: with one seed in 40, 30 seeds have no failure about every second time. And the
+  count is for these numbers of states and steps: the check with the small numbers of the tests had
+  a seed that failed (the short result). The two sizes have the same 30 seeds, so they are two
+  counts and not 60 seeds of one.
+- **The seconds of these two logs say little.** Other runs shared the graphics card.
+
+## 8. What this changes, and what is still by hand
 
 The project asks for one training method that gives a model the rules of a task from examples, with
 no step that a person designs for the task. Two limits stand in the way. This part says where each
@@ -511,12 +548,12 @@ stands for the formulas after this experiment.
   so it needs another source for its targets.
 - **The layout from the data.** Limit 2 is open for each task.
 
-## 8. How to run
+## 9. How to run
 
 Each command runs in the dev container, in this folder. `run.sh` writes the output of a script to a
-log of `logs/`, with the command as its first line. `runs.sh` has the runs of the eight logs in
-their order: about 68 minutes for the first six with one graphics card and 16 threads, and some
-minutes more for the last two.
+log of `logs/`, with the command as its first line. `runs.sh` has the runs of the ten logs in their
+order: about 68 minutes for the first six with one graphics card and 16 threads, some minutes more
+for the next two, and about an hour for the two of the count of section 7.
 
 ```bash
 ./run.sh causes_full causes.py size=full counts=5,10,15,20,30,50 draws=40

@@ -20,3 +20,8 @@ cd "$(dirname "$0")"
 # of this seed again.
 ./run.sh tables_small tables.py size=small seeds=103 device=cuda
 ./run.sh tables_full tables.py size=full seeds=103 device=cuda
+# Thirty more seeds for the chain `values` alone, which no run had before: how often a
+# seed needs more than one training, and if a seed fails.
+more=$(seq -s, 200 229)
+./run.sh values_full train.py size=full seeds="$more" device=cuda chains=values
+./run.sh values_small train.py size=small seeds="$more" device=cuda chains=values
