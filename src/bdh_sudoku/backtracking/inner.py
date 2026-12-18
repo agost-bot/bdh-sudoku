@@ -2887,6 +2887,7 @@ def states_of(task, size, searches, random, few, seed, directions=maze.DIRECTION
     the four directions of the search of the maze: that of the hand-written model, or the
     order of the cells for the check of a chain with the source "answers"
     (`maze.CELL_ORDER`)."""
+    directions = tuple(directions)
     states = trained.search_states(task, size, searches, seed, directions=directions)
     if random:
         states = trained.joined(states, trained.random_states(task, size, random, seed + 2))
@@ -5349,9 +5350,12 @@ def _maze_roles(size, quiz, ways, found, random, start):
     and random free cells. The teacher makes its states of this kind with the seed
     `start + 2` (`states_of`): with another seed here, its check has other states.
 
-    Each target comes from the links (`maze_answers.link_roles`). The random states are
-    those of the trainings with the teacher: their generator has the rows and the columns
-    of the model for the number of the cells only, and no target comes from it.
+    The targets `enters` and `can_move` come from the links (`maze_answers.link_roles`).
+    The target `arrived` reads no link: it is `arrive` of the state, which is the last
+    cell of the way in a state of a way, and a random draw of `trained.maze_random` in a
+    random state. The random states are those of the trainings with the teacher: their
+    generator has the rows and the columns of the model for the number of the cells only,
+    and no target of a move comes from it.
     """
     states = maze_answers.states(quiz, ways, start + 1)
     if random:
@@ -5372,7 +5376,10 @@ def maze_links(size, mazes, seed):
 
     The result has `failed` only, the reason, if a step of a way of the test is no link:
     the ways of the training are then too few for each link. This check reads ways only,
-    and no teacher. It does not see a link that no way of the test has either.
+    and no teacher. It does not see a link that no way of the test has either: such a
+    lesson passes, and a training starts with it. The fact `known` is then False. It
+    compares the links with the grid (`maze_answers.known_links`), so it knows the grid:
+    it is a report, and it stops no lesson and no training.
     """
     quiz, ways = maze_answers.planted(mazes, size, seed)
     found = maze_answers.links(ways, size.rows * size.columns)
@@ -5404,8 +5411,15 @@ def _maze_lesson(size, mazes, random, few, seed):
     states, and those of the test are under `check`. The maze has no states with few
     causes: `few` is not read.
 
-    The result has `failed` only, the reason, if the ways give too few links
-    (`maze_links`). No training of such a chain starts then, and no roles are made.
+    The result has `failed` only, the reason, if a step of a way of the test is no link
+    of the ways of the training (`maze_links`). No training of such a chain starts then,
+    and no roles are made. A lesson with a missing link that no way of the test has does
+    not fail: `known` of its facts says so, and nothing reads it.
+
+    The mazes come from a function that walks the rows and the columns of the grid
+    (`maze_answers.planted`), and `known` compares the links with the grid. What reads the
+    ways (`maze_answers.links`) and what makes the targets (`maze_answers.link_roles`) get
+    no row, no column and no table of neighbors.
     """
     del few
     found = maze_links(size, mazes, seed)

@@ -3434,6 +3434,13 @@ def plain_rule(layout, rows, columns, directions):
 MAZE_NUMBERS = {"searches": 300, "random": 4_000, "few": 0, "device": "cpu"}
 
 
+def given_lines(given):
+    """Return the given values of some examples as one line for each example: the values of
+    each given group, side by side."""
+    tables = [np.asarray(given[name]).reshape(len(given[name]), -1) for name in sorted(given)]
+    return [tuple(line) for line in np.concatenate(tables, axis=1).tolist()]
+
+
 @pytest.mark.parametrize("seed", [1, 4])
 def test_the_chains_of_the_maze_get_their_examples_from_mazes_and_their_ways(
     seed, written, monkeypatch
@@ -3557,18 +3564,13 @@ def test_the_chains_of_the_maze_get_their_examples_from_mazes_and_their_ways(
     # count of the lines that are the same, neuron for neuron.
     told_states = [states_of("maze", SIZE, 300, 4_000, 0, start, maze.CELL_ORDER)]
     told_states += [states_of("maze", SIZE, 60, 800, 0, start + 5, maze.CELL_ORDER)]
-
-    def lines_of(given):
-        tables = [np.asarray(given[name]).reshape(len(given[name]), -1) for name in sorted(given)]
-        return [tuple(line) for line in np.concatenate(tables, axis=1).tolist()]
-
     for fact in facts:
         layout = inner.Layout("maze", maze_chain(fact["chain"]), sizes, 4)
-        known = set(lines_of(inner.examples(layout, lesson["roles"])[0]))
+        known = set(given_lines(inner.examples(layout, lesson["roles"])[0]))
         checks = [lesson["fresh"], *told_states]
         names = ("test_seen", "teacher_seen", "teacher_test_seen")
         for name, roles in zip(names, checks, strict=True):
-            lines = lines_of(inner.examples(layout, roles)[0])
+            lines = given_lines(inner.examples(layout, roles)[0])
             assert fact[name] == sum(line in known for line in lines)
             assert len(lines) == fact[name.replace("seen", "examples")]
     # A model of this size has few states: most examples of a check are no new states. The
@@ -3737,6 +3739,23 @@ def test_the_chain_moves_of_the_maze_gets_two_lessons_with_the_small_sizes(monke
     assert fact["answers"]["known"] and fact["small_answers"]["known"]
     assert list(fact).index("small") < list(fact).index("small_answers")
     assert 0 < fact["teacher_seen"] < fact["teacher_examples"]
+    # The examples of each check that the lesson of the model has too, counted line for
+    # line. The lesson is the one of the larger grid: the examples of the training have
+    # 12 cells, and no example of a check is one of them.
+    wide = inner.Layout("maze", chain, inner.sizes_of(model, "maze"), 4)
+    known = set(given_lines(inner.examples(wide, whole["roles"])[0]))
+    assert len(next(iter(known))) == 2 * 20 and len(known) < fact["examples"]
+    told = [states_of("maze", size, 300, 4_000, 0, start, maze.CELL_ORDER)]
+    told += [states_of("maze", size, 60, 800, 0, start + 5, maze.CELL_ORDER)]
+    names = ("test_seen", "teacher_seen", "teacher_test_seen")
+    counts = []
+    for name, roles in zip(names, (whole["fresh"], *told), strict=True):
+        lines = given_lines(inner.examples(wide, roles)[0])
+        assert fact[name] == sum(line in known for line in lines)
+        assert len(lines) == fact[name.replace("seen", "examples")]
+        assert 0 < fact[name] < len(lines)
+        counts.append(fact[name])
+    assert len(set(counts)) == 3
     # The examples of the training are those of the lesson of the small sizes.
     ((layout, given, targets),) = seen
     assert layout.width["here"] == 12 and layout.spare == 4
@@ -3776,6 +3795,162 @@ def test_the_chain_moves_of_the_maze_gets_two_lessons_with_the_small_sizes(monke
     assert not learned and not fact["exact"] and fact["examples"] == 0
     assert fact["failed"] == "The reason of the small sizes." and "tried" not in fact
     assert fact["small_answers"] is None and fact["answers"]["links"] == 62
+
+
+def test_the_trainings_of_moves_of_a_larger_model_are_those_of_the_small_model(monkeypatch):
+    """With the same seed, the chain `moves` of a larger model gets the calls of the descent
+    that the chain of the small model gets: the same examples, the same sites, the same seed
+    of each training and the same settings. The trainings are made up: one stops, one gives
+    whole numbers with wrong examples, and the third solves the chain."""
+    chain, seed, larger = maze_chain("moves"), 2, shared.Sizes(2, 4, 5, 5, 8)
+    assert chain.small == SIZE
+    few = MAZE_NUMBERS | {"seed": seed}
+    solved = cell_order_tables(SIZE, (chain,))["moves"]
+    runs = {}
+
+    def learn(layout, given, targets, **named):
+        calls = runs[size]
+        calls.append((layout, given, targets, named))
+        if len(calls) == 1:
+            facts = {"joined": 0, "rounds": [], "stopped": "the search", "mistakes": 9}
+            return None, facts | {"loss": 0.5, "in_use": {}}
+        tables, used = solved, {"option": 34, "move": 34}
+        if not named["narrow"]:
+            # The tables of a training that the module then puts at each cell of the model.
+            tables = plain_rule(layout, SIZE.rows, SIZE.columns, maze.CELL_ORDER)
+            used = {"option": 48, "move": 48}
+        wrong = 5 if len(calls) == 2 else 0
+        return tables, {"joined": 0, "rounds": [wrong], "loss": 0.1 * wrong, "in_use": used}
+
+    monkeypatch.setattr(inner, "learn", learn)
+    facts = {}
+    for size in (SIZE, larger):
+        runs[size] = []
+        both = inner.train(size, build(size), ("maze",), {"maze": (chain,)}, **few)
+        learned, (facts[size],) = both
+        assert facts[size]["exact"] and len(learned) == 4
+    small, large = runs[SIZE], runs[larger]
+    assert len(small) == len(large) == 3
+    for (layout, given, targets, named), (other, more, goals, options) in zip(
+        small, large, strict=True
+    ):
+        # The layout of the training is the one of the small model.
+        assert other.chain == layout.chain == chain and other.task == layout.task == "maze"
+        assert other.width == layout.width and other.spare == layout.spare
+        assert layout.width["here"] == 12
+        for got, wanted in ((more, given), (goals, targets)):
+            assert set(got) == set(wanted)
+            assert all(np.array_equal(got[role], wanted[role]) for role in wanted)
+        # The settings: the larger model gets tables to put at each of its cells, and the
+        # small model the tables in its own form. Nothing else differs.
+        apart = ("sites", "report", "narrow")
+        assert {key: value for key, value in options.items() if key not in apart} == {
+            key: value for key, value in named.items() if key not in apart
+        }
+        assert named["narrow"] is True and options["narrow"] is False
+        assert np.array_equal(options["sites"].spots, named["sites"].spots)
+        for name in ("site", "kind"):
+            mine, theirs = getattr(options["sites"], name), getattr(named["sites"], name)
+            assert set(mine) == set(theirs)
+            assert all(np.array_equal(mine[group], theirs[group]) for group in theirs)
+    # The seed of each training, and the examples: the same in each training of a run.
+    seeds = [seed, seed + 1000, seed + 2000]
+    assert [call[3]["seed"] for call in small] == [call[3]["seed"] for call in large] == seeds
+    for calls in (small, large):
+        assert all(call[1] is calls[0][1] and call[2] is calls[0][2] for call in calls)
+    assert [one["seed"] for one in facts[SIZE]["tried"]] == seeds
+    assert [one["seed"] for one in facts[larger]["tried"]] == seeds
+    assert facts[larger]["small_examples"] == facts[SIZE]["examples"] == len(small[0][1]["here"])
+    assert facts[larger]["small_answers"] == facts[SIZE]["answers"]
+    assert facts[larger]["examples"] != facts[SIZE]["examples"]
+    # Another seed gives other examples and other seeds of the trainings.
+    runs[SIZE] = []
+    size = SIZE
+    inner.train(SIZE, build(SIZE), ("maze",), {"maze": (chain,)}, **few | {"seed": seed + 1})
+    assert [call[3]["seed"] for call in runs[SIZE]] == [seed + 1, seed + 1001, seed + 2001]
+    assert len(runs[SIZE][0][1]["here"]) != len(small[0][1]["here"]) or (
+        runs[SIZE][0][1]["here"] != small[0][1]["here"]
+    ).any()
+
+
+@pytest.mark.parametrize("size", [SIZE, shared.Sizes(2, 4, 5, 5, 8)])
+def test_no_function_of_the_teacher_runs_in_a_real_training_of_the_maze(size, monkeypatch):
+    """A short training of the two chains with the real descent, on the processor. It need
+    not solve a chain. The rule function of the teacher, its search and the normal program
+    run for the states of a check after a training only: not while a lesson is made, and
+    not while the descent runs."""
+    model = build(size)
+    learn, lesson, states_of = inner.learn, inner._maze_lesson, inner.states_of
+    rules, steps, program = trained.maze_roles, trained.maze_steps, maze.escape
+    where, events, fits = [], [], []
+
+    def part(name, function):
+        """Run a function as a named part of the training."""
+
+        def run(*given, **named):
+            where.append(name)
+            try:
+                return function(*given, **named)
+            finally:
+                where.pop()
+
+        return run
+
+    def watched(name, function):
+        """Note each call of a function of the teacher, with the part in which it runs."""
+
+        def run(*given, **named):
+            events.append((name, tuple(where)))
+            return function(*given, **named)
+
+        return run
+
+    def fit(layout, given, targets, **named):
+        widths = {name: layout.width[name] for name in given}
+        fits.append((layout.chain.name, widths, named["steps"]))
+        return part("fit", learn)(layout, given, targets, **named)
+
+    monkeypatch.setattr(inner, "learn", fit)
+    monkeypatch.setattr(inner, "_maze_lesson", part("lesson", lesson))
+    monkeypatch.setattr(inner, "states_of", part("check", states_of))
+    monkeypatch.setattr(inner, "teacher", no_teacher)
+    monkeypatch.setattr(trained, "maze_roles", watched("rules", rules))
+    monkeypatch.setattr(trained, "maze_steps", watched("search", steps))
+    monkeypatch.setattr(maze, "escape", watched("program", program))
+    short = {"steps": 300, "calm": 50, "harden": 100, "tries": 1}
+    numbers = {"searches": 60, "random": 400, "few": 0, "seed": 3, "device": "cpu"}
+    chains = {"maze": inner.ANSWER_MAZE}
+    learned, facts = inner.train(size, model, ("maze",), chains, **numbers, **short)
+    # The real descent ran one time for each chain, with the examples of the small grid for
+    # `moves` and with those of the model for `arrived`.
+    cells = size.rows * size.columns
+    assert fits == [
+        ("moves", {"here": 12, "free": 12}, 300),
+        ("arrived", {"arrive": cells}, 300),
+    ]
+    assert [fact["chain"] for fact in facts] == ["moves", "arrived"]
+    assert all(len(fact["tried"]) == 1 and fact["examples"] > 400 for fact in facts)
+    assert ("small_examples" in facts[0]) == (size != SIZE) and not where
+    # No function of the teacher ran in a lesson or in a descent, and none outside the
+    # making of the states of a check. The normal program did not run.
+    assert all(place == ("check",) for _, place in events)
+    assert "program" not in {name for name, _ in events}
+    # The states of a check are made if a training gave tables, and then with both
+    # functions of the teacher.
+    checked = any("teacher_examples" in fact for fact in facts)
+    assert checked == bool(events)
+    assert not events or {name for name, _ in events} == {"rules", "search"}
+    # The notes are live: a call in each part is seen with its part.
+    events.clear()
+    inner.states_of("maze", size, 3, 10, 0, 1, maze.CELL_ORDER)
+    assert {name for name, _ in events} == {"rules", "search"}
+    assert all(place == ("check",) for _, place in events)
+    events.clear()
+    part("lesson", trained.maze_steps)(maze.parse("S.G"))
+    part("fit", trained.maze_roles)(**trained.maze_random(2, 3, 4, 0), rows=3, columns=4)
+    maze.escape(maze.parse("S.G"))
+    assert ("search", ("lesson",)) in events and ("rules", ("fit",)) in events
+    assert events[-1] == ("program", ()) and ("rules", ("lesson",)) in events
 
 
 def test_too_few_ways_fail_each_chain_of_the_maze_with_answers(monkeypatch):

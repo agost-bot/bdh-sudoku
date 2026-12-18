@@ -4,7 +4,8 @@
 
 The arguments are key=value: `size` (small or full: small), `counts` (the numbers of the
 mazes of a lesson: 250,500,1000,2000), and `draws` (the number of the lessons of each
-count, with the seeds 0, 1, and so on: 40). A count and `draws` are 1 or more.
+count, with the seeds 0, 1, and so on: 40). A count and `draws` are 1 or more, and no
+argument can be there twice.
 
 A link is a pair of two cells of which the second follows the first in a way
 (`maze_answers.links`). The search for the links is not told which cells are neighbors.
@@ -19,7 +20,8 @@ A line has the counts for one number of mazes, over the draws:
 - `misfits`: the lessons with a step of a way of the test that is no link. No training
   would start.
 - `other`: the lessons that passed the check with fewer links than the grid has. A
-  training would start with them.
+  training would start with them. This count compares the links with the grid (`known`
+  of the facts of a lesson), which no training reads.
 - `links_least`: the smallest number of links of a lesson, of `links_grid` of the grid.
 """
 
@@ -31,6 +33,11 @@ from bdh_sudoku.backtracking import inner, maze_answers, shared
 
 
 def main():
+    keys = [item.split("=")[0] for item in sys.argv[1:]]
+    if len(set(keys)) != len(keys):
+        # A dictionary would keep the last one only, with no check of the first.
+        twice = sorted(key for key in set(keys) if keys.count(key) > 1)[0]
+        raise SystemExit(f"The argument `{twice}` is there twice.")
     options = dict(item.split("=") for item in sys.argv[1:])
     size_name = options.pop("size", "small")
     if size_name not in ("small", "full"):

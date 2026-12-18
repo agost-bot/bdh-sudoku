@@ -579,6 +579,7 @@ def maze_roles(here, free, arrive, rows, columns, directions=maze.DIRECTIONS):
     check of a training from mazes and their ways has the order of the cells
     (`maze.CELL_ORDER`).
     """
+    directions = tuple(directions)
     here, free = np.asarray(here, dtype=np.float32), np.asarray(free, dtype=np.float32)
     arrive = np.asarray(arrive, dtype=np.float32)
     cell = np.arange(rows * columns)
@@ -619,7 +620,7 @@ def maze_steps(grid, events=None, directions=maze.DIRECTIONS):
     search adds its moves and the moves that it takes back, in the form of the events of
     `maze.escape`. `directions` is the order of the directions of the search.
     """
-    grid = np.asarray(grid)
+    grid, directions = np.asarray(grid), tuple(directions)
     rows, columns = grid.shape
     tokens = grid.ravel()
     way = [int(np.flatnonzero(tokens == maze.START)[0])]
@@ -918,7 +919,7 @@ def search_states(task, size, count, seed, keep=48, directions=maze.DIRECTIONS):
     """Return states of the searches of `count` made-up problems of a task. A search gives
     `keep` of its states at most, at random: a long search does not fill the set.
     `directions` is the order of the directions of the searches of the maze."""
-    rng = np.random.default_rng(seed + 1)
+    rng, directions = np.random.default_rng(seed + 1), tuple(directions)
     sets = []
     for problem in problems(task, size, count, seed):
         if task == "sudoku":

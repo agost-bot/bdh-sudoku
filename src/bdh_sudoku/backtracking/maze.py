@@ -390,8 +390,10 @@ def escape(maze, events=None, directions=DIRECTIONS):
     of the hand-written model, or another one (`CELL_ORDER`).
 
     The program finds the neighbors of a cell from its row and its column. It does not use the
-    table `neighbors` of the model.
+    table `neighbors` of the model. The order can be any iterable: the search reads it once
+    and keeps it, as it tries the directions again in each cell.
     """
+    directions = tuple(directions)
     maze = np.asarray(maze)
     if maze.ndim != 2:
         raise ValueError("The maze must be a grid of rows and columns.")
@@ -547,7 +549,8 @@ def agreement(mazes, result, events_of, max_rounds=None, directions=DIRECTIONS):
     - `mazes`: the number of mazes, and `way_out`: how many have a way out for the program.
     - `stopped`: the runs of the model that stopped by themselves.
     - `same_answer`: the mazes where the model gives the answer of the program: the same cells
-      of the way, or no way with `failed`.
+      of the way, or no way with `failed`. The order of the cells of a way is no part of
+      this count: `same_moves` has it.
     - `same_moves`: the mazes where the model makes the moves of the program and takes back
       the same moves, in the same order.
     - numbers of the runs of the model: the rounds, the moves, the steps back, the largest
@@ -555,7 +558,7 @@ def agreement(mazes, result, events_of, max_rounds=None, directions=DIRECTIONS):
       ended counts with the rounds of the limit. A part is the mean of the mazes, and the part
       of a maze is the mean of its rounds.
     """
-    mazes = np.asarray(mazes)
+    mazes, directions = np.asarray(mazes), tuple(directions)
     rounds = np.where(result.rounds < 0, max_rounds or 0, result.rounds)
     way_out = same_answer = same_moves = 0
     for number, maze in enumerate(mazes):

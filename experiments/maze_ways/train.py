@@ -9,7 +9,8 @@ number of the mazes of a seed: 2000), `random` (the number of the random states:
 that of the script of the module), `device` (cpu, or cuda for the graphics card),
 `compare` (the largest number of the mazes of each set of the comparison: 0, no
 comparison) and `threads` (those of the comparison: each processor). A seed, `random` and
-`compare` are 0 or more, and `lesson` and `threads` are 1 or more.
+`compare` are 0 or more, and `lesson` and `threads` are 1 or more. `device` is cpu or
+cuda, and no argument can be there twice.
 
 The teacher is the rule function of the normal search program (`trained.maze_roles`): it
 says what each neuron must give in a state of a search, and it finds the neighbors of a
@@ -23,8 +24,9 @@ read one thing of the ways:
   the grid. The targets are sums over the links (`maze_answers.link_roles`): the search
   enters the first free cell that a link from its place enters.
 
-A way gives no order of the neighbors of a cell. The targets take the order of the cells:
-the search tries up, left, right, down. The hand-written model tries up, right, down,
+A way gives no order of the neighbors of a cell: a search may try each free neighbor that
+it did not enter, and a way does not say which one first. The targets take the order of
+the cells: the search tries up, left, right, down. The hand-written model tries up, right, down,
 left. So a model of this script makes another search than the hand-written model.
 
 The model is the one with the net of the module (`inner.NET_FORM`). The two chains have
@@ -35,7 +37,11 @@ example has a target for them.
 A line of a chain has the facts of its training for one seed (`inner.train`):
 
 - `links`, `known`: the number of the links that the ways give, and if they are the pairs
-  of two neighbors of the grid. No training reads `known`.
+  of two neighbors of the grid. No training reads `known`. The two are facts of the
+  lesson of the model of the run. A chain with `small_examples` fits with the lesson of a
+  smaller grid, and these two facts do not describe that lesson. A run with `size=small`
+  and the same seed, `lesson` and `random` makes that same lesson for its own training:
+  the line of the chain there has its `links` and its `known`.
 - `exact`: the chain is solved. The whole numbers of the training give each target of each
   example (`examples`, `wrong_examples`). `test_examples` and `test_wrong_examples` are
   for the states of the test: those of the ways of a fifth as many other mazes, and a
@@ -52,7 +58,12 @@ A line of a chain has the facts of its training for one seed (`inner.train`):
   this check has the order of the cells for its four directions.
 - `test_seen`, `teacher_seen`, `teacher_test_seen`: the number of the examples of the test,
   of the teacher and of the test of the teacher whose given values an example of the
-  training has too. Such an example is no new state for the chain.
+  lesson of the model of the run has too (`examples`). Such an example is no new state
+  for the chain. For a chain with `small_examples`, this lesson is the check of the
+  weights at the size of the model, and the fit has the examples of the smaller grid: no
+  count compares with those. A count is for one seed. The same state can be in the
+  checks of two seeds: the random states of the teacher of the seed 2 are those of the
+  lesson of the seed 0, as the two seeds are 2 apart (`inner._maze_roles`).
 - `trainings`, `tried`: the number of the trainings of the chain, and one entry for each of
   them. Each training has the same examples. `wrong` is the number of the examples that
   its whole numbers get wrong. `fits` says if the training gave tables with the form of
@@ -76,8 +87,9 @@ A line with `model` is a run of a model on mazes (with `compare`):
 - `mazes`: for each set of mazes that fits the model (`maze.SETS`), the counts of the
   comparison with the normal program `maze.escape` (`shared.compare_mazes`): the number of
   the mazes, of those with a way out, of those for which the model stopped, of those with
-  the same answer (`same_answer`), and of those with the same moves in the same order
-  (`same_moves`). The program has the order of the directions of the model: that of the
+  the same answer (`same_answer`: the same cells of the way, or no way for both; the
+  order of the cells is no part of it), and of those with the same moves in the same
+  order (`same_moves`). The program has the order of the directions of the model: that of the
   hand-written model for "hand", and the order of the cells for "learned". `other_answer`
   and `other_moves` are the same two counts with the program of the other order. A set
   has its first `compare` mazes, or each of its mazes if it has fewer. A run of the model
@@ -172,12 +184,20 @@ def line_of(seed, fact, learned, model):
 
 
 def main():
+    keys = [item.split("=")[0] for item in sys.argv[1:]]
+    if len(set(keys)) != len(keys):
+        # A dictionary would keep the last one only, with no check of the first.
+        twice = sorted(key for key in set(keys) if keys.count(key) > 1)[0]
+        raise SystemExit(f"The argument `{twice}` is there twice.")
     options = dict(item.split("=") for item in sys.argv[1:])
     size_name = options.pop("size", "small")
     if size_name not in ("small", "full"):
         raise SystemExit("The argument `size` is small or full.")
     seeds = [int(seed) for seed in options.pop("seeds", "0").split(",")]
     lesson, device = int(options.pop("lesson", "2000")), options.pop("device", "cpu")
+    if device not in ("cpu", "cuda"):
+        # An empty name would let the module choose the device.
+        raise SystemExit("The argument `device` is cpu or cuda.")
     random, count = int(options.pop("random", RANDOM)), int(options.pop("compare", "0"))
     threads = int(options.pop("threads", os.cpu_count()))
     if options:

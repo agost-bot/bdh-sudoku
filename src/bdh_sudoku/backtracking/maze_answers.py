@@ -17,18 +17,21 @@ examples from mazes and their ways, and no function here calls that rule functio
   ways that are no links.
 - `states` makes states of a search from the mazes and their ways: the search is in a cell
   of the way, and it entered the cells of the way before this cell. In a part of the
-  states it also entered some of the other free cells, as a search that came back from
-  them.
+  states some more cells count as entered, at random. They are made up: a search need
+  not reach each of them.
 - `link_roles` gives the roles of the rule neurons in a state from the links. The ways
-  give which cells are neighbors. The sums of `link_roles` are written by hand.
+  give which cells are neighbors. The sums of `link_roles` are written by hand. The role
+  `arrived` does not come from the links: it says that the search is in the goal.
 
-A way gives no order of the neighbors of a cell: each free neighbor is a right move. The
-rule that the search enters the first free neighbor is the rule of the search of a
-program, and `link_roles` takes the order of the cells for it, which the order of the
-neurons of the model gives. The hand-written model and the teacher have another order:
-up, right, down, left. In the order of the cells the directions are up, left, right, down
-(`maze.CELL_ORDER`). So a model with these targets makes another search than the
-hand-written model: it finds a way out of the same mazes, and for some of them another way.
+A way gives no order of the neighbors of a cell. A depth-first search may try each free
+neighbor that it did not enter: such a cell can be a dead end, and then it is no step of a
+way. A way does not say which of them a search tries first. The rule that the search
+enters the first free neighbor is the rule of the search of a program, and `link_roles`
+takes the order of the cells for it, which the order of the neurons of the model gives.
+The hand-written model and the teacher have another order: up, right, down, left. In the
+order of the cells the directions are up, left, right, down (`maze.CELL_ORDER`). So a
+model with these targets makes another search than the hand-written model: it finds a way
+out of the same mazes, and for some of them another way.
 
 `inner.py` uses these functions for a chain of the maze whose `Chain.source` is "answers".
 """
@@ -40,8 +43,8 @@ from bdh_sudoku.backtracking import maze
 # The most states of `states` for one maze: as many as the teacher keeps of one search
 # (`trained.search_states`).
 KEEP = 48
-# The share of the states of `states` in which the search also entered cells that are not
-# on the way before its place.
+# The chance that a state of `states` gets a random mask of more entered cells. The mask
+# can be empty: fewer states than this share get such a cell.
 STRAYED = 0.5
 
 
@@ -56,9 +59,11 @@ def planted(count, size, seed):
     solves a maze. A maze can have more ways than this one.
 
     The mazes have the sizes of those of the teacher (`trained.problems`): one of three
-    has the grid of the model, and each other one a smaller grid with a random number of
-    rows and of columns, in the corner of the grid with walls around it. A grid of one
-    cell has no way: such a maze has the grid of the model. A way has 2 cells or more.
+    has the grid of the model. Each other one has a random number of rows, from 1 to the
+    rows of the model, and a random number of columns, from 1 to its columns: a smaller
+    grid is in the corner of the grid with walls around it, and the draw can give the
+    whole grid too. A grid of one cell has no way: such a maze has the grid of the model.
+    So more than one of three mazes have the whole grid. A way has 2 cells or more.
 
     The function knows the rows and the columns: it makes the mazes. What reads the ways
     (`links`) does not.
@@ -133,11 +138,14 @@ def states(mazes, ways, seed, keep=KEEP):
 
     In a state, the search is in a cell of the way of its maze, and it entered each cell
     of the way before this cell. `free` has the cells that are no wall and that the search
-    did not enter. In a share of the states (`STRAYED`), the search also entered a random
-    part of the other cells that are no wall: a search enters such cells and comes back
-    from them. `arrive` has the place of the search if it is the last cell of the way: the
-    goal. A maze gives a state for each cell of its way, and for `keep` random cells of it
-    if the way has more.
+    did not enter. With the chance `STRAYED`, a state gets a random mask of more entered
+    cells: each cell of the grid is in the mask with a chance that is random for the
+    state, so a mask can be empty, and fewer than this share of the states get a cell.
+    A search enters cells off its way and comes back from them, and the masks stand for
+    that. They are made up, and not the states of a search: a mask can have a later cell
+    of the way, or the goal, which no search enters before it is there. `arrive` has the
+    place of the search if it is the last cell of the way: the goal. A maze gives a state
+    for each cell of its way, and for `keep` random cells of it if the way has more.
     """
     rng = np.random.default_rng(seed)
     mazes = np.asarray(mazes)
@@ -178,7 +186,10 @@ def link_roles(here, free, arrive, found):
 
     - `enters`: the first free cell, in the order of the cells, that a link from the place
       of the search enters.
-    - `can_move`: there is such a cell. `arrived`: the search is in the goal.
+    - `can_move`: there is such a cell.
+    - `arrived`: the search is in the goal. This role reads `arrive` only, and no link:
+      what made the state says where the goal is (`states`: the last cell of the way;
+      `trained.maze_random`: a random draw).
     """
     here, free = np.asarray(here, dtype=np.float32), np.asarray(free)
     found = np.asarray(found, dtype=np.float32)

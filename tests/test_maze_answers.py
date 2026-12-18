@@ -1,5 +1,7 @@
 """Tests of `maze_answers.py`: mazes and their ways as the source of a training."""
 
+import types
+
 import numpy as np
 import pytest
 
@@ -25,7 +27,7 @@ def test_a_planted_maze_has_its_way(size):
     assert mazes.shape == (300, size.rows, size.columns) and mazes.dtype == np.uint8
     assert len(ways) == 300
     cells = size.rows * size.columns
-    reach = []
+    reach, spans = [], []
     for grid, way in zip(mazes, ways, strict=True):
         tokens = maze.checked_mazes(grid, size.rows, size.columns)[0]
         # The way is an answer: from the start to the goal, each cell a neighbor of the
@@ -41,11 +43,25 @@ def test_a_planted_maze_has_its_way(size):
         open_rows = np.flatnonzero((grid != maze.WALL).any(axis=1))
         open_columns = np.flatnonzero((grid != maze.WALL).any(axis=0))
         reach.append((open_rows.max() + 1) * (open_columns.max() + 1))
+        spans.append((open_rows.max() + 1, open_columns.max() + 1))
     # One of three mazes has the grid of the model, and each other one a grid with a random
     # number of rows and of columns in the corner, with walls around it.
     reach = np.array(reach)
     assert reach.max() == cells and reach.min() == 2
     assert reach[0::3].mean() > 1.4 * max(reach[1::3].mean(), reach[2::3].mean())
+    # The random numbers go up to the rows and the columns of the model, and a draw of one
+    # cell gives the whole grid: some of the other mazes have the whole grid too. Of the 12
+    # draws of a grid of 3 by 4 cells, 2 give it.
+    others = np.concatenate([reach[1::3], reach[2::3]])
+    assert len(others) == 200 and (others < cells).sum() > 100
+    if size == SIZE:
+        assert 10 < (others == cells).sum() < 60
+        # A draw can give each row of the model with fewer columns, and each column with
+        # fewer rows: the largest number of a draw is the one of the model.
+        rest = [span for number, span in enumerate(spans) if number % 3]
+        tall = sum(rows == size.rows and columns < size.columns for rows, columns in rest)
+        wide = sum(columns == size.columns and rows < size.rows for rows, columns in rest)
+        assert tall > 15 and wide > 15
     lengths = np.array([len(way) for way in ways])
     walls = (mazes == maze.WALL).mean(axis=(1, 2))
     # Ways of 2 cells and long ways, and mazes with few walls and with many.
@@ -101,6 +117,10 @@ def test_the_links_come_from_the_ways():
     assert maze_answers.misfits([[5, 2, 9, 5]], found) == 0
     assert maze_answers.misfits([[2, 5, 2], [9, 2, 9], [7]], found) == 2
     assert maze_answers.misfits([], found) == 0
+    # The count is of steps, and not of ways: one way with two steps that are no links,
+    # from 2 to 5 and from 9 to 2, and one that is a link between them.
+    assert maze_answers.misfits([[2, 5, 2, 9, 2]], found) == 2
+    assert maze_answers.misfits([[2, 5, 2, 9, 2], [9, 2], [5, 2]], found) == 3
 
 
 LINE, COLUMN = shared.Sizes(2, 1, 6, 5, 8), shared.Sizes(2, 4, 1, 5, 8)
@@ -142,7 +162,7 @@ def test_the_states_of_the_ways():
     assert all(table.shape == (count, cells) and table.dtype == bool for table in states.values())
     owner = np.repeat(np.arange(400), [min(len(way), 48) for way in ways])
     tokens = mazes.reshape(400, cells)
-    strayed = at_goal = 0
+    strayed = at_goal = early = later = 0
     seen = [set() for _ in ways]
     for number, maze_number in enumerate(owner):
         way, grid = ways[maze_number].tolist(), tokens[maze_number]
@@ -161,12 +181,18 @@ def test_the_states_of_the_ways():
         strayed += bool((free != rest).any())
         goal = place == way[-1]
         at_goal += goal
+        # The random part is made up: it can have the goal, or a later cell of the way,
+        # while the search is in an earlier cell. No search enters the goal and goes on.
+        early += bool(not goal and not free[way[-1]])
+        later += bool(not free[way[way.index(place) + 1 :]].all())
         arrive = states["arrive"][number]
         assert arrive.sum() == goal and (not goal or arrive[place])
     # A way with 48 cells or fewer has a state for each of its cells.
     assert all(len(seen[n]) == len(ways[n]) for n in range(400) if len(ways[n]) <= 48)
+    # A random part can be empty: fewer than half of the states get a cell.
     assert maze_answers.STRAYED == 0.5 and 0.3 * count < strayed < 0.5 * count
     assert at_goal > 300
+    assert 0.1 * count < early <= later < strayed
     # The same seed gives the same states, and another seed others.
     again = maze_answers.states(mazes, ways, 5)
     assert all((again[name] == states[name]).all() for name in states)
@@ -330,3 +356,76 @@ def test_the_program_with_the_order_of_the_cells():
     assert all((roles[name] == mine[name]).all() for name in roles)
     roles = maze_answers.link_roles(theirs["here"], theirs["free"], theirs["arrive"], links)
     assert (roles["enters"] != theirs["enters"]).any()
+
+
+def once(order):
+    """An order of the four directions that can be read one time only."""
+    return iter(order)
+
+
+def test_an_order_of_the_directions_that_can_be_read_once():
+    """The search reads the order again in each cell, a batch in each maze and the teacher
+    in each state: each function that takes an order keeps it. An order that can be read
+    one time gives what a tuple gives."""
+    # A search of two steps: the second step needs the order again.
+    line = maze.parse("S.G")
+    assert maze.escape(line) == [0, 1, 2]
+    for order in (maze.DIRECTIONS, maze.CELL_ORDER, maze.DIRECTIONS[::-1]):
+        events, wanted = [], []
+        assert maze.escape(line, events, once(order)) == [0, 1, 2]
+        assert maze.escape(line, wanted, order) == [0, 1, 2] and events == wanted
+        assert maze.escape(line, None, reversed(order)) == [0, 1, 2]
+        assert maze.escape(line, None, [list(pair) for pair in order]) == [0, 1, 2]
+    grids = list(maze.random_mazes(60, 6, 7, 9))
+    for order in (maze.DIRECTIONS, maze.CELL_ORDER):
+        ways, moves = [], []
+        for grid in grids:
+            events, wanted = [], []
+            way = maze.escape(grid, events, once(order))
+            assert way == maze.escape(grid, wanted, order) and events == wanted
+            ways.append(way)
+            moves.append(events)
+            # The search of the teacher: the rule function runs for each state.
+            taught = []
+            mine, states = trained.maze_steps(grid, taught, once(order))
+            assert mine == way and taught == events and len(states["here"]) == len(events) + 1
+        assert 5 < sum(way is None for way in ways) < 55
+        assert max(len(events) for events in moves) > 10
+        # A batch: the runs of a made-up model that gives the answers and the moves of the
+        # program with this order. The comparison reads the order for each maze.
+        mazes = np.stack(grids)
+        path = np.zeros((60, 42), dtype=bool)
+        for number, way in enumerate(ways):
+            path[number, way or []] = True
+        found = np.array([way is not None for way in ways])
+        numbers = np.ones(60, dtype=np.int64)
+        result = types.SimpleNamespace(path=path, rounds=numbers, done=found, failed=~found)
+        result.moves = result.backs = result.max_sigma = numbers
+        result.x_active = result.y_active = numbers / 2
+        for given in (order, once(order)):
+            counts = maze.agreement(mazes, result, lambda number: moves[number], None, given)
+            assert counts["mazes"] == counts["stopped"] == 60
+            assert counts["same_answer"] == counts["same_moves"] == 60
+            assert counts["way_out"] == int(found.sum())
+        other = maze.DIRECTIONS if order == maze.CELL_ORDER else maze.CELL_ORDER
+        counts = maze.agreement(mazes, result, lambda number: moves[number], None, once(other))
+        assert counts["same_moves"] < counts["same_answer"] < 60
+        # The rule function of the teacher counts the directions.
+        states = trained.maze_random(300, 6, 7, 4)
+        wanted = trained.maze_roles(**states, rows=6, columns=7, directions=order)
+        try:
+            roles = trained.maze_roles(**states, rows=6, columns=7, directions=once(order))
+        except TypeError:
+            roles = {}
+        assert set(roles) == set(wanted)
+        assert all((roles[name] == wanted[name]).all() for name in wanted)
+        assert wanted["option"].shape == (300, 4 * 42) and wanted["enters"].any()
+        # The states of the searches of some mazes, and those of a training with their roles.
+        searched = trained.search_states("maze", SIZE, 40, 3, directions=order)
+        again = trained.search_states("maze", SIZE, 40, 3, directions=once(order))
+        assert set(again) == set(searched)
+        assert all(np.array_equal(again[name], searched[name]) for name in searched)
+        whole = inner.states_of("maze", SIZE, 40, 500, 0, 3, order)
+        mine = inner.states_of("maze", SIZE, 40, 500, 0, 3, once(order))
+        assert set(mine) == set(whole) and whole["enters"].any()
+        assert all(np.array_equal(mine[name], whole[name]) for name in whole)
