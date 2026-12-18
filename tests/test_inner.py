@@ -2366,6 +2366,8 @@ def test_a_chain_learns_from_answers_with_no_target_of_the_teacher(written, monk
     assert line.startswith("sudoku conflict (shared, from answers): solved, 0 of 40000 examples")
     text = f"0 of {fact['teacher_examples']} examples and 0 of {fact['teacher_test_examples']}"
     assert f"0 of 8000 test examples wrong, {text} test examples of the teacher wrong, " in line
+    # A chain with inner blocks has its inner neurons in use in the line.
+    assert "wrong, inner neurons in use: 64 of 64 empty_cell+no_place, " in line
 
     # A teacher that says the opposite of each state. The training has the same examples,
     # and the result is the same and is still solved: only the check differs.
@@ -2414,17 +2416,47 @@ def test_the_block_naked_learns_from_answers_as_a_chain_of_its_own(seed, written
     )
     few = {"searches": 300, "random": 20_000, "few": 20_000, "steps": 3000, "calm": 500}
     few |= {"harden": 1500, "batch": 1024, "device": "cpu", "seed": seed}
-    seen, real = [], inner.learn
+    seen, real, events = [], inner.learn, []
 
     def learn(layout, given, targets, **named):
         tables, more = real(layout, given, targets, **named)
-        seen.append((given, targets, named["sites"], layout))
+        seen.append((given, targets, named["sites"], layout, tables, dict(more)))
+        events.append("learn")
         return tables, more
+
+    # The teacher: its rule function and the function that makes its states. Each call of
+    # one of them is an event, and so is each draw of puzzles.
+    rules, states_of, puzzles_of = trained.sudoku_roles, inner.states_of, answers.puzzles_of
+
+    def told(*given, **named):
+        events.append("teacher")
+        return rules(*given, **named)
+
+    def asked(*given, **named):
+        events.append("teacher")
+        return states_of(*given, **named)
+
+    def drawn(*given, **named):
+        events.append(("puzzles", given, named))
+        return puzzles_of(*given, **named)
 
     monkeypatch.setattr(inner, "learn", learn)
     monkeypatch.setattr(inner, "teacher", no_teacher)
     monkeypatch.setattr(inner, "_cause_sites", no_teacher)
+    monkeypatch.setattr(trained, "sudoku_roles", told)
+    monkeypatch.setattr(inner, "states_of", asked)
+    monkeypatch.setattr(answers, "puzzles_of", drawn)
     learned, (fact,) = inner.train(SIZE, written, ("sudoku",), {"sudoku": (chain,)}, **few)
+    # The teacher has its first call after the last training: it is a check, and no
+    # training reads it.
+    last = len(events) - 1 - events[::-1].index("learn")
+    assert "teacher" in events[last:] and "teacher" not in events[:last]
+    # The puzzles of the lesson and those of its test, a fifth as many: the draws of each
+    # chain with this source, before the first training.
+    draws = [event for event in events if event != "learn" and event != "teacher"]
+    assert draws == [("puzzles", (2, 300, seed), {}), ("puzzles", (2, 60, seed), {"fresh": True})]
+    assert events.index("learn") > max(events.index(draw) for draw in draws)
+    monkeypatch.setattr(answers, "puzzles_of", puzzles_of)
     assert (fact["chain"], fact["method"], fact["source"]) == ("naked", "shared", "answers")
     assert (fact["inner"], fact["taught"]) == ([], ["naked"])
     assert fact["exact"] and fact["wrong_examples"] == fact["test_wrong_examples"] == 0
@@ -2447,7 +2479,7 @@ def test_the_block_naked_learns_from_answers_as_a_chain_of_its_own(seed, written
         members[number, cause] = 1
     cells = members[[len({candidate // 4 for candidate in cause}) == 1 for cause in causes]]
     assert len(cells) == 16
-    for given, targets, sites, layout in seen:
+    for given, targets, sites, layout, _, _ in seen:
         assert set(given) == {"cand"} and set(targets) == {"naked"}
         assert (given["cand"] == roles["cand"]).all()
         assert (targets["naked"] == roles["naked"]).all()
@@ -2467,6 +2499,30 @@ def test_the_block_naked_learns_from_answers_as_a_chain_of_its_own(seed, written
     assert fact["weights"] == {"naked": 256}
     line = inner._line(fact)
     assert line.startswith("sudoku naked (shared, from answers): solved, 0 of 40000 examples")
+    # The line has no list of inner neurons in use: the chain has none.
+    assert " examples of the teacher wrong, no inner neuron, 0 repair cycles, " in line
+    assert "in use" not in line and line.endswith(f" s, {len(fact['tried'])} trainings")
+
+    # A teacher that says the opposite of each state. The training has the same examples,
+    # and the result is the same and is still solved: only the check differs.
+    result = seen[-1]
+
+    def opposite(task, size, *numbers):
+        roles = dict(states_of(task, size, *numbers))
+        return roles | {"naked": 1 - roles["naked"]}
+
+    def same_result(layout, given, targets, **named):
+        assert (given["cand"] == result[0]["cand"]).all()
+        assert (targets["naked"] == result[1]["naked"]).all()
+        return result[4], dict(result[5])
+
+    monkeypatch.setattr(inner, "states_of", opposite)
+    monkeypatch.setattr(inner, "learn", same_result)
+    again, (other,) = inner.train(SIZE, written, ("sudoku",), {"sudoku": (chain,)}, **few)
+    assert other["exact"] and other["wrong_examples"] == other["test_wrong_examples"] == 0
+    assert other["teacher_wrong_examples"] == other["teacher_examples"] == fact["teacher_examples"]
+    assert other["teacher_test_wrong_examples"] == other["teacher_test_examples"]
+    assert (again["sudoku", "naked"] == table).all()
 
 
 def test_too_few_answers_fail_the_chains_with_this_source_only(written, monkeypatch):
@@ -8196,14 +8252,28 @@ def test_the_model_with_the_net_gets_the_weights_of_a_store(tmp_path, written):
     names = {name for chain in inner.COST_CHAINS["sudoku"] for name in chain.inner + chain.taught}
     # The block `naked` is a chain of its own in such a model: the store can have it.
     assert names - set(store["sudoku-2"]) == {"naked"}
-    hand = trained.hand(written, "sudoku", block_of("sudoku", "naked"))
-    store["sudoku-2"]["naked"] = hand
+    naked = block_of("sudoku", "naked")
+    hand = trained.hand(written, "sudoku", naked)
+    # A table of its own: not the hand-written one, and not that of the base store.
+    stored = 3 * hand
+    assert (other["sudoku-2"]["naked"] == 2 * hand).all() and hand.any()
+    store["sudoku-2"]["naked"] = stored
     assert set(store["sudoku-2"]) == names
-    # Its table is then that of the store, and not that of the base store.
+    # The block then has the table of the store, and not that of the base store.
     mine = inner.inner_model(store, other, *sizes, order=2, form=NET)
+    assert (trained.hand(mine, "sudoku", naked) == stored).all()
     assert edges(mine) == edges(inner.inner_model(store, base, *sizes, order=2, form=NET))
-    less = {"sudoku-2": {n: t for n, t in store["sudoku-2"].items() if n != "naked"}}
-    assert edges(mine) != edges(inner.inner_model(less, other, *sizes, order=2, form=NET))
+    # A store with each other table and no table of `naked`: the block has the table of
+    # the base store.
+    less = {key: dict(blocks) for key, blocks in store.items()}
+    del less["sudoku-2"]["naked"]
+    assert {key: len(blocks) for key, blocks in less.items()} == {
+        key: len(blocks) - (key == "sudoku-2") for key, blocks in store.items()
+    }
+    without = inner.inner_model(less, other, *sizes, order=2, form=NET)
+    assert (trained.hand(without, "sudoku", naked) == 2 * hand).all()
+    # The runs below have the hand-written table.
+    store["sudoku-2"]["naked"] = hand
     # A model with no net has no such chain: the block is a block of no chain there.
     with pytest.raises(ValueError, match="has the block naked of sudoku, which is in no chain"):
         inner.inner_model({"sudoku-2": {"naked": hand}}, base, *sizes, order=2)

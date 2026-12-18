@@ -21,7 +21,9 @@ solved (`train.py` with `chains=sudoku`). `blocks` of a line has their number. T
 must have the tables of the blocks of these chains and no other table: a file of another
 run of the same seed is an error. The log has the score of the chain `guess`, and the
 script compares the tables of the net with it (`tables_of_rule`). The log has no number of
-a table of another chain: for these the script checks only that the file has them.
+a table of another chain: for these the script checks only that the file has them. The
+chain `naked` is different: its line of the log says if its table is the hand-written one
+(`hand`), and a file whose table says something else is an error.
 With `chains=hand`, each other weight of the model is hand-written: with the tables of
 each of the four chains of Sudoku (`blocks` is then 13), no weight of the Sudoku of the
 model comes from a training with the teacher. With `chains=answers`, each other chain has
@@ -110,8 +112,9 @@ def log_of(name):
     """Return what a log of `train.py` says: the order of its Sudoku (2 or 3), the number
     of the puzzles of a seed, the form of the net, for each seed with a solved chain
     `guess` the lists of the score of its last turn, for each such seed the names of the
-    blocks of its solved chains, and the argument `save` of the run (None: it saved no
-    table)."""
+    blocks of its solved chains, the argument `save` of the run (None: it saved no
+    table), and for each such seed the solved chains whose line says if their tables are
+    the hand-written ones (`hand`), with what it says."""
     command, head, *lines = (LOGS / f"{name}.log").read_text().splitlines()
     saved = [word[len("save=") :] for word in command.split() if word.startswith("save=")]
     order = 3 if head.startswith("full size") else 2
@@ -132,12 +135,16 @@ def log_of(name):
     # chain of Sudoku that a line of the seed says is solved.
     known = {chain.name: (*chain.inner, *chain.taught) for chain in inner.COST_CHAINS["sudoku"]}
     blocks = {seed: set(relayed.BLOCKS) for seed in scores}
+    hands = {seed: {} for seed in scores}
     for fact in facts:
         if fact["rule"] == "chain" and fact.get("chain") and fact["exact"]:
             if fact["seed"] in blocks:
                 blocks[fact["seed"]] |= set(known[fact["chain"]])
+                if "hand" in fact:
+                    hands[fact["seed"]][known[fact["chain"]]] = fact["hand"]
     scores = dict(sorted(scores.items()))
-    return order, lesson, relayed.Form(*forms.pop()), scores, blocks, (saved or [None])[-1]
+    form, saved = relayed.Form(*forms.pop()), (saved or [None])[-1]
+    return order, lesson, form, scores, blocks, saved, hands
 
 
 def model_of(tables, size, form, chains):
@@ -156,6 +163,16 @@ def model_of(tables, size, form, chains):
         kept = {name: one for name, one in store[key].items() if name not in trained.NO_NET}
         store |= {key: kept | (tables or {})}
     return inner.inner_model(store, trained.load(BASE_FILE), *sizes, form)
+
+
+def hand_tables(names, size, form):
+    """Return the hand-written table of each of these blocks of the Sudoku of a model with
+    the net."""
+    sizes = (size.rows, size.columns, size.variables, size.clauses, size.order)
+    written = shared.build(*sizes, form)
+    return {
+        name: trained.hand(written, "sudoku", trained.block_of("sudoku", name)) for name in names
+    }
 
 
 def solve(fast, clues, limit, threads):
@@ -220,7 +237,7 @@ def main():
     for name, number in {"check": check, "limit": limit, "threads": threads}.items():
         if number < 1:
             raise SystemExit(f"The argument `{name}` is 1 or more.")
-    order, lesson, form, scores, blocks, saved = log_of(log)
+    order, lesson, form, scores, blocks, saved, hands = log_of(log)
     folder = saved if folder is None else folder
     if folder is None:
         raise SystemExit(f"The run of the log `{log}` saved no table: give `weights`.")
@@ -249,6 +266,14 @@ def main():
             for block, table in relayed.tables(rule, form).items()
             for part in ("rows", "columns", "values")
         )
+        # A chain whose line of the log says if its tables are the hand-written ones.
+        for names, said in hands[seed].items():
+            written = hand_tables(names, size, form)
+            by_hand = all(np.array_equal(tables[block], written[block]) for block in names)
+            if by_hand != said:
+                text = f"The file of the seed {seed} in `{folder}` has other tables of"
+                text = f"{text} {' and '.join(names)} than the log `{log}` says"
+                raise SystemExit(f"{text}: `hand` is {said} there.")
         clues = LEARNED.check_puzzles(order, check, seed)
         runs = [("trained", model_of(tables, size, form, chains), rule)]
         if seed in before:

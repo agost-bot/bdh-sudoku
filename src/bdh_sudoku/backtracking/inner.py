@@ -537,7 +537,9 @@ class Chain:
 
     `inner` can be empty, for the method "shared": the chain is then its blocks with a
     target, which read given groups only. No neuron of it is inner, `spare` has no use, and
-    the training is the gradient descent of the method with its whole numbers.
+    the training is the gradient descent of the method with its whole numbers. The weights
+    of such a chain start at 0 in each training (`_start`): a next training of the chain
+    has other random batches of the same examples, and no other first weights.
 
     The inner blocks of `loose` read the same groups in the training: each group that one
     of them reads in the model. Blocks that then have the same wires learn as one block,
@@ -5749,7 +5751,9 @@ def _line(fact):
     if "teacher_two_states" in fact:
         text += f"{fact['teacher_two_states_wrong']} of {fact['teacher_two_states']} examples"
         text += " of two states of the teacher wrong, "
-    text += f"inner neurons in use: {use}, {len(fact['rounds']) - 1} repair cycles, "
+    # A chain with no inner block (`ANSWER_NAKED`) has no place for an inner neuron.
+    text += f"inner neurons in use: {use}, " if fact.get("inner", True) else "no inner neuron, "
+    text += f"{len(fact['rounds']) - 1} repair cycles, "
     text += f"{fact['seconds']} s"
     text += f", {len(fact['tried'])} trainings" if "tried" in fact else ""
     if "small" in fact:

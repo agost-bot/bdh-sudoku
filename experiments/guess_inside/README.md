@@ -76,10 +76,10 @@ still came from a training with the teacher. It is now a fourth chain, with no i
 learns from the same puzzles and their answers. It is solved for each of 6 seeds of each size, and
 its table is the hand-written one each time, weight for weight (section 5). At 16 cells the first
 training of a seed solves it. At 81 cells the first training does for 3 of the 6 seeds: the others
-take 2, 2 and 4 trainings, each with other first weights, because the module stopped the ones before
-at a check. In a control with no such stop, the first training solves the chain for each seed. With
-the four chains of one run, no weight of the Sudoku of the model comes from a training with the
-teacher. The chains of the maze and of the formulas still do.
+take 2, 2 and 4 trainings, because the module stopped the ones before at a check. In a control with
+no such stop, the first training solves the chain for each seed. With the four chains of one run, no
+weight of the Sudoku of the model comes from a training with the teacher. The chains of the maze and
+of the formulas still do.
 
 ## The words
 
@@ -365,8 +365,9 @@ Each run ends with a correct grid that has the clues. For each of the 2,000 puzz
 makes, guess by guess, the guesses of the plain search with the learned rule, and it takes back the
 27,300 guesses of the table at the top. On the 3,000 mazes and the 1,000 formulas of section 4, it
 has the answer and each move or guess of the normal programs. The learned table of `naked` is the
-hand-written one, so this is the model of the run with three chains again, edge for edge: the counts
-are the same.
+hand-written one, and the counts are those of the model of the run with three chains: the edges, the
+guesses, the guesses taken back and the rounds. The script of the model checks the table of `naked`
+against what the log of the training says of it (`hand`).
 
 **The chain `naked` alone.** `naked.py` trains this chain alone, for the seeds 0 to 5 at each size,
 with the numbers of the run above: 2,000 puzzles, 300,000 random states made from the puzzles and
@@ -379,14 +380,17 @@ their answers, and 600,000 states with few candidates.
 | 81 cells, no training stopped | 6 | 6 | 1, 1, 1, 1, 1, 1 | 0 of 6,480,000 | 0 of 6,951,161 | 6 of 6 | 6,561 | 28 to 30 |
 
 - The chain is solved for each seed. A training that does not give whole numbers that are right in
-  each of its examples is followed by the next one, with other first weights and the same examples:
-  up to 8 of them (`inner.SHARED`). At 16 cells the first training solved the chain for each seed.
-  At 81 cells it did for 3 of the 6 seeds. The seeds 1 and 3 took 2 trainings, and the seed 5 took
-  4. `Seconds` has each training of a seed.
+  each of its examples is followed by the next one: up to 8 of them (`inner.SHARED`). Each training
+  of this chain has the same examples and starts with weights of 0, so only its random batches
+  differ. At 16 cells the first training solved the chain for each seed. At 81 cells it did for 3 of
+  the 6 seeds. The seeds 1 and 3 took 2 trainings, and the seed 5 took 4. `Seconds` has each
+  training of a seed.
 - The module stopped each of the 5 other trainings at 81 cells at its first check, before its end:
-  more than a tenth of the examples were wrong when the cost of the size of a weight had its whole
-  size (`give_up` of `inner.SHARED`, a setting of each chain with this method). No training went to
-  its end with a wrong example. The log has this for each training (`tried`).
+  more than a tenth of the examples were mistakes when the cost of the size of a weight had its
+  whole size (`give_up` of `inner.SHARED`, a setting of each chain with this method). A mistake of
+  this check is an example with a sum farther than 0.3 from its target (`inner.FAR`), with the
+  weights of that step, which are no whole numbers yet. No training went to its end with a wrong
+  example. The log has this for each training (`tried`).
 - The last row is a control of this stop (`naked_patient`, with `give_up=0`): the module stops no
   training. The first training then solves the chain for each of the 6 seeds, with the hand-written
   table. So the first trainings of the seeds 1, 3 and 5, which the module stopped, find the rule
@@ -395,13 +399,21 @@ their answers, and 600,000 states with few candidates.
   stopped are not in the control. The chain of the module keeps the share of each chain with the
   method: a stop costs seconds here, and a share for this chain alone would be one more choice by
   hand. No model has the weights of the control.
-- The examples of its own are those of the training and of its test. A test has a fifth as many
-  states, made from other puzzles. "Solved" reads the examples of the training only.
+- The examples of its own are those of the training and of its test. Of the 900,000 states of a
+  training, 300,000 are random states made from the 2,000 puzzles and their answers, and 600,000 are
+  states with few candidates, which are made with no puzzle. A test has a fifth as many of each:
+  60,000 states made from 400 other puzzles, and 120,000 with few candidates. "Solved" reads the
+  examples of the training only.
 - The teacher is a check after a training, as above. Its states with few candidates are the states
   of the training again, so not each state of this check is new.
-- For 81 cells, the puzzles of the test of a seed are the puzzles of the second check of the
-  training of the guess with this seed: the 2,398 puzzles of the second half of `data/train.csv`
-  that section 7 counts. A test reads their answers. It chooses nothing.
+- For 81 cells, the 400 puzzles of the test of a seed are the puzzles of the second check of the
+  training of the guess with this seed, of the second half of `data/train.csv`: 2,398 different
+  puzzles for the six seeds, which section 7 counts. The control reads them again. Before a
+  training, the lesson checks that each answer of these puzzles has exactly one candidate of each
+  cause, and no training starts if one does not. A training ran for each seed, so this was the case
+  for none. After that the test changes no weight, and "solved" does not read it. For 16 cells the
+  puzzles of a test are made up with another seed, and a puzzle of the training can come again
+  there.
 - What this says: gradient descent with whole numbers finds this rule from puzzles and answers for
   each seed, with no weight given and no weight shared, and the rule that it finds is the
   hand-written one. At 81 cells the module stopped 5 of the 11 trainings, and the control shows for

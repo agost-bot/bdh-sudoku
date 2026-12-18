@@ -551,10 +551,10 @@ the neurons that remove candidates. Its learned weights still came from a traini
 the rule function of the normal search program (`trained.py`), and the model of the run above had
 its hand-written weights. It is now a fourth chain of the module (`inner.ANSWER_NAKED`). It has no
 inner neuron: each of its neurons has a target in each example. Its states are those of the two rule
-chains, made from puzzles and their answers. Its target comes from the causes that the answers give:
-the candidate is alive, and no other candidate of the cause of its cell is. No two weights are
-shared: at 81 cells each of its 729 neurons can read each of the 729 candidates, and the training
-finds the 9 that it needs.
+chains: random states made from puzzles and their answers, and states with few candidates, which
+need no puzzle. Its target comes from the causes that the answers give: the candidate is alive, and
+no other candidate of the cause of its cell is. No two weights are shared: at 81 cells each of its
+729 neurons can read each of the 729 candidates, and the training finds the 9 that it needs.
 
 The chain is solved for each of 6 seeds at 16 cells and for each of 6 seeds at 81 cells: the
 training gives whole numbers that are right in each example of its own (0 of 6,480,000 wrong at each
@@ -562,13 +562,13 @@ size) and in each example of the teacher (0 of 6,592,327 and 0 of 6,951,161), wh
 the training: its states with few candidates are those of the training again. Each time the table is
 the hand-written one, weight for weight. At 16 cells the first training of a seed solves the chain.
 At 81 cells it does for 3 of the 6 seeds: the module stopped 5 trainings at its first check, with
-more than a tenth of the examples wrong, and the next training of the seed, with other first
-weights, followed: 2, 2 and 4 trainings for the three other seeds. In a control with no such stop,
-the first training solves the chain for each of the 6 seeds: for this chain the stop comes too
-early. One run of the module trains the four chains together, for the seed 0 at 81 cells and for
-three seeds at 16 cells. At 81 cells, the model with the tables of the 13 blocks takes back the same
-27,300 guesses on the 2,000 puzzles of its check, and it makes, guess by guess, the guesses of the
-plain search.
+more than a tenth of the examples far from their targets, and the next training of the seed
+followed, with other random batches of the same examples: 2, 2 and 4 trainings for the three other
+seeds. In a control with no such stop, the first training solves the chain for each of the 6 seeds:
+for this chain the stop comes too early. One run of the module trains the four chains together, for
+the seed 0 at 81 cells and for three seeds at 16 cells. At 81 cells, the model with the tables of
+the 13 blocks takes back the same 27,300 guesses on the 2,000 puzzles of its check, and it makes,
+guess by guess, the guesses of the plain search.
 
 So no state and no target of a training of this Sudoku comes from the teacher. Still by hand: the
 sum that makes the target from the causes, in which the numbers of the candidates say which cause is

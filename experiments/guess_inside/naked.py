@@ -10,22 +10,25 @@ number of the puzzles of a seed: 2000), `random` and `few` (the numbers of the s
 are 0 or more, and `lesson` is 1 or more.
 
 `give_up` is a share from 0 to 1. The module stops a training at a check if more than this
-share of the examples is wrong there, and the next training follows. Without the argument,
-the chain has the share of each chain with the method "shared" (`inner.SHARED`), and this
-is the chain of the module. With 0 no training is stopped: this is for a control, and no
+share of the examples is a mistake there, and the next training follows. A mistake of a
+check is an example with a sum that is farther than `inner.FAR` from its target, with the
+weights of that step: these are no whole numbers yet. Without the argument, the chain has
+the share of each chain with the method "shared" (`inner.SHARED`: a tenth), and this is
+the chain of the module. With 0 no training is stopped: this is for a control, and no
 model has the weights of such a run.
 
 A neuron of `naked` says that a candidate is the only one of its cell. The answer neurons
 read these neurons, and so do the neurons that remove candidates. The chain has no inner
 neuron: the block reads the candidates, and each of its neurons has a target in each
-state. The states are those of a lesson from answers (`inner.answer_states`), and the
-target is the role `naked` that the causes of the answers give (`answers.cause_roles`):
-the candidate is alive, and no other candidate of the cause of its cell is. The numbers of
-the candidates say which cause is a cell. No two weights are shared: a neuron can read
-each candidate of the grid. No training reads the teacher, the rule function of the normal
-search program. It is a check after the training. For 81 cells the puzzles are of the
-first half of `data/train.csv`, and those of the test of a training of the second half.
-No run reads `data/test.csv`.
+state. The states are those of a lesson from answers (`inner.answer_states`): `random`
+random states made from the puzzles and their answers, and `few` states with few
+candidates, which are made with no puzzle. The target is the role `naked` that the causes
+of the answers give (`answers.cause_roles`): the candidate is alive, and no other
+candidate of the cause of its cell is. The numbers of the candidates say which cause is a
+cell. No two weights are shared: a neuron can read each candidate of the grid. No training
+reads the teacher, the rule function of the normal search program. It is a check after the
+training. For 81 cells the puzzles are of the first half of `data/train.csv`, and those of
+the test of a training of the second half. No run reads `data/test.csv`.
 
 A line has the facts of the chain of one seed (`inner.train`):
 
@@ -33,15 +36,19 @@ A line has the facts of the chain of one seed (`inner.train`):
   of the rules of Sudoku. No training reads `known`.
 - `exact`: the chain is solved. The whole numbers of the training give each target of each
   example (`examples`, `wrong_examples`). `test_examples` and `test_wrong_examples` are
-  for the states of other puzzles, with the targets of the same causes.
+  for the states of the test, a fifth as many: random states made from a fifth as many
+  other puzzles, and states with few candidates, with the targets of the same causes.
+  Before a training, the lesson checks that each answer of the puzzles of the test has
+  exactly one candidate of each cause: no training starts if one does not, and the line
+  then has `failed`. After that the test changes no weight, and `exact` does not read it.
 - `teacher_examples`, `teacher_wrong_examples`, and the same with `teacher_test_`: the
   states of the teacher and its targets, as a check after the training.
-- `trainings`, `tried`: the number of the trainings of the chain, each with other first
-  weights and the same examples, and one entry for each of them. `wrong` is the number of
-  the examples that its whole numbers get wrong. `stopped` is for a training that the module
-  stopped before its end, and says at which check: more than a tenth of the examples were
-  wrong there (`give_up` of `inner.SHARED`). The next training follows a training that is
-  stopped or has a wrong example.
+- `trainings`, `tried`: the number of the trainings of the chain, and one entry for each of
+  them. Each training has the same examples and starts with weights of 0: only the random
+  batches differ. `wrong` is the number of the examples that its whole numbers get wrong.
+  `stopped` is for a training that the module stopped before its end, and says at which
+  check: more than the share `give_up` of the examples were mistakes there. The next
+  training follows a training that is stopped or has a wrong example.
 - `weights`: the number of the weights of the table that are not 0.
 - `hand`: the table is the hand-written one of the model: 1 for the candidate of the
   neuron, -1 for each other candidate of its cell, and no other weight. None for a chain

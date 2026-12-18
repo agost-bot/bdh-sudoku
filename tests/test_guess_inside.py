@@ -181,12 +181,14 @@ def test_the_scripts_with_each_chain_of_sudoku(scripts, monkeypatch, capsys, tmp
     net = {key: table for key, table in learned.items() if key[1] in relayed.BLOCKS}
     assert whole["edges"] == len(both.gx_weight)
     assert guess["edges"] == len(inner.wire(empty, net, SIZE).gx_weight)
-    # The same training with another table of `naked`, with one other weight: it is not
-    # the hand-written one. And with no table of it: the chain is not solved, and its line
-    # has no `hand`.
+    # The same training with another table of `naked`: one weight of the hand-written
+    # table has another size, and no other place has a weight. It is not the hand-written
+    # one. And with no table of it: the chain is not solved, and its line has no `hand`.
     tables, facts = results[0]
     one_more = np.array(tables["sudoku", "naked"])
-    one_more[-1, 0] += 1
+    assert one_more[0, 1] == -1
+    one_more[0, 1] = -2
+    assert np.count_nonzero(one_more) == np.count_nonzero(tables["sudoku", "naked"])
     twice = tables | {("sudoku", "naked"): one_more}
     monkeypatch.setattr(inner, "train", lambda *given, **named: (twice, facts))
     *_, other, _ = (json.loads(line) for line in run(train, monkeypatch, capsys, *arguments)[1:])
@@ -207,8 +209,10 @@ def test_the_scripts_with_each_chain_of_sudoku(scripts, monkeypatch, capsys, tmp
     command = "$ python train.py size=small seeds=2 chains=sudoku save=weights"
     (tmp_path / "all.log").write_text("\n".join([command, head, *lines]) + "\n")
     # The log says which chains the run solved, and where it saved their tables.
-    *_, blocks, saved = model.log_of("all")
+    *_, blocks, saved, hands = model.log_of("all")
     assert blocks == {2: {*relayed.BLOCKS, *others}} and saved == "weights"
+    # The log says too that the table of `naked` is the hand-written one.
+    assert hands == {2: {("naked",): True}}
     arguments = ("log=all", "check=60", "compare=25", "threads=2", "before=2")
     build, given = model.model_of, []
 
@@ -241,11 +245,34 @@ def test_the_scripts_with_each_chain_of_sudoku(scripts, monkeypatch, capsys, tmp
     with pytest.raises(SystemExit, match="has not the tables of the solved chains of this seed"):
         run(model, monkeypatch, capsys, "log=all", "check=20", "weights=net")
     capsys.readouterr()
+    # A file with another table of `naked` than the log says: one weight has another
+    # size, and the model has as many edges. It is an error. A log that says that the
+    # table is not the hand-written one is the log of this file, and not of the first one.
+    other_naked = np.array(store["naked"])
+    other_naked[0, 1] = -2
+    trained.save(tmp_path / "other" / "seed2.npz", {"sudoku-2": store | {"naked": other_naked}})
+    text = "in `other` has other tables of naked than the log `all` says: `hand` is True"
+    with pytest.raises(SystemExit, match=text):
+        run(model, monkeypatch, capsys, "log=all", "check=20", "weights=other")
+    capsys.readouterr()
+    facts_of = [json.loads(line) for line in lines]
+    facts_of = [fact | ({"hand": False} if "hand" in fact else {}) for fact in facts_of]
+    assert sum("hand" in fact for fact in facts_of) == 1
+    text = "\n".join([command, head, *map(json.dumps, facts_of)]) + "\n"
+    (tmp_path / "not_hand.log").write_text(text)
+    assert model.log_of("not_hand")[6] == {2: {("naked",): False}}
+    (line,) = run(model, monkeypatch, capsys, "log=not_hand", "check=20", "weights=other")[1:]
+    assert json.loads(line)["blocks"] == 11 and json.loads(line)["weights"] == after["weights"]
+    text = "in `weights` has other tables of naked than the log `not_hand` says: `hand` is False"
+    with pytest.raises(SystemExit, match=text):
+        run(model, monkeypatch, capsys, "log=not_hand", "check=20")
+    capsys.readouterr()
     # The other way round: a log of the guess alone, and the file with more chains.
     alone = [line for line in lines if "conflict" not in line and "naked" not in line]
     assert len(alone) == len(lines) - 3
     (tmp_path / "alone.log").write_text("\n".join([command, head, *alone]) + "\n")
     assert model.log_of("alone")[4] == {2: set(relayed.BLOCKS)}
+    assert model.log_of("alone")[6] == {2: {}}
     with pytest.raises(SystemExit, match="in `weights` has not the tables of the solved chains"):
         run(model, monkeypatch, capsys, "log=alone", "check=20")
     capsys.readouterr()
@@ -265,8 +292,10 @@ def test_the_scripts_with_each_chain_of_sudoku(scripts, monkeypatch, capsys, tmp
         (tmp_path / f"{name}.log").write_text(text)
         return model.log_of(name)[4:]
 
-    blocks, saved = log_without("unsolved", ("conflict", "naked"), "net")
+    blocks, saved, hands = log_without("unsolved", ("conflict", "naked"), "net")
     assert blocks == {2: set(relayed.BLOCKS)} and saved == "net"
+    # A chain that is not solved has no table: the log says nothing of it.
+    assert hands == {2: {}}
     (line,) = run(model, monkeypatch, capsys, "log=unsolved", "check=20")[1:]
     assert json.loads(line)["blocks"] == len(relayed.BLOCKS)
     with pytest.raises(SystemExit, match="in `weights` has not the tables of the solved chains"):
@@ -274,8 +303,9 @@ def test_the_scripts_with_each_chain_of_sudoku(scripts, monkeypatch, capsys, tmp
     capsys.readouterr()
     # The same for the chain with no inner block: a log with only `conflict` not solved
     # is for a file with the tables of the net and of `naked`.
-    blocks, saved = log_without("half", ("conflict",), "half")
+    blocks, saved, hands = log_without("half", ("conflict",), "half")
     assert blocks == {2: {*relayed.BLOCKS, "naked"}} and saved == "half"
+    assert hands == {2: {("naked",): True}}
     trained.save(tmp_path / "half" / "seed2.npz", {"sudoku-2": only | {"naked": store["naked"]}})
     (line,) = run(model, monkeypatch, capsys, "log=half", "check=20")[1:]
     assert json.loads(line)["blocks"] == len(relayed.BLOCKS) + 1
@@ -347,12 +377,13 @@ def test_the_script_of_the_block_naked(monkeypatch, capsys):
     def other(size, model, tasks, chains, **options):
         learned, facts = real(size, model, tasks, chains, **options, steps=3000, batch=1024)
         table = np.array(learned["sudoku", "naked"])
-        table[-1, 0] += 1
+        assert table[0, 1] == -1
+        table[0, 1] = -2
         return {("sudoku", "naked"): table}, facts
 
     monkeypatch.setattr(inner, "train", other)
     (line,) = run(naked, monkeypatch, capsys, *arguments[1:])[1:]
-    assert (json.loads(line)["hand"], json.loads(line)["weights"]) == (False, 257)
+    assert (json.loads(line)["hand"], json.loads(line)["weights"]) == (False, 256)
 
     devices, trained_chains = [], []
 
@@ -454,7 +485,8 @@ def test_the_script_of_the_model(scripts, monkeypatch, capsys, tmp_path):
     form = relayed.Form(3, 6, 6)
     rules = {0: made_up_rule(2, 2, 4, 5, 1), 4: made_up_rule(2, 0, 3, 3, 2)}
     rules = made_up_run(tmp_path, "made_up", rules, form)
-    order, lesson, found, scores, blocks, saved = model.log_of("made_up")
+    order, lesson, found, scores, blocks, saved, hands = model.log_of("made_up")
+    assert hands == dict.fromkeys(scores, {})
     assert (order, lesson, found) == (2, 150, form) and list(scores) == [0, 4]
     assert blocks == {0: set(relayed.BLOCKS), 4: set(relayed.BLOCKS)} and saved == "weights"
     assert all(scores[seed] == rules[seed].score.lists() for seed in rules)
@@ -1005,7 +1037,9 @@ def test_the_texts_of_the_experiment_and_the_logs():
     # With the hand-written table of `naked`, the model is that of the run with three
     # chains: the log of that run had these counts.
     assert (line["weights"], line["guesses"], line["rounds"]) == (4_892_159, 31_050, 2_412_719)
-    assert "this is the model of the run with three chains again, edge for edge" in flat
+    text_of = "and the counts are those of the model of the run with three chains: the edges,"
+    assert f"{text_of} the guesses, the guesses taken back and the rounds." in flat
+    assert "edge for edge" not in flat
     assert f"it takes back the {line['backs']:,} guesses of the table at the top" in flat
     assert line["mazes"] == after["mazes"] and line["formulas"] == after["formulas"]
     assert f"On the {one_mazes:,} mazes and the {one_formulas:,} formulas of section 4, it" in flat
@@ -1060,8 +1094,12 @@ def test_the_texts_of_the_experiment_and_the_logs():
     assert tried == [1, 2, 1, 2, 1, 4] and sum(tried) == 11
     assert "It is solved for each of 6 seeds of each size, and its table is the" in flat
     text_of = "At 81 cells the first training does for 3 of the 6 seeds: the others take 2, 2"
-    text_of += " and 4 trainings, each with other first weights, because the module stopped the"
-    assert f"{text_of} ones before at a check." in flat
+    text_of += " and 4 trainings, because the module stopped the ones before at a check."
+    assert text_of in flat
+    # Each training of this chain starts with weights of 0: a next one has other batches.
+    text_of = "Each training of this chain has the same examples and starts with weights of 0,"
+    assert f"{text_of} so only its random batches differ." in flat
+    assert "other first weights" not in flat.split("## 5.")[1].split("## 6.")[0]
     assert "In a control with no such stop, the first training solves the chain for each" in flat
     text_of = "At 81 cells it did for 3 of the 6 seeds. The seeds 1 and 3 took 2 trainings, and"
     assert f"{text_of} the seed 5 took 4." in flat
@@ -1070,7 +1108,7 @@ def test_the_texts_of_the_experiment_and_the_logs():
     text_of = f"At 81 cells the module stopped {stopped} of the {sum(tried)} trainings, and the"
     assert f"{text_of} control shows for 3 of them that the training finds the rule" in flat
     # The control: with no stop, the first training of each seed solves the chain. It is
-    # the first training of the seed in the run above: the same examples and first weights.
+    # the first training of the seed in the run above: the same examples and batches.
     assert [fact["tried"] for fact in alone["control"]] == [[{"wrong": 0}]] * 6
     first_stopped = [fact["seed"] for fact in alone[81] if "stopped" in fact["tried"][0]]
     assert first_stopped == [1, 3, 5]
@@ -1087,6 +1125,8 @@ def test_the_texts_of_the_experiment_and_the_logs():
     text_of = f"The module stopped each of the {sum(tried) - len(tried)} other trainings at 81"
     assert f"{text_of} cells at its first check, before its end: more than a tenth" in flat
     assert inner.SHARED["give_up"] == 0.1
+    text_of = f"an example with a sum farther than {inner.FAR} from its target (`inner.FAR`)"
+    assert inner.FAR == 0.3 and text_of in flat
     assert "No training went to its end with a wrong example." in flat
     # The chain of the run of each chain is the training of the seed 0 alone again.
     for count in ("examples", "test_examples", "teacher_examples", "teacher_test_examples"):
@@ -1244,9 +1284,21 @@ def test_the_texts_of_the_experiment_and_the_logs():
     assert f"{text_of} not made again" in flat
     text_of = f"{again} of those {len(unread):,} puzzles are among the {len(second):,} puzzles of"
     assert f"{text_of} the second checks of the six trainings here." in flat
-    # The tests of the six trainings of `naked` alone read the answers of the same puzzles.
-    text_of = f"the {len(second):,} puzzles of the second half of `data/train.csv` that section 7"
-    assert f"{text_of} counts." in flat
+    # The tests of the six trainings of `naked` alone read the answers of the same puzzles:
+    # a fifth as many as a lesson has, for each seed.
+    text_of = f"the {lesson // 5} puzzles of the test of a seed are the puzzles of the second"
+    text_of += " check of the training of the guess with this seed, of the second half of"
+    text_of += f" `data/train.csv`: {len(second):,} different puzzles for the six seeds, which"
+    assert f"{text_of} section 7 counts." in flat
+    assert lesson == 2000 and "no training starts if one does not" in flat
+    # The states of a training and of its test: those of the puzzles, and those with few
+    # candidates, which need no puzzle.
+    random, few = states["random"], states["few"]
+    text_of = f"Of the {random + few:,} states of a training, {random:,} are random states made"
+    text_of += f" from the {lesson:,} puzzles and their answers, and {few:,} are states with few"
+    assert f"{text_of} candidates, which are made with no puzzle." in flat
+    text_of = f"A test has a fifth as many of each: {random // 5:,} states made from"
+    assert f"{text_of} {lesson // 5} other puzzles, and {few // 5:,} with few candidates." in flat
     assert "19,450 puzzles" in other
     assert "The seven blocks have " + f"{inside:,} of the neurons of the net. Its {fixed:,}" in flat
     assert f"Its {fixed:,} other neurons have hand-written weights and no table" in flat
@@ -1294,7 +1346,8 @@ def test_the_texts_of_the_experiment_and_the_logs():
     tried = [fact["trainings"] for fact in alone[81]]
     text_of = f"At 81 cells it does for {tried.count(1)} of the 6 seeds: the module stopped"
     assert f"{text_of} {sum(tried) - len(tried)} trainings at its first check" in main
-    assert "followed: 2, 2 and 4 trainings for the three other seeds." in main
+    text_of = "and the next training of the seed followed, with other random batches of the"
+    assert f"{text_of} same examples: 2, 2 and 4 trainings for the three other seeds." in main
     text_of = "In a control with no such stop, the first training solves the chain for each of"
     assert f"{text_of} the 6 seeds: for this chain the stop comes too early." in main
     assert sorted(count for count in tried if count > 1) == [2, 2, 4]
