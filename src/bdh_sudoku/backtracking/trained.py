@@ -87,7 +87,7 @@ import time
 
 import numpy as np
 
-from bdh_sudoku.backtracking import graph, maze, sat, shared
+from bdh_sudoku.backtracking import graph, maze, relayed, sat, shared
 from bdh_sudoku.paths import REPO_DIR
 
 WEIGHTS_FILE = "results/trained/weights.npz"
@@ -172,6 +172,28 @@ BLOCKS = {
         Block("writes", ("false", "trail"), ("force", "decide", "undecide"), value="falsify"),
     ),
 }
+
+
+# The blocks of the net of `relayed.py`, in a model whose Sudoku chooses its guess with this
+# net (`shared.build` with a form). Each reads the neuron `on` as its last source. A table of
+# such a block is large and has few weights: it is a `graph.Sparse`.
+NET = tuple(
+    Block(name, targets, sources, bias=True)
+    for name, (targets, sources) in relayed.BLOCKS.items()
+)
+# The blocks of Sudoku that such a model does not have: the neurons of `relayed.wire` choose
+# its guess, and its neurons `branch` and `can_branch` have other inputs.
+NO_NET = ("counters", "kinds", "pick_pair", "pick_open", "branch", "can_branch")
+
+
+def block_of(task, name):
+    """Return the block of a task with this name: one of `BLOCKS`, or for Sudoku one of
+    `NET`. A name of no block is a `ValueError`."""
+    known = BLOCKS[task] + (NET if task == "sudoku" else ())
+    for block in known:
+        if block.name == name:
+            return block
+    raise ValueError(f"The task {task} has no block {name}.")
 
 
 def _first(values, axis=1):
@@ -1251,21 +1273,35 @@ def wire(model, learned):
     """Return the model with the learned weights in the place of the hand-written ones.
 
     `learned` has the weights (neurons, sources) of blocks: a dictionary from (task, name of
-    the block) to a table of whole numbers. Each edge of gx from a source of a block to one of
-    its neurons leaves the model, and each learned weight that is not 0 becomes an edge.
+    the block) to a table of whole numbers, or to a `graph.Sparse`. Each edge of gx from a
+    source of a block to one of its neurons leaves the model, and each learned weight that is
+    not 0 becomes an edge. A block of the net of `relayed.py` (`NET`) is for a model that has
+    the neurons of this net: for another model it is a `ValueError`. So is a block of
+    `NO_NET` for a model with this net: its neurons `branch` and `can_branch` have other
+    inputs, and the weights of such a block would come on top of them.
     """
     keep = np.ones(len(model.gx_weight), dtype=bool)
     first, second, weight = [], [], []
     for (task, name), weights in learned.items():
-        block = next(block for block in BLOCKS[task] if block.name == name)
+        block = block_of(task, name)
+        if task == "sudoku" and name in NO_NET and "sudoku.count_cause" in model.groups:
+            raise ValueError(f"A model with the net of `relayed.py` has no block {name}.")
+        groups = [f"{task}.{one}" for one in block.targets + block.sources]
+        missing = [one for one in groups if one not in model.groups]
+        if missing:
+            raise ValueError(f"The model has no group {missing[0]} for the block {name}.")
         targets, sources = neurons(model, task, block)
         if np.shape(weights) != (len(targets), len(sources)):
             raise ValueError(f"The weights of the block {name} of {task} have a wrong form.")
         keep &= ~_edges(model, targets, sources)[0]
-        rows, columns = np.nonzero(weights)
+        if isinstance(weights, graph.Sparse):
+            rows, columns, values = weights.rows, weights.columns, weights.values
+        else:
+            rows, columns = np.nonzero(weights)
+            values = np.asarray(weights)[rows, columns]
         first.append(targets[rows])
         second.append(sources[columns])
-        weight.append(np.asarray(weights)[rows, columns].astype(np.int64))
+        weight.append(values.astype(np.int64))
     first.append(model.gx_target[keep])
     second.append(model.gx_source[keep])
     weight.append(model.gx_weight[keep])
@@ -1292,17 +1328,21 @@ def save(path, store):
     """Write a store of weights to a file.
 
     A store is a dictionary from the name of `key` to the weights of the blocks of the task: a
-    dictionary from the name of a block to a table (neurons, sources). The file has the place
-    and the value of each weight that is not 0.
+    dictionary from the name of a block to a table (neurons, sources), or to a `graph.Sparse`.
+    The file has the place and the value of each weight that is not 0.
     """
     arrays = {}
     for name, blocks in store.items():
         for block, weights in blocks.items():
-            rows, columns = np.nonzero(weights)
+            if isinstance(weights, graph.Sparse):
+                rows, columns, values = weights.rows, weights.columns, weights.values
+            else:
+                rows, columns = np.nonzero(weights)
+                values = weights[rows, columns]
             arrays[f"{name}/{block}/shape"] = np.array(weights.shape, dtype=np.int64)
             arrays[f"{name}/{block}/rows"] = rows.astype(np.int32)
             arrays[f"{name}/{block}/columns"] = columns.astype(np.int32)
-            arrays[f"{name}/{block}/values"] = weights[rows, columns].astype(np.int64)
+            arrays[f"{name}/{block}/values"] = values.astype(np.int64)
     path = pathlib.Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     # An open file keeps the name: with a name, numpy adds `.npz` to a name without it.
@@ -1311,26 +1351,33 @@ def save(path, store):
 
 
 def load(path):
-    """Return the store of weights of a file of `save`."""
+    """Return the store of weights of a file of `save`. The table of a block of the net of
+    `relayed.py` (`NET`) is a `graph.Sparse`, and each other table has each of its numbers."""
     store = {}
+    sparse = {block.name for block in NET}
     with np.load(path) as data:
         for name in data.files:
             if not name.endswith("/shape"):
                 continue
             task, block, _ = name.split("/")
             start = name[: -len("shape")]
-            weights = np.zeros(tuple(data[name]), dtype=np.int64)
-            weights[data[start + "rows"], data[start + "columns"]] = data[start + "values"]
+            shape = tuple(int(one) for one in data[name])
+            rows, columns = (data[start + one].astype(np.int64) for one in ("rows", "columns"))
+            weights = graph.Sparse.of(shape, [rows], [columns], [data[start + "values"]])
+            if not (task.startswith("sudoku-") and block in sparse):
+                weights = weights.dense()
             store.setdefault(task, {})[block] = weights
     return store
 
 
-def weights_of(store, size):
+def weights_of(store, size, net=False):
     """Return the weights of a store for a model with the sizes `size`, in the form of `wire`.
 
     The store must have the weights of each task, and each block of the task: with a part of
     the blocks, `wire` would keep the hand-written weights of the other blocks, and a text
-    would call them learned. A store with a part of them is a ValueError.
+    would call them learned. A store with a part of them is a ValueError. With `net`, the
+    weights are for a model whose Sudoku has the net of `relayed.py`: the blocks that such a
+    model does not have (`NO_NET`) are left out.
     """
     learned = {}
     for task in TASKS:
@@ -1340,7 +1387,8 @@ def weights_of(store, size):
         if set(store[name]) != {block.name for block in BLOCKS[task]}:
             raise ValueError(f"The trained weights {name} do not have each block of the task.")
         for block in BLOCKS[task]:
-            learned[task, block.name] = store[name][block.name]
+            if not (net and task == "sudoku" and block.name in NO_NET):
+                learned[task, block.name] = store[name][block.name]
     return learned
 
 

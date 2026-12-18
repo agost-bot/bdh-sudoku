@@ -68,7 +68,7 @@ import time
 
 import numpy as np
 
-from bdh_sudoku.backtracking import circuit, maze, parts, sat
+from bdh_sudoku.backtracking import circuit, maze, parts, relayed, sat
 from bdh_sudoku.backtracking.fast import FastKernel, solutions
 from bdh_sudoku.backtracking.fast import solve as solve_alone
 from bdh_sudoku.backtracking.parts import BIG, Search, Tasks
@@ -143,10 +143,19 @@ ROLES["on"] = "The bias, one round later. An edge from it is a threshold of the 
 ROLES |= READING
 
 
-def build(rows, columns, variables, clauses, order=3):
+def build(rows, columns, variables, clauses, order=3, form=None, score=None):
     """Return the model for a Sudoku whose boxes have the side `order`, for the mazes of a grid
     with `rows` rows and `columns` columns, and for formulas with up to `variables` variables
-    and `clauses` clauses."""
+    and `clauses` clauses.
+
+    With `form`, a `relayed.Form`, the Sudoku of the model chooses its guess with the neurons
+    of the net of `relayed.py` for this form, with no score: the guess is the first open
+    candidate until a training gives the blocks of the net their weights (`circuit.rules`,
+    `trained.wire`). The groups of this net have the roles of `relayed.ROLES`. The search of
+    the three tasks then waits `relayed.MORE` rounds longer for a rest, as this net needs:
+    a run of each task has the same answer and the same guesses, and more rounds. With
+    `score`, a `relayed.Rule`, the net has the weights of this rule from the start, with the
+    neurons of the form, or with those that the score needs if there is no form."""
     side = order * order
     if order not in (2, 3):
         raise ValueError("The side of a box must be 2 or 3: a digit is one character.")
@@ -347,8 +356,13 @@ def build(rows, columns, variables, clauses, order=3):
 
     # --- The search and the rules of the three tasks ----------------------------------------
     levels = max(grids["sudoku"] + 1, grids["maze"], variables + 1)
-    search = Search(c, levels, None, WINDOW)
-    clue = circuit.rules(sudoku, parts.begin(sudoku, 3), order, search)
+    if score is not None and not isinstance(score, relayed.Rule):
+        raise ValueError("A score of the model for three tasks is a rule of `relayed.py`.")
+    window = WINDOW
+    if form is not None or score is not None:
+        window = max(WINDOW, circuit.WINDOW + relayed.MORE)
+    search = Search(c, levels, None, window)
+    clue = circuit.rules(sudoku, parts.begin(sudoku, 3), order, search, score=score, form=form)
     wall, origin, goal = maze.rules(walker, parts.begin(walker, 3), rows, columns, search)
     sat.rules(logic, seen, clause, shut, search)
     read_cells(clue, SYMBOLS[1 : side + 1])

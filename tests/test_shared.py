@@ -15,8 +15,10 @@ import numpy as np
 import pytest
 import torch
 from made_up import random_clues, random_solutions
+from test_choice import small_puzzles
+from test_relayed import made_up_rule, plain_events
 
-from bdh_sudoku.backtracking import circuit, kernel, maze, sat, shared
+from bdh_sudoku.backtracking import circuit, kernel, maze, relayed, sat, shared
 from bdh_sudoku.backtracking.fast import FastKernel, reference_checksums
 from bdh_sudoku.backtracking.fast import solve as solve_alone
 from bdh_sudoku.backtracking.search import search
@@ -1014,3 +1016,71 @@ def test_the_texts_of_the_notebook(small, monkeypatch):
     activity = report.activity_text(summary)
     assert "- Sudoku: x > 0 for 5.0% of the neurons and y > 0 for 1.0%." in activity
     assert "- Mazes of 15 by 15, corridors:" in activity and activity.count("\n") == 4
+
+
+def test_a_model_whose_sudoku_has_the_net_of_a_guess():
+    # The Sudoku of such a model chooses its guess with the neurons of `relayed.py`, and
+    # the search of the three tasks waits 3 rounds longer for a rest.
+    sizes = (3, 4, 5, 8)
+    form = relayed.Form(3, 6, 7)
+    rule = made_up_rule(2, 2, 4, 5, 3)
+    plain = FastKernel(shared.build(*sizes, order=2))
+    empty = FastKernel(shared.build(*sizes, order=2, form=form))
+    scored = FastKernel(shared.build(*sizes, order=2, form=form, score=rule))
+    assert shared.sizes(empty.model) == shared.sizes(plain.model) == shared.Sizes(2, *sizes)
+    assert empty.model.count == scored.model.count > plain.model.count
+    assert relayed.form_of(empty.model.groups) is None
+    groups = empty.model.groups
+    groups = {name[7:]: numbers for name, numbers in groups.items() if name[:7] == "sudoku."}
+    assert relayed.form_of(groups) == form
+    assert "two_up" not in groups and "pick_pair" not in groups
+    # Each group of the Sudoku has a role: that of `relayed.py` for a group of the net.
+    assert all(name in relayed.ROLES for name in groups if name not in ("start", "on"))
+    others = [name for name in empty.model.groups if name[:7] != "sudoku."]
+    assert all(name in shared.ROLES for name in others)
+    waits = [fast.model.groups["activity"].size for fast in (plain, empty, scored)]
+    assert waits == [shared.WINDOW, shared.WINDOW + relayed.MORE, shared.WINDOW + relayed.MORE]
+    assert circuit.WINDOW == shared.WINDOW
+    # With a score and no form, the model has the neurons that the score needs.
+    tight = shared.build(*sizes, order=2, score=rule)
+    assert tight.count < scored.model.count and tight.groups["activity"].size == waits[1]
+    with pytest.raises(ValueError, match="is a rule of `relayed.py`"):
+        shared.build(*sizes, order=2, score=object())
+    # The maze and SAT: the same answers and the same moves and guesses as in the model
+    # with the other rule of a guess, and 3 rounds more for each rest of the search.
+    mazes = maze.random_mazes(80, 3, 4, seed=31)
+    formulas = sat.mixed_formulas(40, 5, 0, 8, seed=32)
+    formulas += sat.random_formulas(40, 5, 4, 8, seed=33)
+    walked, answered = shared.walk(plain, mazes, LIMIT), shared.answer(plain, formulas, LIMIT)
+    for fast in (empty, scored):
+        counts = shared.compare_mazes(fast, mazes, LIMIT)
+        assert counts["stopped"] == counts["same_answer"] == counts["same_moves"] == 80
+        mine = shared.walk(fast, mazes, LIMIT)
+        for name in ("path", "done", "failed", "moves", "backs"):
+            assert np.array_equal(getattr(mine, name), getattr(walked, name)), name
+        more = mine.rounds - walked.rounds
+        assert (more > 0).all() and (more % relayed.MORE == 0).all()
+        counts = shared.compare_formulas(fast, formulas, LIMIT)
+        assert counts["stopped"] == counts["same_answer"] == counts["same_guesses"] == 80
+        mine = shared.answer(fast, formulas, LIMIT)
+        for name in ("values", "done", "failed", "guesses", "backs"):
+            assert np.array_equal(getattr(mine, name), getattr(answered, name)), name
+        more = mine.rounds - answered.rounds
+        assert (more > 0).all() and (more % relayed.MORE == 0).all()
+    assert walked.moves.sum() > 80 and answered.guesses.sum() > 20
+    # Sudoku: the guesses of the plain search with the rule, guess by guess. With no score,
+    # the rule is the one with no weight: the first open candidate.
+    puzzles = small_puzzles(60, seed=34)
+    for fast, which in ((empty, relayed.flat(rule.graph)), (scored, rule)):
+        result = shared.solve(fast, puzzles, LIMIT)
+        assert (result.rounds > 0).all() and result.pushes.sum() > 60
+        for number, puzzle in enumerate(puzzles):
+            events, full = plain_events(puzzle, 2, which)
+            assert shared.sudoku_events(fast, puzzle, int(result.rounds[number])) == events
+            assert result.done[number] == full and result.failed[number] == (not full)
+    # The neurons of the net are silent in a run of another task.
+    names = ("count_cause", "mark", "pick", "relay")
+    net = np.concatenate([np.ravel(groups[name]) for name in names])
+    for text in (shared.maze_text(mazes[0]), shared.formula_text(formulas[0])):
+        outputs, _ = scored.record(shared.tokens_of(text), 300, net)
+        assert not outputs.any()

@@ -35,6 +35,10 @@ What is given by hand: the form of a cause, the rule that finds the kinds of the
 form of the net (counters, numbers to send, marks, a sum), the plain search, the order of the
 candidates in a class, the form of the loss and of the levels, and the numbers of `NUMBERS`.
 The measurements are in `experiments/guess_relayed`.
+
+`inner.train` runs `learned_rule` for a chain with the method "cost": the rule then becomes
+the tables of the blocks of the net in a model that has its neurons before the training
+(`relayed.tables`). `experiments/guess_inside` has these runs.
 """
 
 import multiprocessing

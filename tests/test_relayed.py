@@ -14,7 +14,7 @@ import numpy as np
 import pytest
 from made_up import random_clues, random_solutions
 from test_choice import HARD, depths, model_events, random_states, small_puzzles
-from test_scored import correct
+from test_scored import correct, made_up_score
 
 from bdh_sudoku.backtracking import answers, choice, circuit, costed, relayed
 from bdh_sudoku.backtracking.circuit import build
@@ -611,12 +611,16 @@ def test_a_rule_in_a_model_needs_the_causes_of_its_sudoku():
         relayed.wire(stub, np.zeros((8, 8), dtype=int), rule)
 
 
-def test_a_rule_needs_a_search_of_its_own():
-    # A search that tasks share has one window, and this rule needs a longer one: the
-    # rules of Sudoku do not take both.
+def test_a_rule_needs_a_search_that_waits_longer():
+    # A search that tasks share has one window, and this rule needs a longer one: with a
+    # search of the window of the other rules, the rules of Sudoku do not take it.
     rule = made_up_rule(2, 1, 2, 1, 0)
-    with pytest.raises(ValueError, match="needs a search of its own"):
-        circuit.rules(None, None, 2, search=object(), score=rule)
+    for window in (circuit.WINDOW, circuit.WINDOW + relayed.MORE - 1):
+        short = types.SimpleNamespace(window=window)
+        with pytest.raises(ValueError, match="needs a search that waits longer"):
+            circuit.rules(None, None, 2, search=short, score=rule)
+        with pytest.raises(ValueError, match="needs a search that waits longer"):
+            circuit.rules(None, None, 2, search=short, form=relayed.Form(1, 1, 1))
     # The window of the model of this rule is `MORE` rounds longer than that of the model
     # of a score of `scored.py`: a guess comes this many rounds later after a rest.
     assert relayed.MORE == 3
@@ -806,3 +810,194 @@ def test_the_model_of_81_cells_with_a_rule(sends, marks, levels, seed):
         assert weights.dtype == np.int64 and (weights != 0).all()
     assert model.token_emb.shape == (10, 28) and model.encoder.shape == (28, model.count)
     assert len(list(itertools.pairwise(rule.bounds))) == len(rule.score.levels)
+
+
+# ---- A model with a form: the neurons of the net before a score --------------------------------
+
+
+def block_outputs(rule, form, state, width):
+    """Return, for each block of the net, the outputs that its neurons have with the tables
+    of a rule in a state, and the outputs that the rule gives them as a normal program. The
+    output of a neuron is the relu of the sum of its row for the outputs of its sources."""
+    roles = rule.roles(state, width, form)
+    roles |= {"cand": np.asarray(state, dtype=np.int64), "one": np.int64(1)}
+    result = {}
+    for name, table in relayed.tables(rule, form).items():
+        targets, sources = relayed.BLOCKS[name]
+        given = np.concatenate([np.ravel(roles[source]) for source in (*sources, "one")])
+        wanted = np.concatenate([np.ravel(roles[target]) for target in targets])
+        result[name] = (np.maximum(table.times(given), 0), wanted)
+    return result
+
+
+@pytest.mark.parametrize(
+    ("order", "sends", "marks", "levels", "seed", "large"),
+    [
+        (2, 2, 4, 5, 0, False),
+        (2, 0, 3, 2, 1, False),
+        (2, 3, 2, 0, 2, False),
+        (2, 2, 3, 4, 6, True),
+        (3, 2, 3, 3, 3, False),
+    ],
+)
+def test_the_tables_of_a_rule_give_the_outputs_of_its_blocks(
+    order, sends, marks, levels, seed, large
+):
+    side = order * order
+    rule = made_up_rule(order, sends, marks, levels, seed)
+    rule = heavy(rule) if large else rule
+    graph, mine = rule.graph, relayed.Form.of(rule.score)
+    assert (mine.sends, mine.marks) == (sends, marks) and mine.levels <= levels
+    wide = relayed.Form(mine.sends + 2, mine.marks + 3, mine.levels + 2)
+    states = random_states(10, order, seed=seed + 7).reshape(10, -1)
+    for form in (None, mine, wide):
+        tables = relayed.tables(rule, form)
+        assert list(tables) == list(relayed.BLOCKS)
+        sizes = relayed.sizes_of(graph, mine if form is None else form)
+        for name, table in tables.items():
+            targets, sources = relayed.BLOCKS[name]
+            rows = sum(sizes[target] for target in targets)
+            assert table.shape == (rows, sum(sizes[source] for source in (*sources, "one")))
+            # A weight is one edge of the model: it fits into 32 bits, and none is 0.
+            assert (table.values != 0).all() and (np.abs(table.values) <= relayed.EDGE).all()
+            places = table.rows * table.shape[1] + table.columns
+            assert len(np.unique(places)) == len(places)
+        opened = 0
+        for state in states:
+            for name, (outputs, wanted) in block_outputs(rule, form, state, side).items():
+                assert np.array_equal(outputs, wanted), name
+                opened += int(name == "in_open" and wanted.sum())
+        assert opened > 20
+    # A neuron that the score does not use has no weight: its row is empty.
+    tables = relayed.tables(rule, wide)
+    for name, used in (("sent", mine.sends), ("mark", mine.marks), ("level", mine.levels)):
+        assert (tables[name].rows < used * graph.size).all()
+    # The three blocks of the graph are the same for each score with these causes: also
+    # for a score that sends fewer numbers.
+    other = relayed.tables(made_up_rule(order, max(sends - 1, 0), marks, levels, seed + 50), wide)
+    for name in ("count_cause", "in_open", "relay"):
+        assert np.array_equal(tables[name].dense(), other[name].dense())
+    assert not np.array_equal(tables["mark"].dense(), other["mark"].dense())
+    if large:
+        # Some thresholds of this rule are two edges: one from a neuron that is `BIG`.
+        start = sum(sizes[name] for name in ("mark", "in_open", "big_open"))
+        assert (tables["level"].columns == start).any() and max(rule.mark_gates) > 2**29
+
+
+def group_of_each(model):
+    """Return the name of the group of each neuron of a model."""
+    names = np.empty(model.count, dtype=object)
+    for name, numbers in model.groups.items():
+        names[np.ravel(numbers)] = name
+    return names
+
+
+def edges_of(model):
+    """Return the edges of the graph gx of a model: (target, source, weight)."""
+    parts = (model.gx_target, model.gx_source, model.gx_weight)
+    return set(zip(*(part.tolist() for part in parts), strict=True))
+
+
+def test_a_model_with_a_form_has_the_same_neurons_for_each_score():
+    rule, other = made_up_rule(2, 2, 4, 5, 0), made_up_rule(2, 1, 2, 1, 1)
+    form = relayed.Form(3, 5, 6)
+    empty = build(2, form=form)
+    groups = empty.groups
+    sizes = {name: groups[name].shape for name in ("sent", "relay", "mark", "level", "absent")}
+    assert sizes == {"sent": (3, 64), "relay": (3, 64), "mark": (5, 64), "level": (6, 64)} | {
+        "absent": (6,)
+    }
+    assert relayed.form_of(groups) == form and relayed.form_of(build(2).groups) is None
+    # The blocks of the net: a pair of a group that learns and a group that it reads.
+    pairs = set()
+    for targets, sources in relayed.BLOCKS.values():
+        pairs |= {(target, source) for target in targets for source in (*sources, "bias")}
+    names = group_of_each(empty)
+    plain = edges_of(empty)
+    for score in (rule, other):
+        model = build(2, score=score, form=form)
+        assert model.count == empty.count and list(model.groups) == list(groups)
+        assert all(np.array_equal(model.groups[name], groups[name]) for name in groups)
+        for name in ("gy_target", "gy_value", "gy_weight", "gs_value", "gs_key", "drive"):
+            assert np.array_equal(getattr(model, name), getattr(empty, name)), name
+        # Each edge that is not in both models is an edge of a block.
+        apart = edges_of(model) ^ plain
+        assert len(apart) > 1000
+        assert {(names[target], names[source]) for target, source, _ in apart} <= pairs
+    # With no form, the model has the neurons that its score needs, and no other one.
+    tight = build(2, score=rule, form=relayed.Form.of(rule.score))
+    assert edges_of(build(2, score=rule)) == edges_of(tight) and tight.count < empty.count
+
+
+def test_a_model_with_a_form_and_no_score_guesses_the_first_open_candidate():
+    graph = graph_of(2)
+    flat = relayed.flat(graph)
+    assert flat.bounds.tolist() == [0] and relayed.Form.of(flat.score) == relayed.Form(0, 0, 0)
+    for state in random_states(30, 2, seed=3).reshape(30, -1):
+        can = np.flatnonzero(graph.open(state, graph.counts(state)))
+        assert flat.choose(state) == (int(can[0]) if len(can) else None)
+    puzzles = small_puzzles(80, seed=4)
+    for form in (relayed.Form(0, 0, 0), relayed.Form(2, 3, 4)):
+        fast = FastKernel(build(2, form=form))
+        result = solve(fast, puzzles, LIMIT)
+        assert (result.rounds > 0).all() and result.pushes.sum() > 80
+        for number, puzzle in enumerate(puzzles):
+            events, full = plain_events(puzzle, 2, flat)
+            assert model_events(fast, puzzle, int(result.rounds[number])) == events
+            assert result.done[number] == full
+
+
+@pytest.mark.parametrize("large", [False, True])
+def test_a_model_with_more_neurons_than_its_score_needs(large):
+    # The neurons that the score does not use have no weight, and the model makes the
+    # guesses of the plain search: also in each round of the neurons, at each rest.
+    rule = made_up_rule(2, 2, 4, 5, 3)
+    rule = heavy(rule) if large else rule
+    form = relayed.Form(4, 7, 9)
+    puzzles = small_puzzles(60, seed=8)
+    fast = FastKernel(build(2, score=rule, form=form))
+    groups = fast.model.groups
+    result = solve(fast, puzzles, LIMIT)
+    assert (result.rounds > 0).all() and result.pushes.sum() > 60
+    names = ["cand", "decide", *NEW]
+    numbers = np.concatenate([groups[name].ravel() for name in names])
+    ends = np.cumsum([groups[name].size for name in names])
+    rests = 0
+    for number, puzzle in enumerate(puzzles):
+        events, full = plain_events(puzzle, 2, rule)
+        assert model_events(fast, puzzle, int(result.rounds[number])) == events
+        assert result.done[number] == full
+        if number < 12:
+            y, _ = fast.record(puzzle, int(result.rounds[number]), numbers)
+            parts = dict(zip(names, np.split(y, ends[:-1], axis=1), strict=True))
+            fired = np.flatnonzero(parts["decide"].any(axis=1))
+            for at in [*(fired - 1).tolist(), len(y) - 1]:
+                mine = rule.roles(parts["cand"][at] > 0, 4, form)
+                assert all((parts[name][at] == mine[name].ravel()).all() for name in NEW)
+                rests += 1
+    assert rests > 20
+
+
+def test_a_form_that_does_not_fit_is_an_error():
+    rule = made_up_rule(2, 2, 4, 3, 0)
+    exact = relayed.Form.of(rule.score)
+    assert exact == relayed.Form(2, 4, 3) and exact.holds(rule.score)
+    state = random_states(1, 2, seed=1)[0].ravel()
+    for small in (relayed.Form(1, 4, 3), relayed.Form(2, 3, 3), relayed.Form(2, 4, 2)):
+        assert not small.holds(rule.score)
+        for use in (relayed.tables, lambda *given: given[0].roles(state, 4, given[1]), None):
+            with pytest.raises(ValueError, match="The form has too few neurons for the score"):
+                build(2, score=rule, form=small) if use is None else use(rule, small)
+    for wrong in ((-1, 0, 0), (1, 2.0, 3), (1, 2, True), (1, None, 2)):
+        with pytest.raises(ValueError, match="of a form is a whole number, 0 or more"):
+            relayed.Form(*wrong)
+    # A form is for the net of this module: not for the classes of `choice.py`, and not for
+    # a score of `scored.py`.
+    with pytest.raises(ValueError, match="A form is for a model with the net of"):
+        build(2, classes=choice.CLASSES, form=exact)
+    with pytest.raises(ValueError, match="A form is for a model with the net of"):
+        build(2, score=made_up_score(4, 3, 2, 0), form=exact)
+    # A model with a form has the causes of its Sudoku: a rule with other causes does not
+    # fit it, with a form too.
+    with pytest.raises(ValueError, match="needs the causes of this Sudoku"):
+        build(3, score=rule, form=exact)

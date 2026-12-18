@@ -292,7 +292,10 @@ def causes(grids, order, limit=100_000):
 def known_causes(order):
     """Return the causes of a conflict of Sudoku, from the rules of the puzzle: the
     candidates of a cell, and those of a digit in the cells of a row, of a column and of a
-    box. This is for the checks only: no training and no search reads it."""
+    box. No training and no plain search reads it. It is for the checks, and for a model
+    whose Sudoku has the net of `relayed.py` and no score yet (`circuit.rules` with a form):
+    the net of such a model has the graph of these causes until a training gives its blocks
+    the graph of the causes that it found, which must be the same causes."""
     side = order * order
     units = [[row * side + column for column in range(side)] for row in range(side)]
     units += [[row * side + column for row in range(side)] for column in range(side)]

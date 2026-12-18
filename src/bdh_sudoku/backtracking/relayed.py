@@ -67,6 +67,17 @@ model waits 3 rounds longer for a rest (`MORE`).
 A weight of an edge of the C kernel has 32 bits. A cost is a larger number, so a threshold
 of a cost is two edges: one from a neuron that is 1, and one from a neuron that is `BIG`
 (`big_one`, `big_open` and `big_absent`).
+
+The neurons do not depend on the score. A `Form` has the numbers of the sent numbers, of
+the marks and of the levels, and `wire` with a form makes these neurons for each score: a
+model can have them before a training. Seven groups of them are **blocks** (`BLOCKS`): a
+block gets each of its input weights from a rule, as a table (`tables`). Three blocks have
+the graph of the causes in their weights (`count_cause`, `in_open`, `relay`), and four
+have the weights of the score (`sent`, `mark`, `level`, `pick`). Each other edge of `wire`
+is the same for each rule: the neurons that are `BIG` times another one, `no_open`,
+`absent`, `can_branch`, and the neurons that choose the first picked candidate. So a
+training that gives a rule gives a model with a form its weights, and no neuron:
+`trained.wire` puts the tables of a rule in the place of those of another rule.
 """
 
 import dataclasses
@@ -74,6 +85,7 @@ import dataclasses
 import numpy as np
 
 from bdh_sudoku.backtracking import circuit, parts
+from bdh_sudoku.backtracking.graph import Sparse
 
 # The role of each group of neurons of `wire`. A model with this rule has no group `two_up`,
 # `three_up`, `pair`, `open`, `pick_pair` and `pick_open`.
@@ -106,6 +118,22 @@ ROLES = {
 }
 _OLD = ("two_up", "three_up", "pair", "open", "pick_pair", "pick_open")
 ROLES = {name: role for name, role in circuit.ROLES.items() if name not in _OLD} | ROLES
+
+# The blocks of the net: the groups of neurons that get their input weights from a rule
+# (`tables`), and the groups that they read. The neuron that is 1 is one more source of each
+# block, after these: `one` of a circuit, and `on` of a task of a circuit for some tasks.
+BLOCKS = {
+    "count_cause": (("count_cause",), ("cand",)),
+    "in_open": (("in_open",), ("cand", "count_cause")),
+    "sent": (("sent",), ("count_cause", "cand", "big_one")),
+    "relay": (("relay",), ("sent",)),
+    "mark": (("mark",), ("count_cause", "relay", "cand", "big_one")),
+    "level": (("level",), ("mark", "in_open", "big_open", "big_one")),
+    "pick": (
+        ("pick", "pick_over"),
+        ("mark", "in_open", "big_open", "absent", "big_absent", "big_one"),
+    ),
+}
 
 _TABLES = ("send", "send_bias", "marks", "bias", "out", "levels")
 # The largest size of a sum of the rule of a score (`scored.LARGEST`).
@@ -309,6 +337,56 @@ class Score:
         return {name: getattr(self, name).tolist() for name in _TABLES}
 
 
+@dataclasses.dataclass(frozen=True)
+class Form:
+    """The numbers of the neurons of the net that a score gives: those of the numbers that a
+    candidate sends, of the marks of a candidate, and of the levels. A model with a form
+    has these neurons for each score. A score with fewer of them leaves neurons of `sent`,
+    `mark` and `level` with no weight (`tables`), and a score with more does not fit the
+    form (`holds`)."""
+
+    sends: int
+    marks: int
+    levels: int
+
+    def __post_init__(self):
+        for name in ("sends", "marks", "levels"):
+            number = getattr(self, name)
+            if type(number) is not int or number < 0:
+                raise ValueError(f"The number `{name}` of a form is a whole number, 0 or more.")
+
+    @classmethod
+    def of(cls, score):
+        """Return the form of a score: it has no neuron more than the score needs."""
+        return cls(len(score.send_bias), len(score.bias), len(score.levels))
+
+    def holds(self, score):
+        """Return if a model with this form has the neurons of a score."""
+        mine = Form.of(score)
+        fine = mine.sends <= self.sends and mine.marks <= self.marks
+        return fine and mine.levels <= self.levels
+
+
+def form_of(groups):
+    """Return the form of the net of a model from its groups: a dictionary from the short
+    name of a group to its neurons. Return None if the model has no such net."""
+    names = ("sent", "mark", "level")
+    if any(name not in groups for name in (*names, "count_cause", "relay", "pick_over")):
+        return None
+    return Form(*(int(np.shape(groups[name])[0]) for name in names))
+
+
+def sizes_of(graph, form):
+    """Return the number of the neurons of each group of the blocks of the net (`BLOCKS`),
+    for a graph and a form: a dictionary from the name of a group to its number."""
+    size, causes = graph.size, len(graph.member)
+    sizes = {"cand": size, "count_cause": graph.steps * causes, "in_open": size}
+    sizes |= {"big_one": 1, "big_open": size, "sent": form.sends * size}
+    sizes |= {"relay": form.sends * causes, "mark": form.marks * size}
+    sizes |= {"level": form.levels * size, "absent": form.levels, "big_absent": form.levels}
+    return sizes | {"pick": size, "pick_over": size, "one": 1}
+
+
 def _most(weights, slots, most):
     """Return two whole numbers of Python for a sum of what a candidate reads, with the
     weights (kinds * steps,): a number that the sum is not above, and one that no part of
@@ -444,11 +522,14 @@ class Rule:
             return None
         return int(can[np.argmin(mine[can])])
 
-    def roles(self, alive, width):
+    def roles(self, alive, width, form=None):
         """Return the output of each group of `wire` at a rest of the search, as a normal
         program: a dictionary from the name of a group to whole numbers in the form of the
         group. `alive` (candidates,) is True for each candidate that is alive, and `width`
-        is the number of the candidates of a cell."""
+        is the number of the candidates of a cell. With `form`, the groups have the
+        neurons of this form: a neuron that the score does not use is 0. For `absent` it
+        is 1, because no candidate is under a level that is not there, and for `big_absent`
+        it is `BIG`."""
         graph, score = self.graph, self.score
         flat = np.asarray(alive, dtype=bool).reshape(-1)
         counts = graph.counts(flat)
@@ -480,140 +561,143 @@ class Rule:
         result["cell_pick"] = pick.sum(axis=1)
         result |= {"first_cell": first_cell, "branch": first & (has & first_cell)[:, None]}
         result["can_branch"] = not none
-        return {name: np.asarray(table, dtype=np.int64) for name, table in result.items()}
+        result = {name: np.asarray(table, dtype=np.int64) for name, table in result.items()}
+        if form is not None:
+            if not form.holds(score):
+                raise ValueError("The form has too few neurons for the score.")
+            lines = {"sent": form.sends, "relay": form.sends, "mark": form.marks}
+            lines |= {"level": form.levels, "absent": form.levels, "big_absent": form.levels}
+            fill = {"absent": 1, "big_absent": BIG}
+            for name, count in lines.items():
+                table = result[name]
+                more = np.full((count - len(table), *table.shape[1:]), fill.get(name, 0))
+                result[name] = np.concatenate([table, more.astype(np.int64)])
+        return result
 
 
-def _heavy(g, targets, small, large, weight):
-    """Add `weight` times a source to the input of the targets. `small` is the source, and
-    `large` is a neuron that is `BIG` times the source: a weight above 32 bits is two
-    edges. Both have the sign of the weight, so no part of the sum is above it in size."""
-    weight = int(weight)
-    high = abs(weight) // BIG * (1 if weight > 0 else -1)
-    low = weight - high * BIG
-    if low:
-        g.excite(targets, small, low)
-    if high:
-        g.excite(targets, large, high)
+def flat(graph):
+    """Return the rule of a score with no weight for a graph: each open candidate has the
+    cost 0, and the guess is the first open candidate. A model with a form has this rule
+    before a training."""
+    return Rule(graph, Score.of(graph.kinds, graph.steps, {name: [] for name in _TABLES}))
 
 
-def wire(c, cand, rule):
-    """Give a circuit the neurons that choose the guess with a rule, and return the groups
-    `branch` and `can_branch`.
+class _Entries:
+    """The weights of one block, as they are added: the first column of each source."""
 
-    `c` is a `parts.Circuit` or a `parts.Task`, and `cand` has its neurons (cells, width)
-    that are 1 for each candidate that is alive, in the order of the candidates of the
-    graph. The text of the module has the rounds.
-    """
-    g, one, plain = c.g, c.one, c.plain
+    def __init__(self, name, sizes):
+        targets, sources = BLOCKS[name]
+        self.start, self.shape = {}, [sum(sizes[target] for target in targets), 0]
+        for source in (*sources, "one"):
+            self.start[source] = self.shape[1]
+            self.shape[1] += sizes[source]
+        self.parts = ([], [], [])
+
+    def add(self, rows, source, columns, weights):
+        """Add `weights` to the weights of the neurons `rows` from the neurons `columns`
+        of the group `source`. The three arrays broadcast together."""
+        columns = np.asarray(columns, dtype=np.int64) + self.start[source]
+        arrays = np.broadcast_arrays(rows, columns, np.asarray(weights, dtype=np.int64))
+        for part, array in zip(self.parts, arrays, strict=True):
+            part.append(np.ravel(array).astype(np.int64))
+
+    def heavy(self, rows, small, large, columns, weights):
+        """Add `weights` times the neurons `columns` of the group `small` to the input of
+        the neurons `rows`. The neurons of `large` are `BIG` times those of `small`: a
+        weight above 32 bits is two edges. Both have the sign of the weight, so no part
+        of the sum is above it in size."""
+        weights = np.asarray(weights, dtype=np.int64)
+        high = np.abs(weights) // BIG * np.sign(weights)
+        self.add(rows, small, columns, weights - high * BIG)
+        self.add(rows, large, columns, high)
+
+    def table(self):
+        return Sparse.of(self.shape, *self.parts)
+
+
+def tables(rule, form=None):
+    """Return the weights of each block of `BLOCKS` for a rule: a dictionary from the name
+    of a block to a table (`graph.Sparse`). A row is a neuron of the block, in the order of
+    its groups, and a column is a neuron of its sources, in their order, with the neuron
+    that is 1 as the last one. A weight that is not 0 is one edge of the model. With
+    `form`, the tables are for a model with the neurons of this form. A neuron of `sent`,
+    `mark` or `level` that the score does not use has no weight. The block `relay` has the
+    weights of the graph for each number of the form: the neuron of a number that the score
+    does not send sums outputs that are 0. A form that does not hold the score is a
+    `ValueError`."""
     graph, score = rule.graph, rule.score
-    cand = np.asarray(cand)
-    if cand.ndim != 2 or cand.size != graph.size:
-        raise ValueError(f"The rule is for a task with {graph.size} candidates.")
-    if cand.shape[1] > graph.most:
-        # The bound of the sums of a cell is for `most` candidates (`Rule`).
-        raise ValueError(f"The rule is for cells with {graph.most} candidates at most.")
-    cells, width = cand.shape
-    flat = cand.reshape(-1)
-    size, steps, kinds = graph.size, graph.steps, graph.kinds
+    form = Form.of(score) if form is None else form
+    if not form.holds(score):
+        raise ValueError("The form has too few neurons for the score.")
+    size, steps, kinds, causes = graph.size, graph.steps, graph.kinds, len(graph.member)
     sends, count, levels = len(score.send_bias), len(score.bias), len(score.levels)
     reads = kinds * steps
-    member = graph.member
+    sizes = sizes_of(graph, form)
+    blocks = {name: _Entries(name, sizes) for name in BLOCKS}
+    # Each pair of a cause and one of its candidates, with the kind of the cause.
+    cause, member = np.nonzero(graph.member)
+    kind = graph.kind[cause]
+    every, each = np.arange(size), np.arange(causes)
 
-    # --- Round 1: the counters ---
-    # The counter k of a cause is the number of its candidates less k - 1, or 0.
-    ups = plain("count_cause", steps, len(member))
-    for step in range(steps):
-        g.excite_matrix(ups[step], flat, member)
-        g.excite(ups[step], one, -1 - step)
-
-    # --- Round 2: the open candidates ---
-    # A cause is **opened** if it has 2 or more candidates: its first counter less its
-    # second one is then 1, and 0 if not. With `alive`, the candidate, and n, the number of
-    # its causes:
+    # --- The graph: the counters, the open candidates, and what a cause relays ---
+    # The counter k of a cause is the number of its candidates less k - 1, or 0. A cause is
+    # **opened** if it has 2 or more candidates: its first counter less its second one is
+    # then 1, and 0 if not. With `alive`, the candidate, and n, the number of its causes:
     #   in_open = relu(alive + the number of its opened causes - n)
-    in_open = plain("in_open", size)
-    g.excite(in_open, flat)
-    g.excite_matrix(in_open, ups[0], member.T)
+    for step in range(steps):
+        blocks["count_cause"].add(step * causes + cause, "cand", member, 1)
+        blocks["count_cause"].add(step * causes + each, "one", 0, -1 - step)
+    opened = blocks["in_open"]
+    opened.add(every, "cand", every, 1)
+    opened.add(member, "count_cause", cause, 1)
     if steps > 1:
-        g.excite_matrix(in_open, ups[1], -member.T)
-    g.excite(in_open, one, -graph.causes_of)
-    big_one = plain("big_one")
-    g.excite(big_one, one, BIG)
-    big_open = plain("big_open", size)
-    g.excite(big_open, in_open, BIG)
+        opened.add(member, "count_cause", causes + cause, -1)
+    opened.add(every, "one", 0, -graph.causes_of)
+    for number in range(form.sends):
+        blocks["relay"].add(number * causes + cause, "sent", number * size + member, 1)
 
-    def gated(neurons, weights, bias, gate):
+    def gated(block, first, weights, bias, gate):
         """neurons = relu(what the candidate reads with the weights + bias
         + gate * (alive + the number of its opened causes - 1 - n)).
-        The gate is above each such sum: a candidate that is not open has 0."""
-        for kind in range(kinds):
-            table = graph.of_kind[kind].T
-            for step in range(steps):
-                weight = int(weights[kind * steps + step])
-                weight += gate if step == 0 else -gate if step == 1 else 0
-                if weight:
-                    g.excite_matrix(neurons, ups[step], weight * table)
-        g.excite(neurons, flat, gate)
-        for causes in np.unique(graph.causes_of).tolist():
-            mine = neurons[graph.causes_of == causes]
-            _heavy(g, mine, one, big_one, int(bias) - gate * (1 + causes))
+        The gate is above each such sum: a candidate that is not open has 0. `first` is
+        the row of the neuron of the first candidate."""
+        for step in range(steps):
+            mine = weights[kind * steps + step] + (gate if step == 0 else -gate if step == 1 else 0)
+            block.add(first + member, "count_cause", step * causes + cause, mine)
+        block.add(first + every, "cand", every, gate)
+        block.heavy(first + every, "one", "big_one", 0, int(bias) - gate * (1 + graph.causes_of))
 
-    # --- Rounds 2 and 3: what a candidate sends, and what a cause relays ---
-    sent = plain("sent", sends, size)
-    relay = plain("relay", sends, len(member))
+    # --- What a candidate sends, and its marks ---
     for number in range(sends):
         gate = rule.send_gates[number]
-        gated(sent[number], score.send[number], score.send_bias[number], gate)
-        g.excite_matrix(relay[number], sent[number], member)
-
-    # --- Round 4: the marks of a candidate ---
-    marks = plain("mark", count, size)
+        gated(blocks["sent"], number * size, score.send[number], score.send_bias[number], gate)
+    places = np.arange(sends)
     for number in range(count):
-        gate = rule.mark_gates[number]
-        gated(marks[number], score.marks[number, :reads], score.bias[number], gate)
-        for kind in range(kinds):
-            for source in range(sends):
-                weight = int(score.marks[number, reads + kind * sends + source])
-                if weight:
-                    g.excite_matrix(marks[number], relay[source], weight * graph.of_kind[kind].T)
+        gate, first = rule.mark_gates[number], number * size
+        gated(blocks["mark"], first, score.marks[number, :reads], score.bias[number], gate)
+        heard = score.marks[number, reads:].reshape(kinds, sends)[kind]
+        columns = places[None, :] * causes + cause[:, None]
+        blocks["mark"].add(first + member[:, None], "relay", columns, heard)
 
-    def threshold(neurons, top, rest):
+    def threshold(block, first, top, rest):
         """neurons = relu(top * in_open - cost + rest - (top - 1)): with a mark, rest + 1
         less the cost. With no mark, the cost is 0, and the sum is 0 or less if `rest` is not
-        above `top` - 1. An edge with the weight 0 is no edge."""
-        _heavy(g, neurons, in_open, big_open, top)
-        _heavy(g, neurons, one, big_one, rest - (top - 1))
-        for mark, weight in zip(marks, score.out.tolist(), strict=True):
-            if weight:
-                g.excite(neurons, mark, -weight)
+        above `top` - 1. A weight of 0 is no edge."""
+        block.heavy(first + every, "in_open", "big_open", every, top)
+        block.heavy(first + every, "one", "big_one", 0, rest - (top - 1))
+        columns = np.arange(count)[None, :] * size + every[:, None]
+        block.add(first + every[:, None], "mark", columns, -score.out[None, :])
 
-    # --- Round 5: the levels ---
+    # --- The levels ---
     # A candidate with a mark is under the level j if its cost is not above it:
     #   level[j] = relu(top * in_open - cost + levels[j] - (top - 1))
     # `top` is the last level plus 1. With a mark, `level[j]` is levels[j] + 1 - cost, or 0:
     # 1 or more if the cost is not above the level.
     bounds = [int(one) for one in rule.bounds.tolist()]
-    under = plain("level", levels, size)
     for number in range(levels):
-        threshold(under[number], bounds[levels - 1] + 1, bounds[number])
+        threshold(blocks["level"], number * size, bounds[levels - 1] + 1, bounds[number])
 
-    # --- Rounds 3 to 7: is a class there? ---
-    # `no_open` is 1 if no candidate is open, and `absent[j]` if no candidate is under the
-    # level j. A candidate under a level is under each level after it: `absent` falls.
-    no_open = plain("no_open")
-    g.excite(no_open, one)
-    g.excite(no_open, in_open, -1)
-    absent = plain("absent", levels)
-    big_absent = plain("big_absent", levels)
-    for number in range(levels):
-        g.excite(absent[number], one)
-        g.excite(absent[number], under[number], -1)
-        g.excite(big_absent[number], absent[number], BIG)
-    can_branch = plain("can_branch")
-    g.excite(can_branch, one)
-    g.excite(can_branch, no_open, -1)
-
-    # --- Round 8: the candidates of the best class ---
+    # --- The candidates of the best class ---
     # The bound of the state is the first level that is not absent: the first level, plus
     # the step to the next level for each level that is absent. The last step goes to a
     # number that no cost is above (`Rule.bounds`).
@@ -626,16 +710,71 @@ def wire(c, cand, rule):
     # more with the weight -1 from the neuron that is 1: the difference is 0 or 1 in each
     # round. The search needs this: a guess that is above 1 would count as a guess with no
     # pulse of the search.
-    pick = plain("pick", cells, width)
-    pick_over = plain("pick_over", cells, width)
-    for neurons in (pick.reshape(-1), pick_over.reshape(-1)):
-        threshold(neurons, bounds[-1] + 1, bounds[0])
+    pick = blocks["pick"]
+    for first in (0, size):
+        threshold(pick, first, bounds[-1] + 1, bounds[0])
         for number in range(levels):
             step = bounds[number + 1] - bounds[number]
-            _heavy(g, neurons, absent[number], big_absent[number], step)
-    g.excite(pick_over, one, -1)
+            pick.heavy(first + every, "absent", "big_absent", number, step)
+    pick.add(size + every, "one", 0, -1)
+    return {name: block.table() for name, block in blocks.items()}
 
-    # --- Rounds 9 to 11: the first picked candidate ---
+
+def wire(c, cand, rule, form=None):
+    """Give a circuit the neurons that choose the guess with a rule, and return the groups
+    `branch` and `can_branch`.
+
+    `c` is a `parts.Circuit` or a `parts.Task`, and `cand` has its neurons (cells, width)
+    that are 1 for each candidate that is alive, in the order of the candidates of the
+    graph. The text of the module has the rounds. With `form`, the circuit gets the neurons
+    of this form: more than the score needs, or as many. The blocks of `BLOCKS` get the
+    weights of `tables`, and each other edge is the same for each rule.
+    """
+    g, one, plain = c.g, c.one, c.plain
+    graph, score = rule.graph, rule.score
+    form = Form.of(score) if form is None else form
+    cand = np.asarray(cand)
+    if cand.ndim != 2 or cand.size != graph.size:
+        raise ValueError(f"The rule is for a task with {graph.size} candidates.")
+    if cand.shape[1] > graph.most:
+        # The bound of the sums of a cell is for `most` candidates (`Rule`).
+        raise ValueError(f"The rule is for cells with {graph.most} candidates at most.")
+    cells, width = cand.shape
+    size, causes, levels = graph.size, len(graph.member), form.levels
+    weights = tables(rule, form)
+
+    # --- The neurons of the blocks, and those that are `BIG` times another one ---
+    groups = {"cand": cand.reshape(-1), "one": one}
+    groups["count_cause"] = plain("count_cause", graph.steps, causes)
+    groups["in_open"] = in_open = plain("in_open", size)
+    groups["big_one"] = big_one = plain("big_one")
+    g.excite(big_one, one, BIG)
+    groups["big_open"] = big_open = plain("big_open", size)
+    g.excite(big_open, in_open, BIG)
+    groups["sent"] = plain("sent", form.sends, size)
+    groups["relay"] = plain("relay", form.sends, causes)
+    groups["mark"] = plain("mark", form.marks, size)
+    groups["level"] = under = plain("level", levels, size)
+
+    # --- Rounds 3 to 7: is a class there? ---
+    # `no_open` is 1 if no candidate is open, and `absent[j]` if no candidate is under the
+    # level j. A candidate under a level is under each level after it: `absent` falls.
+    no_open = plain("no_open")
+    g.excite(no_open, one)
+    g.excite(no_open, in_open, -1)
+    groups["absent"] = absent = plain("absent", levels)
+    groups["big_absent"] = big_absent = plain("big_absent", levels)
+    for number in range(levels):
+        g.excite(absent[number], one)
+        g.excite(absent[number], under[number], -1)
+        g.excite(big_absent[number], absent[number], BIG)
+    can_branch = plain("can_branch")
+    g.excite(can_branch, one)
+    g.excite(can_branch, no_open, -1)
+
+    # --- Rounds 8 to 11: the first candidate of the best class ---
+    groups["pick"] = pick = plain("pick", cells, width)
+    groups["pick_over"] = pick_over = plain("pick_over", cells, width)
     cell_pick = plain("cell_pick", cells)
     g.excite(cell_pick[:, None], pick)
     g.excite(cell_pick[:, None], pick_over, -1)
@@ -648,4 +787,11 @@ def wire(c, cand, rule):
     g.excite_matrix(branch, pick_over, -first_digit)
     g.excite(branch, first_cell[:, None])
     g.excite(branch, one, -1)
+
+    # --- The weights of the blocks ---
+    for name, table in weights.items():
+        targets, sources = BLOCKS[name]
+        rows = np.concatenate([np.ravel(groups[target]) for target in targets])
+        columns = np.concatenate([np.ravel(groups[source]) for source in (*sources, "one")])
+        g.excite(rows[table.rows], columns[table.columns], table.values)
     return branch, can_branch

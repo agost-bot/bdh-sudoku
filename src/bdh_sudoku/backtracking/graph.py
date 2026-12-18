@@ -114,6 +114,51 @@ def _coalesce(first, second, weight, rows, columns, error):
     return keys[keep] // columns, keys[keep] % columns, total[keep]
 
 
+@dataclasses.dataclass(frozen=True, eq=False)
+class Sparse:
+    """A table of whole numbers (rows, columns) of which most are 0: the place and the value
+    of each other number. A large block of weights is such a table: one of the model of 81
+    cells has 400 million places and half a million weights. `of` makes one."""
+
+    shape: tuple[int, int]
+    rows: np.ndarray
+    columns: np.ndarray
+    values: np.ndarray
+
+    @classmethod
+    def of(cls, shape, rows, columns, values):
+        """Return the table of these places and values. `rows`, `columns` and `values` are
+        lists of arrays. The values of one place add up, and a place with the sum 0 is not
+        in the table. A place outside the table is a `ValueError`."""
+        shape = (int(shape[0]), int(shape[1]))
+        # 64-bit places: the number of a place in a large table does not fit into 32 bits.
+        rows = [_whole(part, "A place of a weight") for part in rows]
+        columns = [_whole(part, "A place of a weight") for part in columns]
+        values = [_whole(part, "A weight") for part in values]
+        error = "A weight has a place outside its table."
+        return cls(shape, *_coalesce(rows, columns, values, *shape, error))
+
+    def dense(self):
+        """Return the table with each of its numbers."""
+        table = np.zeros(self.shape, dtype=np.int64)
+        table[self.rows, self.columns] = self.values
+        return table
+
+    def times(self, outputs):
+        """Return the sum of each row for the outputs (columns,) of the sources: the product
+        of the table and the outputs, which are whole numbers. The sums are 64-bit numbers:
+        a table whose sums can be larger has no such product."""
+        outputs = _whole(outputs, "An output")
+        if outputs.shape != (self.shape[1],):
+            raise ValueError("The outputs are one number for each column of the table.")
+        total = np.zeros(self.shape[0], dtype=np.int64)
+        if len(self.rows):
+            # The places are in the order of their rows (`_coalesce`).
+            first = np.flatnonzero(np.diff(self.rows, prepend=-1))
+            total[self.rows[first]] = np.add.reduceat(self.values * outputs[self.columns], first)
+        return total
+
+
 class Builder:
     """Collects the neurons and the edges of a model."""
 

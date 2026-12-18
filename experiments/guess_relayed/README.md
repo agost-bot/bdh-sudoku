@@ -451,6 +451,9 @@ targets, and people choose the layout with knowledge of the rules.
   levels, the way to whole numbers, and the numbers of `costed.NUMBERS`.
 - **Still outside the model: the training.** Gradient descent runs on a net outside the model, and a
   program writes the neurons from the weights. A training that runs in the model itself is not here.
+  `experiments/guess_inside` has the next step: the model has the neurons of the net first, and the
+  module of the inner neurons trains the guess and gives the model its weights. The descent there
+  still runs on a copy of the net.
 - **Open: the loss.** The second loss was chosen among three forms with the puzzles of one check. No
   run here compares more forms with more puzzles.
 - **Open: the spread.** Two trainings differ by several percent, and the last turn is not always the

@@ -510,8 +510,36 @@ classes, and 45.9% to 55.8% fewer than the learned score above of the same seed.
 score=...)` writes such a net into the model as neurons. The model was run with three of the nets
 and has 80,172 neurons. On the same puzzles, each of its runs ends with a correct grid that has the
 clues, and it takes back 53.5% to 57.7% fewer guesses than the model with the four classes. A person
-still chooses the form of the net and of the training, and the training runs outside the model.
-`experiments/guess_relayed/README.md` has the layout, the training and the runs.
+still chooses the form of the net and of the training, and the training runs outside the model: the
+next part moves it into the module of the inner neurons. `experiments/guess_relayed/README.md` has
+the layout, the training and the runs.
+
+### The guess as a chain of the module of the inner neurons
+
+The training of the net above ran outside the model, and a program built a model around each trained
+net. Now the model for three tasks has the neurons of the net before a training, in a fixed form:
+for each candidate 16 numbers to send, 48 marks and 15 levels. It has 89,139 neurons, against 21,145
+with no net, and with no score its guess is the first open candidate. The module of the inner
+neurons (below) trains the guess as one more chain of Sudoku, with a new method `cost`. The method
+runs the training of `costed` with the puzzles and the answers of the chain, makes a table of
+weights for each of the seven blocks of the net (`relayed.tables`), and checks in states of searches
+that each neuron has, with its table, the output of the learned rule. `inner.wire` then puts the
+tables into the model: a training changes weights of the model, and no neuron. Three bars and one
+comparison were stated before the runs. For each of six seeds, the training in the module gives the
+score of the training above with the same seed, number for number: these are the same trainings, and
+no new measure of the rule. No state of a check is wrong (0 of 3,600). On the 2,000 puzzles of the
+check of each seed, the model with the tables ends each run with a correct grid that has the clues,
+and for each puzzle it makes, guess by guess, the guesses of the plain search with the learned rule:
+it takes back 25,658 guesses as a mean of the six seeds. For the seed 0, the model with the net
+takes back 162,796 guesses before its training and 27,300 after it, and the model with no net takes
+back 111,320. The same counts hold with the learned weights of a saved run for the other chains, and
+with the tables of one run of the module that trains the three chains of Sudoku together, from 2,000
+puzzles and their answers. The search of a model with the net waits 3 rounds longer at each rest. On
+3,000 mazes and 1,000 formulas, each model with the net still has the answer and each move or guess
+of the normal programs, and a run takes 5.0% to 19.4% more rounds. This part changes where the
+weights of the guess come from. A person still chooses the form of the net, the numbers of its
+neurons, and the numbers and the loss of the training. `experiments/guess_inside/README.md` has the
+trainings and the runs.
 
 ## Maze model
 
@@ -968,6 +996,15 @@ of the rule neurons gets no target (`bdh_sudoku.backtracking.inner`).
   the cells in a class are chosen by hand, and the layout of each chain is as hand-made as
   before. The weights are in `results/inner/answers_weights.npz`. Without the option, the
   script, its saved results and the notebook do not use this source.
+- **The guess with a measured cost.** The module has one more method, `cost`, for the chain of the
+  guess of a model whose Sudoku has the net of `relayed.py` (`inner.COST_GUESS`,
+  `inner.COST_CHAINS`). Its target is no output of a neuron: it is the cost of a first guess that
+  plain searches measure, and gradient descent comes near it and does not meet it. So `exact` says
+  less for this chain: the training gave a rule, and in each state of two checks each neuron of the
+  net has, with its table, the output of this rule. How good the rule is, the guesses that a search
+  takes back say. The script of this module does not train this chain. The part "The guess as a
+  chain of the module of the inner neurons" above and `experiments/guess_inside/README.md` have its
+  runs.
 - **A small model.** The script trains each chain of a model for a Sudoku of 4 by 4, a maze of
   3 by 4, and formulas with 5 variables, 3 times with different random numbers at the start.
   Each of the 6 chains is solved each time: the hidden singles, the conflict and the cell of a
@@ -1110,6 +1147,8 @@ the logs of the trainings of the conflict chain of SAT there. Six tests read the
 One test reads the logs in `experiments/guess_causes/logs/`, and one those in
 `experiments/guess_turns/logs/`. One test reads the logs in
 `experiments/guess_learned/logs/`. One test reads the logs in `experiments/guess_relayed/logs/`.
+One test reads the logs in `experiments/guess_inside/logs/`, with two logs of
+`experiments/guess_relayed/logs/` and a file of `results/inner/`.
 A last test reads two
 files of `results/inner/` with the saved outputs of the notebook of the inner neurons. This
 command does the tests that use only the CPU:

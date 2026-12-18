@@ -11,8 +11,9 @@ import types
 import numpy as np
 import pytest
 from made_up import random_clues, random_solutions
+from test_relayed import made_up_rule
 
-from bdh_sudoku.backtracking import circuit, maze, sat, shared, trained
+from bdh_sudoku.backtracking import circuit, graph, maze, relayed, sat, shared, trained
 from bdh_sudoku.backtracking import trained_report as report
 from bdh_sudoku.backtracking.fast import FastKernel
 from bdh_sudoku.backtracking.search import search
@@ -621,8 +622,128 @@ def test_the_weights_go_into_the_model(written):
     assert (targets[3], sources[7]) in {edge[:2] for edge in edges(changed) ^ edges(written)}
     with pytest.raises(ValueError, match="wrong form"):
         trained.wire(written, {("sudoku", "naked"): naked[:, :-1]})
-    with pytest.raises(StopIteration):
+    with pytest.raises(ValueError, match="The task sudoku has no block no such block"):
         trained.wire(written, {("sudoku", "no such block"): naked})
+
+
+def test_a_table_with_few_weights():
+    rows = [np.array([2, 0, 2]), np.array([1, 2])]
+    columns = [np.array([3, 1, 3]), np.array([0, 3])]
+    table = graph.Sparse.of((3, 4), rows, columns, [np.array([5, -2, 4]), np.array([7, -9])])
+    # The values of one place add up, a sum of 0 is no weight, and the places are in the
+    # order of the rows.
+    dense = np.array([[0, -2, 0, 0], [7, 0, 0, 0], [0, 0, 0, 0]])
+    assert table.shape == (3, 4) and np.array_equal(table.dense(), dense)
+    assert (table.rows.tolist(), table.columns.tolist()) == ([0, 1], [1, 0])
+    assert table.values.tolist() == [-2, 7] and table.values.dtype == np.int64
+    outputs = np.array([3, 10, 100, 1000])
+    assert table.times(outputs).tolist() == (dense @ outputs).tolist() == [-20, 21, 0]
+    rng = np.random.default_rng(0)
+    places = rng.integers(0, 50, size=(2, 400))
+    large = graph.Sparse.of((50, 50), [places[0]], [places[1]], [rng.integers(-9, 9, size=400)])
+    outputs = rng.integers(-2**40, 2**40, size=50)
+    assert np.array_equal(large.times(outputs), large.dense() @ outputs)
+    assert (large.values != 0).all() and len(large.values) < 400
+    none = graph.Sparse.of((2, 5), [], [], [])
+    assert none.dense().tolist() == [[0] * 5] * 2
+    assert none.times(np.ones(5, dtype=int)).tolist() == [0, 0]
+    one = [np.array([1])]
+    for row, column in ((3, 0), (0, 4), (-1, 0)):
+        with pytest.raises(ValueError, match="A weight has a place outside its table"):
+            graph.Sparse.of((3, 4), [np.array([row])], [np.array([column])], one)
+    with pytest.raises(ValueError, match="A weight must be a whole number"):
+        graph.Sparse.of((3, 4), [np.array([0])], [np.array([0])], [np.array([0.5])])
+    for row, column in ((0.0, 0), (0, 0.0)):
+        with pytest.raises(ValueError, match="A place of a weight must be a whole number"):
+            graph.Sparse.of((3, 4), [np.array([row])], [np.array([column])], one)
+    # The places of a table with more places than 32 bits count: also from 32-bit numbers.
+    last = [np.array([99_999], dtype=np.int32)]
+    wide = graph.Sparse.of((100_000, 100_000), last, last, one)
+    assert (wide.rows.tolist(), wide.columns.tolist()) == ([99_999], [99_999])
+    assert wide.rows.dtype == wide.columns.dtype == np.int64
+    # The outputs of a product are one number for each column.
+    for count in (3, 5):
+        with pytest.raises(ValueError, match="one number for each column of the table"):
+            table.times(np.ones(count, dtype=int))
+
+
+def net_model(form, score=None):
+    """Return the small model whose Sudoku has the net of `relayed.py` with a form."""
+    return shared.build(SIZE.rows, SIZE.columns, SIZE.variables, SIZE.clauses, 2, form, score)
+
+
+def tables_of(rule, form):
+    return {("sudoku", name): table for name, table in relayed.tables(rule, form).items()}
+
+
+def test_the_tables_of_a_rule_go_into_a_model_with_the_net(tmp_path, written):
+    form = relayed.Form(3, 5, 6)
+    empty = net_model(form)
+    assert [block.name for block in trained.NET] == list(relayed.BLOCKS)
+    for block in trained.NET:
+        assert (block.targets, block.sources) == relayed.BLOCKS[block.name] and block.bias
+        assert trained.block_of("sudoku", block.name) is block
+    assert trained.block_of("sudoku", "naked") is block_of("sudoku", "naked")
+    rules = [made_up_rule(2, 2, 4, 5, 0), made_up_rule(2, 3, 5, 2, 1), made_up_rule(2, 0, 2, 0, 2)]
+    flat = tables_of(relayed.flat(rules[0].graph), form)
+    for rule in rules:
+        # The tables of a rule in the place of those of the rule with no weight give the
+        # model that is built with the rule: each neuron and each edge.
+        learned = tables_of(rule, form)
+        wired, direct = trained.wire(empty, learned), net_model(form, rule)
+        assert wired.count == direct.count == empty.count and edges(wired) == edges(direct)
+        assert list(wired.groups) == list(direct.groups)
+        assert len(edges(wired) ^ edges(empty)) > 100
+        # A table with each of its numbers gives the same edges, and the tables of the rule
+        # with no weight give the first model again.
+        dense = {key: table.dense() for key, table in learned.items()}
+        assert edges(trained.wire(empty, dense)) == edges(direct)
+        assert edges(trained.wire(wired, flat)) == edges(empty)
+    assert edges(trained.wire(empty, flat)) == edges(empty)
+    # The causes in another order: the tables put each cause at another neuron, and the
+    # model has the same number of edges.
+    found = rules[0].graph.found
+    turned = relayed.Rule(relayed.Graph(found[::-1], 64), rules[0].score)
+    other = trained.wire(empty, tables_of(turned, form))
+    assert len(other.gx_weight) == len(net_model(form, rules[0]).gx_weight)
+    assert edges(other) != edges(net_model(form, rules[0]))
+    # A block of the net is for a model with the neurons of the net, and of this form.
+    learned = tables_of(rules[0], form)
+    with pytest.raises(ValueError, match="The model has no group sudoku.sent for the block sent"):
+        trained.wire(written, {("sudoku", "sent"): learned["sudoku", "sent"]})
+    for small in (relayed.Form(2, 5, 6), relayed.Form(3, 4, 6), relayed.Form(3, 5, 5)):
+        with pytest.raises(ValueError, match="of sudoku have a wrong form"):
+            trained.wire(empty, tables_of(rules[0], small))
+    with pytest.raises(ValueError, match="The task maze has no block sent"):
+        trained.wire(empty, {("maze", "sent"): learned["sudoku", "sent"]})
+    # A model with the net has no block of the other rule of a guess.
+    by_hand = {
+        name: trained.hand(written, "sudoku", block_of("sudoku", name)) for name in trained.NO_NET
+    }
+    assert set(by_hand) < {block.name for block in trained.BLOCKS["sudoku"]}
+    for name, weights in by_hand.items():
+        with pytest.raises(ValueError, match=f"with the net of `relayed.py` has no block {name}"):
+            trained.wire(empty, {("sudoku", name): weights})
+    # Each other block of the three tasks has its hand-written weights in such a model:
+    # the weights of a store of the other model, less these blocks, change no edge.
+    base = hand_store(SIZE)
+    kept = trained.weights_of(base, SIZE, net=True)
+    assert set(trained.weights_of(base, SIZE)) - set(kept) == {("sudoku", name) for name in by_hand}
+    assert edges(trained.wire(empty, kept)) == edges(empty)
+    both = trained.wire(empty, kept | learned)
+    assert edges(both) == edges(net_model(form, rules[0]))
+    # The file of a store keeps a table of the net as a table with few weights.
+    store = {"sudoku-2": {name: table for (_, name), table in learned.items()}}
+    store["sudoku-2"]["naked"] = base["sudoku-2"]["naked"]
+    trained.save(tmp_path / "net.npz", store)
+    again = trained.load(tmp_path / "net.npz")
+    assert list(again) == ["sudoku-2"] and set(again["sudoku-2"]) == set(store["sudoku-2"])
+    assert np.array_equal(again["sudoku-2"]["naked"], base["sudoku-2"]["naked"])
+    for (_, name), table in learned.items():
+        mine = again["sudoku-2"][name]
+        assert isinstance(mine, graph.Sparse) and mine.shape == table.shape
+        for part in ("rows", "columns", "values"):
+            assert np.array_equal(getattr(mine, part), getattr(table, part))
 
 
 def test_the_weights_file(tmp_path, written):

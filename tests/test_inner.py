@@ -22,8 +22,11 @@ import numpy as np
 import pytest
 import torch
 from made_up import random_clues, random_solutions
+from test_choice import small_puzzles
+from test_relayed import made_up_rule, plain_events
 
-from bdh_sudoku.backtracking import answers, circuit, inner, maze, sat, shared, trained
+from bdh_sudoku.backtracking import answers, circuit, costed, graph, inner, maze, relayed, sat
+from bdh_sudoku.backtracking import shared, trained
 from bdh_sudoku.backtracking import trained_report
 from bdh_sudoku.backtracking import inner_report as report
 from bdh_sudoku.backtracking.fast import FastKernel
@@ -989,9 +992,11 @@ def test_the_method_derive_is_for_one_form_of_chain(guess, written, roles):
     text = "The chain values of sat has the method `dervie`: there is no such method."
     with pytest.raises(ValueError, match=text):
         inner.train(SIZE, written, ("sat",), {"sat": (chain,)}, searches=1, random=0, few=0)
-    # The chains of `CHAINS` have three of the methods, and `SHARED_CHAINS` has the fourth.
+    # The chains of `CHAINS` have three of the methods, `SHARED_CHAINS` has the fourth, and
+    # `COST_CHAINS` the fifth.
     used = {chain.method for chains in inner.CHAINS.values() for chain in chains}
-    assert used == {"descent", "build", "derive"} and used | {"shared"} == set(inner.METHODS)
+    assert used == {"descent", "build", "derive"}
+    assert used | {"shared", "cost"} == set(inner.METHODS)
 
 
 def test_the_method_derive_says_which_step_fails(guess, written):
@@ -7678,3 +7683,357 @@ def test_the_saved_notebook_of_the_inner_neurons():
     assert "in the opposite order, so only the one in the place 2 is in its place." in words
     assert "four inner blocks in three layers" in words and "blocks in a row" in words
     assert "four inner blocks in a row" not in words
+
+
+# ---- The chain of the guess with the method "cost" ---------------------------------------------
+
+# A small form of the net, and small numbers of a training: for the CPU of a test.
+NET = relayed.Form(4, 12, 5)
+COST_FEW = (("loss", "group"), ("puzzles", 150), ("states", 300), ("tried", 3), ("least", 10))
+COST_FEW += (("turns", 2), ("steps", 400), ("batch", 64), ("bins", 64))
+
+
+def net_model(form=NET):
+    """Return the small model whose Sudoku has the net of `relayed.py` with a form."""
+    return shared.build(SIZE.rows, SIZE.columns, SIZE.variables, SIZE.clauses, 2, form)
+
+
+def cost_chain(**options):
+    return dataclasses.replace(inner.COST_GUESS, options=COST_FEW + tuple(options.items()))
+
+
+def test_the_chains_of_a_model_with_the_net():
+    chain = inner.COST_GUESS
+    assert (chain.name, chain.method, chain.source) == ("guess", "cost", "answers")
+    assert inner.METHODS[-1] == "cost" and dict(chain.options) == {"loss": "group"}
+    # The blocks of the chain are those of the net: the blocks that only the net reads,
+    # and the two that hand-written neurons of the guess read.
+    assert (*chain.inner, *chain.taught) == tuple(relayed.BLOCKS)
+    assert chain.taught == ("level", "pick")
+    assert set(inner.COST_CHAINS) == set(trained.TASKS)
+    for task in trained.TASKS:
+        pairs = zip(inner.COST_CHAINS[task], inner.ANSWER_CHAINS[task], strict=True)
+        for mine, other in pairs:
+            assert mine == (chain if (task, other.name) == ("sudoku", "guess") else other)
+    # The form of the net of the full model: the numbers of the trainings of `costed.py`.
+    numbers = costed.NUMBERS
+    form = relayed.Form(numbers["sends"], numbers["marks"], numbers["classes"] - 1)
+    assert inner.NET_FORM == form == relayed.Form(16, 48, 15)
+    # The two other chains of Sudoku are for the same blocks in a model with the net, and
+    # no hand-written neuron of the net reads their inner neurons.
+    model = net_model()
+    for name in ("writes", "conflict"):
+        assert inner.obstacles(model, "sudoku", answer_chain(name)) == []
+
+
+@pytest.mark.parametrize("seed", [0, 3])
+def test_the_chain_guess_trains_with_a_measured_cost(seed, monkeypatch):
+    """The method "cost" on the CPU: the model has the neurons of the net before the
+    training, and the training gives the blocks of the net their tables. The teacher gets
+    no question."""
+    monkeypatch.setattr(inner, "teacher", no_teacher)
+    monkeypatch.setattr(inner, "states_of", no_teacher)
+    empty, chain = net_model(), cost_chain()
+    told, drawn, puzzles_of = [], [], answers.puzzles_of
+
+    def spied(order, count, seed, fresh=False):
+        drawn.append((order, count, seed, fresh))
+        return puzzles_of(order, count, seed, fresh)
+
+    monkeypatch.setattr(answers, "puzzles_of", spied)
+    chains = {"sudoku": (chain,)}
+    numbers = {"searches": 300, "seed": seed, "report": told.append}
+    learned, facts = inner.train(SIZE, empty, ("sudoku",), chains, **numbers)
+    (fact,) = facts
+    assert told == facts
+    # The puzzles of the training, and a fifth as many other puzzles for the second check.
+    assert drawn == [(2, 300, seed, False), (2, 60, seed, True)]
+    monkeypatch.setattr(answers, "puzzles_of", puzzles_of)
+    assert (fact["task"], fact["chain"], fact["method"]) == ("sudoku", "guess", "cost")
+    assert (fact["source"], fact["loss"], fact["form"]) == ("answers", "group", vars(NET))
+    assert fact["inner"] == list(chain.inner) and fact["taught"] == ["level", "pick"]
+    assert fact["exact"] and fact["wrong_examples"] == fact["test_wrong_examples"] == 0
+    assert fact["examples"] == 500 and fact["test_examples"] > 50
+    found = fact["answers"]
+    assert (found["answers"], found["causes"], found["known"]) == (300, 64, True)
+    assert fact["kinds"] == [16, 32, 16] and fact["few_clues"] and len(fact["turns"]) == 2
+    # The training is that of `costed.learned_rule` with the puzzles of a lesson from
+    # answers and the causes of their answers: the same turns, number for number.
+    quiz, grids = answers.puzzles_of(2, 300, seed)
+    causes, _ = answers.causes(grids, 2)
+    numbers = dict(COST_FEW) | {"sends": 4, "marks": 12, "classes": 6}
+    loss = numbers.pop("loss")
+    rule, same = costed.learned_rule(quiz, grids, causes, 2, seed, 1, None, None, loss, **numbers)
+    assert same["turns"] == fact["turns"] and NET.holds(rule.score)
+    # The tables are those of the learned rule for the form of the model.
+    tables = relayed.tables(rule, NET)
+    assert set(learned) == {("sudoku", name) for name in relayed.BLOCKS}
+    for name, table in tables.items():
+        mine = learned["sudoku", name]
+        assert isinstance(mine, graph.Sparse) and mine.shape == table.shape
+        assert all(np.array_equal(getattr(mine, p), getattr(table, p)) for p in vars(table))
+    assert fact["weights"] == {name: len(table.values) for name, table in tables.items()}
+    line = inner._line(fact)
+    start = "sudoku guess (cost, from answers): solved, 0 of 500 examples wrong, 0 of "
+    weights = sum(fact["weights"].values())
+    assert line.startswith(start)
+    assert f" test examples wrong, 2 turns, {weights} weights in the tables of the net, " in line
+    # The model with the tables makes the guesses of a plain search with the learned rule,
+    # and it is the model that is built with this rule.
+    wired = inner.wire(empty, learned, SIZE)
+    direct = shared.build(SIZE.rows, SIZE.columns, SIZE.variables, SIZE.clauses, 2, NET, rule)
+    assert edges(wired) == edges(direct) != edges(empty)
+    clues, _ = trained.sudoku_puzzles(300, 2, 1000, least=0.1, most=0.45)
+    fast, flat = FastKernel(wired), FastKernel(empty)
+    result, other = shared.solve(fast, clues, LIMIT), shared.solve(flat, clues, LIMIT)
+    assert (result.rounds > 0).all() and np.array_equal(result.done, other.done)
+    for number in range(40):
+        events, full = plain_events(clues[number], 2, rule)
+        assert shared.sudoku_events(fast, clues[number], int(result.rounds[number])) == events
+        assert result.done[number] == full
+    # The learned rule needs fewer guesses than the rule with no weight, which the model
+    # has before the training. In 20 trainings, with the seeds 0 to 19, it needed 0.65 to
+    # 0.73 times as many.
+    assert 100 < result.pushes.sum() < 0.9 * other.pushes.sum()
+
+
+def test_a_rule_that_uses_fewer_neurons_than_the_model_has(monkeypatch):
+    """The tables of a chain are for the form of the model. A rule that sends fewer
+    numbers and has fewer marks and levels leaves neurons of the model with no weight."""
+    quiz, grids = answers.puzzles_of(2, 300, 1)
+    found, _ = answers.causes(grids, 2)
+    rule = relayed.Rule(relayed.Graph(found, 64), made_up_rule(2, 2, 7, 3, 5).score)
+    assert relayed.Form.of(rule.score) != NET and NET.holds(rule.score)
+    facts = {"few_clues": True, "kinds": [16, 32, 16], "turns": []}
+    monkeypatch.setattr(costed, "learned_rule", lambda *given, **named: (rule, facts))
+    empty = net_model()
+    chains = {"sudoku": (cost_chain(),)}
+    learned, (fact,) = inner.train(SIZE, empty, ("sudoku",), chains, searches=300, seed=1)
+    assert fact["exact"] and fact["wrong_examples"] == fact["test_wrong_examples"] == 0
+    assert fact["examples"] > 100 and fact["test_examples"] > 30
+    tables, small = relayed.tables(rule, NET), relayed.tables(rule)
+    assert {name: table.shape for name, table in tables.items()} != {
+        name: table.shape for name, table in small.items()
+    }
+    for name, table in tables.items():
+        mine = learned["sudoku", name]
+        assert mine.shape == table.shape and np.array_equal(mine.values, table.values)
+        assert np.array_equal(mine.rows, table.rows) and np.array_equal(mine.columns, table.columns)
+    direct = shared.build(SIZE.rows, SIZE.columns, SIZE.variables, SIZE.clauses, 2, NET, rule)
+    assert edges(inner.wire(empty, learned, SIZE)) == edges(direct)
+
+
+def test_one_run_trains_two_chains_of_a_model_with_the_net(monkeypatch):
+    """The chains `conflict` and `guess` of Sudoku in one run of the module, for a model
+    with the net: the first with the method "shared" and the second with the method "cost",
+    both from puzzles and their answers. The teacher gives no target and gets no question."""
+    monkeypatch.setattr(inner, "teacher", no_teacher)
+    monkeypatch.setattr(inner, "_cause_sites", no_teacher)
+    empty = net_model()
+    chains = {"sudoku": (answer_chain("conflict"), cost_chain())}
+    few = {"searches": 300, "random": 20_000, "few": 20_000, "steps": 3000, "calm": 500}
+    few |= {"harden": 1500, "batch": 1024, "device": "cpu", "seed": 2}
+    learned, (first, second) = inner.train(SIZE, empty, ("sudoku",), chains, **few)
+    assert (first["chain"], first["method"], first["source"]) == ("conflict", "shared", "answers")
+    assert (second["chain"], second["method"], second["source"]) == ("guess", "cost", "answers")
+    assert first["exact"] and second["exact"] and second["wrong_examples"] == 0
+    # The numbers of the run are for the other method: the chain with a cost has its own.
+    assert len(second["turns"]) == 2 and second["turns"][0]["puzzles"] == 150
+    names = {"empty_cell", "no_place", "sound", *relayed.BLOCKS}
+    assert set(learned) == {("sudoku", name) for name in names}
+    # The same puzzles and the same causes for both chains: those of the seed of the run.
+    assert first["answers"]["answers"] == second["answers"]["answers"] == 300
+    assert first["answers"]["causes"] == second["answers"]["causes"] == 64
+    quiz, grids = answers.puzzles_of(2, 300, 2)
+    causes, _ = answers.causes(grids, 2)
+    numbers = dict(COST_FEW) | {"sends": 4, "marks": 12, "classes": 6}
+    loss = numbers.pop("loss")
+    rule, same = costed.learned_rule(quiz, grids, causes, 2, 2, 1, "cpu", None, loss, **numbers)
+    assert same["turns"] == second["turns"]
+    # The model with both: the guesses of the plain search with the learned rule, also on
+    # puzzles with no solution, which the learned conflict ends.
+    fast = FastKernel(inner.wire(empty, learned, SIZE))
+    puzzles = small_puzzles(300, seed=9)
+    result = shared.solve(fast, puzzles, LIMIT)
+    assert (result.rounds > 0).all() and 20 < result.failed.sum() < 280
+    assert result.pushes.sum() > 300
+    for number, puzzle in enumerate(puzzles):
+        events, full = plain_events(puzzle, 2, rule)
+        assert shared.sudoku_events(fast, puzzle, int(result.rounds[number])) == events
+        assert result.done[number] == full and result.failed[number] == (not full)
+
+
+def test_a_chain_with_a_cost_that_gets_no_rule(monkeypatch):
+    empty = net_model()
+    chains = {"sudoku": (cost_chain(),)}
+
+    def failed(**named):
+        learned, (fact,) = inner.train(SIZE, empty, ("sudoku",), chains, **named)
+        assert learned == {} and not fact["exact"] and "wrong_examples" not in fact
+        assert inner._line(fact).startswith("sudoku guess (cost, from answers): not solved, the")
+        return fact
+
+    # Too few answers for the search for the causes.
+    fact = failed(searches=5)
+    assert fact["failed"].startswith("A candidate is in no answer") and "turns" not in fact
+    # Answers that give other causes than those of the Sudoku of the model: the search of
+    # the model is for the causes of this Sudoku. Here the search for the causes misses one.
+    causes = answers.causes
+    with monkeypatch.context() as patch:
+        patch.setattr(answers, "causes", lambda *given: (causes(*given)[0][:-1], {"causes": 63}))
+        fact = failed(searches=300)
+    assert fact["answers"] == {"causes": 63, "known": False} and "turns" not in fact
+    assert fact["failed"].startswith("The answers give other causes than those of the Sudoku")
+    # The causes in another order, and the candidates of a cause in another order, are the
+    # causes of the Sudoku.
+    with monkeypatch.context() as patch:
+        turned = lambda *given: ([c[::-1] for c in causes(*given)[0][::-1]], {})  # noqa: E731
+        patch.setattr(answers, "causes", turned)
+        _, (fact,) = inner.train(SIZE, empty, ("sudoku",), chains, searches=300)
+    assert fact["answers"] == {"known": True} and fact["exact"]
+    # A turn that keeps too few states.
+    chains = {"sudoku": (cost_chain(least=10**6),)}
+    fact = failed(searches=300)
+    assert fact["failed"] == "A turn of the training kept too few states."
+    assert fact["answers"]["known"] and len(fact["turns"]) == 1
+    # Tables that are not the rule in a state are no solved chain, and the model does not
+    # get them.
+    chains = {"sudoku": (cost_chain(),)}
+    monkeypatch.setattr(inner, "cost_wrong", lambda *given: 3)
+    learned, (fact,) = inner.train(SIZE, empty, ("sudoku",), chains, searches=300)
+    assert learned == {} and not fact["exact"] and fact["wrong_examples"] == 3
+    assert "not solved, 3 of 500 examples wrong" in inner._line(fact)
+    # The same for a wrong state of the second check alone.
+    counts = iter((0, 7))
+    monkeypatch.setattr(inner, "cost_wrong", lambda *given: next(counts))
+    learned, (fact,) = inner.train(SIZE, empty, ("sudoku",), chains, searches=300)
+    assert learned == {} and not fact["exact"] and "failed" not in fact
+    assert (fact["wrong_examples"], fact["test_wrong_examples"]) == (0, 7)
+    assert "not solved, 0 of 500 examples wrong, 7 of " in inner._line(fact)
+    # A check with no state says nothing: the chain is not solved.
+    monkeypatch.setattr(inner, "cost_wrong", lambda *given: 0)
+    states = inner._cost_states
+    for place in (0, 1):
+        calls = iter(range(2))
+
+        def few(*given, place=place, calls=calls, **named):
+            found = states(*given, **named)
+            return found[:0] if next(calls) == place else found
+
+        with monkeypatch.context() as patch:
+            patch.setattr(inner, "_cost_states", few)
+            learned, (fact,) = inner.train(SIZE, empty, ("sudoku",), chains, searches=300)
+        assert learned == {} and not fact["exact"]
+        assert fact["failed"] == "A check of the tables of the rule has no state."
+        assert [fact["examples"] == 0, fact["test_examples"] == 0] == [place == 0, place == 1]
+        assert "not solved, " in inner._line(fact) and "has no state., " in inner._line(fact)
+
+
+def test_the_check_of_the_tables_of_a_rule():
+    quiz, grids = answers.puzzles_of(2, 300, 1)
+    causes, _ = answers.causes(grids, 2)
+    numbers = dict(COST_FEW) | {"sends": 4, "marks": 12, "classes": 6, "turns": 1}
+    loss = numbers.pop("loss")
+    rule, _ = costed.learned_rule(quiz, grids, causes, 2, 1, 1, None, None, loss, **numbers)
+    rng = np.random.default_rng(5)
+    clues = answers.few_clues(np.asarray(grids), rng, 0.1, 0.3)
+    states = inner._cost_states(rule, clues, causes, 2, 80, [1, 2], 20_000)
+    assert states.shape == (80, 64) and states.dtype == bool
+    assert len(np.unique(states, axis=0)) > 40
+    # Other seeds give other states, and the same seeds the same ones.
+    again = inner._cost_states(rule, clues, causes, 2, 80, [1, 2], 20_000)
+    other = inner._cost_states(rule, clues, causes, 2, 80, [1, 3], 20_000)
+    assert np.array_equal(states, again) and not np.array_equal(states, other)
+    tables = relayed.tables(rule, NET)
+    assert inner.cost_wrong(rule, tables, NET, states, 4) == 0
+    # A block with other weights: the check finds states for each block. It reads the
+    # states that it gets, and no other one: a weight that no neuron uses in them can be
+    # another number.
+    for name, table in tables.items():
+        broken = tables | {name: dataclasses.replace(table, values=-table.values)}
+        assert inner.cost_wrong(rule, broken, NET, states, 4) > 40, name
+    assert inner.cost_wrong(rule, tables, NET, states[:0], 4) == 0
+    # The tables of another rule are wrong in most states.
+    other, _ = costed.learned_rule(quiz, grids, causes, 2, 2, 1, None, None, loss, **numbers)
+    assert inner.cost_wrong(rule, relayed.tables(other, NET), NET, states, 4) > 40
+
+
+def test_a_chain_that_cannot_have_a_cost(written):
+    empty, chain = net_model(), cost_chain()
+
+    def refused(text, model=empty, task="sudoku", **changes):
+        mine = dataclasses.replace(chain, **changes)
+        with pytest.raises(ValueError, match=text):
+            inner.train(SIZE, model, (task,), {task: (mine,)}, searches=300)
+
+    refused("is for a chain of Sudoku with the source `answers`", task="maze")
+    refused("is for a chain of Sudoku with the source `answers`", source="teacher")
+    refused("its blocks are those of the net of `relayed.py`", inner=chain.inner[:-1])
+    refused("its blocks are those of the net of `relayed.py`", taught=("level", "pick", "naked"))
+    refused("the model has no neurons of this net", model=written)
+    refused("the net of the model has no mark", model=net_model(relayed.Form(2, 0, 3)))
+    refused("its loss is one of", options=(("loss", "other"),))
+    # The numbers of the neurons of the net are those of the model, and not an option.
+    for name in ("sends", "marks", "classes", "no_such_number"):
+        refused(f"it has no number `{name}`", options=((name, 3),))
+    # A Sudoku of 81 cells has the puzzles of the first half of the set at most.
+    size = shared.Sizes(3, 2, 2, 3, 4)
+    large = shared.build(2, 2, 3, 4, form=relayed.Form(1, 1, 1))
+    with pytest.raises(ValueError, match="puzzles at most for this size"):
+        inner.train(size, large, ("sudoku",), {"sudoku": (chain,)}, searches=10**7)
+
+
+def test_the_model_with_the_net_gets_the_weights_of_a_store(tmp_path, written):
+    rule = made_up_rule(2, 3, 9, 4, 5)
+    tables = relayed.tables(rule, NET)
+    base, empty = hand_store(written), net_model()
+    sizes = (3, 4, 5, 8)
+    # A store with no chain: the model with the net, and the rule with no weight in it.
+    same = inner.inner_model({}, base, *sizes, order=2, form=NET)
+    assert isinstance(same, inner.Sized) and shared.sizes(same) == SIZE
+    assert edges(same) == edges(empty)
+    # The chain `guess` of such a model is the net: with its tables, the model is the one
+    # that is built with the rule.
+    direct = shared.build(*sizes, 2, NET, rule)
+    model = inner.inner_model({"sudoku-2": dict(tables)}, base, *sizes, order=2, form=NET)
+    assert edges(model) == edges(direct) and model.count == direct.count
+    # With each other chain too, with its inner neurons in other places, and from a file.
+    store = {trained.key(task, SIZE): {} for task in trained.TASKS}
+    for task in trained.TASKS:
+        for number, chain in enumerate(inner.CHAINS[task]):
+            if (task, chain.name) != ("sudoku", "guess"):
+                store[trained.key(task, SIZE)] |= shuffled(written, task, chain, seed=number)
+    store["sudoku-2"] |= tables
+    names = {name for chain in inner.COST_CHAINS["sudoku"] for name in chain.inner + chain.taught}
+    assert set(store["sudoku-2"]) == names
+    trained.save(tmp_path / "net.npz", store)
+    full = inner.inner_model(trained.load(tmp_path / "net.npz"), base, *sizes, order=2, form=NET)
+    assert edges(full) == edges(inner.inner_model(store, base, *sizes, order=2, form=NET))
+    assert len(full.gx_weight) == len(direct.gx_weight) and edges(full) != edges(direct)
+    fast = FastKernel(full)
+    clues = trained.sudoku_puzzles(60, 2, seed=61, least=0.1, most=0.4)[0]
+    result = shared.solve(fast, clues, LIMIT)
+    assert (result.rounds > 0).all() and result.pushes.sum() > 60
+    for number, puzzle in enumerate(clues):
+        events, full_grid = plain_events(puzzle, 2, rule)
+        assert shared.sudoku_events(fast, puzzle, int(result.rounds[number])) == events
+        assert result.done[number] == full_grid
+    mazes = maze.random_mazes(60, 3, 4, seed=62)
+    counts = shared.compare_mazes(fast, mazes, LIMIT)
+    assert counts["stopped"] == counts["same_answer"] == counts["same_moves"] == 60
+    formulas = sat.mixed_formulas(60, 5, 0, 8, seed=63)
+    counts = shared.compare_formulas(fast, formulas, LIMIT)
+    assert counts["stopped"] == counts["same_answer"] == counts["same_guesses"] == 60
+    # A part of the net is no chain, and the blocks of the other rule of a guess are in
+    # no chain of such a model. The net is in no chain of a model with no form.
+    part = {"sudoku-2": {"sent": tables["sent"], "mark": tables["mark"]}}
+    with pytest.raises(ValueError, match="The store has only a part of the chain guess of sudoku"):
+        inner.inner_model(part, base, *sizes, order=2, form=NET)
+    part = {"sudoku-2": {"counters": base["sudoku-2"]["counters"]}}
+    with pytest.raises(ValueError, match="the block counters of sudoku, which is in no chain"):
+        inner.inner_model(part, base, *sizes, order=2, form=NET)
+    with pytest.raises(ValueError, match="of sudoku, which is in no chain"):
+        inner.inner_model({"sudoku-2": dict(tables)}, base, *sizes, order=2)
+    # The tables are for the form of the model.
+    with pytest.raises(ValueError, match="of sudoku have a wrong form"):
+        inner.inner_model({"sudoku-2": dict(tables)}, base, *sizes, order=2, form=inner.NET_FORM)
