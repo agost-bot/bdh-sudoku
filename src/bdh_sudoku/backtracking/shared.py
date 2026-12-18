@@ -694,9 +694,10 @@ def compare_puzzles(fast, alone, clues, answers, events=0, max_rounds=None, thre
     }
 
 
-def compare_mazes(fast, mazes, max_rounds=None, threads=None):
+def compare_mazes(fast, mazes, max_rounds=None, threads=None, directions=maze.DIRECTIONS):
     """Run the model and the program `maze.escape` on each maze (mazes, rows, columns). Return
-    counts of their agreement (see `maze.agreement`)."""
+    counts of their agreement (see `maze.agreement`). `directions` is the order of the
+    directions of the program."""
     mazes = np.asarray(mazes)
     size = sizes(fast.model)
     tokens = maze.checked_mazes(mazes, size.rows, size.columns)
@@ -705,7 +706,7 @@ def compare_mazes(fast, mazes, max_rounds=None, threads=None):
     def events_of(number):
         return _maze_events(fast, tokens[number], int(result.rounds[number]))
 
-    return maze.agreement(mazes, result, events_of, max_rounds)
+    return maze.agreement(mazes, result, events_of, max_rounds, directions)
 
 
 def compare_formulas(fast, formulas, max_rounds=None, threads=None):

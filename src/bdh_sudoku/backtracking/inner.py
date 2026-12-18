@@ -101,7 +101,28 @@ the model reads them, as with the teacher.
   with no inner block here, as `naked` of Sudoku, and the causes give their targets too.
 
 `COST_CHAINS` has these four chains: no learned weight of the SAT of a model then comes
-from a training with the teacher. The chain of the maze keeps the teacher.
+from a training with the teacher.
+
+The chains of the maze can have this source too (`ANSWER_MAZE`, `maze_answers.py`):
+made-up mazes with a way out each (`_maze_lesson`). An answer of a maze is a way, and the
+search for the causes does not read it: a way is cells in an order, and not a set with one
+true member of each cause. What the ways give is the **links**: the pairs of two cells of
+which the second follows the first in a way. With ways enough these are the pairs of two
+neighbors of the grid, which the teacher finds from the rows and the columns.
+
+- `moves` gets its targets from the links: the search enters the first free cell that a
+  link from its place enters. A way gives no order of the neighbors of a cell, so "first"
+  is in the order of the cells, which the order of the neurons gives: up, left, right,
+  down. The hand-written model and the teacher have the order up, right, down, left. A
+  model with these weights thus makes another search than the hand-written model. The
+  chain has `small` and the grid as its sites, as with the teacher: the lesson of the
+  small sizes is made in the same way, and the rows and the columns of the grid stay
+  given for the sites.
+- `arrived` is the other block of the maze that learns: a chain with no inner block.
+
+`COST_CHAINS` has these two chains: no learned weight of the maze of a model then comes
+from a training with the teacher. The teacher of the check of such a chain has the order
+of the cells (`states_of` with `maze.CELL_ORDER`).
 
 What stays chosen by hand: which blocks are inner, the groups that a block can read
 (`trained.BLOCKS`), the method of a chain, and the number of places for inner neurons in the
@@ -447,8 +468,8 @@ import time
 
 import numpy as np
 
-from bdh_sudoku.backtracking import answers, costed, graph, relayed, sat_answers, shared
-from bdh_sudoku.backtracking import trained
+from bdh_sudoku.backtracking import answers, costed, graph, maze, maze_answers, relayed
+from bdh_sudoku.backtracking import sat_answers, shared, trained
 from bdh_sudoku.paths import REPO_DIR
 
 WEIGHTS_FILE = "results/inner/weights.npz"
@@ -516,6 +537,11 @@ GUESS_ROLES = ("pick", "branch")
 # causes of the answers (`sat_answers.cause_roles`).
 SAT_ANSWER_ROLES = ("alive", "tight", "force", "decide", "undecide")
 SAT_ANSWER_ROLES += ("force_input", "pick", "can_branch", "falsify", "sound")
+# The roles of the maze that mazes and their ways give (`_maze_roles`): the state, and the
+# targets. A chain of the maze with the source "answers" reads only these groups, and only
+# these are its targets. The targets come from the links of the ways
+# (`maze_answers.link_roles`).
+MAZE_ANSWER_ROLES = ("here", "free", "arrive", "can_move", "arrived", "enters")
 # The states for the choice of the cell of a guess (`answers.choice_states`) of a lesson with
 # the roles of the guess, as a share of the number of its random states. These states are
 # made by hand for the rule of a guess, and the half of the random states of the teacher
@@ -621,6 +647,11 @@ class Chain:
     `SAT_ANSWER_ROLES`, and the order of the neurons gives its sites ("variables",
     "clauses" or "one"). It can have `small`: the lesson of the small sizes then comes
     from formulas and their answers too. It has no `late`.
+
+    A chain of the maze with the method "shared" can have the source "answers" too: mazes
+    and their ways (`_maze_lesson`). Its given groups and targets are among
+    `MAZE_ANSWER_ROLES`, its sites are the grid or "one", and it can have `small`. It has
+    no `late` and no `loose`. Each chain of the maze of a training has the same source.
 
     The method "cost" is for the chain of the guess of a model whose Sudoku has the net of
     `relayed.py` (`shared.build` with a form), with the source "answers". Its blocks are
@@ -862,8 +893,8 @@ ANSWER_CHAINS = {
 # The chains with the source "answers" for a model whose Sudoku has the net of `relayed.py`
 # (`shared.build` with a form): the two rule chains of `ANSWER_CHAINS`, the chain `guess`
 # with the method "cost", and the chain `naked`. For SAT they are the four chains of
-# `ANSWER_FORMULAS`, and the chain of the maze is that of `ANSWER_CHAINS`, with the
-# teacher. The cost of a first guess in a plain search
+# `ANSWER_FORMULAS`, and for the maze the two chains of `ANSWER_MAZE`: no chain of such a
+# model has the teacher as its source. The cost of a first guess in a plain search
 # is the target of `guess`, and not only the order of two classes of cells: the blocks of
 # the net read the graph of the causes, one step further than the causes of a candidate.
 # The loss is the second form of `experiments/guess_relayed`.
@@ -904,13 +935,24 @@ ANSWER_FORMULAS = tuple(
     Chain("writes", (), ("writes",), method="shared", sites="variables", source="answers"),
     Chain("can_branch", (), ("can_branch",), method="shared", sites="one", source="answers"),
 )
+# The chains of the maze with the source "answers": mazes and their ways give each target
+# (`_maze_lesson`). `moves` is the chain of `SHARED_CHAINS`, with its grid as the sites and
+# with `small`. Its targets come from the links of the ways: the pairs of two cells that
+# follow each other in a way. `arrived` is the other block of the maze that learns, as a
+# chain with no inner block: it is one neuron, and one site. With these two chains, no
+# learned weight of the maze of a model comes from a training with the teacher. The search
+# of such a model enters the first free neighbor in the order of the cells
+# (`maze.CELL_ORDER`), and not in the order of the hand-written model: a way gives no order.
+ANSWER_MAZE = tuple(
+    dataclasses.replace(chain, source="answers") for chain in SHARED_CHAINS["maze"]
+) + (Chain("arrived", (), ("arrived",), method="shared", sites="one", source="answers"),)
 COST_CHAINS = {
     task: ANSWER_FORMULAS
     if task == "sat"
-    else tuple(
-        COST_GUESS if task == "sudoku" and chain.name == "guess" else chain for chain in known
-    )
-    + ((ANSWER_NAKED,) if task == "sudoku" else ())
+    else ANSWER_MAZE
+    if task == "maze"
+    else tuple(COST_GUESS if chain.name == "guess" else chain for chain in known)
+    + (ANSWER_NAKED,)
     for task, known in ANSWER_CHAINS.items()
 }
 # The form of the net of a model for these chains: the numbers of `costed.NUMBERS`. A rule
@@ -2837,12 +2879,15 @@ def answer_states(size, puzzles, random, few, seed, causes=None, part=100_000):
     return roles, causes, facts
 
 
-def states_of(task, size, searches, random, few, seed):
+def states_of(task, size, searches, random, few, seed, directions=maze.DIRECTIONS):
     """Return the roles of a task in the states of a training: the states of the searches of
     `searches` made-up problems, `random` random states of `trained.py`, and `few` states with
     few causes: those of `sudoku_few` for Sudoku and those of `sat_few` for SAT. The maze has
-    no such states: the search is in one cell in each state."""
-    states = trained.search_states(task, size, searches, seed)
+    no such states: the search is in one cell in each state. `directions` is the order of
+    the four directions of the search of the maze: that of the hand-written model, or the
+    order of the cells for the check of a chain with the source "answers"
+    (`maze.CELL_ORDER`)."""
+    states = trained.search_states(task, size, searches, seed, directions=directions)
     if random:
         states = trained.joined(states, trained.random_states(task, size, random, seed + 2))
     if few and task == "sudoku":
@@ -2850,7 +2895,10 @@ def states_of(task, size, searches, random, few, seed):
     if few and task == "sat":
         more = sat_few(few, size.variables, size.clauses, seed + 3)
         states = trained.joined(states, more)
-    return trained.roles_of(task, states, trained._sizes(task, size))
+    sizes = trained._sizes(task, size)
+    if task == "maze":
+        sizes = sizes | {"directions": directions}
+    return trained.roles_of(task, states, sizes)
 
 
 def examples(layout, roles):
@@ -4973,19 +5021,21 @@ def late_sites(task, layout, sites, roles, given, targets, size):
 
 def _answer_form(task, chain, sizes, spare):
     """Raise a `ValueError` if a chain cannot have the source "answers" (`Chain.source`):
-    it is no chain of Sudoku or of SAT with the method "shared". A chain of SAT has the
-    checks of `_formula_form`. For a chain of Sudoku: it has `small` or the sites "found",
+    it does not have the method "shared". A chain of SAT has the checks of `_formula_form`,
+    and a chain of the maze those of `_maze_form`. For a chain of Sudoku: it has `small` or
+    the sites "found",
     a block of its `late` has no rule for two states with no teacher (`ANSWER_TWO`), its
     sites are "causes" and it does not have the form of such a chain (`_cause_form`) or a
     block of `wide` reads its given group, it reads or learns a role that neither the
     answers nor the cost of a search give (`ANSWER_ROLES`, `GUESS_ROLES`), or its sites
     are none that `sites_of` has for Sudoku with no teacher."""
     start = f"The chain {chain.name} of {task} has the source `answers`"
-    if task not in ("sudoku", "sat") or chain.method != "shared":
-        text = "it is for a chain of Sudoku or of SAT with the method `shared`"
-        raise ValueError(f"{start}: {text}.")
+    if chain.method != "shared":
+        raise ValueError(f"{start}: it is for a chain with the method `shared`.")
     if task == "sat":
         return _formula_form(chain, sizes, spare)
+    if task == "maze":
+        return _maze_form(chain, sizes, spare)
     if chain.small is not None or chain.sites in (None, "found"):
         text = "with `small` or with the sites `found` needs the teacher"
         raise ValueError(f"{start}: a chain {text}.")
@@ -5039,6 +5089,25 @@ def _formula_form(chain, sizes, spare):
         raise ValueError("A chain with blocks of `loose` has no training with one site.")
     for name in _needed(Layout("sat", chain, sizes, spare)):
         if name not in SAT_ANSWER_ROLES:
+            raise ValueError(f"{start}: the answers do not give the role `{name}`.")
+
+
+def _maze_form(chain, sizes, spare):
+    """Raise a `ValueError` if a chain of the maze with the method "shared" cannot have the
+    source "answers": it has `late` or `loose`, its sites are neither the grid nor "one",
+    or it reads or learns a role that mazes and their ways do not give
+    (`MAZE_ANSWER_ROLES`). Such a chain can have `small`: the lesson of the small sizes
+    comes from mazes and ways too."""
+    start = f"The chain {chain.name} of maze has the source `answers`"
+    if chain.late:
+        raise ValueError(f"{start}: a chain of the maze has no rule for two states.")
+    if chain.sites not in (None, "grid", "one"):
+        text = f"The task maze has no sites `{chain.sites}` for the method `shared`"
+        raise ValueError(f"{text} and the source `answers`.")
+    if chain.loose:
+        raise ValueError(f"{start}: a chain of the maze with blocks of `loose` has none.")
+    for name in _needed(Layout("maze", chain, sizes, spare)):
+        if name not in MAZE_ANSWER_ROLES:
             raise ValueError(f"{start}: the answers do not give the role `{name}`.")
 
 
@@ -5272,15 +5341,95 @@ def _formula_lesson(size, formulas, random, few, seed):
     return {"roles": roles, "fresh": fresh, "causes": causes, "facts": facts | {"check": check}}
 
 
+def _maze_roles(size, quiz, ways, found, random, start):
+    """Return the roles of the maze (`MAZE_ANSWER_ROLES`) in states made from the mazes
+    `quiz` and their ways, with the targets that the links `found` give: the states of
+    `maze_answers.states` (the seed `start + 1`), and then `random` random states
+    (`trained.maze_random`, `start + 4`), which need no maze: a random place of the search
+    and random free cells. The teacher makes its states of this kind with the seed
+    `start + 2` (`states_of`): with another seed here, its check has other states.
+
+    Each target comes from the links (`maze_answers.link_roles`). The random states are
+    those of the trainings with the teacher: their generator has the rows and the columns
+    of the model for the number of the cells only, and no target comes from it.
+    """
+    states = maze_answers.states(quiz, ways, start + 1)
+    if random:
+        more = trained.maze_random(random, size.rows, size.columns, start + 4)
+        states = trained.joined(states, more)
+    roles = maze_answers.link_roles(states["here"], states["free"], states["arrive"], found)
+    return trained._named(states | roles)
+
+
+def maze_links(size, mazes, seed):
+    """Return the made-up mazes of a lesson of the maze with their ways, and the links of
+    the ways: `quiz` and `ways` (`mazes` mazes of `maze_answers.planted` with the seed
+    `seed`), `fresh_quiz` and `fresh_ways` (a fifth as many others for the test, with the
+    seed `seed + 5`), `links` (`maze_answers.links` of the ways of the training), `facts`
+    (`answers`, the number of the ways, `links`, the number of the links, and `known`: the
+    links are the pairs of two neighbors of the grid, which nothing reads), and `check`
+    (the number of the ways of the test, of their steps and of their `misfits`).
+
+    The result has `failed` only, the reason, if a step of a way of the test is no link:
+    the ways of the training are then too few for each link. This check reads ways only,
+    and no teacher. It does not see a link that no way of the test has either.
+    """
+    quiz, ways = maze_answers.planted(mazes, size, seed)
+    found = maze_answers.links(ways, size.rows * size.columns)
+    known = maze_answers.known_links(size.rows, size.columns)
+    facts = {"answers": len(ways), "links": int(found.sum())}
+    facts["known"] = bool(np.array_equal(found, known))
+    other_quiz, other_ways = maze_answers.planted(max(1, mazes // 5), size, seed + 5)
+    check = {"answers": len(other_ways), "steps": sum(len(way) - 1 for way in other_ways)}
+    check["misfits"] = maze_answers.misfits(other_ways, found)
+    if check["misfits"]:
+        text = f"{check['misfits']} steps of the ways of the mazes of the test are no links"
+        return {"failed": f"{text}: the ways of the training are too few for each link."}
+    result = {"quiz": quiz, "ways": ways, "fresh_quiz": other_quiz, "fresh_ways": other_ways}
+    return result | {"links": found, "facts": facts, "check": check}
+
+
+def _maze_lesson(size, mazes, random, few, seed):
+    """Return the examples of the chains of the maze with the source "answers", for
+    `train`: `roles` (the roles of the states of the training), `fresh` (those of its
+    test), `links` and `facts`, as `_formula_lesson` returns them for SAT.
+
+    The mazes are made up, with a way each: `mazes` of them for the training, and a fifth
+    as many others for the test (`maze_links`). A maze of the test can still be one of the
+    training: many small mazes are alike. The links come from the ways of the training.
+    The states are those of `_maze_roles`: the states of the ways, which are a state for
+    each cell of a way and 48 for a way with more cells, and `random` random states. The
+    test has the states of the ways of its mazes and a fifth as many random states, with
+    the targets of the links of the training. `states` of the facts is the number of the
+    states, and those of the test are under `check`. The maze has no states with few
+    causes: `few` is not read.
+
+    The result has `failed` only, the reason, if the ways give too few links
+    (`maze_links`). No training of such a chain starts then, and no roles are made.
+    """
+    del few
+    found = maze_links(size, mazes, seed)
+    if "failed" in found:
+        return found
+    found_links, facts, check = found["links"], found["facts"], found["check"]
+    roles = _maze_roles(size, found["quiz"], found["ways"], found_links, random, seed)
+    places = size, found["fresh_quiz"], found["fresh_ways"], found_links
+    fresh = _maze_roles(*places, random // 5, seed + 5)
+    for told, states in ((facts, roles), (check, fresh)):
+        told["states"] = len(states["here"])
+    return {"roles": roles, "fresh": fresh, "links": found_links, "facts": facts | {"check": check}}
+
+
 def _lesson_of(whole, layout, needs=False):
     """Return the lesson of one chain with the source "answers", from the lesson of its
-    task (`_answer_lesson`, `_formula_lesson`): the states that have each role of the
-    chain. A lesson with `failed` stays.
+    task (`_answer_lesson`, `_formula_lesson`, `_maze_lesson`): the states that have each
+    role of the chain. A lesson with `failed` stays.
 
     - Sudoku: a chain that does not need the roles of the guess has the lesson without its
       last states, which are for the choice of a guess (`states` of the facts).
     - SAT: a chain that reads or learns `sound` has the states that are made from formulas
       (`marked` of the facts), which come first. Each other chain has each state.
+    - The maze: each chain has each state.
     """
     if "roles" not in whole or needs:
         return whole
@@ -5496,6 +5645,22 @@ def train(
     formulas of the test does not fit a cause, or if the causes are not one for each
     variable (`sat_answers.cause_form`).
 
+    For a chain of the maze with this source, the lesson is that of `_maze_lesson`:
+    `searches` made-up mazes with a way each, the states of the ways (a state for each
+    cell of a way, and 48 for a way with more cells), and `random` random states, which
+    need no maze. `few` is not read: the maze has no states with few causes. The test has
+    a fifth as many mazes and random states. The fact `answers` has the number of the
+    ways, the number of the links that they give (`links`), and `known`: the links are the
+    pairs of two neighbors of the grid, which no training reads. A chain with `small`
+    trains with a lesson of the small sizes that is made in the same way, as a chain of
+    SAT, and a solved chain has the three counts of the examples that the lesson has too.
+    The lesson fails, and no chain of it trains, if a step of a way of the mazes of the
+    test is no link: the ways were then too few. The chains of the maze of one training
+    have one source, and two sources are a `ValueError`: the teacher of the check has the
+    order of the directions of the lesson, which is the order of the cells
+    (`maze.CELL_ORDER`), and a chain of the teacher learns the order of the hand-written
+    model.
+
     A chain that learns the guess gets its targets from the cost of a first guess in a
     plain search (`_answer_lesson` with `guess`, `answers.guess_costs`): the facts of this
     count are under `guess` of the fact `answers`. Its lesson has the states of the other
@@ -5613,12 +5778,20 @@ def train(
                 if task == "sudoku":
                     _answer_numbers(random, few, size.order, searches)
                     continue
+                if task == "maze":
+                    # The ways give states: such a chain needs no random state.
+                    continue
                 _answer_numbers(random, few)
                 marked = "sound" in _needed(Layout(task, chain, sizes_of(model, task), spare))
                 if marked and not random:
                     text = f"The chain {chain.name} of {task} has the source `answers`: it"
                     text = f"{text} learns `sound`, which only the states made from formulas"
                     raise ValueError(f"{text} have, and `random` is 0.")
+        sources = {chain.source for chain in chains.get(task, ())}
+        if task == "maze" and len(sources) > 1:
+            # The check with the teacher has the order of the directions of the lesson.
+            text = "The chains of the maze have one source: a search from answers has"
+            raise ValueError(f"{text} another order of the directions than the teacher.")
     learned, facts = {}, []
     for task in tasks:
         if not chains.get(task):
@@ -5657,6 +5830,8 @@ def train(
             places = (size, searches, random, few, seed + 10 * number)
             if task == "sat":
                 mine = _formula_lesson(*places)
+            elif task == "maze":
+                mine = _maze_lesson(*places)
             else:
                 mine = _answer_lesson(*places, most, guess)
         # The states of the teacher: the examples of its chains, and the check of a chain
@@ -5667,18 +5842,24 @@ def train(
         # whose chains all have that source and give no weights asks no teacher. The time
         # to make them is the time of no chain: `seconds` of a chain is without it.
         whole, check_states = mine, {"seconds": 0.0}
+        # The search of a maze from answers enters the first free neighbor in the order of
+        # the cells: the teacher of its check has this order of the directions. Each other
+        # check has the order of the teacher, which is no argument of its call.
+        order = (maze.CELL_ORDER,) if task == "maze" and own else ()
 
-        def teacher_states(task=task, number=number, told=check_states):
+        def teacher_states(task=task, number=number, told=check_states, order=order):
             if "roles" not in told:
                 begun = time.monotonic()
-                told["roles"] = states_of(task, size, searches, random, few, seed + 10 * number)
+                first = seed + 10 * number
+                told["roles"] = states_of(task, size, searches, random, few, first, *order)
                 told["fresh"] = states_of(
                     task,
                     size,
                     max(1, searches // 5),
                     random // 5,
                     few // 5,
-                    seed + 10 * number + 5,
+                    first + 5,
+                    *order,
                 )
                 told["seconds"] = time.monotonic() - begun
             return told["roles"], told["fresh"]
@@ -5772,9 +5953,10 @@ def train(
                         few_roles = states_of(task, *numbers)
                     elif "failed" not in mine:
                         # The lesson of the small sizes comes from formulas and their
-                        # answers too, with no teacher. A lesson that fails is the
-                        # reason of the chain.
-                        little_one = _lesson_of(_formula_lesson(*numbers), low)
+                        # answers too, or from mazes and their ways, with no teacher. A
+                        # lesson that fails is the reason of the chain.
+                        maker = _maze_lesson if task == "maze" else _formula_lesson
+                        little_one = _lesson_of(maker(*numbers), low)
                         fact["small_answers"] = little_one.get("facts")
                         if "failed" in little_one:
                             mine = {"failed": little_one["failed"], "facts": mine["facts"]}
@@ -5894,8 +6076,9 @@ def train(
                 narrow, device = layout.narrow(), options.get("device")
                 fact["wrong_examples"] = wrong(narrow, tables, *lesson, device)
                 if from_answers:
-                    # A chain of SAT counts the examples of a check that the lesson has too.
-                    known = set(_keys(lesson[0])) if task == "sat" else None
+                    # A chain of SAT or of the maze counts the examples of a check that
+                    # the lesson has too.
+                    known = set(_keys(lesson[0])) if task != "sudoku" else None
                     # The training of the chain is over: its last examples leave, and the
                     # teacher makes its states now.
                     lesson = few_given = few_targets = checks = None
@@ -5911,7 +6094,7 @@ def train(
                     fact["teacher_wrong_examples"] = wrong(narrow, tables, given, targets, device)
                     fact["teacher_test_examples"] = len(next(iter(other[0].values())))
                     fact["teacher_test_wrong_examples"] = wrong(narrow, tables, *other, device)
-                if from_answers and task == "sat":
+                if from_answers and task != "sudoku":
                     # The examples of each check whose given values an example of the
                     # lesson has too: such an example is no new state for the chain.
                     names = ("test_seen", "teacher_seen", "teacher_test_seen")
@@ -5956,8 +6139,11 @@ def inner_model(store, base, rows, columns, variables, clauses, order=3, form=No
     store with each chain of the Sudoku of `COST_CHAINS` leaves no block of Sudoku to
     `base`. The blocks `writes` and `can_branch` of SAT are chains of their own there too
     (`ANSWER_FORMULAS`): a store with each chain of the SAT of `COST_CHAINS` leaves no
-    block of SAT to `base`. With no form these three blocks are in no chain, and a store
-    that has one of them is an error.
+    block of SAT to `base`. So is the block `arrived` of the maze (`ANSWER_MAZE`). With no
+    form these four blocks are in no chain, and a store that has one of them is an error.
+    A store does not say which order of the four directions the search of its maze has:
+    the tables of `moves` from a training with the ways of mazes give a search in the
+    order of the cells (`maze.CELL_ORDER`).
 
     `store` is a store of `trained.save`. `trained.weights_of` checks that `base` has each
     block of each task for these sizes. A chain is in `store` with each of its blocks or with

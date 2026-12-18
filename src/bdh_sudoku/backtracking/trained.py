@@ -562,7 +562,7 @@ def sudoku_digits(count, order, seed):
 # ---- The maze ----------------------------------------------------------------------------------
 
 
-def maze_roles(here, free, arrive, rows, columns):
+def maze_roles(here, free, arrive, rows, columns, directions=maze.DIRECTIONS):
     """Return the roles of the rule neurons of the maze in some states of the program.
 
     Each argument is a table (states, cells). `here` is the place of the search, `free` has
@@ -574,15 +574,18 @@ def maze_roles(here, free, arrive, rows, columns):
     - `can_move`: there is a move. `arrived`: the search is in the goal.
     - `enters`: the cell that the move enters.
 
-    The program finds the neighbor of a cell from its row and its column.
+    The program finds the neighbor of a cell from its row and its column. With `directions`,
+    the four directions have another order, and `option` and `move` have them in it: the
+    check of a training from mazes and their ways has the order of the cells
+    (`maze.CELL_ORDER`).
     """
     here, free = np.asarray(here, dtype=np.float32), np.asarray(free, dtype=np.float32)
     arrive = np.asarray(arrive, dtype=np.float32)
     cell = np.arange(rows * columns)
     row, column = cell // columns, cell % columns
-    option = np.zeros((len(here), len(cell), len(maze.DIRECTIONS)), dtype=np.float32)
+    option = np.zeros((len(here), len(cell), len(directions)), dtype=np.float32)
     near = []
-    for direction, (down, right) in enumerate(maze.DIRECTIONS):
+    for direction, (down, right) in enumerate(directions):
         other_row, other_column = row + down, column + right
         inside = (0 <= other_row) & (other_row < rows)
         inside &= (0 <= other_column) & (other_column < columns)
@@ -608,13 +611,13 @@ def maze_roles(here, free, arrive, rows, columns):
     )
 
 
-def maze_steps(grid, events=None):
+def maze_steps(grid, events=None, directions=maze.DIRECTIONS):
     """Run the search of the maze with the steps of `maze_roles`.
 
     Return the way as a list of cells, or None, and the states of the search: a dictionary
     with `here`, `free` and `arrive`, each one (steps, cells). If `events` is a list, the
     search adds its moves and the moves that it takes back, in the form of the events of
-    `maze.escape`.
+    `maze.escape`. `directions` is the order of the directions of the search.
     """
     grid = np.asarray(grid)
     rows, columns = grid.shape
@@ -627,7 +630,7 @@ def maze_steps(grid, events=None):
         here = np.zeros(len(tokens), dtype=bool)
         here[way[-1]] = True
         arrive = here & (tokens == maze.GOAL)
-        roles = maze_roles(here[None], free[None], arrive[None], rows, columns)
+        roles = maze_roles(here[None], free[None], arrive[None], rows, columns, directions)
         for name, value in (("here", here), ("free", free), ("arrive", arrive)):
             states[name].append(value.copy())
         if roles["arrived"][0, 0]:
@@ -911,16 +914,17 @@ def problems(task, size, count, seed):
     return result
 
 
-def search_states(task, size, count, seed, keep=48):
+def search_states(task, size, count, seed, keep=48, directions=maze.DIRECTIONS):
     """Return states of the searches of `count` made-up problems of a task. A search gives
-    `keep` of its states at most, at random: a long search does not fill the set."""
+    `keep` of its states at most, at random: a long search does not fill the set.
+    `directions` is the order of the directions of the searches of the maze."""
     rng = np.random.default_rng(seed + 1)
     sets = []
     for problem in problems(task, size, count, seed):
         if task == "sudoku":
             _, states = sudoku_steps(problem, size.order)
         elif task == "maze":
-            _, states = maze_steps(problem)
+            _, states = maze_steps(problem, directions=directions)
         else:
             _, states = sat_steps(problem, size.variables, size.clauses)
         steps = len(next(iter(states.values())))
