@@ -5,8 +5,13 @@ common, and nothing more.
 
 The arguments are key=value: `size` (small or full: small), `counts` (the numbers of the
 mazes of a lesson: 250,500,1000,2000), and `draws` (the number of the lessons of each
-count, with the seeds 0, 1, and so on: 40). A count and `draws` are 1 or more. An
-argument that is there twice is an error.
+count, with the seeds 0, 1, and so on: 40) or `seeds` (the seeds of the lessons, with a
+comma). A count and `draws` are 1 or more, and a seed is 0 or more. An argument that is
+there twice is an error, and so is `draws` with `seeds`.
+
+A training of `inner.train` with the seed s has the lesson of the maze with the seed
+s + 10, at the size of its model and, for a chain with `small`, at the small size. So
+`seeds=10,11,12,13,14,15` has the lessons of the trainings with the seeds 0 to 5.
 
 A step of a way enters a cell. A count over the steps into a cell finds the neurons of
 the state that were on in each of them, and those that were on in none
@@ -29,9 +34,15 @@ A line has the counts for one number of mazes, over the draws:
   would start.
 - `other`: the lessons that passed both checks with other common things than the rule of
   the grid. A training would start with them.
-- `needs_most`: the largest number, over the lessons, of the neurons that were on in each
-  step into their cell. The rule of the grid has one for each cell (`needs_grid`): the
-  neuron that says that the cell is free.
+- `needs_most`: the largest number, over the lessons, of the pairs of a cell and a
+  neuron that was on in each step into the cell. A neuron counts once for each cell that
+  it is such a neuron for, so the number can be larger than the number of the neurons.
+  The rule of the grid has one pair for each cell (`needs_grid`): the cell with the
+  neuron that says that it is free.
+
+The check of a lesson is no proof that its rule is right: a lesson can pass it with a
+rule that is too narrow, with few mazes or with mazes that are all alike. The counts are
+those of these draws of `maze_answers.planted`.
 """
 
 import json
@@ -43,7 +54,7 @@ from bdh_sudoku.backtracking import inner, maze_answers, shared
 
 def kind_of(size, count, seed):
     """Return the kind of the lesson of a seed (a key of a line), and the number of the
-    neurons that were on in each step into their cell."""
+    pairs of a cell and a neuron that was on in each step into the cell."""
     found = inner.maze_moves(size, count, seed)
     if "failed" not in found:
         return ("rule" if found["facts"]["rule"] else "other"), found["facts"]["needs"]
@@ -63,19 +74,27 @@ def main():
     if size_name not in ("small", "full"):
         raise SystemExit("The argument `size` is small or full.")
     counts = [int(count) for count in options.pop("counts", "250,500,1000,2000").split(",")]
+    if "draws" in options and "seeds" in options:
+        raise SystemExit("The arguments `draws` and `seeds` are not for one run.")
+    given = options.pop("seeds", None)
     draws = int(options.pop("draws", "40"))
     if options:
         raise SystemExit(f"The script has no argument `{sorted(options)[0]}`.")
     for name, number in {"counts": min(counts), "draws": draws}.items():
         if number < 1:
             raise SystemExit(f"The argument `{name}` is 1 or more.")
+    seeds = list(range(draws)) if given is None else [int(seed) for seed in given.split(",")]
+    if min(seeds) < 0 or len(set(seeds)) < len(seeds):
+        raise SystemExit("A seed of `seeds` is 0 or more, and it is there once.")
     size = inner.SMALL_SIZES if size_name == "small" else shared.Sizes(3, **shared.BASE)
-    print(f"{size_name} size, {size.rows} rows, {size.columns} columns, draws {draws}", flush=True)
+    drawn = f"draws {draws}" if given is None else f"seeds {given}"
+    print(f"{size_name} size, {size.rows} rows, {size.columns} columns, {drawn}", flush=True)
     for count in counts:
         start = time.perf_counter()
-        line = {"mazes": count, "draws": draws, "rule": 0, "no_links": 0, "strays": 0, "other": 0}
+        line = {"mazes": count, "draws": len(seeds)}
+        line |= {"rule": 0, "no_links": 0, "strays": 0, "other": 0}
         most = 0
-        for seed in range(draws):
+        for seed in seeds:
             kind, needs = kind_of(size, count, seed)
             line[kind] += 1
             most = max(most, needs)

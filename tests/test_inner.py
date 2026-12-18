@@ -3339,6 +3339,17 @@ def test_the_lesson_of_the_maze(written, monkeypatch):
     assert inner._maze_lesson(SIZE, 300, 4, 0, 7)["facts"]["check"] == none["facts"]["check"]
 
 
+def test_a_lesson_of_the_maze_needs_two_rows_and_two_columns():
+    """A cell at an end of a grid of one row or of one column has one neighbor, and what
+    the steps into it have in common is then more than a move needs: no lesson is made."""
+    for change in ({"rows": 1}, {"columns": 1}):
+        size = dataclasses.replace(inner.SMALL_SIZES, **change)
+        with pytest.raises(ValueError, match="needs a grid with two rows and two columns"):
+            inner._maze_lesson(size, 20, 100, 0, 0)
+    two = dataclasses.replace(inner.SMALL_SIZES, rows=2)
+    assert "roles" in inner._maze_lesson(two, 300, 100, 0, 0)
+
+
 def test_the_lesson_of_the_maze_has_the_targets_of_its_steps(monkeypatch):
     """The targets of a lesson follow what the steps of its ways have in common, and no
     table of the grid. The check gives a lesson other common things: a step enters the

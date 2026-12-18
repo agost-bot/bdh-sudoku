@@ -44,7 +44,12 @@ A line of a chain has the facts of its training for one seed (`inner.train`):
   lesson of the model of the run. A chain with `small_examples` fits with the lesson of a
   smaller grid, and these two facts do not describe that lesson. A run with `size=small`
   and the same seed, `lesson` and `random` makes that same lesson for its own training:
-  the line of the chain there has its `links` and its `known`.
+  the line of the chain there has its `links` and its `known`. `known` is about the links
+  only: a line does not have the fact `rule` of the lesson, which says if the steps of the
+  ways have the rule of the grid in common and nothing more (`inner.maze_moves`).
+  `experiments/fewer_targets/steps.py` prints it for the lesson of a seed, at each size. A
+  rule that is too narrow shows below as wrong examples of the teacher, if a state of the
+  teacher has the difference.
 - `exact`: the chain is solved. The whole numbers of the training give each target of each
   example (`examples`, `wrong_examples`). `test_examples` and `test_wrong_examples` are
   for the states of the test: those of the ways of a fifth as many other mazes, and a

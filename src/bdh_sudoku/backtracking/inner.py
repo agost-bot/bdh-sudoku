@@ -5407,16 +5407,19 @@ def maze_moves(size, mazes, seed):
     that were on in each step into the cell, and those that were on in none. The links are
     a part of it: the places of the search that a step into the cell had.
 
-    The facts get `needs`, the number of the neurons that were on in each step into their
-    cell, and `rule`: what the steps have in common is the rule of the grid, that the
-    search is in a neighbor and that the cell is free (`maze_answers.known_moves`), which
-    nothing reads. With ways enough, `needs` is the number of the cells: the neuron that
-    says that the cell is free. The check gets `strays`: the number of the steps of the
-    ways of the test that do not have each of these things.
+    The facts get `needs`, the number of the pairs of a cell and a neuron that was on in
+    each step into the cell, and `rule`: what the steps have in common is the rule of the
+    grid, that the search is in a neighbor and that the cell is free
+    (`maze_answers.known_moves`), which nothing reads. With ways enough, `needs` is the
+    number of the cells: for each cell, the neuron that says that it is free. The check
+    gets `strays`: the number of the steps of the ways of the test that do not have each
+    of these things.
 
     The result has `failed` only, the reason, if `maze_links` fails or if a step of a way
     of the test is such a step: the ways of the training are then too few. This check
-    reads mazes and ways only, and no teacher.
+    reads mazes and ways only, and no teacher. It is no proof that the rule is right: a
+    lesson passes it with a rule that is too narrow if no step of the test shows it, as
+    with few mazes, or with mazes that are all alike (`rule` is then False).
     """
     found = maze_links(size, mazes, seed)
     if "failed" in found:
@@ -5451,7 +5454,9 @@ def _maze_lesson(size, mazes, random, few, seed):
     causes: `few` is not read.
 
     The result has `failed` only, the reason, if the ways are too few (`maze_moves`). No
-    training of such a chain starts then, and no roles are made.
+    training of a chain of the maze starts then, and no roles are made. This holds for
+    the chain `arrived` too, whose target does not come from the steps: the lesson is one
+    for the chains of the maze.
 
     A lesson with a missing link that no way of the test has does not fail: `known` of
     its facts says so, and nothing reads it. The mazes come from a function that walks the
@@ -5459,8 +5464,17 @@ def _maze_lesson(size, mazes, random, few, seed):
     compare what the ways give with the grid. What reads the ways (`maze_answers.links`,
     `maze_answers.moves`) and what makes the targets (`maze_answers.move_roles`) get no
     row, no column and no table of neighbors.
+
+    A grid of one row or of one column is a `ValueError`. A cell at an end of such a grid
+    has one neighbor, and each step into it has more in common than a move needs: the
+    place of the search, which is thus never free (`maze_answers.known_moves`). A random
+    state of a lesson can have a free place, and its targets would then be other ones
+    than those of the rule of a move.
     """
     del few
+    if min(size.rows, size.columns) < 2:
+        text = "A lesson of the maze with the source `answers` needs a grid with two rows"
+        raise ValueError(f"{text} and two columns or more: a cell at an end has one neighbor.")
     found = maze_moves(size, mazes, seed)
     if "failed" in found:
         return found

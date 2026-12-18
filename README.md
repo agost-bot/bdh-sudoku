@@ -1319,28 +1319,37 @@ has the runs.
 A lesson with no teacher still has its targets from sums that a person wrote, with knowledge of the
 rule. `experiments/fewer_targets` asks how a lesson can have fewer of them. It has two parts.
 
-- **Longer chains do not get there.** A group of neurons with a target can do without it only if
-  each neuron that reads the group learns in the same chain. A count in the model with the net
-  follows the edges: 17 groups of neurons have a target in its chains, and a hand-written neuron
-  reads 16 of them, in the control of the search, in its memory or in the choice of a guess. The one
-  other group, `force` of the formulas, would end one target of 17, and the rule of that target
-  would stay in the lesson. No training ran for this way.
+- **Longer chains do not get there, with the present training.** A group of neurons with a target
+  can be a group of inner neurons of a longer chain only if each neuron that reads the group learns
+  in the same chain. A count in the model with the net follows the edges. The chains teach 17 groups
+  of neurons. An example gives a target to each neuron of 14 of them, from 11 roles of a lesson; the
+  3 others are the groups of the guess of Sudoku, whose tables come from a fit of costs. A
+  hand-written neuron reads 13 of the 14 groups, in the control of the search, in its memory or as a
+  single neuron. The one other group, `force` of the formulas, would end the target of one group of
+  14, and the rule of that target would stay in the lesson. The count is a first check for the
+  present training, and no proof of more. No training ran for this way.
 - **A count finds two conditions of a move of the maze in the ways.** The lesson of the maze took
   its targets from a sum: the search enters the first free cell that a link from its place enters.
   `maze_answers.moves` now counts, for each cell, which neurons were on in each step of a way into
-  the cell, and which in none. It is not told what a neighbor or a free cell is. With the 2,000
-  mazes of a lesson, each of 40 draws at each size gives two things and nothing more: the search
-  was in a neighbor of the cell, and the cell was free. The lesson takes its targets from them
-  (`maze_answers.move_roles`), and they are the same numbers: the four logs of the trainings of
-  `experiments/maze_ways` ran again, and each of the 76 lines is the line there but for its seconds.
+  the cell, and which in none. It gets the state of a search as the model has it, which a person
+  wrote down: the neuron `here` of the place, and the neuron `free` of each cell that is no wall and
+  was not entered. It is not told which cells are neighbors, and not which neurons matter for a step
+  into a cell. With the 2,000 mazes of a lesson, each of 40 draws at each size gives two things and
+  nothing more: the search was in a neighbor of the cell, and the cell was free. So does the lesson
+  of each training of the logs. The lesson takes its targets from them (`maze_answers.move_roles`),
+  and with them a target is the number of the sum before in each state. The four logs of the
+  trainings of `experiments/maze_ways` ran again, and each of the 76 lines is the line there but for
+  its seconds.
 
-Still written by a person for the targets of the maze: that the search takes the first of the cells
-that it can enter, in the order of the cells, and that it has arrived if it is in the goal. The
-count finds conditions of one form only: a neuron that is on in each step, or off in each step.
-Sudoku and the formulas are as they were. With too few mazes the found rule is too narrow, and a
-check with the steps of other mazes stops most such lessons: up to 5 of 40 passed it, with 50 mazes
-at the small size, and none with the 2,000 mazes of a lesson.
-`experiments/fewer_targets/README.md` has the runs.
+Still written by a person for the targets of the maze: what the neurons `here` and `free` say, that
+the search takes the first of the cells that it can enter, in the order of the cells, that it can
+move if there is such a cell, and that it has arrived if it is in the goal. The grid still gives the
+shared weights of the chain. The count finds conditions of one form only: a neuron that is on in
+each step, or off in each step. Sudoku and the formulas are as they were. With too few mazes the
+found rule is too narrow, and a check with the steps of other mazes stops most such lessons: up to 5
+of 40 passed it, with 50 mazes at the small size, and none with the 2,000 mazes of a lesson. These
+are the counts of these draws: the check is no proof, and mazes that are all alike pass it with a
+wrong rule, however many they are. `experiments/fewer_targets/README.md` has the runs.
 
 ## Tests
 

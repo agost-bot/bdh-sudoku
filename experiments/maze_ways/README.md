@@ -56,8 +56,9 @@ What this does not do:
   targets from the links is written by hand: the search enters the first free cell that a link from
   its place enters. It is the rule of the teacher, with the links in the place of the rows and the
   columns. That the search enters a free cell only, and that it takes the first one, is not learned
-  from the ways. A later experiment, `experiments/fewer_targets`, finds the free cell in the ways
-  too. The first cell is still written.
+  from the ways. A later experiment, `experiments/fewer_targets`, finds in the ways that the neuron
+  `free` of the cell of a move must be on. What this neuron says is still written, and so is the
+  first cell.
 - **The order of the search is a convention.** The ways do not say which neighbor comes first. The
   order of the cells is the order of the neurons of the model: a person chose to take it.
 - **The layout is by hand, and it knows the grid.** Which blocks there are, what each reads, which
@@ -446,8 +447,9 @@ measure the distance.
 - **Still by hand:** the three sums that make the targets. Two of them read the links: they say that
   the search goes along a link, to a free cell, to the first one, and the ways give the first of
   these three things only. A later experiment, `experiments/fewer_targets`, takes the second one
-  from the ways too. The third sum says that the search is done in the goal. It reads no link: the
-  goal of a state of a way is the last cell of the way, and that of a random state is a random draw.
+  from the ways too, with the neuron `free` of a cell as a person wrote it down. The third sum says
+  that the search is done in the goal. It reads no link: the goal of a state of a way is the last
+  cell of the way, and that of a random state is a random draw.
 - **Still by hand:** the order of the search. It is the order of the neurons, which a person chose
   to take. The formulas have the same choice for their guess.
 - **Still by hand:** the states. A person chose that a state is a cell of a way with the cells

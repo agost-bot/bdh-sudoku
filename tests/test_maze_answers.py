@@ -350,6 +350,72 @@ def test_what_the_steps_have_in_common_gives_the_roles_of_a_state(monkeypatch):
     assert (mine["enters"][~entered] != theirs["enters"][~entered]).any()
 
 
+def test_mazes_that_are_all_alike_pass_the_checks_with_a_wrong_rule():
+    """The checks of a lesson are no proof of its rule, with any number of mazes. Mazes
+    of 2 rows and 2 columns with one step each, of which each cell off the way is a wall:
+    the ways have each link of the grid, and the steps of the same mazes fit. But in each
+    step into a cell no other cell was free, so the rule forbids a move if one is."""
+    mazes, ways = [], []
+    near = maze_answers.known_links(2, 2)
+    for first, second in zip(*np.nonzero(near), strict=True):
+        grid = np.full(4, maze.WALL, dtype=np.uint8)
+        grid[first], grid[second] = maze.START, maze.GOAL
+        mazes.append(grid.reshape(2, 2))
+        ways.append([int(first), int(second)])
+    assert len(ways) == 8
+    for times in (1, 50):
+        quiz, answers = np.array(mazes * times), ways * times
+        links = maze_answers.links(answers, 4)
+        found = maze_answers.moves(quiz, answers)
+        # Both checks of a lesson pass, with the same mazes as the mazes of the test.
+        assert np.array_equal(links, near) and maze_answers.misfits(answers, links) == 0
+        assert maze_answers.misfit_steps(quiz, answers, found) == 0
+        assert np.array_equal(maze_answers.links_of(found), near)
+        # The rule is too narrow: a cell must be free, and each other cell must not be.
+        grid = maze_answers.known_moves(2, 2)
+        assert not maze_answers.same_moves(found, grid)
+        assert np.array_equal(found["always"]["free"], np.eye(4, dtype=bool))
+        assert np.array_equal(found["never"]["free"], ~np.eye(4, dtype=bool))
+        assert int(sum(table.sum() for table in found["always"].values())) == 4
+        # The search is in the cell 0, and the cells 1 and 2 are free: the rule of the
+        # grid enters the cell 1, and this rule enters no cell.
+        here, free = np.array([[1, 0, 0, 0]]), np.array([[0, 1, 1, 0]])
+        arrive = np.zeros((1, 4), dtype=np.int64)
+        wrong = maze_answers.move_roles(here, free, arrive, found)
+        right = maze_answers.move_roles(here, free, arrive, grid)
+        assert wrong["can_move"].tolist() == [[0]] and not wrong["enters"].any()
+        assert right["can_move"].tolist() == [[1]] and right["enters"].tolist() == [[0, 1, 0, 0]]
+        by_hand = maze_answers.link_roles(here, free, arrive, links)
+        assert all(np.array_equal(right[name], by_hand[name]) for name in right)
+        # With one cell free, the two rules are the same.
+        free = np.array([[0, 0, 1, 0]])
+        wrong = maze_answers.move_roles(here, free, arrive, found)
+        assert wrong["enters"].tolist() == [[0, 0, 1, 0]]
+
+
+def test_a_grid_of_one_row_has_a_rule_that_is_too_narrow():
+    """In a grid of one row, a step into the cell at an end has one neighbor as the place
+    of the search, which is thus never free. A state with a free place, which no search
+    has and a random state can have, then gets other targets than the sum that a person
+    wrote: a lesson refuses such a grid (`inner._maze_lesson`)."""
+    grid, near = maze_answers.known_moves(1, 3), maze_answers.known_links(1, 3)
+    assert grid["always"]["here"].tolist() == [[0, 1, 0], [0, 0, 0], [0, 1, 0]]
+    assert grid["never"]["free"].tolist() == [[0, 1, 0], [0, 0, 0], [0, 1, 0]]
+    here, free = np.array([[0, 1, 0]]), np.array([[1, 1, 0]])
+    arrive = np.zeros((1, 3), dtype=np.int64)
+    assert not maze_answers.move_roles(here, free, arrive, grid)["enters"].any()
+    assert maze_answers.link_roles(here, free, arrive, near)["enters"].tolist() == [[1, 0, 0]]
+    # The place of a search is not free: the two are then the same.
+    free = np.array([[1, 0, 0]])
+    assert maze_answers.move_roles(here, free, arrive, grid)["enters"].tolist() == [[1, 0, 0]]
+    # A grid of two rows and two columns has no cell with one neighbor.
+    for rows, columns in ((2, 2), (3, 4)):
+        wide = maze_answers.known_moves(rows, columns)
+        assert not wide["always"]["here"].any() and not wide["never"]["free"].any()
+    random = trained.maze_random(2000, 1, 3, 0)
+    assert (random["here"] & random["free"]).any()
+
+
 def test_the_states_of_the_ways():
     mazes, ways = maze_answers.planted(400, FULL, 3)
     states = maze_answers.states(mazes, ways, 5)

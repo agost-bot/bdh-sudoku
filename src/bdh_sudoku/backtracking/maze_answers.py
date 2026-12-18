@@ -20,7 +20,9 @@ examples from mazes and their ways, and no function here calls that rule functio
   steps into a cell have two things in common: the search was in one of some cells, which
   are the neighbors of the cell in the grid, and the cell was free. The first of the two
   is the **links**: the pairs of two cells of which the second follows the first in a way
-  (`links`). `misfits` counts the steps of other ways that do not have these things.
+  (`links`). `misfits` counts the steps of other ways that are no links: it reads the
+  pairs of cells only. `misfit_steps` counts the steps of other ways that do not have
+  each common thing: it reads the mazes too, so it sees a cell that was not free.
 - `possible` says for a state which cells a step can enter: those whose common things the
   state has.
 - `states` makes states of a search from the mazes and their ways: the search is in a cell
