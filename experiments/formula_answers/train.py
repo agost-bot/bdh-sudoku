@@ -11,9 +11,10 @@ graphics card), `compare` (the largest number of the formulas of each set of the
 comparison: 0, no comparison), `threads` (those of the comparison: each processor) and
 `chains` (the names of the chains that train, with commas: each of the four). A seed, `few`
 and `compare` are 0 or more, and `lesson`, `random` and `threads` are 1 or more: the chain
-`conflict` has the `random` states only, which are made from formulas. A run with some of
-the chains has no comparison: a model runs with the tables of each chain only. Its first
-line has the names of its chains.
+`conflict` has the `random` states only, which are made from formulas. A run with fewer
+than the four chains has no comparison: a model runs with the tables of each chain only.
+Its first line has the names of its chains. An argument that is there twice is an error:
+the script would read the last one only.
 
 The teacher is the rule function of the normal search program (`trained.sat_roles`): it
 says what each neuron must give in a state of a search. No training of this script reads
@@ -171,6 +172,10 @@ def line_of(seed, fact, learned, model):
 
 
 def main():
+    keys = [item.split("=")[0] for item in sys.argv[1:]]
+    if len(set(keys)) != len(keys):
+        twice = sorted(key for key in set(keys) if keys.count(key) > 1)[0]
+        raise SystemExit(f"The argument `{twice}` is there twice.")
     options = dict(item.split("=") for item in sys.argv[1:])
     size_name = options.pop("size", "small")
     if size_name not in ("small", "full"):

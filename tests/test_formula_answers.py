@@ -96,6 +96,16 @@ def test_the_script_of_the_training(scripts, monkeypatch, capsys):
     assert list(last) == ["seed", "model", "solved", "blocks", "hand_edges", "formulas", "seconds"]
     assert (last["seed"], last["model"], last["solved"], last["blocks"]) == (2, "learned", 4, 7)
     assert last["hand_edges"] is True and last["formulas"] == first["formulas"]
+    # A run of one chain alone has the training of the run of the four chains: the same
+    # arguments of the module but for the chains, and the same line but for its seconds.
+    head, alone = run(train, monkeypatch, capsys, *arguments[:4], "threads=2", "chains=values")
+    assert head.endswith(", device cpu, lesson 300, compare 0, chains values")
+    whole, (size, other, tasks, chains, again) = seen
+    assert (size, tasks, again) == (SIZE, ("sat",), options) and again is not options
+    assert chains == {"sat": (inner.ANSWER_FORMULAS[0],)} and chains["sat"][0].name == "values"
+    assert train.same_edges(other, model)
+    alone = json.loads(alone)
+    assert alone | {"seconds": 0} == lines[0] | {"seconds": 0} and alone["chain"] == "values"
     # The formulas of the comparison are the first ones of the set, and the model is run.
     some = sat.mixed_formulas(40, 5, 0, 8, sat.SEED)
     assert train.sets_of(SIZE) == (("mixed", 5, 0, 8, 100_000),)
@@ -300,7 +310,20 @@ def test_the_lines_of_the_script_of_the_training(scripts, monkeypatch, capsys):
             run(train, monkeypatch, capsys, f"chains={names}")
     with pytest.raises(SystemExit, match="needs each chain: a run with some has none"):
         run(train, monkeypatch, capsys, "chains=values", "compare=5")
+    # An argument that is there twice: the script would read the last one only.
+    for twice in (("chains=values", "chains=conflict"), ("chains=guess", "chains=values")):
+        with pytest.raises(SystemExit, match="The argument `chains` is there twice"):
+            run(train, monkeypatch, capsys, *twice)
+    with pytest.raises(SystemExit, match="The argument `seeds` is there twice"):
+        run(train, monkeypatch, capsys, "seeds=0", "size=full", "seeds=1")
     assert len(calls) == count and not compared
+    # Each of the four chains by its name is the run with no such argument: it can compare.
+    every = "chains=values,conflict,writes,can_branch"
+    head, *lines = run(train, monkeypatch, capsys, every, "compare=5")
+    assert head.endswith(", compare 5") and len(compared) == 2 and len(lines) == 6
+    assert chosen[-1] == list(BLOCKS) and len(calls) == count + 1
+    compared.clear()
+    count = len(calls)
     # The chain `conflict` has the states that are made from formulas only: a run with none
     # of them stops before a model runs.
     compared.clear()
@@ -587,6 +610,38 @@ def failed_of(by_chain):
     return text, first, last
 
 
+def test_the_lessons_of_two_seeds_can_share_random_numbers(monkeypatch):
+    """Section 7 of the text: the seeds of a count are no draws that share nothing. The
+    states with few causes of a seed and the states of one formula of the seed 3 more
+    have the same generator, and the formulas of the test of a seed have the first answers
+    of the training of the seed 5 more, with other clauses."""
+    real, seen = np.random.default_rng, []
+
+    def recorded(seed=None):
+        seen.append(seed)
+        return real(seed)
+
+    keys = {}
+    for seed in (200, 203):
+        found = inner.formula_causes(SIZE, 10, seed)
+        monkeypatch.setattr(np.random, "default_rng", recorded)
+        seen.clear()
+        inner._formula_roles(SIZE, found["quiz"], found["values"], found["causes"], 20, 6, seed)
+        monkeypatch.undo()
+        keys[seed] = [key for key in seen if isinstance(key, list)]
+    # The states of the formula 1 of the seed 203, and the states with few causes of 200.
+    assert keys[203][:2] == [[204, 0], [204, 1]] and keys[200][-1] == [204, 1]
+    assert keys[200][:2] == [[201, 0], [201, 1]] and [204, 1] not in keys[200][:-1]
+    # The formulas of the test of a seed, and those of the training of the seed 5 more:
+    # the answers are drawn first, so they are the same, and the clauses are other ones.
+    first, later = inner.formula_causes(SIZE, 10, 200), inner.formula_causes(SIZE, 10, 205)
+    assert len(first["fresh_quiz"]) == 2 and len(later["quiz"]) == 10
+    assert np.array_equal(first["fresh_values"], np.asarray(later["values"])[:2])
+    assert list(first["fresh_quiz"]) != list(later["quiz"])[:2]
+    other = inner.formula_causes(SIZE, 10, 204)
+    assert not np.array_equal(first["fresh_values"], np.asarray(other["values"])[:2])
+
+
 def test_the_texts_of_the_experiment_and_the_logs():
     """The numbers of `README.md` of the experiment, and of the part of the main README, are
     those of the logs."""
@@ -595,11 +650,16 @@ def test_the_texts_of_the_experiment_and_the_logs():
     main = " ".join((REPO_DIR / "README.md").read_text().split())
     rows = text.splitlines()
     # Each log is a run of `runs.sh`, with its command.
-    runs_text = " ".join((FOLDER / "runs.sh").read_text().replace("\\\n", " ").split())
-    # The two runs of the count have their 30 seeds as a variable of the script.
-    assert runs_text.count("more=$(seq -s, 200 229) ") == 1
-    assert runs_text.count('seeds="$more" ') == len(COUNTS)
-    runs_text = runs_text.replace('"$more"', ",".join(map(str, MORE)))
+    commands = (FOLDER / "runs.sh").read_text().replace("\\\n", " ").splitlines()
+    # A line of a comment is no command.
+    commands = [" ".join(line.split()) for line in commands if not line.lstrip().startswith("#")]
+    # The two runs of the count have their 30 seeds as a variable of the script: it gets
+    # its value in a line of its own, before the two runs that read it.
+    assert MORE == list(range(200, 230)) and commands.count("more=$(seq -s, 200 229)") == 1
+    uses = [number for number, line in enumerate(commands) if "$more" in line]
+    assert len(uses) == len(COUNTS) and min(uses) > commands.index("more=$(seq -s, 200 229)")
+    assert all(' seeds="$more" ' in commands[number] for number in uses)
+    runs_text = " ".join(commands).replace('"$more"', ",".join(map(str, MORE)))
     for name in LOGS:
         command, _, _ = read(name)
         start = "$ OMP_NUM_THREADS=1 PYTHONPATH=../../src python "
@@ -719,19 +779,35 @@ def test_the_texts_of_the_experiment_and_the_logs():
         assert head == f"{size} size, {STATES}, device cuda, lesson 2000, compare 0, chains values"
         assert [line["seed"] for line in lines] == MORE
         stopped = no_fit = 0
+        # The line of a seed is one of its size: the causes, and the weights of the tables.
+        variables = 5 if size == "small" else 50
+        weights = {"free": 3 * variables, "force": 2 * variables}
+        weights |= {"pick": variables * (variables + 1) // 2}
         for line in lines:
             assert line["chain"] == "values" and line["source"] == "answers" and line["known"]
+            assert (line["method"], line["causes"]) == ("shared", variables)
+            assert "failed" not in line and "small_examples" not in line
             assert line["exact"] and line["tried"][-1] == {"fits": True, "wrong": 0}
             assert line["trainings"] == len(line["tried"]) <= 8
             assert all(line["hand"].values()) and set(line["hand"]) == set(BLOCKS["values"])
+            assert line["weights"] == weights
+            # The examples of the lesson and of each check: none of them is an empty set.
+            assert (line["examples"], line["test_examples"]) == (900_000, 180_000)
+            assert line["teacher_examples"] > 900_000 and line["teacher_test_examples"] > 180_000
             for key in ("wrong_examples", "test_wrong_examples"):
                 assert line[key] == line[f"teacher_{key}"] == 0
+            for part in ("test", "teacher", "teacher_test"):
+                assert 0 <= line[f"{part}_seen"] <= line[f"{part}_examples"]
             for tried in line["tried"][:-1]:
-                # A training that did not solve the chain was stopped, or its inner
-                # neurons did not fit: none had a wrong example.
-                assert tried["fits"] is False and not tried.get("wrong")
-                stopped += "stopped" in tried
-                no_fit += "stopped" not in tried
+                # A training that did not solve the chain. The module stopped it: it then
+                # has no count of wrong examples. Or its whole numbers were right in each
+                # example, and its inner neurons did not fit.
+                if "stopped" in tried:
+                    assert tried == {"stopped": tried["stopped"], "fits": False}
+                    stopped += 1
+                else:
+                    assert tried == {"fits": False, "wrong": 0}
+                    no_fit += 1
         numbers = collections.Counter(line["trainings"] for line in lines)
         spread = ", ".join(
             f"{count} with {number} training{'s' if number > 1 else ''}"
@@ -756,17 +832,35 @@ def test_the_texts_of_the_experiment_and_the_logs():
     text_of += " whose inner neurons did not fit the places of the model. At the small size these"
     text_of += " are"
     assert f"{text_of} {few_stopped} and {few_no_fit} of {few_stopped + few_no_fit}." in flat
-    assert "No training ended with whole numbers that fit and a wrong example." in flat
-    # What 30 seeds with no failure say.
+    text_of = "A training that the module stops has no count of wrong examples: its whole"
+    text_of += " numbers are not checked. Each training that was not stopped had 0 wrong examples."
+    assert text_of in flat
+    assert "No training ended with whole numbers that fit" not in flat
+    # The seeds of the count, as section 7 names them.
+    part = flat[flat.index("## 7. Thirty more seeds") : flat.index("## 8. ")]
+    text_of = f"for 30 seeds more at each size, the seeds {MORE[0]} to {MORE[-1]}."
+    assert text_of in part and len(MORE) == 30
+    # What 30 seeds with no failure say: two sums, with what they take for granted.
     assert round(1 / 0.9**30) == 24 and 0.45 < (1 - 1 / 40) ** 30 < 0.5
-    text_of = "If one seed in ten failed, 30 seeds with no failure would come up about 1 time in"
-    assert f"{text_of} 24." in flat
-    assert "with one seed in 40, 30 seeds have no failure about every second time." in flat
+    text_of = "They take each seed as a draw of its own with the same chance to fail, which is"
+    assert f"{text_of} not shown (the next point). If this chance were one in ten, 30 seeds" in part
+    assert "30 seeds with no failure would come up about 1 time in 24." in part
+    text_of = "So the count speaks against a share of failing seeds of a tenth or more. It does"
+    text_of += " not speak against a share of some percent: with a chance of one in 40, 30 seeds"
+    assert f"{text_of} have no failure about every second time." in part
+    assert "Neither sum says how likely a share is, given the count." in part
+    for word in ("ruled out", "unlikely", "proves", "shows that no seed"):
+        assert word not in part
+    assert "**The 30 seeds are not 30 draws that share nothing.**" in part
+    assert "it refuses an argument that is there twice." in part
+    assert "the seed 200 at the small size gave the line of `logs/values_small.log` again" in part
+    text_of = "their answers are the first answers of that training, and their clauses are"
+    assert f"{text_of} other ones." in part
     assert "The two sizes have the same 30 seeds, so they are two counts and not 60" in flat
     text_of = "**The seconds of these two logs say little.** Other runs shared the graphics"
     assert f"{text_of} card." in flat
     text_of = "A count of 30 more seeds of `values` alone had no seed that failed, at each size,"
-    assert f"{text_of} with {big_most} trainings at most for a seed." in main
+    assert f"{text_of} with {max(big_most, few_most)} trainings at most for a seed." in main
     # The count is for these seeds: a check with no log had a seed that was not solved.
     assert "are a count of these seeds with these numbers, and no promise for another" in flat
     assert "`values` was solved for 15 of its 16 seeds, and one seed failed each of" in flat

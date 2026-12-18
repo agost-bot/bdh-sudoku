@@ -199,7 +199,7 @@ fails, and the lesson is still made.
   the search. The numbers of the examples of the teacher in this text are those of both sets
   together. Most are states that the teacher draws at random: a seed has 1,080,000 of them at each
   size, next to 80,264 to 82,217 states of searches at the full size, and 23,614 to 24,248 at the
-  small size.
+  small size, for the 12 seeds of the sections 2 to 6.
 
 On the states of the first two kinds, the mark of the lesson and the target `sound` of the teacher
 are the same in each state: a test checks this. This is no surprise. With a value for each variable,
@@ -456,10 +456,13 @@ The small size, the seeds 100 to 105 (`logs/fresh_small.log`):
 `values` is the one chain that often needs more than one training, and one of the 12 seeds above
 needed the 8 trainings that the module runs at most. Twelve seeds say little about how often a seed
 fails. So `train.py` trained this chain alone (`chains=values`) for 30 seeds more at each size, the
-seeds 200 to 229. No trial, no test and no other run had made the lessons of these seeds before, and
-the code was not changed after the count. With `chains`, the script makes the lesson of each chain
-as before and trains the chains of the argument only: for the seed 103 at the small size, the run of
-`values` alone gave the line of `logs/fresh_small.log` again but for its seconds.
+seeds 200 to 229. No trial, no test and no other run had made the lessons of these seeds before.
+After the count the script changed in one place, which no run of the logs meets: it refuses an
+argument that is there twice. With `chains`, the script makes the lesson of each chain as before and
+trains the chains of the argument only. Two replays checked this, and their output is not among the
+logs. For the seed 103 at the small size, the run of `values` alone gave the line of
+`logs/fresh_small.log` again but for its seconds. And with the script as it is now, the seed 200 at
+the small size gave the line of `logs/values_small.log` again but for its seconds.
 
 | Size | Seeds | Solved | By the first training | Trainings of the seeds | Most trainings of a seed | Trainings in all |
 |---|---|---|---|---|---|---|
@@ -477,13 +480,23 @@ as before and trains the chains of the argument only: for the seed 103 at the sm
   module stopped 15 at a check, with more than a tenth of the examples far from their targets, and 7
   gave right whole numbers whose inner neurons did not fit the places of the model. At the small
   size these are 5 and 9 of 14. The next training of the seed followed each of them, with the same
-  examples. No training ended with whole numbers that fit and a wrong example.
-- **What 30 of 30 says.** If one seed in ten failed, 30 seeds with no failure would come up about 1
-  time in 24. So a share of failing seeds of a tenth or more is unlikely. A share of some percent is
-  not ruled out: with one seed in 40, 30 seeds have no failure about every second time. And the
-  count is for these numbers of states and steps: the check with the small numbers of the tests had
-  a seed that failed (the short result). The two sizes have the same 30 seeds, so they are two
-  counts and not 60 seeds of one.
+  examples. A training that the module stops has no count of wrong examples: its whole numbers are
+  not checked. Each training that was not stopped had 0 wrong examples.
+- **What 30 of 30 says.** Two sums show the size of the count. They take each seed as a draw of its
+  own with the same chance to fail, which is not shown (the next point). If this chance were one in
+  ten, 30 seeds with no failure would come up about 1 time in 24. So the count speaks against a
+  share of failing seeds of a tenth or more. It does not speak against a share of some percent: with
+  a chance of one in 40, 30 seeds have no failure about every second time. Neither sum says how
+  likely a share is, given the count.
+- **The 30 seeds are not 30 draws that share nothing.** They are 30 numbers in a row, and the
+  lessons of two seeds can start from the same random numbers. The states with few causes of a seed
+  and the states of one formula of the seed 3 more have the same generator (`inner.sat_few`,
+  `sat_answers.states`). And the formulas of the test of a seed are made with the seed 5 more, as
+  the formulas of the training of that seed are (`inner.formula_causes`): their answers are the
+  first answers of that training, and their clauses are other ones. The two sizes have the same 30
+  seeds, so they are two counts and not 60 seeds of one. And the count is for these numbers of
+  states and steps: the check with the small numbers of the tests had a seed that failed (the short
+  result).
 - **The seconds of these two logs say little.** Other runs shared the graphics card.
 
 ## 8. What this changes, and what is still by hand
@@ -566,11 +579,13 @@ shows the weights of each learned table that is not the hand-written one. The te
 and `tables.py` with made-up trainings. One of them checks the numbers of this text against the
 logs.
 
-The logs are those of the first runs, with the code as it was before a review. The review changed
-the code in five places. A run of a model in the comparison has a limit of rounds (`shared.ROUNDS`).
-A lesson with an odd number of states for a formula has both kinds of states. The test of a lesson
-with a state of a formula has such a state too. The states get the pairs of the literals of `force`
-from the causes of the answers. And the scripts refuse a lesson with no state of a formula. None of
-these changes a line of the runs of the logs. A replay with the code after the review gave each line
-again, but for its seconds: the six seeds of `train_small`, the seeds 0 and 1 of `train_full`, and
-`tables_small`. The seeds 100 to 105 did not run again with `train.py`.
+The eight logs of the sections 1 to 6 are those of the first runs, with the code as it was before a
+review. The two logs of section 7 are later: section 7 says what changed after them. The review
+changed the code in five places. A run of a model in the comparison has a limit of rounds
+(`shared.ROUNDS`). A lesson with an odd number of states for a formula has both kinds of states. The
+test of a lesson with a state of a formula has such a state too. The states get the pairs of the
+literals of `force` from the causes of the answers. And the scripts refuse a lesson with no state of
+a formula. None of these changes a line of the runs of the logs. A replay with the code after the
+review gave each line again, but for its seconds: the six seeds of `train_small`, the seeds 0 and 1
+of `train_full`, and `tables_small`. The seeds 100 to 105 did not run again with `train.py`, but for
+the chain `values` of the seed 103 at the small size (section 7).
