@@ -121,19 +121,21 @@ def test_the_script_of_the_training(scripts, monkeypatch, capsys, tmp_path):
 def test_the_scripts_with_each_chain_of_sudoku(scripts, monkeypatch, capsys, tmp_path):
     """With `chains=sudoku`, one run of the module trains the chain of the guess and the
     other chains of Sudoku of a model with the net, and the script of the model runs the
-    model with the tables of each of them. Here the only other chain is `conflict`, and
-    its training has fewer steps: the chain `writes` takes minutes."""
+    model with the tables of each of them. Here the other chains are `conflict` and
+    `naked`, and their trainings have fewer steps: the chain `writes` takes minutes."""
     train, model = scripts["train"], scripts["model"]
-    real, seen = inner.train, []
+    real, seen, results = inner.train, [], []
 
     def short(size, empty, tasks, chains, **options):
         seen.append((tasks, [chain.name for chain in chains["sudoku"]], options))
         few = {"steps": 3000, "calm": 500, "harden": 1500, "batch": 1024}
-        return real(size, empty, tasks, chains, **options, **few)
+        results.append(real(size, empty, tasks, chains, **options, **few))
+        return results[-1]
 
     monkeypatch.setattr(inner, "train", short)
     known = tuple(chain for chain in inner.COST_CHAINS["sudoku"] if chain.name != "writes")
-    assert [chain.name for chain in inner.COST_CHAINS["sudoku"]] == ["guess", "writes", "conflict"]
+    names = ["guess", "writes", "conflict", "naked"]
+    assert [chain.name for chain in inner.COST_CHAINS["sudoku"]] == names
     monkeypatch.setattr(inner, "COST_CHAINS", inner.COST_CHAINS | {"sudoku": known})
     # With no argument, the numbers of the states are those of the saved run with answers.
     assert train.STATES == {name: inner.TRAINING[name] for name in ("random", "few")}
@@ -144,26 +146,34 @@ def test_the_scripts_with_each_chain_of_sudoku(scripts, monkeypatch, capsys, tmp
     numbers |= {"sends": 3, "marks": 8, "levels": 5, "classes": 6}
     assert head == f"small size, {numbers}, device cpu, lesson 300, loss group"
     ((tasks, names, options),) = seen
-    assert (tasks, names) == (("sudoku",), ["guess", "conflict"])
+    assert (tasks, names) == (("sudoku",), ["guess", "conflict", "naked"])
     assert options == {"searches": 300, "seed": 2, "workers": 1, "device": "cpu"} | {
         "random": 20_000,
         "few": 20_000,
     }
-    *turns, guess, conflict, whole = (json.loads(line) for line in lines)
+    *turns, guess, conflict, naked, whole = (json.loads(line) for line in lines)
     assert [line["rule"] for line in turns] == ["turn", "turn"]
-    assert guess["rule"] == conflict["rule"] == "chain" and "chain" not in guess
-    assert guess["exact"] and conflict["exact"] and conflict["chain"] == "conflict"
-    assert (conflict["method"], conflict["source"]) == ("shared", "answers")
-    assert conflict["wrong_examples"] == conflict["test_wrong_examples"] == 0
-    assert conflict["examples"] == 40_000 and conflict["teacher_wrong_examples"] == 0
-    assert conflict["trainings"] >= 1 and "failed" not in conflict
-    assert whole == {"seed": 2, "rule": "model", "solved": ["guess", "conflict"]} | {
+    assert guess["rule"] == conflict["rule"] == naked["rule"] == "chain"
+    assert "chain" not in guess and guess["exact"]
+    for line, name in ((conflict, "conflict"), (naked, "naked")):
+        assert line["exact"] and line["chain"] == name
+        assert (line["method"], line["source"]) == ("shared", "answers")
+        assert line["wrong_examples"] == line["test_wrong_examples"] == 0
+        assert line["examples"] == 40_000 and line["teacher_wrong_examples"] == 0
+        assert line["teacher_examples"] > 40_000 and line["teacher_test_wrong_examples"] == 0
+        assert line["trainings"] >= 1 and "failed" not in line
+    # The chain with no inner block has the hand-written table. The other one has no such
+    # comparison: its inner neurons have no fixed places.
+    assert naked["hand"] is True and "hand" not in conflict and "hand" not in guess
+    assert whole == {"seed": 2, "rule": "model", "solved": ["guess", "conflict", "naked"]} | {
         "edges": whole["edges"]
     }
-    # The file has the tables of both chains, and the model with them has the edges of
-    # the last line. The line of the guess has the model with the tables of the net only.
+    # The file has the tables of the three chains, and the model with them has the edges
+    # of the last line. The line of the guess has the model with the tables of the net only.
     store = trained.load(tmp_path / "weights" / "seed2.npz")["sudoku-2"]
-    others = ("empty_cell", "no_place", "sound")
+    others = ("empty_cell", "no_place", "sound", "naked")
+    block = trained.block_of("sudoku", "naked")
+    assert (store["naked"] == trained.hand(train.model_of(SIZE, FORM), "sudoku", block)).all()
     assert sorted(store) == sorted((*relayed.BLOCKS, *others))
     empty = train.model_of(SIZE, FORM)
     learned = {("sudoku", name): table for name, table in store.items()}
@@ -171,8 +181,26 @@ def test_the_scripts_with_each_chain_of_sudoku(scripts, monkeypatch, capsys, tmp
     net = {key: table for key, table in learned.items() if key[1] in relayed.BLOCKS}
     assert whole["edges"] == len(both.gx_weight)
     assert guess["edges"] == len(inner.wire(empty, net, SIZE).gx_weight)
+    # The same training with another table of `naked`, with one other weight: it is not
+    # the hand-written one. And with no table of it: the chain is not solved, and its line
+    # has no `hand`.
+    tables, facts = results[0]
+    one_more = np.array(tables["sudoku", "naked"])
+    one_more[-1, 0] += 1
+    twice = tables | {("sudoku", "naked"): one_more}
+    monkeypatch.setattr(inner, "train", lambda *given, **named: (twice, facts))
+    *_, other, _ = (json.loads(line) for line in run(train, monkeypatch, capsys, *arguments)[1:])
+    assert other == naked | {"hand": False}
+    less = {key: table for key, table in tables.items() if key != ("sudoku", "naked")}
+    failed = [fact | ({"exact": False} if fact["chain"] == "naked" else {}) for fact in facts]
+    monkeypatch.setattr(inner, "train", lambda *given, **named: (less, failed))
+    *_, other, last = (json.loads(line) for line in run(train, monkeypatch, capsys, *arguments)[1:])
+    assert other == {key: value for key, value in naked.items() if key != "hand"} | {
+        "exact": False
+    }
+    assert last["solved"] == ["guess", "conflict"] and last["edges"] == whole["edges"]
     # The script of the model reads this log: the model of each line has the learned
-    # conflict, also before the training of its guess.
+    # conflict and the learned block `naked`, also before the training of its guess.
     monkeypatch.setattr(inner, "train", real)
     monkeypatch.setattr(model, "LOGS", tmp_path)
     monkeypatch.setattr(model, "HERE", tmp_path)
@@ -197,7 +225,7 @@ def test_the_scripts_with_each_chain_of_sudoku(scripts, monkeypatch, capsys, tmp
         (sorted(others), FORM),
         (sorted(store), FORM),
     ]
-    assert (after["rule"], after["blocks"], after["tables_of_rule"]) == ("trained", 10, True)
+    assert (after["rule"], after["blocks"], after["tables_of_rule"]) == ("trained", 11, True)
     assert after["weights"] == len(both.gx_weight)
     rest = {key: table for key, table in learned.items() if key[1] in others}
     assert before["weights"] == len(inner.wire(empty, rest, SIZE).gx_weight)
@@ -206,7 +234,7 @@ def test_the_scripts_with_each_chain_of_sudoku(scripts, monkeypatch, capsys, tmp
     assert before["compared"] == before["same_guesses"] == 25
     assert after["compared"] == after["same_guesses"] == 25
     # The file of another run of the same seed, with the tables of the net only: its net is
-    # that of the log, and the two other chains would be hand-written. It is an error.
+    # that of the log, and the other chains would be hand-written. It is an error.
     monkeypatch.setattr(model, "model_of", build)
     only = {name: table for name, table in store.items() if name in relayed.BLOCKS}
     trained.save(tmp_path / "net" / "seed2.npz", {"sudoku-2": only})
@@ -214,7 +242,8 @@ def test_the_scripts_with_each_chain_of_sudoku(scripts, monkeypatch, capsys, tmp
         run(model, monkeypatch, capsys, "log=all", "check=20", "weights=net")
     capsys.readouterr()
     # The other way round: a log of the guess alone, and the file with more chains.
-    alone = [line for line in lines if "conflict" not in line]
+    alone = [line for line in lines if "conflict" not in line and "naked" not in line]
+    assert len(alone) == len(lines) - 3
     (tmp_path / "alone.log").write_text("\n".join([command, head, *alone]) + "\n")
     assert model.log_of("alone")[4] == {2: set(relayed.BLOCKS)}
     with pytest.raises(SystemExit, match="in `weights` has not the tables of the solved chains"):
@@ -225,19 +254,33 @@ def test_the_scripts_with_each_chain_of_sudoku(scripts, monkeypatch, capsys, tmp
     # A chain that the log does not call solved has no table in the file of its run: the
     # file with the tables of the net only is then the file of this log. The folder is the
     # last `save` of the command line, as for the script of the training.
-    unsolved = [json.loads(line) for line in lines]
-    unsolved = [
-        fact | ({"exact": False} if fact.get("chain") == "conflict" else {}) for fact in unsolved
-    ]
-    assert [fact["exact"] for fact in unsolved if fact["rule"] == "chain"] == [True, False]
-    text = "\n".join([command + " save=net", head, *map(json.dumps, unsolved)]) + "\n"
-    (tmp_path / "unsolved.log").write_text(text)
-    *_, blocks, saved = model.log_of("unsolved")
+    def log_without(name, missing, save):
+        facts = [json.loads(line) for line in lines]
+        facts = [
+            fact | ({"exact": False} if fact.get("chain") in missing else {}) for fact in facts
+        ]
+        exact = [fact["exact"] for fact in facts if fact["rule"] == "chain"]
+        assert exact == [True, "conflict" not in missing, "naked" not in missing]
+        text = "\n".join([f"{command} save={save}", head, *map(json.dumps, facts)]) + "\n"
+        (tmp_path / f"{name}.log").write_text(text)
+        return model.log_of(name)[4:]
+
+    blocks, saved = log_without("unsolved", ("conflict", "naked"), "net")
     assert blocks == {2: set(relayed.BLOCKS)} and saved == "net"
     (line,) = run(model, monkeypatch, capsys, "log=unsolved", "check=20")[1:]
     assert json.loads(line)["blocks"] == len(relayed.BLOCKS)
     with pytest.raises(SystemExit, match="in `weights` has not the tables of the solved chains"):
         run(model, monkeypatch, capsys, "log=unsolved", "check=20", "weights=weights")
+    capsys.readouterr()
+    # The same for the chain with no inner block: a log with only `conflict` not solved
+    # is for a file with the tables of the net and of `naked`.
+    blocks, saved = log_without("half", ("conflict",), "half")
+    assert blocks == {2: {*relayed.BLOCKS, "naked"}} and saved == "half"
+    trained.save(tmp_path / "half" / "seed2.npz", {"sudoku-2": only | {"naked": store["naked"]}})
+    (line,) = run(model, monkeypatch, capsys, "log=half", "check=20")[1:]
+    assert json.loads(line)["blocks"] == len(relayed.BLOCKS) + 1
+    with pytest.raises(SystemExit, match="in `net` has not the tables of the solved chains"):
+        run(model, monkeypatch, capsys, "log=half", "check=20", "weights=net")
     capsys.readouterr()
     with pytest.raises(SystemExit, match="The argument `chains` is guess or sudoku"):
         run(train, monkeypatch, capsys, "size=small", *SMALL, "chains=all")
@@ -245,12 +288,140 @@ def test_the_scripts_with_each_chain_of_sudoku(scripts, monkeypatch, capsys, tmp
     monkeypatch.setattr(inner, "train", short)
     arguments = ("size=small", "seeds=7", *SMALL[:-6], "least=100000", "chains=sudoku")
     arguments += ("random=20000", "few=20000", f"save={tmp_path / 'none'}")
-    *_, guess, conflict, whole = (
+    *_, guess, conflict, naked, whole = (
         json.loads(line) for line in run(train, monkeypatch, capsys, *arguments)[1:]
     )
-    assert not guess["exact"] and conflict["exact"] and whole["solved"] == ["conflict"]
+    assert not guess["exact"] and conflict["exact"] and naked["exact"] and naked["hand"]
+    assert whole["solved"] == ["conflict", "naked"]
     assert whole["edges"] == guess["edges"] == guess["edges_before"]
     assert not (tmp_path / "none").exists()
+
+
+def test_the_script_of_the_block_naked(monkeypatch, capsys):
+    """`naked.py`: the chain of the block `naked` alone, from puzzles and their answers,
+    for each seed. The model has the net, and the training has the numbers of the script
+    but for its steps."""
+    path = FOLDER / "naked.py"
+    spec = importlib.util.spec_from_file_location("guess_inside_naked", path)
+    naked = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(naked)
+    assert naked.STATES == {"random": 300_000, "few": 600_000}
+    real, seen = inner.train, []
+
+    def short(size, model, tasks, chains, **options):
+        seen.append((size, model, tasks, chains, options))
+        few = {"steps": 3000, "calm": 500, "harden": 1500, "batch": 1024}
+        return real(size, model, tasks, chains, **options, **few)
+
+    monkeypatch.setattr(inner, "train", short)
+    arguments = ("seeds=1,6", "lesson=300", "random=20000", "few=20000")
+    head, *lines = run(naked, monkeypatch, capsys, *arguments)
+    assert head == "small size, {'random': 20000, 'few': 20000}, device cpu, lesson 300"
+    first, second = (json.loads(line) for line in lines)
+    assert [call[4]["seed"] for call in seen] == [first["seed"], second["seed"]] == [1, 6]
+    for size, model, tasks, chains, options in seen:
+        assert size == SIZE == shared.sizes(model) and tasks == ("sudoku",)
+        assert chains == {"sudoku": (inner.ANSWER_NAKED,)}
+        # The model is the one with the net of the module.
+        assert "sudoku.count_cause" in model.groups
+        assert len(model.groups["sudoku.sent"].ravel()) == 64 * inner.NET_FORM.sends
+        assert {name: options[name] for name in ("searches", "random", "few", "device")} == {
+            "searches": 300,
+            "random": 20_000,
+            "few": 20_000,
+            "device": "cpu",
+        }
+    for line in (first, second):
+        assert (line["chain"], line["method"], line["source"]) == ("naked", "shared", "answers")
+        assert (line["causes"], line["known"], line["exact"]) == (64, True, True)
+        assert (line["examples"], line["test_examples"]) == (40_000, 8_000)
+        assert line["wrong_examples"] == line["test_wrong_examples"] == 0
+        assert line["teacher_examples"] > 40_000 and line["teacher_wrong_examples"] == 0
+        assert line["teacher_test_examples"] > 8_000 and line["teacher_test_wrong_examples"] == 0
+        assert line["trainings"] >= 1 and line["weights"] == 256 and line["hand"] is True
+        # One entry for each training, and the last one has no wrong example.
+        assert len(line["tried"]) == line["trainings"] and line["tried"][-1] == {"wrong": 0}
+        assert all(one != {"wrong": 0} and len(one) == 1 for one in line["tried"][:-1])
+        assert line["seconds"] >= 0 and "failed" not in line
+    # A training with a table that is not the hand-written one, and one with no table.
+    def other(size, model, tasks, chains, **options):
+        learned, facts = real(size, model, tasks, chains, **options, steps=3000, batch=1024)
+        table = np.array(learned["sudoku", "naked"])
+        table[-1, 0] += 1
+        return {("sudoku", "naked"): table}, facts
+
+    monkeypatch.setattr(inner, "train", other)
+    (line,) = run(naked, monkeypatch, capsys, *arguments[1:])[1:]
+    assert (json.loads(line)["hand"], json.loads(line)["weights"]) == (False, 257)
+
+    devices, trained_chains = [], []
+
+    def none(size, model, tasks, chains, **options):
+        devices.append(options["device"])
+        trained_chains.append(chains)
+        fact = {"chain": "naked", "method": "shared", "source": "answers", "exact": False}
+        return {}, [fact | {"failed": "made up", "seconds": 0.0}]
+
+    monkeypatch.setattr(inner, "train", none)
+    # The device of the training is the argument.
+    head, line = run(naked, monkeypatch, capsys, *arguments[1:], "device=cuda")
+    assert head == "small size, {'random': 20000, 'few': 20000}, device cuda, lesson 300"
+    assert devices == ["cuda"]
+    # With `give_up`, the chain has this share for the stop of a training, and the head
+    # says so. Without it, the chain is that of the module.
+    assert trained_chains == [{"sudoku": (inner.ANSWER_NAKED,)}]
+    assert dict(inner.ANSWER_NAKED.options) == {} and inner.SHARED["give_up"] == 0.1
+    head, _ = run(naked, monkeypatch, capsys, *arguments[1:], "give_up=0")
+    assert head.endswith(", device cpu, lesson 300, give_up 0.0")
+    ((patient,),) = trained_chains[1].values()
+    assert patient == dataclasses.replace(inner.ANSWER_NAKED, options=(("give_up", 0.0),))
+    run(naked, monkeypatch, capsys, *arguments[1:], "give_up=0.25")
+    assert dict(trained_chains[2]["sudoku"][0].options) == {"give_up": 0.25}
+    for share in ("-0.1", "1.5"):
+        with pytest.raises(SystemExit, match="The argument `give_up` is from 0 to 1"):
+            run(naked, monkeypatch, capsys, f"give_up={share}")
+    assert len(trained_chains) == 3
+    assert json.loads(line) == {"seed": 0, "chain": "naked", "method": "shared"} | {
+        "source": "answers",
+        "exact": False,
+        "failed": "made up",
+        "trainings": 0,
+        "tried": [],
+        "weights": None,
+        "hand": None,
+        "seconds": 0.0,
+    }
+    # The trainings of a chain: one that the module stopped, one with wrong examples, and
+    # the one that solved it.
+    table = trained.hand(seen[0][1], "sudoku", trained.block_of("sudoku", "naked"))
+
+    def third(size, model, tasks, chains, **options):
+        fact = {"chain": "naked", "method": "shared", "source": "answers", "exact": True}
+        tried = [{"seed": 0, "fits": False, "stopped": "the search"}]
+        tried += [{"seed": 1000, "fits": True, "wrong": 3}, {"seed": 2000, "fits": True}]
+        tried[-1]["wrong"] = 0
+        return {("sudoku", "naked"): table}, [fact | {"tried": tried, "seconds": 1.5}]
+
+    monkeypatch.setattr(inner, "train", third)
+    (line,) = run(naked, monkeypatch, capsys, *arguments[1:])[1:]
+    assert json.loads(line) == {"seed": 0, "chain": "naked", "method": "shared"} | {
+        "source": "answers",
+        "exact": True,
+        "trainings": 3,
+        "tried": [{"stopped": "the search"}, {"wrong": 3}, {"wrong": 0}],
+        "weights": 256,
+        "hand": True,
+        "seconds": 1.5,
+    }
+    with pytest.raises(SystemExit, match="The argument `size` is small or full"):
+        run(naked, monkeypatch, capsys, "size=Full")
+    with pytest.raises(SystemExit, match="The script has no argument `chains`"):
+        run(naked, monkeypatch, capsys, "chains=sudoku")
+    with pytest.raises(SystemExit, match="The argument `lesson` is 1 or more"):
+        run(naked, monkeypatch, capsys, "lesson=0")
+    for name in ("seeds", "random", "few"):
+        with pytest.raises(SystemExit, match=f"The argument `{name}` is 0 or more"):
+            run(naked, monkeypatch, capsys, f"{name}=-1")
 
 
 def made_up_run(folder, name, rules, form, exact=None):
@@ -767,7 +938,7 @@ def test_the_texts_of_the_experiment_and_the_logs():
 
     # One run of the module for each chain of Sudoku, and the model with its tables.
     command, head, every = logs["train_all"]
-    states = {"random": 300_000, "few": 600_000}
+    states, lesson_of = {"random": 300_000, "few": 600_000}, 2000
     assert "chains=sudoku" in command.split() and "seeds=0" in command.split()
     every_numbers = costed.NUMBERS | states | form | {"classes": inner.NET_FORM.levels + 1}
     assert head == f"full size, {every_numbers}, device cuda, lesson 2000, loss group"
@@ -783,10 +954,15 @@ def test_the_texts_of_the_experiment_and_the_logs():
     guess = next(line for line in every if line["rule"] == "chain" and "chain" not in line)
     others = {line["chain"]: line for line in every if line.get("chain") is not None}
     whole = next(line for line in every if line["rule"] == "model")
-    assert list(others) == ["writes", "conflict"]
-    assert whole["solved"] == ["guess", "writes", "conflict"]
+    assert list(others) == ["writes", "conflict", "naked"]
+    assert whole["solved"] == ["guess", "writes", "conflict", "naked"]
+    assert [chain.name for chain in inner.COST_CHAINS["sudoku"]] == whole["solved"]
     assert guess["exact"] and guess["tables"] == chains[0]["tables"]
     assert guess["wrong_examples"] == guess["test_wrong_examples"] == 0
+    # The chain with no inner block has the hand-written table.
+    assert others["naked"]["hand"] is True
+    assert "hand" not in others["writes"] and "hand" not in others["conflict"]
+    assert "The table of `naked` is the hand-written one, weight for weight: 1 for the" in flat
 
     def chain_row(name, method, fact):
         own, teacher = fact["examples"] + fact["test_examples"], "none"
@@ -802,11 +978,14 @@ def test_the_texts_of_the_experiment_and_the_logs():
         assert fact["teacher_wrong_examples"] == fact["teacher_test_wrong_examples"] == 0
         assert chain_row(name, "shared", fact) in rows
         # The examples of the saved run of the module with answers, whose repeats the main
-        # README counts.
+        # README counts. That run has no chain `naked`: this chain has the examples of the
+        # two others.
+        known = saved["writes" if name == "naked" else name]
         for count in ("examples", "test_examples", "teacher_examples", "teacher_test_examples"):
-            assert fact[count] == saved[name][count], (name, count)
+            assert fact[count] == known[count], (name, count)
+    assert "naked" not in saved
     seconds = guess["seconds"] + sum(fact["seconds"] for fact in others.values())
-    assert f"and the three trainings took {seconds / 60:.0f} minutes." in flat
+    assert f"and the four trainings took {seconds / 60:.0f} minutes." in flat
     head = "log train_all, full size, check 2000, limit 4000000, chains hand"
     assert logs["model_all"][1] == head
     (line,) = logs["model_all"][2]
@@ -815,11 +994,110 @@ def test_the_texts_of_the_experiment_and_the_logs():
     assert line["compared"] == line["same_guesses"] == 2000 and line["tables_of_rule"]
     assert (line["backs"], line["guesses"]) == (plain_backs[0], plain_guesses[0])
     assert (line["neurons"], line["weights"]) == (empty.count, whole["edges"])
-    assert f"The model has the tables of the {line['blocks']} blocks of the three chains." in flat
-    assert model_row("With the net, three chains of one run", line) in rows
+    assert f"The model has the tables of the {line['blocks']} blocks of the four chains:" in flat
+    # Each block of the Sudoku of the model that learns is a block of one of the chains.
+    learning = [b.name for b in trained.BLOCKS["sudoku"] if b.name not in trained.NO_NET]
+    assert line["blocks"] == len(learning) + len(relayed.BLOCKS) == 13
+    assert f"The Sudoku of the model with the net has {line['blocks']} blocks that learn." in flat
+    text_of = f"The chains `guess`, `writes` and `conflict` have {line['blocks'] - 1} of them."
+    assert text_of in flat
+    assert model_row("With the net, four chains of one run", line) in rows
+    # With the hand-written table of `naked`, the model is that of the run with three
+    # chains: the log of that run had these counts.
+    assert (line["weights"], line["guesses"], line["rounds"]) == (4_892_159, 31_050, 2_412_719)
+    assert "this is the model of the run with three chains again, edge for edge" in flat
     assert f"it takes back the {line['backs']:,} guesses of the table at the top" in flat
     assert line["mazes"] == after["mazes"] and line["formulas"] == after["formulas"]
     assert f"On the {one_mazes:,} mazes and the {one_formulas:,} formulas of section 4, it" in flat
+
+    # The chain `naked` alone: six trainings of each size.
+    alone = {}
+    runs_of = (("naked_small", 16, "small"), ("naked_full", 81, "full"))
+    for name, cells, size_name in (*runs_of, ("naked_patient", "control", "full")):
+        command, head, lines = logs[name]
+        # The control has no stop of a training, and each other run has the chain of the
+        # module.
+        control = cells == "control"
+        cells = 81 if control else cells
+        more = ", give_up 0.0" if control else ""
+        assert head == f"{size_name} size, {states}, device cuda, lesson 2000{more}"
+        assert {f"size={size_name}", "seeds=0,1,2,3,4,5"} <= set(command.split())
+        shares = [word for word in command.split() if word.startswith("give_up")]
+        assert shares == (["give_up=0"] if control else [])
+        assert [fact["seed"] for fact in lines] == list(range(6))
+        side = round(cells**0.5)
+        for fact in lines:
+            assert (fact["chain"], fact["method"], fact["source"]) == (
+                "naked",
+                "shared",
+                "answers",
+            )
+            assert fact["exact"] and fact["known"] and fact["hand"] is True
+            assert fact["causes"] == 4 * cells
+            assert 1 <= fact["trainings"] <= inner.SHARED["tries"] == 8
+            # The last training solved the chain. The module stopped each one before it
+            # at its first check.
+            assert len(fact["tried"]) == fact["trainings"]
+            assert fact["tried"][-1] == {"wrong": 0}
+            assert all(one == {"stopped": "the search"} for one in fact["tried"][:-1])
+            # A neuron has a weight for each candidate of its cell.
+            assert fact["weights"] == cells * side * side
+            for part in ("", "test_", "teacher_", "teacher_test_"):
+                assert fact[f"{part}wrong_examples"] == 0 < fact[f"{part}examples"]
+            assert (fact["examples"], fact["test_examples"]) == (900_000, 180_000)
+        own = sum(fact["examples"] + fact["test_examples"] for fact in lines)
+        told = sum(fact["teacher_examples"] + fact["teacher_test_examples"] for fact in lines)
+        took = span([round(fact["seconds"]) for fact in lines])
+        tried = ", ".join(str(fact["trainings"]) for fact in lines)
+        label = "81 cells, no training stopped" if control else f"{cells} cells"
+        row = f"| {label} | 6 | 6 | {tried} | 0 of {own:,} | 0 of {told:,} | 6 of 6 "
+        assert row + f"| {lines[0]['weights']:,} | {took} |" in rows, name
+        alone["control" if control else cells] = lines
+    # The trainings of a seed: the first one solves the chain at 16 cells, and not for
+    # each seed at 81 cells.
+    assert [fact["trainings"] for fact in alone[16]] == [1] * 6
+    tried = [fact["trainings"] for fact in alone[81]]
+    assert tried == [1, 2, 1, 2, 1, 4] and sum(tried) == 11
+    assert "It is solved for each of 6 seeds of each size, and its table is the" in flat
+    text_of = "At 81 cells the first training does for 3 of the 6 seeds: the others take 2, 2"
+    text_of += " and 4 trainings, each with other first weights, because the module stopped the"
+    assert f"{text_of} ones before at a check." in flat
+    assert "In a control with no such stop, the first training solves the chain for each" in flat
+    text_of = "At 81 cells it did for 3 of the 6 seeds. The seeds 1 and 3 took 2 trainings, and"
+    assert f"{text_of} the seed 5 took 4." in flat
+    assert f"up to {inner.SHARED['tries']} of them (`inner.SHARED`)" in flat
+    stopped = sum(tried) - len(tried)
+    text_of = f"At 81 cells the module stopped {stopped} of the {sum(tried)} trainings, and the"
+    assert f"{text_of} control shows for 3 of them that the training finds the rule" in flat
+    # The control: with no stop, the first training of each seed solves the chain. It is
+    # the first training of the seed in the run above: the same examples and first weights.
+    assert [fact["tried"] for fact in alone["control"]] == [[{"wrong": 0}]] * 6
+    first_stopped = [fact["seed"] for fact in alone[81] if "stopped" in fact["tried"][0]]
+    assert first_stopped == [1, 3, 5]
+    text_of = "So the first trainings of the seeds 1, 3 and 5, which the module stopped, find"
+    assert f"{text_of} the rule with each of their steps" in flat
+    assert "The first training then solves the chain for each of the 6 seeds, with the" in flat
+    later = sum(len(fact["tried"]) - 2 for fact in alone[81] if len(fact["tried"]) > 1)
+    assert later == 2 and alone[81][5]["trainings"] == 4
+    assert "the two later trainings of the seed 5 that the module stopped are not in the" in flat
+    for fact, other in zip(alone["control"], alone[81]):
+        for count in ("examples", "test_examples", "teacher_examples", "teacher_test_examples"):
+            assert fact[count] == other[count]
+    assert "No model has the weights of the control." in flat
+    text_of = f"The module stopped each of the {sum(tried) - len(tried)} other trainings at 81"
+    assert f"{text_of} cells at its first check, before its end: more than a tenth" in flat
+    assert inner.SHARED["give_up"] == 0.1
+    assert "No training went to its end with a wrong example." in flat
+    # The chain of the run of each chain is the training of the seed 0 alone again.
+    for count in ("examples", "test_examples", "teacher_examples", "teacher_test_examples"):
+        assert others["naked"][count] == alone[81][0][count]
+    text_of = f"with the numbers of the run above: {lesson_of:,} puzzles, {states['random']:,}"
+    text_of += f" random states made from the puzzles and their answers, and {states['few']:,}"
+    assert f"{text_of} states with few candidates." in flat
+    neurons = empty.groups["sudoku.naked"].size
+    assert neurons == empty.groups["sudoku.cand"].size == 729
+    text_of = f"at 81 cells each of its {neurons} neurons can read each of the {neurons}"
+    assert f"{text_of} candidates" in flat
 
     # 16 cells.
     command, head, small = logs["train_small"]
@@ -853,9 +1131,54 @@ def test_the_texts_of_the_experiment_and_the_logs():
     assert f"{text_of} {three[2]['guesses']:,}." in flat
     backs = [line["backs"] for line in three]
     assert f"takes back few guesses: {backs[0]:,}, {backs[1]:,} and {backs[2]:,}." in flat
+    # 16 cells: one run of the module for each of the four chains, for three seeds.
+    command, head, every_small = logs["train_all_small"]
+    assert {"size=small", "seeds=0,1,2", "chains=sudoku"} <= set(command.split())
+    assert head == f"small size, {every_numbers}, device cuda, lesson 2000, loss group"
+    assert same_turns(turns_of(every_small), old_small) == 9
+    names = ["guess", "writes", "conflict", "naked"]
+    solved = 0
+    trainings = {name: [] for name in names[1:]}
+    for seed in range(3):
+        mine = [fact for fact in every_small if fact["seed"] == seed and fact["rule"] == "chain"]
+        assert [fact.get("chain", "guess") for fact in mine] == names
+        assert mine[0]["tables"] == small_chains[seed]["tables"]
+        for fact in mine:
+            assert fact["exact"] and fact["wrong_examples"] == fact["test_wrong_examples"] == 0
+            solved += 1
+        for fact in mine[1:]:
+            assert fact["teacher_wrong_examples"] == fact["teacher_test_wrong_examples"] == 0
+            assert (fact["examples"], fact["test_examples"]) == (900_000, 180_000)
+            trainings[fact["chain"]].append(fact["trainings"])
+        assert mine[3]["hand"] is True
+        (last,) = [f for f in every_small if f["seed"] == seed and f["rule"] == "model"]
+        assert last["solved"] == names
+        line = by_rule(["model_all_small"])["trained", seed]
+        assert line["puzzles"] == line["stopped"] == line["right"] == 2000
+        assert line["compared"] == line["same_guesses"] == 2000 and line["tables_of_rule"]
+        assert (line["blocks"], line["weights"]) == (13, last["edges"])
+        other = small_model["trained", seed]
+        assert (line["guesses"], line["backs"]) == (other["guesses"], other["backs"])
+    assert f"Each of the {solved} chains is solved, and no example of the teacher is wrong." in flat
+
+    def counted(values):
+        if set(values) == {1}:
+            return "the first one solved it for each seed"
+        return "it took " + ", ".join(map(str, values[:-1])) + f" and {values[-1]} trainings"
+
+    text_of = f"The trainings of `writes`: {counted(trainings['writes'])}. Those of `conflict`:"
+    text_of += f" {counted(trainings['conflict'])}. Those of `naked`:"
+    assert f"{text_of} {counted(trainings['naked'])}." in flat
+    assert sorted(by_rule(["model_all_small"])) == sorted(
+        [("trained", seed) for seed in range(3)] + [("present", 0), ("before", 0)]
+    )
+    before_small = by_rule(["model_all_small"])["before", 0]
+    assert before_small["right"] == before_small["compared"] == before_small["same_guesses"]
+    assert before_small["right"] == 2000 and before_small["guesses"] == three[1]["guesses"]
 
     # The numbers of the runs and of the code that the text names.
     lesson, check = 2000, 2000
+    assert lesson == lesson_of
     assert all(f"lesson {lesson}," in logs[f"train_{part}"][1] for part in (*parts, "all"))
     for name in ("model", "answers"):
         for part in parts:
@@ -921,6 +1244,9 @@ def test_the_texts_of_the_experiment_and_the_logs():
     assert f"{text_of} not made again" in flat
     text_of = f"{again} of those {len(unread):,} puzzles are among the {len(second):,} puzzles of"
     assert f"{text_of} the second checks of the six trainings here." in flat
+    # The tests of the six trainings of `naked` alone read the answers of the same puzzles.
+    text_of = f"the {len(second):,} puzzles of the second half of `data/train.csv` that section 7"
+    assert f"{text_of} counts." in flat
     assert "19,450 puzzles" in other
     assert "The seven blocks have " + f"{inside:,} of the neurons of the net. Its {fixed:,}" in flat
     assert f"Its {fixed:,} other neurons have hand-written weights and no table" in flat
@@ -945,3 +1271,37 @@ def test_the_texts_of_the_experiment_and_the_logs():
     assert f"{text_of} {present['backs']:,}." in main
     assert f"On {one_mazes:,} mazes and {one_formulas:,} formulas, each model with the net" in main
     assert f"and the mean of the rounds of a run of a set is {higher} higher." in main
+    # The part of the main README on the chain `naked`.
+    assert "### The block `naked` of Sudoku from puzzles and answers" in main
+    (line,) = logs["model_all"][2]
+    assert f"The Sudoku of the model with the net has {line['blocks']} blocks that learn" in main
+    text_of = f"The chains `writes`, `conflict` and `guess` have {line['blocks'] - 1} of them."
+    assert text_of in main
+    text_of = f"each of its {neurons} neurons can read each of the {neurons} candidates, and the"
+    needed = alone[81][0]["weights"] // neurons
+    assert needed == 9 and f"{text_of} training finds the {needed} that it needs" in main
+    sums = {}
+    for cells, lines in alone.items():
+        own = sum(fact["examples"] + fact["test_examples"] for fact in lines)
+        told = sum(fact["teacher_examples"] + fact["teacher_test_examples"] for fact in lines)
+        sums[cells] = own, told
+    assert sums[16][0] == sums[81][0]
+    text_of = "The chain is solved for each of 6 seeds at 16 cells and for each of 6 seeds at 81"
+    assert f"{text_of} cells" in main
+    assert f"in each example of its own (0 of {sums[16][0]:,} wrong at each size)" in main
+    assert f"of the teacher (0 of {sums[16][1]:,} and 0 of {sums[81][1]:,})" in main
+    assert "Each time the table is the hand-written one, weight for weight." in main
+    tried = [fact["trainings"] for fact in alone[81]]
+    text_of = f"At 81 cells it does for {tried.count(1)} of the 6 seeds: the module stopped"
+    assert f"{text_of} {sum(tried) - len(tried)} trainings at its first check" in main
+    assert "followed: 2, 2 and 4 trainings for the three other seeds." in main
+    text_of = "In a control with no such stop, the first training solves the chain for each of"
+    assert f"{text_of} the 6 seeds: for this chain the stop comes too early." in main
+    assert sorted(count for count in tried if count > 1) == [2, 2, 4]
+    text_of = f"At 81 cells, the model with the tables of the {line['blocks']} blocks takes back"
+    text_of += " the same"
+    assert f"{text_of} {line['backs']:,} guesses on the {line['puzzles']:,} puzzles" in main
+    text_of = "In the model with no net, the blocks `naked` and `can_branch` of Sudoku are in no"
+    assert f"{text_of} chain" in main
+    assert "The chains of the maze and of the formulas still learn with the teacher." in main
+    assert "- **The block `naked` as a chain.** A chain can have no inner block" in main

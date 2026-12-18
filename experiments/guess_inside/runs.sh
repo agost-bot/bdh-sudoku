@@ -27,9 +27,20 @@ cd "$(dirname "$0")"
     threads=16
 ./run.sh answers_c model.py log=train_c chains=answers compare=2000 mazes=1000 formulas=200 \
     threads=16
+# The block `naked` of Sudoku alone, from puzzles and their answers: six trainings of each
+# size.
+./run.sh naked_small naked.py size=small seeds=0,1,2,3,4,5 device=cuda
+./run.sh naked_full naked.py size=full seeds=0,1,2,3,4,5 device=cuda
+# A control at 81 cells: the module stops no training at a check.
+./run.sh naked_patient naked.py size=full seeds=0,1,2,3,4,5 device=cuda give_up=0
 # One run of the module for each chain of Sudoku of the model with the net: the guess, and
-# the chains `writes` and `conflict` from the same puzzles and their answers. It ran alone
-# on the graphics card. Then the model with the tables of each of these chains.
+# the chains `writes`, `conflict` and `naked` from the same puzzles and their answers. Then
+# the model with the tables of each of these chains. First 16 cells, three seeds.
+./run.sh train_all_small train.py size=small seeds=0,1,2 chains=sudoku workers=8 device=cuda \
+    save=weights/all_small
+./run.sh model_all_small model.py log=train_all_small weights=weights/all_small \
+    compare=2000 before=0 threads=8
+# 81 cells, the seed 0. It ran alone on the graphics card.
 ./run.sh train_all train.py size=full seeds=0 chains=sudoku workers=14 device=cuda \
     save=weights/all
 ./run.sh model_all model.py log=train_all weights=weights/all compare=2000 mazes=1000 \

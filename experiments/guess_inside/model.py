@@ -22,15 +22,17 @@ must have the tables of the blocks of these chains and no other table: a file of
 run of the same seed is an error. The log has the score of the chain `guess`, and the
 script compares the tables of the net with it (`tables_of_rule`). The log has no number of
 a table of another chain: for these the script checks only that the file has them.
-With `chains=hand`, each other weight of the model is hand-written. With `chains=answers`,
-each other chain has the weights of the saved run of the module with answers
-(`inner.ANSWERS_WEIGHTS_FILE`, less its chain `guess`, which such a model does not have),
-and each block of no chain has those of `trained.py` (`inner.inner_model`): the chains
-`writes` and `conflict` of Sudoku were learned from puzzles and their answers there, and
-the block `naked` and the chains of the two other tasks with the teacher. That run is for
-81 cells. The puzzles of a seed are the puzzles of
-its check in `experiments/guess_relayed/train.py`: for 81 cells, puzzles of the second
-half of `data/train.csv`. No fit reads this half. The second check of the tables in
+With `chains=hand`, each other weight of the model is hand-written: with the tables of
+each of the four chains of Sudoku (`blocks` is then 13), no weight of the Sudoku of the
+model comes from a training with the teacher. With `chains=answers`, each other chain has
+the weights of the saved run of the module with answers (`inner.ANSWERS_WEIGHTS_FILE`,
+less its chain `guess`, which such a model does not have), and each block that this
+leaves has those of `trained.py` (`inner.inner_model`). The chains `writes` and
+`conflict` of Sudoku were learned from puzzles and their answers there. The chains of the
+two other tasks were learned with the teacher, and so was the block `naked`, if the file
+of the seed has no table of it. That run is for 81 cells. The puzzles of a seed are the
+puzzles of its check in `experiments/guess_relayed/train.py`: for 81 cells, puzzles of
+the second half of `data/train.csv`. No fit reads this half. The second check of the tables in
 `train.py` reads states of searches of a smaller draw of this half, after the fit. It
 changes no weight. It decides if the chain counts as solved, and so if the seed has a
 model here: a seed with a wrong state has none. No run reads `data/test.csv`.

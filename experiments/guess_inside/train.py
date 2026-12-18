@@ -22,11 +22,13 @@ for 81 cells, puzzles of the first half of `data/train.csv`. No run reads `data/
 No training reads the teacher: the rule function of the normal search program.
 
 With `chains=sudoku`, the same run of the module trains each chain of Sudoku of
-`inner.COST_CHAINS`: after `guess`, the chains `writes` and `conflict` with the method
-"shared", from the same puzzles and their answers. `random` and `few` are the numbers of
-their states, as in the saved run of the module with answers. After such a training, the
-module compares the chain with examples of the teacher. No training reads this check, and
-`exact` does not read it.
+`inner.COST_CHAINS`: after `guess`, the chains `writes`, `conflict` and `naked` with the
+method "shared", from the same puzzles and their answers. `random` and `few` are the
+numbers of their states, as in the saved run of the module with answers. After such a
+training, the module compares the chain with examples of the teacher. No training reads
+this check, and `exact` does not read it. Each block of the Sudoku of the model is in one
+of these four chains: with each of them solved, no weight of this Sudoku comes from a
+training with the teacher. Its other weights are hand-written.
 
 The lines of a seed:
 
@@ -48,7 +50,10 @@ The lines of a seed:
 - `rule` "chain", with a `chain` (`chains=sudoku`): the facts of a chain with the method
   "shared" (`inner.train`): `exact`, the examples of its own source and those that it has
   wrong, the examples of the teacher and those that it has wrong (`teacher_...`), the
-  number of its trainings (`trainings`), and `failed` for a chain with no training.
+  number of its trainings (`trainings`), and `failed` for a chain with no training. A
+  solved chain with no inner block (`naked`) has `hand` too: its table is the
+  hand-written one of the model. The neurons of another chain can have other places than
+  in the hand-written model, so its tables have no such comparison.
 - `rule` "model" (`chains=sudoku`): `solved` has the solved chains of the seed, and `edges`
   the edges of the model with the tables of each of them.
 
@@ -60,6 +65,8 @@ import dataclasses
 import json
 import sys
 from pathlib import Path
+
+import numpy as np
 
 from bdh_sudoku.backtracking import costed, inner, relayed, shared, trained
 
@@ -155,6 +162,15 @@ def main():
             every = (*names[:4], *(f"teacher_{name}" for name in names[:4]), "failed")
             line |= {name: other[name] for name in every if name in other}
             line |= {"trainings": len(other.get("tried", ()))}
+            if other["exact"] and not other["inner"]:
+                # No neuron of the chain is inner: each has its place in the model.
+                line["hand"] = all(
+                    np.array_equal(
+                        learned["sudoku", block],
+                        trained.hand(model, "sudoku", trained.block_of("sudoku", block)),
+                    )
+                    for block in other["taught"]
+                )
             print(json.dumps(line | {"seconds": other["seconds"]}), flush=True)
         if which == "sudoku":
             line = {"seed": seed, "rule": "model"}

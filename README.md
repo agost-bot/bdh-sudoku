@@ -533,7 +533,7 @@ that has the clues, and for each puzzle it makes, guess by guess, the guesses of
 with the learned rule: it takes back 25,658 guesses as a mean of the six seeds. For the seed 0, the
 model with the net takes back 162,796 guesses before its training and 27,300 after it, and the model
 with no net takes back 111,320. The same counts hold with the learned weights of a saved run for the
-other chains. One more run of the module trains the three chains of Sudoku together, from 2,000
+other chains. One more run of the module trains the chains of Sudoku together, from 2,000
 puzzles and their answers, for the seed 0: the model with its tables takes back the same 27,300
 guesses. The search of a model with the net waits 3 rounds longer at each rest. On 3,000 mazes and
 1,000 formulas, each model with the net still has the answer and each move or guess of the normal
@@ -541,6 +541,41 @@ programs, and the mean of the rounds of a run of a set is 5.0% to 19.4% higher. 
 where the weights of the guess come from. A person still chooses the form of the net, the numbers of
 its neurons, and the numbers and the loss of the training. `experiments/guess_inside/README.md` has
 the trainings and the runs.
+
+### The block `naked` of Sudoku from puzzles and answers
+
+The Sudoku of the model with the net has 13 blocks that learn: a block is a set of neurons with the
+neurons that they read. The chains `writes`, `conflict` and `guess` have 12 of them. The last one,
+`naked`, says that a candidate is the only one of its cell: the answer neurons read it, and so do
+the neurons that remove candidates. Its learned weights still came from a training with the teacher,
+the rule function of the normal search program (`trained.py`), and the model of the run above had
+its hand-written weights. It is now a fourth chain of the module (`inner.ANSWER_NAKED`). It has no
+inner neuron: each of its neurons has a target in each example. Its states are those of the two rule
+chains, made from puzzles and their answers. Its target comes from the causes that the answers give:
+the candidate is alive, and no other candidate of the cause of its cell is. No two weights are
+shared: at 81 cells each of its 729 neurons can read each of the 729 candidates, and the training
+finds the 9 that it needs.
+
+The chain is solved for each of 6 seeds at 16 cells and for each of 6 seeds at 81 cells: the
+training gives whole numbers that are right in each example of its own (0 of 6,480,000 wrong at each
+size) and in each example of the teacher (0 of 6,592,327 and 0 of 6,951,161), which is a check after
+the training: its states with few candidates are those of the training again. Each time the table is
+the hand-written one, weight for weight. At 16 cells the first training of a seed solves the chain.
+At 81 cells it does for 3 of the 6 seeds: the module stopped 5 trainings at its first check, with
+more than a tenth of the examples wrong, and the next training of the seed, with other first
+weights, followed: 2, 2 and 4 trainings for the three other seeds. In a control with no such stop,
+the first training solves the chain for each of the 6 seeds: for this chain the stop comes too
+early. One run of the module trains the four chains together, for the seed 0 at 81 cells and for
+three seeds at 16 cells. At 81 cells, the model with the tables of the 13 blocks takes back the same
+27,300 guesses on the 2,000 puzzles of its check, and it makes, guess by guess, the guesses of the
+plain search.
+
+So no state and no target of a training of this Sudoku comes from the teacher. Still by hand: the
+sum that makes the target from the causes, in which the numbers of the candidates say which cause is
+a cell, and each choice that the parts above name. The chain is for the model with the net. In the
+model with no net, the blocks `naked` and `can_branch` of Sudoku are in no chain, and their learned
+weights are still those of a training with the teacher. The chains of the maze and of the formulas
+still learn with the teacher. Section 5 of `experiments/guess_inside/README.md` has the runs.
 
 ## Maze model
 
@@ -1007,6 +1042,13 @@ of the rule neurons gets no target (`bdh_sudoku.backtracking.inner`).
   takes back say. The script of this module does not train this chain. The part "The guess as a
   chain of the module of the inner neurons" above and `experiments/guess_inside/README.md` have its
   runs.
+- **The block `naked` as a chain.** A chain can have no inner block: it is then one block with a
+  target, and each of its neurons has a target in each example. `inner.ANSWER_NAKED` is the block
+  `naked` of Sudoku as such a chain, with puzzles and their answers as its source and with no shared
+  weight. `inner.COST_CHAINS` has it with the three other chains of a model with the net: each block
+  of the Sudoku of such a model that learns is then in a chain with no state and no target of the
+  teacher. The script of this module does not train this chain. The part "The block `naked` of
+  Sudoku from puzzles and answers" above has its runs.
 - **A small model.** The script trains each chain of a model for a Sudoku of 4 by 4, a maze of
   3 by 4, and formulas with 5 variables, 3 times with different random numbers at the start.
   Each of the 6 chains is solved each time: the hidden singles, the conflict and the cell of a

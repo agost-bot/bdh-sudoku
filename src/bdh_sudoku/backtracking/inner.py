@@ -17,7 +17,9 @@ A **chain** is a set of blocks that learn together: one or more blocks of inner 
 the blocks with a target that read them. No example has a number for an inner neuron: a
 training has the targets of these blocks only. An example is a state, as in `trained.py`.
 `CHAINS` has the chains of each task, and `obstacles` checks in a model that the neurons of an
-inner block can be inner.
+inner block can be inner. A chain can also have no inner block: it is then a block with a
+target that reads given groups only, and each of its neurons has a target in each example
+(`ANSWER_NAKED`).
 
 A chain has one of four methods (`Chain.method`):
 
@@ -72,12 +74,20 @@ hand for the choice of the cell of a guess. The lesson has none of them: at 81 c
 chain was solved without them, and a control with them solved it too (`GUESS_CHOICE`).
 `ANSWER_CHAINS` has these chains, and the script trains them with `--answers`.
 
+The block `naked` of Sudoku is in none of these chains: it reads the candidates only, and
+the answer neurons read it. The causes give its target too: the candidate is single in the
+cause of its cell (`answers.cause_roles`). `ANSWER_NAKED` is the chain of this block alone,
+with the states of the lesson of the rule chains. It has one site: no two weights are
+shared, and a neuron can read each candidate of the grid. `COST_CHAINS` has it, with the
+two rule chains and with the guess of a model with the net of `relayed.py`: each learned
+weight of the Sudoku of such a model then comes from puzzles and their answers.
+
 What stays chosen by hand: which blocks are inner, the groups that a block can read
 (`trained.BLOCKS`), the method of a chain, and the number of places for inner neurons in the
 model: the sizes of the groups of the hand-written model. A training can find a rule that
 needs fewer neurons. With the source "answers", the form of a cause is chosen by hand too,
-and so are the sums that make the targets of `writes` from the causes
-(`answers.cause_roles`).
+and so are the sums that make the targets of `writes` and of `naked` from the causes
+(`answers.cause_roles`): the numbers of the candidates say there which cause is a cell.
 
 The training of a chain with gradient descent (`learn`):
 
@@ -525,6 +535,10 @@ class Chain:
     of two states (`two_states`). `tries` is the largest number of trainings of the chain:
     None is the number of the method.
 
+    `inner` can be empty, for the method "shared": the chain is then its blocks with a
+    target, which read given groups only. No neuron of it is inner, `spare` has no use, and
+    the training is the gradient descent of the method with its whole numbers.
+
     The inner blocks of `loose` read the same groups in the training: each group that one
     of them reads in the model. Blocks that then have the same wires learn as one block,
     and the groups that they read are one pool (`Layout`). So the training chooses which of
@@ -803,11 +817,12 @@ ANSWER_CHAINS = {
 
 
 # The chains with the source "answers" for a model whose Sudoku has the net of `relayed.py`
-# (`shared.build` with a form): the two rule chains of `ANSWER_CHAINS`, and the chain `guess`
-# with the method "cost". The cost of a first guess in a plain search is its target, and
-# not only the order of two classes of cells: the blocks of the net read the graph of the
-# causes, one step further than the causes of a candidate. The loss is the second form of
-# `experiments/guess_relayed`. `train(size, model, chains=COST_CHAINS)` trains them.
+# (`shared.build` with a form): the two rule chains of `ANSWER_CHAINS`, the chain `guess`
+# with the method "cost", and the chain `naked`. The cost of a first guess in a plain search
+# is the target of `guess`, and not only the order of two classes of cells: the blocks of
+# the net read the graph of the causes, one step further than the causes of a candidate.
+# The loss is the second form of `experiments/guess_relayed`.
+# `train(size, model, chains=COST_CHAINS)` trains them.
 COST_GUESS = Chain(
     "guess",
     ("count_cause", "in_open", "sent", "relay", "mark"),
@@ -816,10 +831,22 @@ COST_GUESS = Chain(
     options=(("loss", "group"),),
     source="answers",
 )
+# The block `naked` of Sudoku as a chain with no inner block: its neurons say that a
+# candidate is the only one of its cell, and the answer neurons read them. Its target is
+# the role `naked` that the causes of the answers give (`answers.cause_roles`), in the
+# states of the lesson of the two rule chains. The chain is one site: no two weights are
+# shared, and each neuron can read each candidate of the grid. Each other block of the
+# Sudoku of a model with the net is in one of the three chains above, so `COST_CHAINS` has
+# each learned weight of this Sudoku with no state and no target of the teacher.
+# `ANSWER_CHAINS` does not have this chain: the saved run of the script with `--answers` is
+# for its three chains. In its model, which has no net, `naked` stays a block of no chain,
+# as `can_branch` is.
+ANSWER_NAKED = Chain("naked", (), ("naked",), method="shared", sites="one", source="answers")
 COST_CHAINS = {
     task: tuple(
         COST_GUESS if task == "sudoku" and chain.name == "guess" else chain for chain in known
     )
+    + ((ANSWER_NAKED,) if task == "sudoku" else ())
     for task, known in ANSWER_CHAINS.items()
 }
 # The form of the net of a model for these chains: the numbers of `costed.NUMBERS`. A rule
@@ -5219,6 +5246,8 @@ def train(
     the causes also trains with the states of one cause alone (`_answer_sites`, the fact
     `made`): the causes give their targets too, and `wrong` of a training counts them. So
     `exact` reads examples whose targets the causes gave, and no example of the teacher.
+    A chain with no inner block (`ANSWER_NAKED`) has no place for an inner neuron: its
+    facts `in_use` and `places` are empty, and `spare` changes nothing.
 
     A chain that learns the guess gets its targets from the cost of a first guess in a
     plain search (`_answer_lesson` with `guess`, `answers.guess_costs`): the facts of this
@@ -5646,7 +5675,9 @@ def inner_model(store, base, rows, columns, variables, clauses, order=3, form=No
     model has the net of `relayed.py` with this form, the chains are those of `COST_CHAINS`,
     and the blocks of `base` that such a model does not have are left out
     (`trained.NO_NET`): the net has the weights of the rule with no weight if `store` has
-    no chain `guess`.
+    no chain `guess`. The block `naked` is a chain of its own there (`ANSWER_NAKED`): a
+    store with each chain of the Sudoku of `COST_CHAINS` leaves no block of Sudoku to
+    `base`.
 
     `store` is a store of `trained.save`. `trained.weights_of` checks that `base` has each
     block of each task for these sizes. A chain is in `store` with each of its blocks or with

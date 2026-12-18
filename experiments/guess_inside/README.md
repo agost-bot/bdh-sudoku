@@ -65,9 +65,21 @@ This step changes where the weights of the guess come from. It does not change w
 chooses: the form of the net, the numbers of its neurons, and the numbers and the loss of the
 training are those of `guess_relayed`. Section 7 has the list.
 
-One more run, which no bar asked for: one run of the module trains each of the three chains of the
-Sudoku of the model with the net, from 2,000 puzzles and their answers and with no teacher. Each is
-solved, and the model with their tables makes the guesses of the plain search too (section 5).
+One more run, which no bar asked for: one run of the module trains each chain of the Sudoku of the
+model with the net, from 2,000 puzzles and their answers and with no teacher. Each is solved, and
+the model with their tables makes the guesses of the plain search too (section 5).
+
+**A later step: the last block of Sudoku that learned with the teacher.** The Sudoku of the model
+with the net has 13 blocks that learn. The chains `guess`, `writes` and `conflict` have 12 of them.
+The last one, `naked`, says that a candidate is the only one of its cell, and its learned weights
+still came from a training with the teacher. It is now a fourth chain, with no inner neuron, and it
+learns from the same puzzles and their answers. It is solved for each of 6 seeds of each size, and
+its table is the hand-written one each time, weight for weight (section 5). At 16 cells the first
+training of a seed solves it. At 81 cells the first training does for 3 of the 6 seeds: the others
+take 2, 2 and 4 trainings, each with other first weights, because the module stopped the ones before
+at a check. In a control with no such stop, the first training solves the chain for each seed. With
+the four chains of one run, no weight of the Sudoku of the model comes from a training with the
+teacher. The chains of the maze and of the formulas still do.
 
 ## The words
 
@@ -96,7 +108,10 @@ solved, and the model with their tables makes the guesses of the plain search to
   that is not 0 is one edge of the model.
 - A **chain** is a list of blocks that one training of `inner.train` solves together. The model for
   three tasks has chains for each task. For Sudoku: `writes` (which digits the rules write),
-  `conflict` (is the state wrong) and `guess`.
+  `conflict` (is the state wrong), `guess`, and `naked` (is a candidate the only one of its cell).
+  An **inner neuron** is a neuron of a chain that only learned neurons read: no example has a number
+  for it. The chain `naked` has none: it is one block, and each of its neurons has a target in each
+  example.
 - The **cost of a first guess** in a state is the number of the guesses of a search that starts at
   the state with this guess. The training measures it with plain searches. The fit does not learn
   this number itself. Its target is the logarithm of the cost, with the second loss plus a number of
@@ -291,24 +306,41 @@ has the same ones.
 
 ## 5. One run for each chain of Sudoku
 
-In the runs above, a run of the module trained the guess alone, and the two other chains of Sudoku
-had hand-written weights or the weights of a saved run. Here one run of `inner.train` trains the
-three chains, for the seed 0 (`train.py` with `chains=sudoku`): first `guess` with the method
-"cost", then `writes` and `conflict` with the method "shared". Each reads the same 2,000 puzzles and
+In the runs above, a run of the module trained the guess alone, and the other chains of Sudoku had
+hand-written weights or the weights of a saved run. Here one run of `inner.train` trains the four
+chains, for the seed 0 (`train.py` with `chains=sudoku`): first `guess` with the method "cost", then
+`writes`, `conflict` and `naked` with the method "shared". Each reads the same 2,000 puzzles and
 their answers. No training reads the teacher.
+
+The chain `naked` came in a later step than the three others (`inner.ANSWER_NAKED`). A neuron of
+`naked` says that a candidate is the only one of its cell. The answer neurons read these neurons,
+and so do the neurons that remove candidates. It is one block with no inner neuron, and it was the
+last block of the Sudoku of this model with no training from puzzles and their answers: its learned
+weights came from a training with the teacher (`trained.py`), and the model of the run with three
+chains had its hand-written weights. Now its states are those of the lesson of `writes` and of
+`conflict`, and its target comes from the causes of the answers: the candidate is alive, and no
+other candidate of the cause of its cell is (`answers.cause_roles`). No two weights of the chain are
+shared: at 81 cells each of its 729 neurons can read each of the 729 candidates, and the training
+finds the 9 that it needs.
 
 | Chain | Method | Wrong examples of its own | Wrong examples of the teacher | Trainings | Seconds |
 |---|---|---|---|---|---|
-| `guess` | cost | 0 of 600 | none | 1 | 1,147 |
-| `writes` | shared | 0 of 1,080,000 | 0 of 1,158,440 | 1 | 1,603 |
+| `guess` | cost | 0 of 600 | none | 1 | 1,103 |
+| `writes` | shared | 0 of 1,080,000 | 0 of 1,158,440 | 1 | 1,600 |
 | `conflict` | shared | 0 of 1,080,000 | 0 of 1,158,440 | 1 | 86 |
+| `naked` | shared | 0 of 1,080,000 | 0 of 1,158,440 | 1 | 28 |
 
 - Each chain is solved. For `guess`, the examples are the states of the two checks of section 2. For
-  the two others, they are the examples of the training and of its test (`inner.train`).
-- After the training of `writes` and of `conflict`, the module compares each with examples of the
-  teacher. No training reads this check, and "solved" does not read it. Not each state of this check
-  is new to a chain. The states are those of the saved run of the module with answers, and the main
-  README counts their repeats ("Puzzles and answers as a source in the module").
+  the three others, they are the examples of the training and of its test (`inner.train`).
+- After the training of `writes`, of `conflict` and of `naked`, the module compares each with
+  examples of the teacher. No training reads this check, and "solved" does not read it. Not each
+  state of this check is new to a chain. The states are those of the saved run of the module with
+  answers, and the main README counts their repeats ("Puzzles and answers as a source in the
+  module").
+- The table of `naked` is the hand-written one, weight for weight: 1 for the candidate of the
+  neuron, -1 for each other candidate of its cell, and no other weight. The chain has no inner
+  neuron, so each of its neurons has its place and the two tables can be compared. The inner neurons
+  of the other chains can have other places than in the hand-written model.
 - This is no new training of a rule. The guess has the seed of the first run of section 3: its three
   turns are those turns again, and its tables have the same numbers of weights. The two other chains
   have the seed and the numbers of the saved run of the module with answers
@@ -316,21 +348,66 @@ their answers. No training reads the teacher.
   tables of that run (`results/inner/answers_weights.npz`), weight for weight. This was compared
   once by hand: the tables of this run are not in the repository. So the run shows that one call of
   the module trains each chain of the Sudoku of the model with the net. It is no second training of
-  `writes` or of `conflict` with another draw.
-- The run was alone on the graphics card, and the three trainings took 47 minutes.
+  `writes` or of `conflict` with another draw. The training of `naked` is new: the table below has
+  it with six seeds.
+- The run was alone on the graphics card, and the four trainings took 47 minutes.
 
-The model has the tables of the 12 blocks of the three chains. Each other weight is hand-written:
-the block `naked` of Sudoku, the search, the maze and the formulas. On the 2,000 puzzles of the
-check of the seed 0:
+The model has the tables of the 13 blocks of the four chains: each block of its Sudoku that learns.
+So no weight of the Sudoku of this model comes from a training with the teacher. Each other weight
+is hand-written: the reading of a puzzle, the search, the memory, the 923 neurons of the net with
+fixed weights, the maze and the formulas. On the 2,000 puzzles of the check of the seed 0:
 
 | Model | Neurons | Edges | Guesses | Guesses taken back | Rounds |
 |---|---|---|---|---|---|
-| With the net, three chains of one run | 89,139 | 4,892,159 | 31,050 | 27,300 | 2,412,719 |
+| With the net, four chains of one run | 89,139 | 4,892,159 | 31,050 | 27,300 | 2,412,719 |
 
 Each run ends with a correct grid that has the clues. For each of the 2,000 puzzles, the model
 makes, guess by guess, the guesses of the plain search with the learned rule, and it takes back the
 27,300 guesses of the table at the top. On the 3,000 mazes and the 1,000 formulas of section 4, it
-has the answer and each move or guess of the normal programs.
+has the answer and each move or guess of the normal programs. The learned table of `naked` is the
+hand-written one, so this is the model of the run with three chains again, edge for edge: the counts
+are the same.
+
+**The chain `naked` alone.** `naked.py` trains this chain alone, for the seeds 0 to 5 at each size,
+with the numbers of the run above: 2,000 puzzles, 300,000 random states made from the puzzles and
+their answers, and 600,000 states with few candidates.
+
+| Size | Seeds | Solved | Trainings of each seed | Wrong examples of its own | Wrong examples of the teacher | The hand-written table | Weights | Seconds |
+|---|---|---|---|---|---|---|---|---|
+| 16 cells | 6 | 6 | 1, 1, 1, 1, 1, 1 | 0 of 6,480,000 | 0 of 6,592,327 | 6 of 6 | 256 | 11 to 13 |
+| 81 cells | 6 | 6 | 1, 2, 1, 2, 1, 4 | 0 of 6,480,000 | 0 of 6,951,161 | 6 of 6 | 6,561 | 28 to 51 |
+| 81 cells, no training stopped | 6 | 6 | 1, 1, 1, 1, 1, 1 | 0 of 6,480,000 | 0 of 6,951,161 | 6 of 6 | 6,561 | 28 to 30 |
+
+- The chain is solved for each seed. A training that does not give whole numbers that are right in
+  each of its examples is followed by the next one, with other first weights and the same examples:
+  up to 8 of them (`inner.SHARED`). At 16 cells the first training solved the chain for each seed.
+  At 81 cells it did for 3 of the 6 seeds. The seeds 1 and 3 took 2 trainings, and the seed 5 took
+  4. `Seconds` has each training of a seed.
+- The module stopped each of the 5 other trainings at 81 cells at its first check, before its end:
+  more than a tenth of the examples were wrong when the cost of the size of a weight had its whole
+  size (`give_up` of `inner.SHARED`, a setting of each chain with this method). No training went to
+  its end with a wrong example. The log has this for each training (`tried`).
+- The last row is a control of this stop (`naked_patient`, with `give_up=0`): the module stops no
+  training. The first training then solves the chain for each of the 6 seeds, with the hand-written
+  table. So the first trainings of the seeds 1, 3 and 5, which the module stopped, find the rule
+  with each of their steps: for this chain the stop comes too early. The trainings of the seeds 0, 2
+  and 4 are those of the row above again, and the two later trainings of the seed 5 that the module
+  stopped are not in the control. The chain of the module keeps the share of each chain with the
+  method: a stop costs seconds here, and a share for this chain alone would be one more choice by
+  hand. No model has the weights of the control.
+- The examples of its own are those of the training and of its test. A test has a fifth as many
+  states, made from other puzzles. "Solved" reads the examples of the training only.
+- The teacher is a check after a training, as above. Its states with few candidates are the states
+  of the training again, so not each state of this check is new.
+- For 81 cells, the puzzles of the test of a seed are the puzzles of the second check of the
+  training of the guess with this seed: the 2,398 puzzles of the second half of `data/train.csv`
+  that section 7 counts. A test reads their answers. It chooses nothing.
+- What this says: gradient descent with whole numbers finds this rule from puzzles and answers for
+  each seed, with no weight given and no weight shared, and the rule that it finds is the
+  hand-written one. At 81 cells the module stopped 5 of the 11 trainings, and the control shows for
+  3 of them that the training finds the rule if it is not stopped. No run has a training that went
+  to its end and did not find it. The rule is small: one layer, and 9 weights for a neuron at 81
+  cells. The target is not free of knowledge: section 7 says what is still by hand.
 
 ## 6. 16 cells
 
@@ -347,17 +424,33 @@ needs no guess, so the puzzles have few clues, as in `guess_relayed`.
   5,393, and the trained model 3,270. Most of these puzzles have more than one answer, so a search
   takes back few guesses: 1, 6 and 1.
 
+One run of the module for each of the four chains, as in section 5, for the seeds 0, 1 and 2
+(`train_all_small`):
+
+- Each of the 12 chains is solved, and no example of the teacher is wrong. The trainings of
+  `writes`: the first one solved it for each seed. Those of `conflict`: the first one solved it for
+  each seed. Those of `naked`: the first one solved it for each seed. The table of `naked` is the
+  hand-written one for each seed.
+- The guess of a seed has the turns and the tables of the training of the seed above.
+- The model with the tables of the 13 blocks of a seed ends each of the 2,000 runs of the check of
+  the seed with a correct grid that has the clues, and it makes, guess by guess, the guesses of the
+  plain search.
+
 ## 7. What this changes, and what is still by hand
 
 The goal of this work is one training method that gives a model the rules of a task from examples,
-with no step that a person designs for the task. Two limits stand in the way. This step moves
-neither of them. It changes where the weights of one rule come from.
+with no step that a person designs for the task. Two limits stand in the way. The step of the guess
+moves neither of them: it changes where the weights of one rule come from. The later step of the
+chain `naked` ends the first limit for the Sudoku of the model with the net.
 
 **The first limit: a teacher gives the targets.** For the guess of Sudoku this limit fell before:
 since `experiments/guess_learned` the target is a cost that plain searches measure, and the causes
-come from puzzles and their answers. Nothing changes here. In the model with learned weights for
-each other rule, the block `naked` of Sudoku and the chains of the maze and of the formulas still
-come from trainings with the teacher.
+come from puzzles and their answers. The two rule chains `writes` and `conflict` learn from puzzles
+and their answers since `experiments/answer_targets`. The block `naked` was the last part of the
+Sudoku of the model with the net that learned with the teacher, and the chain `naked` ends that
+(section 5). So for this Sudoku no state and no target of a training comes from the teacher: the
+teacher is a check after a training. The chains of the maze and of the formulas still come from
+trainings with the teacher: the search for the causes is for one form of rule, which Sudoku has.
 
 **The second limit: people choose the layout.** By hand, as in `guess_relayed`:
 
@@ -368,7 +461,10 @@ come from trainings with the teacher.
   search, and the order of the candidates in a class;
 - the neurons of the net with fixed weights, which choose the first candidate of the best class;
 - the form of a cause (a set of candidates with exactly one in the answer), and the rule that gives
-  a cause its kind.
+  a cause its kind;
+- the sums that make the targets of `writes` and of `naked` from the causes (`answers.cause_roles`).
+  The numbers of the candidates say there which cause is a cell: the order of the neurons of the
+  model has this knowledge.
 
 New here, and also by hand:
 
@@ -387,7 +483,9 @@ New here, and also by hand:
   other chain: tables, a check, `inner.wire`. Before, a script trained outside, and `circuit.build`
   wrote the neurons.
 - The trained model for three tasks has the better guess, also together with the learned weights of
-  the other chains, and one run of the module can train the three chains of Sudoku.
+  the other chains, and one run of the module can train the four chains of Sudoku.
+- With the chain `naked`, each block of the Sudoku of the model that learns has its weights from
+  puzzles and their answers.
 
 **What is open.**
 
@@ -400,9 +498,12 @@ New here, and also by hand:
   are the same, number for number, so the plain searches would be the same ones. 25 of those 19,450
   puzzles are among the 2,398 puzzles of the second checks of the six trainings here. A second check
   searched them with the learned rule of its seed, and it refused no chain.
-- One run of the module trains the three chains of Sudoku of the model with the net (section 5). It
-  does not train the chains of the maze and of the formulas, which still learn with the teacher, and
-  the blocks of no chain.
+- One run of the module trains the four chains of Sudoku of the model with the net (section 5). It
+  does not train the chains of the maze and of the formulas, which still learn with the teacher. The
+  chain `naked` is for the model with the net. In the model without the net, the blocks `naked` and
+  `can_branch` of Sudoku are in no chain, and their learned weights are still those of a training
+  with the teacher.
+- The run of the four chains at 81 cells has one seed. At 16 cells it has three.
 
 ## 8. How to run
 
@@ -416,5 +517,5 @@ cd experiments/guess_inside
 ./runs.sh
 ```
 
-`tests/test_guess_inside.py` tests the two scripts, and it computes the numbers of this text again
+`tests/test_guess_inside.py` tests the three scripts, and it computes the numbers of this text again
 from the logs.
