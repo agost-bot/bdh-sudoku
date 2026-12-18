@@ -1,6 +1,7 @@
 """Tests of the experiment `experiments/maze_ways`: the scripts, and the texts against the
 logs of the runs."""
 
+import dataclasses
 import importlib.util
 import json
 
@@ -316,3 +317,410 @@ def test_the_script_of_the_links(scripts, monkeypatch, capsys):
     for name in ("counts", "draws"):
         with pytest.raises(SystemExit, match=f"The argument `{name}` is 1 or more"):
             run(links, monkeypatch, capsys, f"{name}=0")
+
+
+# ---- The texts and the logs ----------------------------------------------------------------
+
+CHAINS = tuple(BLOCKS)
+TRAININGS = ("train_small", "train_full", "fresh_small", "fresh_full")
+LOGS = ("links_small", "links_full", *TRAININGS)
+SEEDS = {"train": [0, 1, 2, 3, 4, 5], "fresh": [100, 101, 102, 103, 104, 105]}
+GRIDS = {"small": (3, 4), "full": (16, 16)}
+# The example of the text: a maze of 3 by 4 cells, and the way of each order.
+EXAMPLE = """```text
+the maze          up, right, down, left      up, left, right, down
+                  (hand-written model)       (order of the cells)
+
+G # . #           G # . #                    G # . #
+. . S .           4 1 S .                    2 1 S .
+. . # .           3 2 # .                    . . # .
+```"""
+
+
+def read(name):
+    """Return the command, the first line and the other lines of a log, as dictionaries."""
+    command, head, *lines = (FOLDER / "logs" / f"{name}.log").read_text().splitlines()
+    return command, head, [json.loads(line) for line in lines]
+
+
+def chains_of(name):
+    """Return the lines of the chains of a log of the trainings by chain, the lines of the
+    models with learned tables, and the line of the hand-written model. Each chain is
+    solved, with no wrong example in a check."""
+    kind, size = name.split("_")
+    command, head, lines = read(name)
+    seeds = ",".join(map(str, SEEDS[kind]))
+    assert command == (
+        f"$ OMP_NUM_THREADS=1 PYTHONPATH=../../src python train.py size={size} seeds={seeds} "
+        "device=cuda compare=2000 threads=16"
+    )
+    assert head == f"{size} size, random 300000, device cuda, lesson 2000, compare 2000"
+    hand, *others = lines
+    assert hand["model"] == "hand" and len(others) == 18
+    by_chain = {chain: [one for one in others if one.get("chain") == chain] for chain in CHAINS}
+    runs = [one for one in others if "model" in one]
+    assert [one["seed"] for one in runs] == SEEDS[kind]
+    rows, columns = GRIDS[size]
+    grid = int(maze_answers.known_links(rows, columns).sum())
+    for chain, some in by_chain.items():
+        assert [one["seed"] for one in some] == SEEDS[kind]
+        for one in some:
+            assert one["exact"] and one["known"] and one["links"] == grid
+            assert (one["source"], one["method"]) == ("answers", "shared")
+            assert set(one["hand"]) == set(one["weights"]) == set(BLOCKS[chain])
+            assert one["trainings"] == len(one["tried"]) <= inner.SHARED["tries"]
+            assert one["tried"][-1] == {"fits": True, "wrong": 0}
+            names = ("wrong_examples", "test_wrong_examples")
+            assert all(one[key] == one[f"teacher_{key}"] == 0 for key in names)
+            assert ("small_examples" in one) == (size == "full" and chain == "moves")
+            assert one["test_seen"] <= one["test_examples"]
+            assert one["teacher_seen"] <= one["teacher_examples"]
+    return by_chain, runs, hand
+
+
+def new_of(lines, kind):
+    """Return the number of the examples of a check of some lines, and of those of them
+    that the training does not have."""
+    names = {"test": ("test",), "teacher": ("teacher", "teacher_test")}[kind]
+    whole = sum(line[f"{name}_examples"] for line in lines for name in names)
+    seen = sum(line[f"{name}_seen"] for line in lines for name in names)
+    return whole, whole - seen
+
+
+def failed_of(some, size):
+    """Return the sentence of the text for the trainings of `moves` of a log that did not
+    solve the chain."""
+    counts, where = {"stopped": 0, "no fit": 0, "wrong": 0}, {}
+    for one in some:
+        for tried in one["tried"][:-1]:
+            if "stopped" in tried:
+                counts["stopped"] += 1
+                where[tried["stopped"]] = where.get(tried["stopped"], 0) + 1
+            elif tried.get("wrong"):
+                counts["wrong"] += 1
+            else:
+                assert tried["fits"] is False
+                counts["no fit"] += 1
+    trainings = sum(one["trainings"] for one in some)
+    first = sum(one["trainings"] == 1 for one in some)
+    most = max(one["trainings"] for one in some)
+    if not sum(counts.values()):
+        text = f"At the {size} size the first training solves `moves` for each of the 6 seeds:"
+        return f"{text} {trainings} trainings."
+    kinds = []
+    if counts["stopped"]:
+        places = ", ".join(f"{number} at {name}" for name, number in sorted(where.items()))
+        kinds.append(
+            f"the module stopped {counts['stopped']} at a check, with more than a tenth of the "
+            f"examples far from their targets ({places})"
+        )
+    if counts["no fit"]:
+        kinds.append(
+            f"{counts['no fit']} gave right whole numbers whose inner neurons did not fit the "
+            "places of the model"
+        )
+    if counts["wrong"]:
+        kinds.append(f"{counts['wrong']} gave whole numbers with a wrong example")
+    return (
+        f"At the {size} size the {trainings} trainings of `moves` of the six seeds have "
+        f"{sum(counts.values())} that did not solve the chain: {', and '.join(kinds)}. The next "
+        f"training of the seed followed each of them, with the same examples. The first "
+        f"training solves `moves` for {first} of the 6 seeds, and no seed needed more than "
+        f"{most} trainings. The module trains a chain up to 8 times."
+    )
+
+
+def test_the_example_of_the_text():
+    """The maze of the example of the text, and the way that the program finds with each
+    order of the four directions."""
+    text = (FOLDER / "README.md").read_text()
+    assert EXAMPLE in text
+    marks = {"G": maze.GOAL, "#": maze.WALL, ".": maze.FREE, "S": maze.START}
+    drawn = [line.split() for line in EXAMPLE.splitlines()[4:7]]
+    grid = np.array([[marks[mark] for mark in line[:4]] for line in drawn], dtype=np.uint8)
+    for place, order in ((1, maze.DIRECTIONS), (2, maze.CELL_ORDER)):
+        way = maze.escape(grid, None, order)
+        shown = [line[4 * place : 4 * place + 4] for line in drawn]
+        cells = {int(mark): 4 * row + column for row, line in enumerate(shown)
+                 for column, mark in enumerate(line) if mark.isdigit()}
+        start = int(np.flatnonzero(grid.ravel() == maze.START)[0])
+        goal = int(np.flatnonzero(grid.ravel() == maze.GOAL)[0])
+        assert list(way) == [start, *(cells[step] for step in sorted(cells)), goal]
+        # Each mark that is no step of the way is the mark of the maze.
+        for row, line in enumerate(shown):
+            for column, mark in enumerate(line):
+                assert mark.isdigit() or marks[mark] == grid[row, column]
+    assert maze.DIRECTIONS == ((-1, 0), (0, 1), (1, 0), (0, -1))
+    assert maze.CELL_ORDER == ((-1, 0), (0, -1), (0, 1), (1, 0))
+    assert len(maze.escape(grid)) == 6 and len(maze.escape(grid, None, maze.CELL_ORDER)) == 4
+
+
+def test_the_texts_of_the_experiment_and_the_logs():
+    """The numbers of `README.md` of the experiment, and of the part of the main README, are
+    those of the logs."""
+    text = (FOLDER / "README.md").read_text()
+    flat = " ".join(text.split())
+    main = " ".join((REPO_DIR / "README.md").read_text().split())
+    rows = text.splitlines()
+    # Each log is a run of `runs.sh`, with its command.
+    runs_text = " ".join((FOLDER / "runs.sh").read_text().replace("\\\n", " ").split())
+    for name in LOGS:
+        command, _, _ = read(name)
+        start = "$ OMP_NUM_THREADS=1 PYTHONPATH=../../src python "
+        assert command.startswith(start)
+        assert f"./run.sh {name} {command[len(start):]}" in runs_text
+        assert f"`logs/{name}.log`" in flat
+    assert runs_text.count("./run.sh ") == len(LOGS)
+    logs = {name: chains_of(name) for name in TRAININGS}
+
+    def lines_of(*names, chain=None):
+        chains = CHAINS if chain is None else (chain,)
+        return [line for name in names for one in chains for line in logs[name][0][one]]
+
+    every = lines_of(*TRAININGS)
+    assert len(every) == 48
+    # The short result.
+    trainings = sum(line["trainings"] for line in every)
+    own = sum(line["examples"] for line in every)
+    test = sum(line["test_examples"] for line in every)
+    assert "no trial ran: 48 of 48 chains. The larger chain learns the weights of one" in flat
+    # The trainings of `moves` at the full size are those of the small size again: the
+    # same lesson of the small grid, and the same trainings that did not solve the chain.
+    for kind in ("train", "fresh"):
+        pairs = zip(
+            logs[f"{kind}_small"][0]["moves"], logs[f"{kind}_full"][0]["moves"], strict=True
+        )
+        for one, other in pairs:
+            assert one["seed"] == other["seed"] and one["examples"] == other["small_examples"]
+            assert one["tried"] == other["tried"]
+    moves_trainings = sum(
+        line["trainings"] for line in lines_of("train_small", "fresh_small", chain="moves")
+    )
+    assert trainings == 2 * moves_trainings + 24
+    assert f"the 12 seeds have {moves_trainings} trainings of it, and the full size adds" in flat
+    assert "**The trainings of `moves` at the full size are those of the small size.**" in flat
+    assert "So the two tables above have 6 seeds of this chain, and not 12." in flat
+    assert f"So the 12 seeds have {moves_trainings} trainings of it. The first training" in main
+    assert f"0 of {own:,} wrong, and in each example of its test, 0 of {test:,} (sections" in flat
+    teacher = new_of(every, "teacher")[0]
+    assert f"with the targets of its rule function: 0 of {teacher:,} examples are wrong." in flat
+    big = lines_of("train_full", "fresh_full", chain="moves")
+    little = lines_of("train_small", "fresh_small", chain="moves")
+    assert len(big) == len(little) == 12
+    big_whole, big_new = new_of(big, "teacher")
+    text_of = f"a grid of 16 by 16 cells, {big_new:,} of the {big_whole:,} examples of the larger"
+    assert f"{text_of} chain are new to it" in flat
+    small_whole, small_new = new_of(little, "teacher")
+    assert f"At the small size, 3 by 4 cells, {small_new:,} of {small_whole:,} are:" in flat
+    # The chain `arrived` has the same states as `moves`, and none of them is new to it.
+    for name in TRAININGS:
+        pairs = zip(logs[name][0]["moves"], logs[name][0]["arrived"], strict=True)
+        for one, other in pairs:
+            names = ("examples", "test_examples", "teacher_examples", "teacher_test_examples")
+            assert all(one[key] == other[key] for key in names)
+            assert new_of([other], "teacher")[1] == new_of([other], "test")[1] == 0
+            assert other["trainings"] == 1 and other["hand"] == {"arrived": True}
+            assert not any(one["hand"].values())
+    assert "so no example of a check is new to it" in flat
+    assert "The table of `arrived` is the hand-written one for each seed, weight for" in flat
+    # The model with the learned tables of each seed: the moves of the program with the
+    # order of the cells, on each maze.
+    compared, ways, same_way, same_moves = {}, {}, {}, {}
+    for size in ("small", "full"):
+        _, runs, hand = logs[f"train_{size}"]
+        assert logs[f"fresh_{size}"][2]["mazes"] == hand["mazes"]
+        for one in (*runs, *logs[f"fresh_{size}"][1]):
+            assert (one["model"], one["solved"], one["blocks"]) == ("learned", 2, 5)
+            assert one["hand_edges"] is False and len(one["mazes"]) == len(hand["mazes"])
+            for mine, base in zip(one["mazes"], hand["mazes"], strict=True):
+                names = ("kind", "rows", "columns", "mazes", "way_out")
+                assert all(mine[key] == base[key] for key in names)
+                assert mine["mazes"] == mine["stopped"] == mine["same_answer"]
+                assert mine["mazes"] == mine["same_moves"]
+                # The program of the other order: the counts of the hand-written model.
+                names = ("other_answer", "other_moves")
+                assert all(mine[key] == base[key] for key in names)
+        for base in hand["mazes"]:
+            assert base["mazes"] == base["stopped"] == base["same_answer"] == base["same_moves"]
+            name = f"{base['kind']}, {base['rows']} by {base['columns']}"
+            row = f"| {name} | {base['mazes']:,} | {base['way_out']:,} | {base['stopped']:,} | "
+            row += f"{base['same_answer']:,} | {base['same_moves']:,} | "
+            assert rows.count(f"{row}{base['other_answer']:,} | {base['other_moves']:,} |") == 1
+        compared[size] = sum(base["mazes"] for base in hand["mazes"])
+        ways[size] = sum(base["way_out"] for base in hand["mazes"])
+        same_way[size] = sum(base["other_answer"] for base in hand["mazes"])
+        same_moves[size] = sum(base["other_moves"] for base in hand["mazes"])
+    assert compared == {"small": 2000, "full": 6000}
+    text_of = "on each of 6,000 mazes of the comparison at the full size, for each of the 12"
+    assert f"{text_of} seeds (sections 5 and 6)" in flat
+    text_of = f"Both find a way out of the same {ways['full']:,} of the 6,000 mazes."
+    assert text_of in flat
+    text_of = f"For {same_way['full']:,} of the 6,000 mazes the two give the same answer, and"
+    assert f"{text_of} for {same_moves['full']:,} they make the same moves (section 5)." in flat
+    text_of = f"They find the same way for {same_way['full']:,} of the 6,000 mazes of the full"
+    assert text_of in flat
+    # The mean number of rounds of the models of the full size.
+    hand = logs["train_full"][2]
+    for place, base in enumerate(hand["mazes"]):
+        runs = (*logs["train_full"][1], *logs["fresh_full"][1])
+        # Each model with learned tables is the same search: one number of rounds.
+        mine = {one["mazes"][place]["rounds_mean"] for one in runs}
+        assert len(mine) == 1 and len(runs) == 12
+        name = f"{base['kind']}, {base['rows']} by {base['columns']}"
+        assert rows.count(f"| {name} | {base['rounds_mean']:,} | {mine.pop():,} |") == 1
+    # The five blocks: the neurons of the model, the weights of the hand-written tables and
+    # those of the learned tables of the logs.
+    for block in ("option", "move", "can_move", "enters", "arrived"):
+        (row,) = [row for row in rows if row.startswith(f"| `{block}` | `")]
+        cells = [cell.strip() for cell in row.strip("|").split("|")]
+        expected = []
+        for size_name, size in (("full", FULL), ("small", SIZE)):
+            built = shared.build(
+                size.rows, size.columns, size.variables, size.clauses, size.order, inner.NET_FORM
+            )
+            known = trained.block_of("maze", block)
+            targets, _ = trained.neurons(built, "maze", known)
+            by_hand = int(np.count_nonzero(trained.hand(built, "maze", known)))
+            chain = "arrived" if block == "arrived" else "moves"
+            some = lines_of(f"train_{size_name}", f"fresh_{size_name}", chain=chain)
+            learned = sorted({line["weights"][block] for line in some})
+            span = f"{learned[0]:,}"
+            if len(learned) > 1:
+                span = f"{learned[0]:,} to {learned[-1]:,}"
+            expected += [f"{len(targets):,}", f"{by_hand:,}", span]
+        assert cells[4:] == expected
+    # The numbers of the lesson are those of the code.
+    assert (maze_answers.KEEP, maze_answers.STRAYED) == (48, 0.5)
+    assert "for 48 random cells of it if it has more" in flat
+    assert "In half of these states the search also entered a random part" in flat
+    assert "A lesson has 2,000 mazes." in flat and "300,000 more states are random" in flat
+    first = logs["train_full"][0]["moves"][0]
+    text_of = f"the lesson of the first seed has {first['examples']:,} states, and its test"
+    assert f"{text_of} {first['test_examples']:,}." in flat
+    grids = {size: int(maze_answers.known_links(*GRIDS[size]).sum()) for size in GRIDS}
+    assert grids == {"small": 34, "full": 960}
+    text_of = "At the full size the lesson of each seed has 960 links, and at the small size 34:"
+    assert text_of in flat
+    # The tables of the trainings and of the checks: a row for each chain of each log.
+    expected = []
+    for name in TRAININGS:
+        for chain in CHAINS:
+            some = logs[name][0][chain]
+            tried = ", ".join(str(line["trainings"]) for line in some)
+            counts = [line["examples"] for line in some]
+            whole = sum(counts)
+            row = f"| `{chain}` | 6 of 6 | {tried} | {min(counts):,} to {max(counts):,} | "
+            expected.append(f"{row}0 of {whole:,} |")
+            checks, checks_new = new_of(some, "test")
+            told, told_new = new_of(some, "teacher")
+            row = f"| `{chain}` | {checks:,} | 0 | {checks_new:,} | {told:,} | 0 | {told_new:,} |"
+            expected.append(row)
+    assert len(expected) == len(set(expected)) == 16
+    for row in expected:
+        assert rows.count(row) == 1
+    # No other row of these tables: one more row starts with the name of a chain, that of
+    # the block `arrived` in the table of the blocks.
+    assert sum(row.startswith(f"| `{chain}` | ") for row in rows for chain in CHAINS) == 17
+    # The trainings that did not solve their chain: each one is a training of `moves`.
+    assert inner.SHARED["tries"] == 8 and inner.SHARED["give_up"] == 0.1
+    firsts, most = {}, 0
+    for name in ("train_small", "fresh_small"):
+        some = logs[name][0]["moves"]
+        assert failed_of(some, "small") in flat
+        firsts[name] = sum(line["trainings"] == 1 for line in some)
+        most = max(most, max(line["trainings"] for line in some))
+    assert "At the full size the trainings of `moves` are these again (section 4)" in flat
+    small_first = firsts["train_small"] + firsts["fresh_small"]
+    text_of = f"Over the 12 seeds of this text, the first training solves `moves` for {small_first}"
+    assert f"{text_of}, and no seed needed more than {most} trainings." in flat
+    assert "The full size has the same trainings of this chain, so it adds no seed" in flat
+    assert "This is a count of these seeds, and no promise for another one." in flat
+    text_of = f"The first training solves it for {small_first} of the 12 seeds, and no seed"
+    assert f"{text_of} needed more than {most}: a count of these seeds" in main
+    # The seconds of the two chains of a seed.
+    seconds = {}
+    for size in ("small", "full"):
+        seconds[size] = [
+            sum(logs[name][0][chain][place]["seconds"] for chain in CHAINS)
+            for name in (f"train_{size}", f"fresh_{size}")
+            for place in range(6)
+        ]
+    text_of = f"needs {min(seconds['small']):.0f} to {max(seconds['small']):.0f} seconds at the"
+    text_of += f" small size and {min(seconds['full']):.0f} to {max(seconds['full']):.0f} seconds"
+    assert f"{text_of} at the full size" in flat
+    # The settings of the chains: those of the chain with the teacher, and the source.
+    moves, arrived = inner.ANSWER_MAZE
+    (known,) = inner.SHARED_CHAINS["maze"]
+    assert moves == dataclasses.replace(known, source="answers")
+    assert (moves.steps, moves.small, moves.sites) == (20_000, SIZE, None)
+    assert (arrived.name, arrived.sites, arrived.inner) == ("arrived", "one", ())
+    assert "20,000 steps, shared weights with the cells as the sites, and a training" in flat
+    # How many mazes the links need.
+    for name, size in (("links_small", "small"), ("links_full", "full")):
+        command, head, lines = read(name)
+        rows_of, columns = GRIDS[size]
+        assert head == f"{size} size, {rows_of} rows, {columns} columns, draws 40"
+        enough = None
+        for line in lines:
+            assert line["draws"] == 40 == line["known"] + line["misfits"] + line["other"]
+            assert line["links_grid"] == grids[size] >= line["links_least"]
+            row = f"| {line['mazes']:,} | {line['known']} of 40 | {line['misfits']} | "
+            row += f"{line['other']} | {line['links_least']:,} of {line['links_grid']:,} |"
+            assert rows.count(row) == 1
+        for line in reversed(lines):
+            if line["known"] != 40:
+                break
+            enough = line["mazes"]
+        assert enough is not None and enough <= 2000
+        if size == "full":
+            assert f"With {enough:,} mazes or more at the full size, and with" in flat
+            risky = [line for line in lines if line["other"]]
+            assert risky
+            listed = "; ".join(
+                f"with {line['mazes']:,} mazes, {line['other']} of 40" for line in risky
+            )
+            assert f"Some pass it: {listed}. A training would start with them" in flat
+        else:
+            assert f"and with {enough:,} or more at the small size, each of the 40" in flat
+    assert "With 2,000 mazes, each of 40 draws gives each of the 960 links of the full grid" in flat
+    # The mazes of the test of a lesson are not all other mazes: those of the seed 0 that
+    # are mazes of its training too, with the same way. And they are the first mazes of the
+    # training of the seed 5.
+    lesson = 10 * trained.TASKS.index("maze")
+    own = {}
+    for name, size in (("small", SIZE), ("full", FULL)):
+        quiz, paths = maze_answers.planted(2000, size, lesson)
+        other, other_paths = maze_answers.planted(400, size, lesson + 5)
+        keys = {one.tobytes() + way.tobytes() for one, way in zip(quiz, paths, strict=True)}
+        again = [
+            one
+            for one, way in zip(other, other_paths, strict=True)
+            if one.tobytes() + way.tobytes() in keys
+        ]
+        own[name] = len(again)
+        if name == "full":
+            # Each is a maze of a smaller grid: its last row or its last column is walls.
+            for one in again:
+                assert (one[-1] == maze.WALL).all() or (one[:, -1] == maze.WALL).all()
+        later, later_paths = maze_answers.planted(2000, size, lesson + 5)
+        assert np.array_equal(later[:400], other)
+        assert all(np.array_equal(a, b) for a, b in zip(later_paths, other_paths, strict=False))
+    text_of = f"At the small size {own['small']} of the 400 mazes of the test of the seed 0 are"
+    assert f"{text_of} mazes of its training too, with the same way" in flat
+    assert f"At the full size {own['full']} are, each in a smaller grid." in flat
+    assert "the test of the seed 0 has the first 400 mazes of the training of the seed 5" in flat
+    # The part of the main README.
+    assert "### The maze from mazes and their ways out" in main
+    text_of = f"and 0 of its {teacher:,} examples are wrong. At the full size, {big_new:,} of the"
+    assert f"{text_of} {big_whole:,} examples of `moves` are new to the chain" in main
+    text_of = f"The two orders find a way out of the same {ways['full']:,} of these mazes, and"
+    assert f"{text_of} the same way for {same_way['full']:,} of the 6,000." in main
+    (half,) = [line for line in read("links_full")[2] if line["mazes"] == 500]
+    text_of = f"with 500 mazes at the full size, {half['other']} of 40 lessons do, and no step"
+    assert text_of in main
+    assert "Two tests read the logs in `experiments/maze_ways/logs/` or the text of" in main
+    assert "The chain of the maze had it then: the next part is for it." in main
+    # What is still by hand, against the two limits.
+    assert "**Limit 1: a teacher gives the targets.**" in text
+    assert "**Limit 2: people choose the layout.**" in text
+    assert "the classes of its shared weights come from the rows and the columns" in flat

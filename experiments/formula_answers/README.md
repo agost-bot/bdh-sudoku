@@ -527,8 +527,9 @@ stands for the formulas after this experiment.
   knowledge of the rule is not.
 - **The clauses are outside.** The search for the causes cannot find a clause, and no training
   learns to read one. The attention that counts the alive literals of a clause is hand-written.
-- **The maze still has the teacher.** Its chain is the last chain of the model with the net that has
-  the teacher.
+- **The maze had the teacher then.** Its chain was the last chain of the model with the net that
+  had the teacher. A later experiment, `experiments/maze_ways`, trains it from mazes and their ways
+  out.
 
 **Limit 2: people choose the layout.**
 

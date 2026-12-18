@@ -574,9 +574,9 @@ So no state and no target of a training of this Sudoku comes from the teacher. S
 sum that makes the target from the causes, in which the numbers of the candidates say which cause is
 a cell, and each choice that the parts above name. The chain is for the model with the net. In the
 model with no net, the blocks `naked` and `can_branch` of Sudoku are in no chain, and their learned
-weights are still those of a training with the teacher. The chain of the maze still learns with
-the teacher. The formulas have chains with no teacher since a later step: the part "The formulas
-from formulas and their answers" below has them. Section 5 of
+weights are still those of a training with the teacher. The formulas and the maze have chains
+with no teacher since later steps: the parts "The formulas from formulas and their answers" and
+"The maze from mazes and their ways out" below have them. Section 5 of
 `experiments/guess_inside/README.md` has the runs.
 
 ## Maze model
@@ -1061,6 +1061,15 @@ of the rule neurons gets no target (`bdh_sudoku.backtracking.inner`).
   four chains: each block of the SAT of a model with the net that learns is then in a chain with no
   state and no target of the teacher. The script of this module does not train these chains. The
   part "The formulas from formulas and their answers" below has their runs.
+- **The maze from mazes and their ways.** A chain of the maze can have this source too
+  (`inner.ANSWER_MAZE`, `maze_answers.py`). Its lesson has made-up mazes with a way out each. The
+  ways give the links: the pairs of two cells of which the second follows the first in a way. Sums
+  over the links give the targets of `moves`, and the block `arrived` of the maze is a chain with no
+  inner block there. A way gives no order of the neighbors of a cell, so the targets take the order
+  of the cells: a model with these tables makes another search than the hand-written model.
+  `inner.COST_CHAINS` has the two chains: each block of the maze of a model with the net that learns
+  is then in a chain with no state and no target of the teacher. The script of this module does not
+  train these chains. The part "The maze from mazes and their ways out" below has their runs.
 - **A small model.** The script trains each chain of a model for a Sudoku of 4 by 4, a maze of
   3 by 4, and formulas with 5 variables, 3 times with different random numbers at the start.
   Each of the 6 chains is solved each time: the hidden singles, the conflict and the cell of a
@@ -1111,8 +1120,8 @@ of the rule neurons gets no target (`bdh_sudoku.backtracking.inner`).
   reads. With the option `--answers`, puzzles and their answers give the targets of the
   three chains of Sudoku in its place: the model of this section and the notebook do not
   have this, and the three other chains have the teacher in each run of the script. The chains of
-  SAT have this source in the chains of a model with the net only, which the script does not
-  train. With these three methods,
+  SAT and of the maze have this source in the chains of a model with the net only, which the
+  script does not train. With these three methods,
   the chain of the maze is solved in the small model only:
   the method `shared` solves it at the full size. The method `derive` uses
   more than the examples: it asks the teacher for the targets of states that it makes. Its
@@ -1239,7 +1248,8 @@ values of the neurons that the chain reads. At the small size 0 of 52,988,732 ar
 training did not see.
 
 So no state and no target of a training of the Sudoku or of the SAT of a model with the net comes
-from the teacher. The chain of the maze still has it. Still by hand for the formulas: the clauses
+from the teacher. The chain of the maze had it then: the next part is for it. Still by hand for the
+formulas: the clauses
 are not learned, a hand-written attention reads them from the synapses. For three of the four
 chains, the answers give only which two literals are one variable, and the sums that make the
 targets hold the rest of the rule. The blocks, what they read, the sites of the shared weights, the
@@ -1248,6 +1258,54 @@ and `can_branch` as chains are new choices of this step, and no run compared the
 the learned tables give the outputs of the hand-written ones, so the search is the same search: the
 model guesses the first variable with no value. `experiments/formula_answers/README.md` has the
 runs.
+
+### The maze from mazes and their ways out
+
+The maze of the model for three tasks has 5 blocks that learn. Each of their trainings had the
+teacher, the rule function of the normal search program, which finds the cells next to a cell from
+its row and its column: the chain `moves` above, and the block `arrived`, which was in no chain
+(`trained.py`). The module now has two chains for them with mazes and their ways out as the source
+(`inner.ANSWER_MAZE`), and they are the chains of the maze of a model with the net
+(`inner.COST_CHAINS`). A training reads made-up mazes with a way each: the cells from the start to
+the goal, in their order. The way is drawn first, and each other cell is then a wall or free at
+random, so no program solves a maze. One thing comes from the ways.
+
+- **Which cells are next to each other.** A link is a pair of two cells of which the second follows
+  the first in a way. What reads the ways gets the numbers of the cells only, and no row and no
+  column. With the 2,000 mazes of a lesson, the links are the 960 pairs of two neighbors of the grid
+  of 16 by 16 cells, for each of 40 draws. The targets are sums over the links. A person wrote the
+  sums: the search enters the first free cell that a link from its place enters.
+
+A way gives no order of the neighbors of a cell: each free neighbor is a right move. The targets
+take the order of the cells, which is the order of the neurons, so the search tries up, left, right,
+down. The hand-written model tries up, right, down, left. A model with these tables is thus the
+first one of this repository whose learned tables do not give the outputs of the hand-written ones:
+it makes another depth-first search, and the normal program that checks it has its order
+(`maze.escape` with `maze.CELL_ORDER`).
+
+Each of the two chains is solved for each of 6 seeds at the small size, a grid of 3 by 4 cells, and
+at the full size, 16 by 16 cells. It is also solved for each of 6 more seeds of each size, which no
+trial ran: 48 of 48 chains. The chain `moves` learns the weights of one cell with a small grid, at
+both sizes: its trainings at the full size are those of the small size again, and the full size adds
+the check of the weights at each cell of the larger grid. So the 12 seeds have 15 trainings of it.
+The first training solves it for 9 of the 12 seeds, and no seed needed more than 2: a count of these
+seeds, and no promise for another one. The teacher is a check after a training, with the order of
+the cells as its order: it makes states of its own, with the targets of its rule function, and 0 of
+its 19,152,218 examples are wrong. At the full size, 5,084,087 of the 5,124,662 examples of `moves`
+are new to the chain: no example of the training has the same values of the neurons that the chain
+reads. The model with the tables of a seed makes the moves of the normal program with the order of
+the cells, in the same order, on each of the 6,000 mazes of its comparison at the full size, for
+each of the 12 seeds. The two orders find a way out of the same 5,178 of these mazes, and the same
+way for 3,362 of the 6,000.
+
+So no state and no target of a training of a model with the net comes from the teacher, in each of
+the three tasks. Still by hand for the maze: the sums that make the targets from the links, which
+say that the search goes to a free cell and to the first one; the order of the search; the states of
+a lesson; and the layout. The sites of the shared weights of `moves` are the cells of the grid, and
+their classes come from the rows and the columns: the lesson does not know the grid, and this part
+of the training still does. A program that knows the grid makes the mazes of a lesson. And a lesson
+with too few mazes can miss a link and pass its check: with 500 mazes at the full size, 4 of 40
+lessons do, and no step of the method would see it. `experiments/maze_ways/README.md` has the runs.
 
 ## Tests
 
@@ -1264,6 +1322,7 @@ One test reads the logs in `experiments/guess_causes/logs/`, and one those in
 One test reads the logs in `experiments/guess_inside/logs/`, with two logs of
 `experiments/guess_relayed/logs/` and a file of `results/inner/`.
 One test reads the logs in `experiments/formula_answers/logs/`.
+Two tests read the logs in `experiments/maze_ways/logs/` or the text of its folder.
 A last test reads two
 files of `results/inner/` with the saved outputs of the notebook of the inner neurons. This
 command does the tests that use only the CPU:
