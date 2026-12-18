@@ -151,7 +151,7 @@ def test_the_lines_of_the_script_of_the_training(scripts, monkeypatch, capsys):
         for names in BLOCKS.values()
         for name in names
     }
-    calls, compared = [], []
+    calls, compared, chosen = [], [], []
 
     def facts_of(solved):
         facts = []
@@ -175,14 +175,17 @@ def test_the_lines_of_the_script_of_the_training(scripts, monkeypatch, capsys):
 
     def made_up(size, model, tasks, chains, **options):
         calls.append(options)
+        chosen.append([chain.name for chain in chains["sat"]])
+        assert all(chain in inner.ANSWER_FORMULAS for chain in chains["sat"])
         solved = list(BLOCKS) if options["seed"] == 0 else ["values", "writes"]
+        solved = [name for name in solved if name in chosen[-1]]
         learned = {("sat", name): hands["sat", name] for one in solved for name in BLOCKS[one]}
-        if options["seed"] == 0:
+        if options["seed"] == 0 and "writes" in solved:
             table = np.array(learned["sat", "writes"])
             assert table[0, 1] != 0
             table[0, 1] += 1
             learned["sat", "writes"] = table
-        return learned, facts_of(solved)
+        return learned, [fact for fact in facts_of(solved) if fact["chain"] in chosen[-1]]
 
     def stub(model, count, threads):
         compared.append((model, count, threads))
@@ -269,8 +272,35 @@ def test_the_lines_of_the_script_of_the_training(scripts, monkeypatch, capsys):
     assert head.startswith("full size, ") and built == [(16, 16, 50, 240, 3, inner.NET_FORM)]
     with pytest.raises(SystemExit, match="The argument `size` is small or full"):
         run(train, monkeypatch, capsys, "size=Full")
-    with pytest.raises(SystemExit, match="The script has no argument `chains`"):
-        run(train, monkeypatch, capsys, "chains=sat")
+    with pytest.raises(SystemExit, match="The script has no argument `rounds`"):
+        run(train, monkeypatch, capsys, "rounds=3")
+    # Each run above trains the four chains. A run can train some of them, in the order
+    # of the module: its first line has their names, and no model runs.
+    assert all(names == list(BLOCKS) for names in chosen)
+    compared.clear()
+    head, *lines = run(train, monkeypatch, capsys, "seeds=0,3", "chains=writes,values")
+    states = "{'random': 300000, 'few': 600000}"
+    assert head == f"small size, {states}, device cpu, lesson 2000, compare 0, chains values,writes"
+    assert chosen[-2:] == [["values", "writes"]] * 2 and not compared
+    lines = [json.loads(line) for line in lines]
+    assert [(line["seed"], line["chain"]) for line in lines] == [
+        (0, "values"),
+        (0, "writes"),
+        (3, "values"),
+        (3, "writes"),
+    ]
+    head, *lines = run(train, monkeypatch, capsys, "chains=conflict")
+    assert head.endswith(", compare 0, chains conflict") and chosen[-1] == ["conflict"]
+    assert [json.loads(line)["chain"] for line in lines] == ["conflict"]
+    head, *lines = run(train, monkeypatch, capsys, "chains=can_branch,writes,conflict,values")
+    assert head.endswith(", compare 0") and chosen[-1] == list(BLOCKS) and len(lines) == 4
+    count = len(calls)
+    for names in ("sat", "values,values", "values,guess", ""):
+        with pytest.raises(SystemExit, match="The argument `chains` has names of values, "):
+            run(train, monkeypatch, capsys, f"chains={names}")
+    with pytest.raises(SystemExit, match="needs each chain: a run with some has none"):
+        run(train, monkeypatch, capsys, "chains=values", "compare=5")
+    assert len(calls) == count and not compared
     # The chain `conflict` has the states that are made from formulas only: a run with none
     # of them stops before a model runs.
     compared.clear()

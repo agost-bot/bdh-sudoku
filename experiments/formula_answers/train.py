@@ -8,9 +8,12 @@ The arguments are key=value: `size` (small or full: small), `seeds` (0), `lesson
 number of the formulas of a seed: 2000), `random` and `few` (the numbers of the states:
 300000 and 600000, those of the script of the module), `device` (cpu, or cuda for the
 graphics card), `compare` (the largest number of the formulas of each set of the
-comparison: 0, no comparison) and `threads` (those of the comparison: each processor). A
-seed, `few` and `compare` are 0 or more, and `lesson`, `random` and `threads` are 1 or
-more: the chain `conflict` has the `random` states only, which are made from formulas.
+comparison: 0, no comparison), `threads` (those of the comparison: each processor) and
+`chains` (the names of the chains that train, with commas: each of the four). A seed, `few`
+and `compare` are 0 or more, and `lesson`, `random` and `threads` are 1 or more: the chain
+`conflict` has the `random` states only, which are made from formulas. A run with some of
+the chains has no comparison: a model runs with the tables of each chain only. Its first
+line has the names of its chains.
 
 The teacher is the rule function of the normal search program (`trained.sat_roles`): it
 says what each neuron must give in a state of a search. No training of this script reads
@@ -177,6 +180,8 @@ def main():
     states = {name: int(options.pop(name, count)) for name, count in STATES.items()}
     count = int(options.pop("compare", "0"))
     threads = int(options.pop("threads", os.cpu_count()))
+    known = [chain.name for chain in inner.ANSWER_FORMULAS]
+    names = options.pop("chains", ",".join(known)).split(",")
     if options:
         raise SystemExit(f"The script has no argument `{sorted(options)[0]}`.")
     for name, number in {"seeds": min(seeds), "few": states["few"], "compare": count}.items():
@@ -186,17 +191,25 @@ def main():
     for name, number in {"lesson": lesson, "random": states["random"], "threads": threads}.items():
         if number < 1:
             raise SystemExit(f"The argument `{name}` is 1 or more.")
+    if not set(names) <= set(known) or len(set(names)) != len(names):
+        raise SystemExit(f"The argument `chains` has names of {', '.join(known)}, each one time.")
+    if count and len(names) != len(known):
+        raise SystemExit("The comparison (`compare`) needs each chain: a run with some has none.")
     size = inner.SMALL_SIZES if size_name == "small" else shared.Sizes(3, **shared.BASE)
     model = shared.build(
         size.rows, size.columns, size.variables, size.clauses, size.order, inner.NET_FORM
     )
-    head = f"{size_name} size, {states}, device {device}, lesson {lesson}"
-    print(f"{head}, compare {count}", flush=True)
+    head = f"{size_name} size, {states}, device {device}, lesson {lesson}, compare {count}"
+    # The chains train in the order of the module, also if the argument has another one.
+    mine = tuple(chain for chain in inner.ANSWER_FORMULAS if chain.name in names)
+    if len(mine) != len(known):
+        head += f", chains {','.join(chain.name for chain in mine)}"
+    print(head, flush=True)
     if count:
         start = time.perf_counter()
         line = {"model": "hand", "formulas": compare(model, count, threads)}
         print(json.dumps(line | {"seconds": round(time.perf_counter() - start, 1)}), flush=True)
-    chains = {"sat": inner.ANSWER_FORMULAS}
+    chains = {"sat": mine}
     for seed in seeds:
         learned, facts = inner.train(
             size, model, ("sat",), chains, searches=lesson, seed=seed, device=device, **states
@@ -209,9 +222,9 @@ def main():
         line = {"seed": seed, "model": "learned"}
         line |= {"solved": sum(fact["exact"] for fact in facts), "blocks": len(learned)}
         if all(fact["exact"] for fact in facts):
-            mine = inner.wire(model, learned, size)
-            line["hand_edges"] = same_edges(mine, model)
-            line["formulas"] = compare(mine, count, threads)
+            wired = inner.wire(model, learned, size)
+            line["hand_edges"] = same_edges(wired, model)
+            line["formulas"] = compare(wired, count, threads)
         print(json.dumps(line | {"seconds": round(time.perf_counter() - start, 1)}), flush=True)
 
 
