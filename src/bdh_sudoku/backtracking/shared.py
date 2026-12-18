@@ -143,6 +143,16 @@ ROLES["on"] = "The bias, one round later. An edge from it is a threshold of the 
 ROLES |= READING
 
 
+def role_of(model, name):
+    """Return the role of a group of a model of `build`. A group of the Sudoku of a model
+    with the net of `relayed.py` has the role of `relayed.ROLES`: such a model has other
+    groups for the guess, and some groups of both have another role in it."""
+    task, _, short = name.partition(".")
+    if task == "sudoku" and "sudoku.count_cause" in model.groups and short in relayed.ROLES:
+        return relayed.ROLES[short]
+    return ROLES[name]
+
+
 def build(rows, columns, variables, clauses, order=3, form=None, score=None):
     """Return the model for a Sudoku whose boxes have the side `order`, for the mazes of a grid
     with `rows` rows and `columns` columns, and for formulas with up to `variables` variables
@@ -151,9 +161,11 @@ def build(rows, columns, variables, clauses, order=3, form=None, score=None):
     With `form`, a `relayed.Form`, the Sudoku of the model chooses its guess with the neurons
     of the net of `relayed.py` for this form, with no score: the guess is the first open
     candidate until a training gives the blocks of the net their weights (`circuit.rules`,
-    `trained.wire`). The groups of this net have the roles of `relayed.ROLES`. The search of
-    the three tasks then waits `relayed.MORE` rounds longer for a rest, as this net needs:
-    a run of each task has the same answer and the same guesses, and more rounds. With
+    `trained.wire`). The groups of this net have the roles of `relayed.ROLES` (`role_of`).
+    The search of the three tasks then waits `relayed.MORE` rounds longer for a rest, as
+    this net needs: a run of a maze or of a formula has the same answer and the same moves
+    or guesses, and more rounds. A run of a Sudoku has another rule of the guess, and so
+    other guesses. With
     `score`, a `relayed.Rule`, the net has the weights of this rule from the start, with the
     neurons of the form, or with those that the score needs if there is no form."""
     side = order * order

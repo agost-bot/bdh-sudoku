@@ -665,6 +665,53 @@ def test_a_table_with_few_weights():
     for count in (3, 5):
         with pytest.raises(ValueError, match="one number for each column of the table"):
             table.times(np.ones(count, dtype=int))
+    # A sum that does not fit into 64 bits is an error, and no wrapped number.
+    big, place = 2**62, [np.array([0])]
+    single = graph.Sparse.of((1, 1), place, place, [np.array([big])])
+    assert single.times(np.array([1])).tolist() == [big]
+    for output in (2, 4, -3):
+        with pytest.raises(ValueError, match="The sum of a row of the table does not fit into"):
+            single.times(np.array([output]))
+    assert single.times(np.array([-2])).tolist() == [-(2**63)]
+    rows, columns = [np.array([0, 0, 1, 1, 1])], [np.array([0, 1, 0, 1, 2])]
+    pair = graph.Sparse.of((2, 3), rows, columns, [np.array([big, big, big, -big, 5])])
+    with pytest.raises(ValueError, match="The sum of a row of the table does not fit into"):
+        pair.times(np.array([1, 1, 1]))
+    # A sum that fits is right, also if a product or a part of the sum does not fit.
+    assert pair.times(np.array([1, 0, 1])).tolist() == [big, big + 5]
+    three = [np.array([0, 0, 0])], [np.array([0, 1, 2])]
+    cancel = graph.Sparse.of((1, 3), *three, [np.array([big, -big, 5])])
+    assert cancel.times(np.array([4, 4, 3])).tolist() == [15]
+    assert cancel.times(np.array([2, 2, 1])).tolist() == [5]
+    assert cancel.times(np.array([1, 3, 0])).tolist() == [-(2**63)]
+    with pytest.raises(ValueError, match="The sum of a row of the table does not fit into"):
+        cancel.times(np.array([3, 1, 0]))
+    edge = graph.Sparse.of((1, 3), *three, [np.array([big, big - 1, 0])])
+    assert edge.times(np.array([1, 1, 9])).tolist() == [2**63 - 1]
+    assert edge.times(np.array([-1, -1, 9])).tolist() == [1 - 2**63]
+    # A table with more places than 64 bits count is an error: two places would be one.
+    with pytest.raises(ValueError, match="A table has from 0 to 2\\*\\*63 - 1 places"):
+        graph.Sparse.of((2**32 + 1, 2**32), place, place, one)
+    with pytest.raises(ValueError, match="A table has from 0 to"):
+        graph.Sparse.of((-1, 4), [], [], [])
+    assert graph.Sparse.of((2**31, 2**31), place, place, one).shape == (2**31, 2**31)
+
+
+def test_a_saved_table_with_more_rows_than_32_bits_count(tmp_path):
+    """A file of weights has the places of a table as 32-bit numbers, if each fits. A table
+    with more rows has them as 64-bit numbers: a place would be another place if not."""
+    rows, columns = [np.array([2**32, 3])], [np.array([0, 0])]
+    far = graph.Sparse.of((2**32 + 1, 1), rows, columns, [np.array([7, -2])])
+    near = graph.Sparse.of((5, 2**31), [np.array([4])], [np.array([2**31 - 1])], [np.array([9])])
+    trained.save(tmp_path / "far.npz", {"sudoku-2": {"mark": far, "sent": near}})
+    with np.load(tmp_path / "far.npz") as data:
+        assert data["sudoku-2/mark/rows"].dtype == data["sudoku-2/mark/columns"].dtype == np.int64
+        assert data["sudoku-2/sent/rows"].dtype == data["sudoku-2/sent/columns"].dtype == np.int32
+    back = trained.load(tmp_path / "far.npz")["sudoku-2"]
+    assert back["mark"].shape == far.shape and back["mark"].rows.tolist() == [3, 2**32]
+    assert back["mark"].values.tolist() == [-2, 7] and back["mark"].columns.tolist() == [0, 0]
+    assert back["sent"].shape == near.shape and back["sent"].columns.tolist() == [2**31 - 1]
+    assert back["sent"].rows.tolist() == [4] and back["sent"].values.tolist() == [9]
 
 
 def net_model(form, score=None):

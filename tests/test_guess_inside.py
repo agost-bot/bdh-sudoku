@@ -10,6 +10,7 @@ import pytest
 from test_guess_turns import run
 from test_relayed import made_up_rule
 
+from bdh_sudoku import data
 from bdh_sudoku.backtracking import answers, costed, inner, maze, relayed, sat, shared, trained
 from bdh_sudoku.paths import REPO_DIR
 
@@ -104,6 +105,17 @@ def test_the_script_of_the_training(scripts, monkeypatch, capsys, tmp_path):
     for name in ("random", "few"):
         with pytest.raises(SystemExit, match="`random` and `few` are for `chains=sudoku`"):
             run(train, monkeypatch, capsys, "size=small", *SMALL, f"{name}=500")
+        with pytest.raises(SystemExit, match=f"The argument `{name}` is 0 or more"):
+            run(train, monkeypatch, capsys, "size=small", *SMALL, "chains=sudoku", f"{name}=-1")
+    # A number that is too small is an error, and no shorter training: `puzzles=-1` would
+    # be each puzzle but the last one.
+    assert train.WHOLE == inner.COST_NUMBERS and len(train.WHOLE) == 12
+    for name in (*train.WHOLE, "lesson", "workers"):
+        for number in (0, -1):
+            with pytest.raises(SystemExit, match=f"The argument `{name}` is 1 or more"):
+                run(train, monkeypatch, capsys, "size=small", *SMALL, f"{name}={number}")
+    with pytest.raises(SystemExit, match="The argument `seeds` is 0 or more"):
+        run(train, monkeypatch, capsys, "size=small", *SMALL, "seeds=3,-1")
 
 
 def test_the_scripts_with_each_chain_of_sudoku(scripts, monkeypatch, capsys, tmp_path):
@@ -164,7 +176,11 @@ def test_the_scripts_with_each_chain_of_sudoku(scripts, monkeypatch, capsys, tmp
     monkeypatch.setattr(inner, "train", real)
     monkeypatch.setattr(model, "LOGS", tmp_path)
     monkeypatch.setattr(model, "HERE", tmp_path)
-    (tmp_path / "all.log").write_text("\n".join(["$ a command", head, *lines]) + "\n")
+    command = "$ python train.py size=small seeds=2 chains=sudoku save=weights"
+    (tmp_path / "all.log").write_text("\n".join([command, head, *lines]) + "\n")
+    # The log says which chains the run solved, and where it saved their tables.
+    *_, blocks, saved = model.log_of("all")
+    assert blocks == {2: {*relayed.BLOCKS, *others}} and saved == "weights"
     arguments = ("log=all", "check=60", "compare=25", "threads=2", "before=2")
     build, given = model.model_of, []
 
@@ -189,6 +205,23 @@ def test_the_scripts_with_each_chain_of_sudoku(scripts, monkeypatch, capsys, tmp
         assert line["puzzles"] == line["stopped"] == line["right"] == 60
     assert before["compared"] == before["same_guesses"] == 25
     assert after["compared"] == after["same_guesses"] == 25
+    # The file of another run of the same seed, with the tables of the net only: its net is
+    # that of the log, and the two other chains would be hand-written. It is an error.
+    monkeypatch.setattr(model, "model_of", build)
+    only = {name: table for name, table in store.items() if name in relayed.BLOCKS}
+    trained.save(tmp_path / "net" / "seed2.npz", {"sudoku-2": only})
+    with pytest.raises(SystemExit, match="has not the tables of the solved chains of this seed"):
+        run(model, monkeypatch, capsys, "log=all", "check=20", "weights=net")
+    capsys.readouterr()
+    # The other way round: a log of the guess alone, and the file with more chains.
+    alone = [line for line in lines if "conflict" not in line]
+    (tmp_path / "alone.log").write_text("\n".join([command, head, *alone]) + "\n")
+    assert model.log_of("alone")[4] == {2: set(relayed.BLOCKS)}
+    with pytest.raises(SystemExit, match="in `weights` has not the tables of the solved chains"):
+        run(model, monkeypatch, capsys, "log=alone", "check=20")
+    capsys.readouterr()
+    (line,) = run(model, monkeypatch, capsys, "log=alone", "check=20", "weights=net")[1:]
+    assert json.loads(line)["blocks"] == len(relayed.BLOCKS)
     with pytest.raises(SystemExit, match="The argument `chains` is guess or sudoku"):
         run(train, monkeypatch, capsys, "size=small", *SMALL, "chains=all")
     # A guess with no rule: the other chain is solved, and the run has no file.
@@ -208,7 +241,7 @@ def made_up_run(folder, name, rules, form, exact=None):
     has the rule of the last turn of each seed. Return the rule of each seed with the graph
     of the causes of the answers of its puzzles."""
     head = "small size, made up, device cpu, lesson 150, loss group"
-    lines, result = ["$ a command", head], {}
+    lines, result = ["$ a command save=weights", head], {}
     for seed, rule in rules.items():
         found, _ = answers.causes(answers.puzzles_of(2, 150, seed)[1], 2)
         mine = relayed.Rule(relayed.Graph(found, 64), rule.score)
@@ -233,8 +266,9 @@ def test_the_script_of_the_model(scripts, monkeypatch, capsys, tmp_path):
     form = relayed.Form(3, 6, 6)
     rules = {0: made_up_rule(2, 2, 4, 5, 1), 4: made_up_rule(2, 0, 3, 3, 2)}
     rules = made_up_run(tmp_path, "made_up", rules, form)
-    order, lesson, found, scores = model.log_of("made_up")
+    order, lesson, found, scores, blocks, saved = model.log_of("made_up")
     assert (order, lesson, found) == (2, 150, form) and list(scores) == [0, 4]
+    assert blocks == {0: set(relayed.BLOCKS), 4: set(relayed.BLOCKS)} and saved == "weights"
     assert all(scores[seed] == rules[seed].score.lists() for seed in rules)
     # Small sets of mazes and of formulas, which fit the small model.
     # A maze of corridors needs 3 by 5 cells: none fits the small model.
@@ -305,6 +339,27 @@ def test_the_script_of_the_model(scripts, monkeypatch, capsys, tmp_path):
     (line,) = (json.loads(line) for line in lines)
     assert (line["rule"], line["seed"]) == ("trained", 4)
     assert not {"compared", "mazes", "formulas"} & set(line)
+    # A plain search with another guess is not the same search. Here the first guess of
+    # each plain search has another digit: only a puzzle with no guess is the same.
+    search = costed.rule_search
+
+    def other_digit(*given, events, **named):
+        result = search(*given, events=events, **named)
+        if events:
+            kind, cell, digit = events[0]
+            events[0] = (kind, cell, (digit + 1) % 4)
+        return result
+
+    arguments = ("log=made_up", "check=20", "seeds=0", "compare=20")
+    (line,) = (json.loads(line) for line in run(model, monkeypatch, capsys, *arguments)[1:])
+    assert line["compared"] == line["same_guesses"] == 20
+    with monkeypatch.context() as patch:
+        patch.setattr(costed, "rule_search", other_digit)
+        (line,) = (json.loads(line) for line in run(model, monkeypatch, capsys, *arguments)[1:])
+    direct = shared.build(SIZE.rows, SIZE.columns, SIZE.variables, SIZE.clauses, 2, form, rules[0])
+    clues = model.LEARNED.check_puzzles(2, 20, 0)
+    none = int((shared.solve(model.FastKernel(direct), clues, 10**6).pushes == 0).sum())
+    assert line["compared"] == 20 and line["same_guesses"] == none < 10
     # Tables that are not those of the score of the log.
     other = relayed.Rule(rules[4].graph, made_up_rule(2, 1, 4, 2, 7).score)
     tables = dict(relayed.tables(other, form))
@@ -330,6 +385,32 @@ def test_the_script_of_the_model(scripts, monkeypatch, capsys, tmp_path):
     assert line["rounds"] == 200 and line["compared"] == line["same_guesses"] == 0
     with pytest.raises(SystemExit, match="no argument `puzzles`"):
         run(model, monkeypatch, capsys, "log=made_up", "puzzles=3")
+    # A number below 0 is an error: `compare=-1` would be each puzzle but the last one.
+    for name in ("compare", "mazes", "formulas"):
+        with pytest.raises(SystemExit, match=f"The argument `{name}` is 0 or more"):
+            run(model, monkeypatch, capsys, "log=made_up", f"{name}=-1")
+    for name in ("check", "limit", "threads"):
+        with pytest.raises(SystemExit, match=f"The argument `{name}` is 1 or more"):
+            run(model, monkeypatch, capsys, "log=made_up", f"{name}=0")
+    # With no `weights`, the folder is that of the run of the log. A run that saved no
+    # table has none.
+    text = (tmp_path / "made_up.log").read_text()
+    (tmp_path / "moved.log").write_text(text.replace("save=weights", "save=weights/moved"))
+    (tmp_path / "weights" / "moved").mkdir()
+    for seed in (0, 4):
+        table = (tmp_path / "weights" / f"seed{seed}.npz").read_bytes()
+        (tmp_path / "weights" / "moved" / f"seed{seed}.npz").write_bytes(table)
+    (tmp_path / "weights" / "seed0.npz").unlink()
+    lines = run(model, monkeypatch, capsys, "log=moved", "check=10", "seeds=0")[1:]
+    assert json.loads(lines[0])["tables_of_rule"]
+    with pytest.raises(FileNotFoundError):
+        run(model, monkeypatch, capsys, "log=made_up", "check=10", "seeds=0")
+    capsys.readouterr()
+    (tmp_path / "unsaved.log").write_text(text.replace(" save=weights", ""))
+    with pytest.raises(SystemExit, match="The run of the log `unsaved` saved no table"):
+        run(model, monkeypatch, capsys, "log=unsaved", "check=10")
+    lines = run(model, monkeypatch, capsys, "log=unsaved", "check=10", "weights=weights/moved")
+    assert len(lines) == 3
     with pytest.raises(SystemExit, match="The argument `chains` is hand or answers"):
         run(model, monkeypatch, capsys, "log=made_up", "chains=all")
     # A seed whose chain is not solved has no model, and a log with no solved chain none.
@@ -488,8 +569,21 @@ def test_the_texts_of_the_experiment_and_the_logs():
     turns, old_turns = turns_of(train), turns_of(old)
     assert sorted(turns) == [(seed, turn) for seed in seeds for turn in range(3)]
     assert same_turns(turns, old_turns) == 18
-    assert "Each of the 18 lines is the same as the line of the log `group_hear`" in flat
-    assert "each of the 18 turns of the six trainings has each number of the turn" in flat
+    assert "Each of the 18 lines has each of these fields as the line of the log" in flat
+    assert "each of the 18 turns of the six trainings has the counts, the losses and the" in flat
+    # A line of a turn has counts, losses and a score, and no puzzle, state or cost. The older
+    # line has one field more: the plain searches of the puzzles of a check.
+    counts = {"puzzles", "guesses", "capped_puzzles", "kept", "states", "first_guesses"}
+    counts |= {"capped", "causes", "seed", "turn", "sends", "marks", "classes", "unit"}
+    for key, turn in turns.items():
+        assert set(old_turns[key]) - set(turn) == {"check"} <= set(old_turns[key])
+        assert set(turn) <= set(old_turns[key]) and set(turn["loss"]) == {"none", "fit", "whole"}
+        assert all(isinstance(turn[name], int) for name in counts), key
+        rest = set(turn) - counts - {"loss", "score", "seconds", "lost"}
+        assert rest == {"known", "rule", "few_clues", "loss_form", "kinds"}
+        assert turn["known"] is True and turn["few_clues"] is False and turn["rule"] == "turn"
+    assert "three losses (of a score that is the same for each candidate, of the fit, and" in flat
+    assert "Two fields are left out of this comparison: the time, and the plain searches" in flat
     chains = {line["seed"]: line for line in train if line["rule"] == "chain"}
     assert sorted(chains) == list(seeds)
     for chain in chains.values():
@@ -645,7 +739,8 @@ def test_the_texts_of_the_experiment_and_the_logs():
         row = f"| {name} | {mine['formulas']:,} | {pair[0]:,.1f} | {pair[1]:,.1f} "
         assert row + f"| {more(*pair[::-1])} |" in rows
         shares.append(100 * (pair[1] / pair[0] - 1))
-    assert f"A run takes {span(shares, '{:.1f}%')} more rounds" in flat
+    higher = span(shares, "{:.1f}%")
+    assert f"The mean of the rounds of a run of a set is {higher} higher (section 4)." in flat
     # The rounds of a maze or a formula are the same with each model with the net.
     for lines in (hand, learned):
         for key in keys:
@@ -780,6 +875,8 @@ def test_the_texts_of_the_experiment_and_the_logs():
     cells, side = 81, 9
     causes = len(answers.known_causes(3))
     assert f"{cells} cells have {cells * side} candidates." in flat
+    assert f"other puzzles: for {cells} cells, puzzles of the second half of" in flat
+    assert f"For {few_cells} cells a puzzle with one answer needs no guess, so both checks" in flat
     assert f"{cells} cells have {causes} causes." in flat
     assert empty.groups["sudoku.cand"].size == cells * side
     assert f"waits {relayed.MORE} rounds longer at each rest than that of the present" in flat
@@ -788,12 +885,39 @@ def test_the_texts_of_the_experiment_and_the_logs():
     longest = max(chain["seconds"] for chain in chains.values())
     assert f"and about {longest / 60:.0f} minutes each on the graphics card" in flat
     other = " ".join((OLD_LOGS.parent / "README.md").read_text().split())
-    assert "the 19,450 puzzles of that experiment with which no choice was made" in flat
+    # The puzzles of the older experiment that no choice read, and those of them that a
+    # second check of a training here searched: counted again from the draws.
+    fresh_command, fresh_head, _ = read("fresh", OLD_LOGS)
+    half, end = answers.most_puzzles(3), data.TRAIN_PUZZLES
+    drawn = answers.dataset_lines(20000, 1002, half, end)
+    skipped = [(seed, check) for seed in seeds] + [(1000, 20000), (1001, 20000)]
+    assert "seed=2" in fresh_command.split() and "skip=1000:20000,1001:20000" in fresh_command
+    tried = [answers.dataset_lines(number, seed, half, end) for seed, number in skipped]
+    unread = drawn[~np.isin(drawn, np.concatenate(tried))]
+    left_out = len(drawn) - len(unread)
+    assert fresh_head.endswith(f"{len(unread)} puzzles, {left_out} left out, seed 2")
+    second = [answers.dataset_lines(lesson // 5, seed, half, end) for seed in seeds]
+    second = np.unique(np.concatenate(second))
+    again = int(np.isin(second, unread).sum())
+    assert 0 < again < 100 and len(unread) == 19450
+    text_of = f"the run of that experiment with {len(unread):,} puzzles that no choice read was"
+    assert f"{text_of} not made again" in flat
+    text_of = f"{again} of those {len(unread):,} puzzles are among the {len(second):,} puzzles of"
+    assert f"{text_of} the second checks of the six trainings here." in flat
     assert "19,450 puzzles" in other
+    assert "The seven blocks have " + f"{inside:,} of the neurons of the net. Its {fixed:,}" in flat
+    assert f"Its {fixed:,} other neurons have hand-written weights and no table" in flat
+    assert "It decides if the chain counts as solved" in flat and "No chain was refused" in flat
+    assert "The checks do not run the neurons of the net with hand-written weights." in flat
+    assert "Its target is the logarithm of the cost" in flat
+    assert "`circuit.build` takes it from a table of the rows, the columns and the boxes" in flat
 
     # The part of the main README.
     assert f"On the {check:,} puzzles of the check of each seed, the model with the tables" in main
-    assert f"together, from {lesson:,} puzzles and their answers." in main
+    text_of = f"together, from {lesson:,} puzzles and their answers, for the seed 0: the model"
+    assert f"{text_of} with its tables takes back the same {after['backs']:,} guesses." in main
+    assert "each neuron of these blocks has, with its table, the output of the learned" in main
+    assert "the logarithm of the cost, compared among the candidates of one state" in main
     assert f"The search of a model with the net waits {relayed.MORE} rounds longer" in main
     assert f"for each candidate {three_numbers}" in main
     assert f"It has {empty.count:,} neurons, against {plain.count:,} with no net" in main
@@ -803,4 +927,4 @@ def test_the_texts_of_the_experiment_and_the_logs():
     text_of += f" {after['backs']:,} after it, and the model with no net takes back"
     assert f"{text_of} {present['backs']:,}." in main
     assert f"On {one_mazes:,} mazes and {one_formulas:,} formulas, each model with the net" in main
-    assert f"and a run takes {span(shares, '{:.1f}%')} more rounds." in main
+    assert f"and the mean of the rounds of a run of a set is {higher} higher." in main

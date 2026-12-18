@@ -129,8 +129,11 @@ class Sparse:
     def of(cls, shape, rows, columns, values):
         """Return the table of these places and values. `rows`, `columns` and `values` are
         lists of arrays. The values of one place add up, and a place with the sum 0 is not
-        in the table. A place outside the table is a `ValueError`."""
+        in the table. A place outside the table is a `ValueError`. So is a table with 2**63
+        places or more: the number of a place must fit into 64 bits."""
         shape = (int(shape[0]), int(shape[1]))
+        if min(shape) < 0 or shape[0] * shape[1] >= 2**63:
+            raise ValueError("A table has from 0 to 2**63 - 1 places.")
         # 64-bit places: the number of a place in a large table does not fit into 32 bits.
         rows = [_whole(part, "A place of a weight") for part in rows]
         columns = [_whole(part, "A place of a weight") for part in columns]
@@ -147,7 +150,7 @@ class Sparse:
     def times(self, outputs):
         """Return the sum of each row for the outputs (columns,) of the sources: the product
         of the table and the outputs, which are whole numbers. The sums are 64-bit numbers:
-        a table whose sums can be larger has no such product."""
+        a sum that does not fit into 64 bits is a `ValueError`."""
         outputs = _whole(outputs, "An output")
         if outputs.shape != (self.shape[1],):
             raise ValueError("The outputs are one number for each column of the table.")
@@ -155,7 +158,19 @@ class Sparse:
         if len(self.rows):
             # The places are in the order of their rows (`_coalesce`).
             first = np.flatnonzero(np.diff(self.rows, prepend=-1))
-            total[self.rows[first]] = np.add.reduceat(self.values * outputs[self.columns], first)
+            given = outputs[self.columns]
+            total[self.rows[first]] = np.add.reduceat(self.values * given, first)
+            # A product or a sum of 64-bit numbers can wrap. The wrapped sum of a row is
+            # right if the sum itself fits into 64 bits. Where the sizes of the products of
+            # a row add up to a large number, the sum is calculated again with Python
+            # numbers, which have no overflow.
+            sizes = np.abs(self.values.astype(np.float64)) * np.abs(given.astype(np.float64))
+            large = np.flatnonzero(np.add.reduceat(sizes, first) >= 2**62)
+            ends = np.append(first[1:], len(self.rows))
+            for start, end in zip(first[large].tolist(), ends[large].tolist(), strict=True):
+                pairs = zip(self.values[start:end].tolist(), given[start:end].tolist())
+                if not -(2**63) <= sum(weight * output for weight, output in pairs) < 2**63:
+                    raise ValueError("The sum of a row of the table does not fit into 64 bits.")
         return total
 
 

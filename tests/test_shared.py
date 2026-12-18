@@ -1038,6 +1038,20 @@ def test_a_model_whose_sudoku_has_the_net_of_a_guess():
     assert all(name in relayed.ROLES for name in groups if name not in ("start", "on"))
     others = [name for name in empty.model.groups if name[:7] != "sudoku."]
     assert all(name in shared.ROLES for name in others)
+    for name in empty.model.groups:
+        role = shared.role_of(empty.model, name)
+        net = name[:7] == "sudoku." and name[7:] in relayed.ROLES
+        assert role == (relayed.ROLES[name[7:]] if net else shared.ROLES[name])
+    assert shared.role_of(plain.model, "sudoku.branch") == shared.ROLES["sudoku.branch"]
+    assert shared.role_of(empty.model, "sudoku.branch") != shared.ROLES["sudoku.branch"]
+    # The table of the groups of a report has the groups of the net, with their roles.
+    from bdh_sudoku.backtracking import shared_report as report
+
+    table = report.groups_table(empty.model, ("Sudoku",))
+    count, role = groups["count_cause"].size, relayed.ROLES["count_cause"]
+    assert f"| `sudoku.count_cause` | {count:,} | Sudoku | {role} |" in table
+    assert f"| Sudoku | {relayed.ROLES['branch']} |" in table
+    assert "`sudoku.two_up`" in report.groups_table(plain.model, ("Sudoku",))
     waits = [fast.model.groups["activity"].size for fast in (plain, empty, scored)]
     assert waits == [shared.WINDOW, shared.WINDOW + relayed.MORE, shared.WINDOW + relayed.MORE]
     assert circuit.WINDOW == shared.WINDOW

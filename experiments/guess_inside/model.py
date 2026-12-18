@@ -5,19 +5,23 @@ normal programs.
     python model.py log=train_full weights=weights check=2000 compare=2000 threads=24
 
 The arguments are key=value: `log` (the name of a log of `train.py`: train_small),
-`weights` (the folder of the tables of that run: weights), `seeds` (the seeds of the log
-whose model runs, or `all`: all), `check` (the number of the puzzles of a seed: 2000),
-`compare` (the number of the puzzles whose guesses the script compares with a plain search:
-0), `before` (the seeds for which two more models run, the present model and the model
-before its training: none), `mazes`
-and `formulas` (the numbers of the mazes and of the formulas of each set: 0), `chains` (hand
-or answers: hand), `limit` (the most rounds of a run of a puzzle: 4,000,000) and `threads`
+`weights` (the folder of the tables of that run: the argument `save` of the run of the
+log), `seeds` (the seeds of the log whose model runs, or `all`: all), `check` (the number
+of the puzzles of a seed, 1 or more: 2000), `compare` (the number of the puzzles whose
+guesses the script compares with a plain search: 0), `before` (the seeds for which two
+more models run, the present model and the model before its training: none), `mazes` and
+`formulas` (the numbers of the mazes and of the formulas of each set: 0), `chains` (hand or
+answers: hand), `limit` (the most rounds of a run of a puzzle: 4,000,000) and `threads`
 (those of the runs: each processor).
 
 The model of a seed is the model of `shared.build` with the form of the log, with the
 tables of the file of the seed in the place of the weights of their blocks (`inner.wire`):
 the blocks of the net, and with them those of each other chain that the run of the seed
-solved (`train.py` with `chains=sudoku`). `blocks` of a line has their number.
+solved (`train.py` with `chains=sudoku`). `blocks` of a line has their number. The file
+must have the tables of the blocks of these chains and no other table: a file of another
+run of the same seed is an error. The log has the score of the chain `guess`, and the
+script compares the tables of the net with it (`tables_of_rule`). The log has no number of
+a table of another chain: for these the script checks only that the file has them.
 With `chains=hand`, each other weight of the model is hand-written. With `chains=answers`,
 each other chain has the weights of the saved run of the module with answers
 (`inner.ANSWERS_WEIGHTS_FILE`, less its chain `guess`, which such a model does not have),
@@ -26,9 +30,10 @@ and each block of no chain has those of `trained.py` (`inner.inner_model`): the 
 the block `naked` and the chains of the two other tasks with the teacher. That run is for
 81 cells. The puzzles of a seed are the puzzles of
 its check in `experiments/guess_relayed/train.py`: for 81 cells, puzzles of the second
-half of `data/train.csv`. No training reads this half. The check of the tables in
-`train.py` reads states of searches of a smaller draw of this half, after the training,
-and chooses nothing with them. No run reads `data/test.csv`.
+half of `data/train.csv`. No fit reads this half. The second check of the tables in
+`train.py` reads states of searches of a smaller draw of this half, after the fit. It
+changes no weight. It decides if the chain counts as solved, and so if the seed has a
+model here: a seed with a wrong state has none. No run reads `data/test.csv`.
 
 A line has the counts of one model:
 
@@ -49,10 +54,11 @@ A line has the counts of one model:
   runs. A run that the limit ended counts up to the limit.
 - `x_active`, `y_active`: the share of the neurons with an input x above 0, and with an
   output y above 0, in a round: the mean of the runs.
-- `compared`, `same_guesses`: the first puzzles of the run that stopped by themselves, and
-  how many of them have, guess by guess, the guesses and the guesses taken back of the plain
-  search with the rule (`costed.rule_search`). The rules of this search are the causes that
-  the answers of the puzzles of the seed give. The present model has no such comparison.
+- `compared`, `same_guesses`: the number of the first puzzles of the run that stopped by
+  themselves, up to `compare`, and how many of them have, guess by guess, the guesses and
+  the guesses taken back of the plain search with the rule (`costed.rule_search`). The
+  rules of this search are the causes that the answers of the puzzles of the seed give.
+  The present model has no such comparison.
 - `mazes`, `formulas`: for each set of `maze.SETS` and of `sat.SETS` that fits the model,
   the counts of `shared.compare_mazes` and of `shared.compare_formulas` for the first mazes
   and formulas of the set: the runs that stopped, those with the answer of the normal
@@ -100,9 +106,12 @@ TRAIN = sibling("guess_inside", "train")
 
 def log_of(name):
     """Return what a log of `train.py` says: the order of its Sudoku (2 or 3), the number
-    of the puzzles of a seed, the form of the net, and for each seed with a solved chain
-    the lists of the score of its last turn."""
-    head, *lines = (LOGS / f"{name}.log").read_text().splitlines()[1:]
+    of the puzzles of a seed, the form of the net, for each seed with a solved chain
+    `guess` the lists of the score of its last turn, for each such seed the names of the
+    blocks of its solved chains, and the argument `save` of the run (None: it saved no
+    table)."""
+    command, head, *lines = (LOGS / f"{name}.log").read_text().splitlines()
+    saved = [word[len("save=") :] for word in command.split() if word.startswith("save=")]
     order = 3 if head.startswith("full size") else 2
     lesson = int(head.split(", lesson ")[1].split(",")[0])
     facts = [json.loads(line) for line in lines if line.startswith("{")]
@@ -117,7 +126,16 @@ def log_of(name):
     forms = {tuple(solved[seed].values()) for seed in scores}
     if len(forms) != 1:
         raise SystemExit(f"The log `{name}` has no solved chain, or more forms than one.")
-    return order, lesson, relayed.Form(*forms.pop()), dict(sorted(scores.items()))
+    # The blocks of the solved chains of a seed: those of the net, and those of each other
+    # chain of Sudoku that a line of the seed says is solved.
+    known = {chain.name: (*chain.inner, *chain.taught) for chain in inner.COST_CHAINS["sudoku"]}
+    blocks = {seed: set(relayed.BLOCKS) for seed in scores}
+    for fact in facts:
+        if fact["rule"] == "chain" and fact.get("chain") and fact["exact"]:
+            if fact["seed"] in blocks:
+                blocks[fact["seed"]] |= set(known[fact["chain"]])
+    scores = dict(sorted(scores.items()))
+    return order, lesson, relayed.Form(*forms.pop()), scores, blocks, (saved or [None])[-1]
 
 
 def model_of(tables, size, form, chains):
@@ -184,7 +202,7 @@ def other_tasks(fast, mazes, formulas, threads):
 
 def main():
     options = dict(item.split("=") for item in sys.argv[1:])
-    log, folder = options.pop("log", "train_small"), options.pop("weights", "weights")
+    log, folder = options.pop("log", "train_small"), options.pop("weights", None)
     wanted, before = options.pop("seeds", "all"), options.pop("before", "")
     check, compare = int(options.pop("check", "2000")), int(options.pop("compare", "0"))
     mazes, formulas = int(options.pop("mazes", "0")), int(options.pop("formulas", "0"))
@@ -194,7 +212,16 @@ def main():
         raise SystemExit(f"The script has no argument `{sorted(options)[0]}`.")
     if chains not in ("hand", "answers"):
         raise SystemExit("The argument `chains` is hand or answers.")
-    order, lesson, form, scores = log_of(log)
+    for name, number in {"compare": compare, "mazes": mazes, "formulas": formulas}.items():
+        if number < 0:
+            raise SystemExit(f"The argument `{name}` is 0 or more.")
+    for name, number in {"check": check, "limit": limit, "threads": threads}.items():
+        if number < 1:
+            raise SystemExit(f"The argument `{name}` is 1 or more.")
+    order, lesson, form, scores, blocks, saved = log_of(log)
+    folder = saved if folder is None else folder
+    if folder is None:
+        raise SystemExit(f"The run of the log `{log}` saved no table: give `weights`.")
     if wanted != "all":
         wanted = [int(one) for one in wanted.split(",")]
         if not set(wanted) <= set(scores):
@@ -211,7 +238,10 @@ def main():
         graph = relayed.Graph(found, side**3)
         rule = relayed.Rule(graph, relayed.Score.of(graph.kinds, graph.steps, lists))
         store = trained.load(HERE / folder / f"seed{seed}.npz")
-        tables = store[trained.key("sudoku", size)]
+        tables = store.get(trained.key("sudoku", size), {})
+        if set(tables) != blocks[seed]:
+            text = f"The file of the seed {seed} in `{folder}` has not the tables of the"
+            raise SystemExit(f"{text} solved chains of this seed in the log `{log}`.")
         same = all(
             np.array_equal(getattr(tables[block], part), getattr(table, part))
             for block, table in relayed.tables(rule, form).items()
@@ -245,14 +275,14 @@ def main():
             line |= {"y_active": round(float(result["y_active"].mean()), 4)}
             if compare and which is not None:
                 plain = answers.search_tables(found, order)
-                equal = 0
-                for number in np.flatnonzero(stopped)[:compare].tolist():
+                equal, chosen = 0, np.flatnonzero(stopped)[:compare].tolist()
+                for number in chosen:
                     events = []
                     state = answers.clue_state(clues[number], side)
                     costed.rule_search(state, plain, side, which, 10**9, events=events)
                     rounds = int(result["rounds"][number])
                     equal += shared.sudoku_events(fast, clues[number], rounds) == events
-                line |= {"compared": int(min(compare, stopped.sum())), "same_guesses": equal}
+                line |= {"compared": len(chosen), "same_guesses": equal}
             line |= other_tasks(fast, mazes, formulas, threads)
             print(json.dumps(line | {"seconds": round(time.monotonic() - begun, 1)}), flush=True)
 

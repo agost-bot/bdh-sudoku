@@ -1340,8 +1340,10 @@ def save(path, store):
                 rows, columns = np.nonzero(weights)
                 values = weights[rows, columns]
             arrays[f"{name}/{block}/shape"] = np.array(weights.shape, dtype=np.int64)
-            arrays[f"{name}/{block}/rows"] = rows.astype(np.int32)
-            arrays[f"{name}/{block}/columns"] = columns.astype(np.int32)
+            # 32 bits for the places, if each place of the table fits into them.
+            kind = np.int32 if max(weights.shape) <= 2**31 else np.int64
+            arrays[f"{name}/{block}/rows"] = rows.astype(kind)
+            arrays[f"{name}/{block}/columns"] = columns.astype(kind)
             arrays[f"{name}/{block}/values"] = values.astype(np.int64)
     path = pathlib.Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)

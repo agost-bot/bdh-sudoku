@@ -316,8 +316,11 @@ cost as the target (`costed.learned_rule`), and makes a table of weights for eac
 the net (`relayed.tables`). The tables go into the model as those of each other chain do
 (`wire`). What differs from the method "shared":
 
-- The target is a measured cost, and no output of a neuron: the number of the guesses of a
-  plain search that starts with a candidate. The fit comes near it and does not meet it.
+- The target comes from a measured cost, and is no output of a neuron. The cost is the
+  number of the guesses of a plain search that starts with a candidate. The target of the
+  fit is its logarithm, and the loss counts only how the candidates of one state differ
+  (`costed.targets_of`, `costed.loss_of`): the fit learns which candidate of a state
+  costs less, and not the number itself. It comes near its target and does not meet it.
   A solved chain then says only that the tables are the learned rule in each state of a
   check. How good the rule is, the guesses that a search takes back say.
 - Each neuron of the net has its place: hand-written neurons of the guess read the blocks
@@ -565,12 +568,13 @@ class Chain:
     The method "cost" is for the chain of the guess of a model whose Sudoku has the net of
     `relayed.py` (`shared.build` with a form), with the source "answers". Its blocks are
     those of this net (`trained.NET`). No neuron of it has a target that an example gives:
-    the target is the cost of a first guess, which plain searches of the puzzles measure
-    (`costed.learned_rule`). `taught` has the two blocks that read the cost, and whose
+    the target comes from the cost of a first guess, which plain searches of the puzzles
+    measure (`costed.learned_rule`). `taught` has the two blocks that read the cost, and whose
     neurons the hand-written choice of the first candidate reads. `options` has the form
-    of the loss (`loss`) and numbers of `costed.NUMBERS`. The numbers `sends`, `marks`
-    and `classes` are not among them: the model has the neurons. Each other field has no
-    use for this method. `train` says what a solved chain of this method is.
+    of the loss (`loss`) and whole numbers of a training (`COST_NUMBERS`), each 1 or more.
+    The numbers `sends`, `marks` and `classes` are not among them: the model has the
+    neurons. Each other field has no use for this method. `train` says what a solved chain
+    of this method is.
     """
 
     name: str
@@ -826,6 +830,11 @@ NET_FORM = relayed.Form(
 # The largest numbers of the states in which `train` checks the tables of a chain with the
 # method "cost": states of the searches of the puzzles of the training, and of other puzzles.
 COST_CHECKS = (500, 100)
+# The numbers of `costed.NUMBERS` that a chain with the method "cost" can have as options:
+# the whole numbers of a training. The model has the neurons of the net, so `sends`, `marks`
+# and `classes` are none of them.
+COST_NUMBERS = ("puzzles", "states", "tried", "limit", "least", "turns", "steps", "batch")
+COST_NUMBERS += ("scale", "top", "fine", "bins")
 
 
 @dataclasses.dataclass(frozen=True)
@@ -5038,11 +5047,14 @@ def _task_groups(model, task):
     }
 
 
-def _cost_form(task, chain, model):
-    """Raise a `ValueError` if a chain cannot have the method "cost" in a model (`Chain`):
-    it is no chain of Sudoku with the source "answers", its blocks are not those of the net
-    of `relayed.py`, the model has no neurons of this net or no mark, or an option of it is
-    no form of the loss and no number of `costed.NUMBERS` that a chain can have."""
+def _cost_form(task, chain, model, size):
+    """Raise a `ValueError` if a chain cannot have the method "cost" in a model with the
+    sizes `size` (`Chain`): it is no chain of Sudoku with the source "answers", its blocks
+    are not those of the net of `relayed.py`, the model has no neurons of this net or no
+    mark, its Sudoku has another order than the sizes say, or an option of it is no form
+    of the loss and no number of `costed.NUMBERS` that a chain can have. Such a number is
+    a whole number, 1 or more. The number `clear` is none of them: this training does not
+    read it."""
     start = f"The chain {chain.name} of {task} has the method `cost`"
     if task != "sudoku" or chain.source != "answers":
         raise ValueError(f"{start}: it is for a chain of Sudoku with the source `answers`.")
@@ -5053,12 +5065,17 @@ def _cost_form(task, chain, model):
         raise ValueError(f"{start}: the model has no neurons of this net.")
     if form.marks == 0:
         raise ValueError(f"{start}: the net of the model has no mark, and a training needs one.")
+    if sizes_of(model, task)["cand"] != size.order**6:
+        # The puzzles of the training are those of the order of the sizes.
+        raise ValueError(f"{start}: the Sudoku of the model has another order than the sizes.")
     numbers = dict(chain.options)
     if numbers.pop("loss", costed.LOSSES[0]) not in costed.LOSSES:
         raise ValueError(f"{start}: its loss is one of {costed.LOSSES}.")
-    for name in numbers:
-        if name not in costed.NUMBERS or name in ("sends", "marks", "classes"):
+    for name, number in numbers.items():
+        if name not in COST_NUMBERS:
             raise ValueError(f"{start}: it has no number `{name}`.")
+        if isinstance(number, bool) or not isinstance(number, int | np.integer) or number < 1:
+            raise ValueError(f"{start}: its number `{name}` is a whole number, 1 or more.")
 
 
 def _cost_states(rule, puzzles, found, order, count, seeds, limit, workers=1):
@@ -5076,7 +5093,14 @@ def cost_wrong(rule, tables, form, states, width):
     """Return the number of the states in which a neuron of a block of the net has another
     output with the tables than the rule gives as a normal program (`relayed.Rule.roles`).
     The output of a neuron is the relu of the sum of its row for the outputs that the rule
-    gives its sources. `width` is the number of the candidates of a cell."""
+    gives its sources. `width` is the number of the candidates of a cell.
+
+    The check is for the neurons of the seven blocks of `relayed.BLOCKS`, which have a
+    table. It needs the table of each of them, with a row for each neuron of the block and
+    a column for each neuron that the block reads: other tables are a `ValueError`. It does
+    not run the other neurons of the net, which have hand-written weights."""
+    if set(tables) != set(relayed.BLOCKS):
+        raise ValueError("The check needs the table of each block of the net, and no other.")
     wrong = 0
     for flat in states:
         roles = rule.roles(flat, width, form)
@@ -5085,6 +5109,8 @@ def cost_wrong(rule, tables, form, states, width):
             targets, sources = relayed.BLOCKS[name]
             given = np.concatenate([np.ravel(roles[source]) for source in (*sources, "one")])
             wanted = np.concatenate([np.ravel(roles[target]) for target in targets])
+            if table.shape != (len(wanted), len(given)):
+                raise ValueError(f"The table of the block {name} has a wrong form.")
             if (np.maximum(table.times(given), 0) != wanted).any():
                 wrong += 1
                 break
@@ -5112,8 +5138,9 @@ def _cost_chain(size, model, chain, puzzles, seed, workers=1, device=None):
         found, told = answers.causes(grids, order)
     except answers.TooFew as error:
         return None, fact | {"failed": str(error)}
-    known = {frozenset(cause) for cause in answers.known_causes(order)}
-    fact["answers"] = told | {"known": {frozenset(cause) for cause in found} == known}
+    # Each cause of the Sudoku, one time, in any order.
+    known = sorted(sorted(cause) for cause in answers.known_causes(order))
+    fact["answers"] = told | {"known": sorted(sorted(cause) for cause in found) == known}
     if not fact["answers"]["known"]:
         # The search of the model reads `can_branch` as "a cell has 2 or more candidates"
         # (`circuit.rules`): the net says this with the causes of the Sudoku only.
@@ -5251,8 +5278,10 @@ def train(
       those that their answers give (`_answer_lesson` has the same ones for the other
       chains of the task). No state of that lesson is an example of this chain.
     - `costed.learned_rule` learns a rule in turns. Its examples are states of plain
-      searches of the puzzles, and the target of a candidate is the cost of a first guess:
-      the number of the guesses of a search that starts with it. Gradient descent fits a
+      searches of the puzzles. For a candidate of a state they measure the cost of a
+      first guess: the number of the guesses of a search that starts with it. The target
+      of the fit is the logarithm of this cost, and its loss counts how the candidates of
+      one state differ (`costed.targets_of`, `costed.loss_of`). Gradient descent fits a
       net with floats. This net has the neurons of the blocks `sent` and `mark` and their
       inputs, and one set of weights for each kind of cause that the graph of the causes
       gives (`relayed.kinds_of`): the weights of a block are the same at each candidate.
@@ -5264,8 +5293,9 @@ def train(
       the facts of the search for the causes (`answers`) and those of each turn (`turns`,
       with the score of each).
     - A check: in up to `COST_CHECKS[0]` states of searches with the rule (`examples`),
-      each neuron of each block must have, with its table, the output that the rule gives
-      as a normal program (`cost_wrong`, `wrong_examples`). The searches are of the
+      each neuron of each of the seven blocks must have, with its table, the output that
+      the rule gives as a normal program (`cost_wrong`, `wrong_examples`). The check does
+      not run the neurons of the net with hand-written weights. The searches are of the
       puzzles of the training. If these need too few guesses, they are of puzzles with
       few clues made from the answers of the training, drawn again for the check, as in
       the turns. The same check runs in up to `COST_CHECKS[1]` states of searches of a
@@ -5273,10 +5303,13 @@ def train(
 
     Such a chain is solved (`exact`) if the training gave a rule, each of the two checks
     has a state, and no state of either is wrong. Unlike for another chain, `exact` reads
-    the second check too: neither check has examples of the training.
+    the second check too. The checks search again, with the rule of the last turn: no fit
+    reads a check. A state of the first check can still be a state of a fit, as its
+    puzzles are those of the training. The puzzles of the second check are other puzzles.
     This says less than for another chain. No example has a target that the rule could
-    miss: the cost is fitted, and not met, and the check says that the tables are the rule
-    of the training. How good the rule is, the number of the guesses that a search takes
+    miss: the target of the fit comes from measured costs, and it is fitted, not met. The
+    checks say that the tables are the rule of the training. How good the rule is, the
+    number of the guesses that a search takes
     back says: `experiments/guess_inside` has the counts. The chain has the fact `failed`
     and no tables if the answers are too few for the search for the causes, if they give
     other causes than those of the Sudoku of the model (a check with `answers.known_causes`,
@@ -5296,7 +5329,7 @@ def train(
                 text = f"The chain {chain.name} of {task} has the source `{chain.source}`"
                 raise ValueError(f"{text}: there is no such source.")
             if chain.method == "cost":
-                _cost_form(task, chain, model)
+                _cost_form(task, chain, model, size)
                 # A chain with this method has no state of a lesson: only its puzzles.
                 _answer_numbers(1, 0, size.order, searches)
             elif chain.source == "answers":

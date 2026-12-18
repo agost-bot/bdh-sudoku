@@ -590,7 +590,8 @@ def test_a_rule_in_a_model_needs_the_causes_of_its_sudoku():
     # of the model would not end, or the causes of Sudoku with two candidates exchanged.
     found = [list(cause) for cause in answers.known_causes(2)]
     moved = [[{0: 5, 5: 0}.get(one, one) for one in cause] for cause in found]
-    for other in ([[0, 1, 2, 3]], found[:-1], moved):
+    # A cause two times is one cause more: its graph has more neurons than the model has.
+    for other in ([[0, 1, 2, 3]], found[:-1], moved, [*found, found[0]], [*found, found[5][::-1]]):
         graph = relayed.Graph(other, 64)
         lists = tables if graph.kinds == 3 else {name: [] for name in tables}
         mine = relayed.Rule(graph, relayed.Score.of(graph.kinds, graph.steps, lists))

@@ -162,8 +162,9 @@ def rules(c, begin, order=3, search=None, classes=None, score=None, form=None):
             known = answers.known_causes(order)
             if score is None:
                 score = relayed.flat(relayed.Graph(known, (order * order) ** 3))
-            mine = {frozenset(cause) for cause in score.graph.found}
-            if mine != {frozenset(cause) for cause in known}:
+            # Each cause one time: a graph with a cause two times has more neurons.
+            mine = sorted(sorted(cause) for cause in score.graph.found)
+            if mine != sorted(sorted(cause) for cause in known):
                 raise ValueError("A rule of `relayed.py` needs the causes of this Sudoku.")
     side = order * order
     cells = side * side

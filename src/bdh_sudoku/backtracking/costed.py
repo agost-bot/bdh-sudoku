@@ -568,7 +568,7 @@ def levels_of(costs, classes, bins):
 # ---- The turns ---------------------------------------------------------------------------------
 
 WHOLE = ("turns", "marks", "steps", "batch", "scale", "top", "fine", "classes", "bins")
-WHOLE += ("states", "tried")
+WHOLE += ("states", "tried", "puzzles", "limit", "least")
 
 
 def learned_rule(

@@ -11,7 +11,8 @@ group), `form` (the numbers of the neurons of the net of the model, as sends,mar
 16,48,15), `save` (a folder for the tables of each seed: none), `chains` (guess or sudoku:
 guess), `random` and `few` (the numbers of the states of the two other chains: 300000 and
 600000) and these numbers of `costed.NUMBERS`: `turns`, `steps`, `batch`, `scale`, `top`,
-`fine`, `bins`, `puzzles`, `states`, `tried`, `limit` and `least`.
+`fine`, `bins`, `puzzles`, `states`, `tried`, `limit` and `least`. A seed, `random` and
+`few` are 0 or more, and each other number is 1 or more.
 
 For each seed the script builds the model with the form (`shared.build`): its net has the
 weights of the rule with no weight. It then trains the chain (`inner.COST_GUESS` with the
@@ -24,7 +25,8 @@ With `chains=sudoku`, the same run of the module trains each chain of Sudoku of
 `inner.COST_CHAINS`: after `guess`, the chains `writes` and `conflict` with the method
 "shared", from the same puzzles and their answers. `random` and `few` are the numbers of
 their states, as in the saved run of the module with answers. After such a training, the
-module compares the chain with examples of the teacher: a check, which chooses nothing.
+module compares the chain with examples of the teacher. No training reads this check, and
+`exact` does not read it.
 
 The lines of a seed:
 
@@ -33,12 +35,16 @@ The lines of a seed:
   the same seed, the same numbers and the same device, the training is the same one: each
   field but `seconds` is then the same number.
 - `rule` "chain", with no `chain`: the facts of the chain `guess`. `exact` says that the
-  chain is solved: the training gave a rule, and in each state of `examples` and of
-  `test_examples` each neuron of the net has, with its table, the output of the rule as a
-  normal program (`wrong_examples`, `test_wrong_examples`). `tables` has the number of the
-  weights of each block. `neurons` is the number of the neurons of the model, and
-  `edges_before` and `edges` are the edges of its graph gx before the training and with
-  the tables of this chain. `failed` is the reason of a chain with no rule.
+  chain is solved: the training gave a rule, each of the two checks has a state, and in
+  each state of `examples` and of `test_examples` each neuron of the seven blocks of the
+  net has, with its table, the output of the rule as a normal program (`wrong_examples`,
+  `test_wrong_examples`). The checks do not run the other neurons of the net, which have
+  hand-written weights. `tables` has the number of the weights of each table that
+  `relayed.tables` made of the rule. `neurons` is the number of the neurons of the model,
+  and `edges_before` and `edges` are the edges of its graph gx before the training and
+  after it. Only a solved chain gives the model its tables: for another chain, `edges` is
+  `edges_before`. `failed` is the reason of a chain with no rule, or says that a check
+  has no state.
 - `rule` "chain", with a `chain` (`chains=sudoku`): the facts of a chain with the method
   "shared" (`inner.train`): `exact`, the examples of its own source and those that it has
   wrong, the examples of the teacher and those that it has wrong (`teacher_...`), the
@@ -58,8 +64,7 @@ from pathlib import Path
 from bdh_sudoku.backtracking import costed, inner, relayed, shared, trained
 
 HERE = Path(__file__).parent
-WHOLE = ("turns", "steps", "batch", "scale", "top", "fine", "bins", "puzzles", "states")
-WHOLE += ("tried", "limit", "least")
+WHOLE = inner.COST_NUMBERS
 # The numbers of the states of the chains with the method "shared": those of the saved run
 # of the module with answers (`inner.TRAINING`, `results/inner/answers_training.json`).
 STATES = {name: inner.TRAINING[name] for name in ("random", "few")}
@@ -92,6 +97,13 @@ def main():
     numbers = {name: int(options.pop(name)) for name in WHOLE if name in options}
     if options:
         raise SystemExit(f"The script has no argument `{sorted(options)[0]}`.")
+    least = {"seeds": min(seeds), "random": states["random"], "few": states["few"]}
+    for name, number in least.items():
+        if number < 0:
+            raise SystemExit(f"The argument `{name}` is 0 or more.")
+    for name, number in ({"lesson": lesson, "workers": workers} | numbers).items():
+        if number < 1:
+            raise SystemExit(f"The argument `{name}` is 1 or more.")
     if loss not in costed.LOSSES:
         raise SystemExit("The argument `loss` is state or group.")
     if which not in ("guess", "sudoku"):

@@ -797,7 +797,8 @@ def test_a_training_with_too_few_states_says_nothing(monkeypatch):
         costed.learned_rule(quiz, grids, found, 2, 0, turn=2)
     names = {"turns", "marks", "steps", "batch", "scale", "top", "fine", "classes", "bins"}
     # With no state or no tried candidate, a fit would have nothing to read.
-    assert set(costed.WHOLE) == names | {"states", "tried"}
+    # With `puzzles` below 0, a turn would search each puzzle but the last ones.
+    assert set(costed.WHOLE) == names | {"states", "tried", "puzzles", "limit", "least"}
     for name in costed.WHOLE:
         for wrong in (0, -3, 2.5):
             text = f"`{name}` of a training is a whole number above 0"

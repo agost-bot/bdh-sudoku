@@ -7,9 +7,9 @@ long a search is. The measure here is the number of the guesses that the searche
 take back: fewer is better.
 
 `experiments/guess_relayed` learned such a rule with no teacher. A small net gives each candidate a
-cost, and gradient descent fits the net to costs that plain searches measure. But that training ran
-outside the model: a program then built a model around each trained net, with the neurons that this
-net needed.
+cost, and gradient descent fits the net with costs that plain searches measure: it learns which
+candidate of a state costs less. But that training ran outside the model: a program then built a
+model around each trained net, with the neurons that this net needed.
 
 Here the model is there first. Its Sudoku has the neurons of the net before a training, in a fixed
 **form**: for each candidate 16 numbers to send, 48 marks and 15 levels. `inner.train`, the module
@@ -22,13 +22,14 @@ Three bars and one comparison were stated before the runs of 81 cells ran. Each 
 
 - **Bar 1: the trainings are those of `guess_relayed`.** The module draws the puzzles of a seed as
   that experiment does, and it runs the same descent. So with the same seed it must give the same
-  score. It does: each of the 18 turns of the six trainings has each number of the turn of
-  `guess_relayed` with the same seed (section 3). This is a check of the new path. It is no new
-  measure of the rule: the same seeds are the same trainings.
-- **Bar 2: the tables are the rule.** In each state of a check, each neuron of the net has, with its
-  table, the output that the learned rule gives as a normal program: in 3,000 of 3,000 states of
-  searches of the puzzles of the trainings, and in 600 of 600 states of searches of other puzzles
-  (section 3).
+  score. It does: each of the 18 turns of the six trainings has the counts, the losses and the score
+  of the turn of `guess_relayed` with the same seed, number for number (section 3). This is a check
+  of the new path. It is no new measure of the rule: the same seeds are the same trainings.
+- **Bar 2: the tables are the rule.** In each state of a check, each neuron of the seven blocks has,
+  with its table, the output that the learned rule gives as a normal program: in 3,000 of 3,000
+  states of searches of the puzzles of the trainings, and in 600 of 600 states of searches of other
+  puzzles (section 3). The seven blocks have 67,554 of the neurons of the net. Its 923 other neurons
+  have hand-written weights and no table: this check does not run them, and bar 3 does.
 - **Bar 3: the trained model makes the guesses of the plain search.** The table has the guesses that
   the searches of the 2,000 puzzles of the check of each seed take back. The first column is the
   plain search of `guess_relayed` with the score of the seed. The two others are the model for three
@@ -50,7 +51,7 @@ Three bars and one comparison were stated before the runs of 81 cells ran. Each 
 - **Bar 3 also asked that the two other tasks keep their answers.** They do. The search of a model
   with the net waits 3 rounds longer at each rest, and the three tasks share this search. On 3,000
   mazes and 1,000 formulas, each model with the net has the answer and each move or guess of the
-  normal programs. A run takes 5.0% to 19.4% more rounds (section 4).
+  normal programs. The mean of the rounds of a run of a set is 5.0% to 19.4% higher (section 4).
 - **The comparison: one model before and after its training.** Before its training, the model with
   the net guesses the first candidate that is open: on the puzzles of the check of the seed 0 it
   takes back 162,796 guesses. After the training of the seed 0 it takes back 27,300: 83.2% fewer.
@@ -97,8 +98,11 @@ solved, and the model with their tables makes the guesses of the plain search to
   three tasks has chains for each task. For Sudoku: `writes` (which digits the rules write),
   `conflict` (is the state wrong) and `guess`.
 - The **cost of a first guess** in a state is the number of the guesses of a search that starts at
-  the state with this guess. The training measures it with plain searches. A **turn** is one round
-  of the training: searches, measured costs, a fit.
+  the state with this guess. The training measures it with plain searches. The fit does not learn
+  this number itself. Its target is the logarithm of the cost, with the second loss plus a number of
+  the group of the candidate, and its loss counts only how the candidates of one state differ: a
+  number that is the same for each candidate of a state changes no loss (`costed.targets_of`,
+  `costed.loss_of`). A **turn** is one round of the training: searches, measured costs, a fit.
 - A **plain search** is a normal program with the causes as its only rules. A **teacher** is the
   rule function of the normal search program of the repository. No training of this folder reads the
   teacher.
@@ -159,10 +163,14 @@ model waits 3 rounds longer at each rest than that of the present model, as this
    `mark` and their inputs. The numbers of its neurons are those of the form of the model.
 3. **The tables.** `relayed.tables` makes the table of each block from the rule, for the form of the
    model.
-4. **Two checks.** In states of searches with the learned rule, each neuron of each block must have,
-   with its table, the output that the rule gives as a normal program (`inner.cost_wrong`). The
-   first check has up to 500 states of the puzzles of the training. The second has up to 100 states
-   of a fifth as many other puzzles: for 81 cells, puzzles of the second half of `data/train.csv`.
+4. **Two checks.** In states of searches with the learned rule, each neuron of each of the seven
+   blocks must have, with its table, the output that the rule gives as a normal program
+   (`inner.cost_wrong`). The first check has up to 500 states of the puzzles of the training. The
+   searches run again, with the rule of the last turn: a state of this check can be a state of a
+   fit. The second has up to 100 states of a fifth as many other puzzles: for 81 cells, puzzles of
+   the second half of `data/train.csv`. For 16 cells a puzzle with one answer needs no guess, so
+   both checks search puzzles with few clues, made again from the answers of their puzzles, as the
+   turns do. The checks do not run the neurons of the net with hand-written weights.
 
 The chain is **solved** if the training gave a rule, each check has a state, and no state of either
 check is wrong. Its tables then go into the model with `inner.wire`, in the place of the weights of
@@ -171,9 +179,9 @@ the seven blocks.
 This is not the method of the other chains ("shared"), and "solved" says less here:
 
 - For another chain, an example has a target that a neuron must give, and a solved chain is right in
-  each example. Here the target is a measured cost. The fit comes near it and does not meet it. The
-  check says that the tables are the learned rule. How good the rule is, only the guesses that a
-  search takes back say.
+  each example. Here the target comes from measured costs: their logarithms, compared among the
+  candidates of one state. The fit comes near it and does not meet it. The checks say that the
+  tables are the learned rule. How good the rule is, only the guesses that a search takes back say.
 - The check reads the states that it gets. A weight that no neuron uses in them could be another
   number. `tests/test_relayed.py` tests the tables of made-up rules in random states too.
 - Each neuron of the net has its place. Hand-written neurons read `level` and `pick`, and a block
@@ -196,14 +204,20 @@ ran on the graphics card, and three trainings ran at the same time.
 | 4 | 16 | 48 | 15 | 4,617,162 | 4,895,804 | 500 | 100 | 2,346 |
 | 5 | 16 | 47 | 15 | 4,531,869 | 4,810,511 | 500 | 100 | 1,796 |
 
-- **Each turn is the turn of `guess_relayed`.** A line of a turn has the puzzles and the states of
-  its searches, the costs, the loss before and after the fit, the scale, and the score with each of
-  its whole numbers. Each of the 18 lines is the same as the line of the log `group_hear` of
-  `experiments/guess_relayed` for the same seed and turn, but for the time. So the scores are those
-  that the plain searches of that experiment measured.
+- **Each turn is the turn of `guess_relayed`.** A line of a turn has counts of its searches (the
+  puzzles, their guesses, the states that it kept, the first guesses that it measured), three losses
+  (of a score that is the same for each candidate, of the fit, and of the fit with whole numbers),
+  the scale, and the score with each of its whole numbers. Each of the 18 lines has each of these
+  fields as the line of the log `group_hear` of `experiments/guess_relayed` has it for the same seed
+  and turn. Two fields are left out of this comparison: the time, and the plain searches of the
+  puzzles of a check, which only the older line has (this script does not run them). The logs have
+  counts and scores, and not each puzzle, state or cost. So the scores are those whose plain
+  searches that experiment measured.
 - **No state of a check is wrong:** 0 of 3,000 and 0 of 600. The states of the second check are of
-  400 puzzles of the second half of `data/train.csv`: a draw of their own for each seed. No training
-  reads the second half. The check runs after the training and chooses nothing.
+  400 puzzles of the second half of `data/train.csv`: a draw of their own for each seed. No fit
+  reads the second half. The check runs after the fit and changes no weight. It decides if the chain
+  counts as solved: a chain with a wrong state gets no tables, and its seed has no model in section
+  4. No chain was refused here.
 - **The model has the same neurons each time:** 89,139. Before a training its graph has 360,695
   edges, and after it 4,810,511 to 4,900,907.
 - The columns "Numbers sent", "Marks" and "Levels" say how many neurons of the form the score of the
@@ -292,9 +306,9 @@ their answers. No training reads the teacher.
 - Each chain is solved. For `guess`, the examples are the states of the two checks of section 2. For
   the two others, they are the examples of the training and of its test (`inner.train`).
 - After the training of `writes` and of `conflict`, the module compares each with examples of the
-  teacher. No training reads this check, and it chooses nothing. Not each state of this check is new
-  to a chain. The states are those of the saved run of the module with answers, and the main README
-  counts their repeats ("Puzzles and answers as a source in the module").
+  teacher. No training reads this check, and "solved" does not read it. Not each state of this check
+  is new to a chain. The states are those of the saved run of the module with answers, and the main
+  README counts their repeats ("Puzzles and answers as a source in the module").
 - This is no new training of a rule. The guess has the seed of the first run of section 3: its three
   turns are those turns again, and its tables have the same numbers of weights. The two other chains
   have the seed and the numbers of the saved run of the module with answers
@@ -352,10 +366,18 @@ come from trainings with the teacher.
   model;
 - the steps and the numbers of the training (`costed.NUMBERS`), the form of the loss, the plain
   search, and the order of the candidates in a class;
-- the neurons of the net with fixed weights, which choose the first candidate of the best class.
+- the neurons of the net with fixed weights, which choose the first candidate of the best class;
+- the form of a cause (a set of candidates with exactly one in the answer), and the rule that gives
+  a cause its kind.
 
-New here, and also by hand: the list of the seven blocks, and the check that the causes are those of
-the Sudoku of the model.
+New here, and also by hand:
+
+- the list of the seven blocks;
+- the graph of the causes in the model before a training. `circuit.build` takes it from a table of
+  the rows, the columns and the boxes (`answers.known_causes`), as the search of the model does. So
+  the blocks `count_cause`, `in_open` and `relay` have their weights before a training. The training
+  makes their tables again from the causes that the answers give, and these must be the same causes:
+  a chain with other causes fails.
 
 **What changed.**
 
@@ -374,8 +396,10 @@ the Sudoku of the model.
 - The descent runs on a copy of the net with floats and tied weights, not on the neurons of the
   model: the tables are made from its result.
 - No new measure of the rule was made. The puzzles are those of the checks of `guess_relayed`, and
-  the 19,450 puzzles of that experiment with which no choice was made were not run again: the scores
-  are the same, number for number, so the plain searches would be the same ones.
+  the run of that experiment with 19,450 puzzles that no choice read was not made again: the scores
+  are the same, number for number, so the plain searches would be the same ones. 25 of those 19,450
+  puzzles are among the 2,398 puzzles of the second checks of the six trainings here. A second check
+  searched them with the learned rule of its seed, and it refused no chain.
 - One run of the module trains the three chains of Sudoku of the model with the net (section 5). It
   does not train the chains of the maze and of the formulas, which still learn with the teacher, and
   the blocks of no chain.
