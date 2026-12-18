@@ -82,6 +82,7 @@ part of the kinds of examples, tests it on each kind (`kinds`), and writes the c
 import dataclasses
 import functools
 import json
+import math
 import pathlib
 import time
 
@@ -210,9 +211,9 @@ def _named(values):
 def _table(value):
     """Return a role as a table (states, neurons) of the smallest type of whole numbers that
     has each of its numbers. Most roles are 0 or 1. A count can be larger than 127: the number
-    of clauses that force a literal, for example."""
+    of clauses that force a literal, for example. A role of no state is a table of no line."""
     value = np.asarray(value)
-    value = value.reshape(len(value), -1)
+    value = value.reshape(len(value), math.prod(value.shape[1:]))
     if value.dtype == bool or not value.size:
         return value.astype(np.int8)
     low, high = value.min(), value.max()

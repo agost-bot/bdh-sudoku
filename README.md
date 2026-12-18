@@ -574,8 +574,10 @@ So no state and no target of a training of this Sudoku comes from the teacher. S
 sum that makes the target from the causes, in which the numbers of the candidates say which cause is
 a cell, and each choice that the parts above name. The chain is for the model with the net. In the
 model with no net, the blocks `naked` and `can_branch` of Sudoku are in no chain, and their learned
-weights are still those of a training with the teacher. The chains of the maze and of the formulas
-still learn with the teacher. Section 5 of `experiments/guess_inside/README.md` has the runs.
+weights are still those of a training with the teacher. The chain of the maze still learns with
+the teacher. The formulas have chains with no teacher since a later step: the part "The formulas
+from formulas and their answers" below has them. Section 5 of
+`experiments/guess_inside/README.md` has the runs.
 
 ## Maze model
 
@@ -1049,6 +1051,16 @@ of the rule neurons gets no target (`bdh_sudoku.backtracking.inner`).
   of the Sudoku of such a model that learns is then in a chain with no state and no target of the
   teacher. The script of this module does not train this chain. The part "The block `naked` of
   Sudoku from puzzles and answers" above has its runs.
+- **The formulas from formulas and answers.** A chain of SAT can have this source too
+  (`inner.ANSWER_FORMULAS`, `sat_answers.py`). Its lesson has made-up formulas with an answer each.
+  The search for the causes reads the answers and finds the two literals of each variable, and sums
+  over these pairs give the targets of `values`, of `writes` and of `can_branch`. The chain
+  `conflict` learns from what an answer is: a state with the answer of its formula inside is sound,
+  and a state with a value for each variable is sound if the values are an answer. The blocks
+  `writes` and `can_branch` of SAT are chains with no inner block there. `inner.COST_CHAINS` has the
+  four chains: each block of the SAT of a model with the net that learns is then in a chain with no
+  state and no target of the teacher. The script of this module does not train these chains. The
+  part "The formulas from formulas and their answers" below has their runs.
 - **A small model.** The script trains each chain of a model for a Sudoku of 4 by 4, a maze of
   3 by 4, and formulas with 5 variables, 3 times with different random numbers at the start.
   Each of the 6 chains is solved each time: the hidden singles, the conflict and the cell of a
@@ -1098,7 +1110,9 @@ of the rule neurons gets no target (`bdh_sudoku.backtracking.inner`).
 - **Limits.** The teacher still names the role of each rule neuron that a hand-written part
   reads. With the option `--answers`, puzzles and their answers give the targets of the
   three chains of Sudoku in its place: the model of this section and the notebook do not
-  have this, and the three other chains have the teacher in each run. With these three methods,
+  have this, and the three other chains have the teacher in each run of the script. The chains of
+  SAT have this source in the chains of a model with the net only, which the script does not
+  train. With these three methods,
   the chain of the maze is solved in the small model only:
   the method `shared` solves it at the full size. The method `derive` uses
   more than the examples: it asks the teacher for the targets of states that it makes. Its
@@ -1179,6 +1193,53 @@ This command runs the notebook. The notebook reads these files:
 make inner-notebook
 ```
 
+### The formulas from formulas and their answers
+
+The SAT of the model for three tasks has 7 blocks that learn: a block is a set of neurons with the
+neurons that they read. Each of their trainings had the teacher, the rule function of the normal
+search program: the chains `values` and `conflict` above, and the blocks `writes` and `can_branch`,
+which were in no chain (`trained.py`). The module now has four chains for them with formulas and
+their answers as the source (`inner.ANSWER_FORMULAS`), and they are the chains of SAT of a model
+with the net (`inner.COST_CHAINS`). A training reads made-up formulas with an answer each. The
+answer is drawn first, and each clause is drawn again until the answer has a true literal in it, so
+no program solves a formula. Two things come from the answers.
+
+- **Which literals belong together.** The search that finds the causes in the answers of Sudoku
+  reads these answers too. A cause is a set of literals of which each answer has exactly one true
+  literal, and the search is not told what a variable is. It finds the two literals of each
+  variable. The targets of `values`, of `writes` and of `can_branch` are sums over these pairs. A
+  person wrote the sums: they are the rule of the teacher, with the causes in the place of the
+  variables.
+- **What an answer is.** The chain `conflict` has no such sum. Its lesson has states of two kinds
+  with a mark. A state with the answer of its formula inside is sound. A state with a value for each
+  variable is sound if these values are an answer, and only then. The states of a search are mostly
+  of neither kind, and none of them has a mark in the lesson.
+
+Each of the four chains is solved for each of 6 seeds at the small size, 5 variables and 8 clauses,
+and at the full size, 50 variables and 240 clauses. It is also solved for each of 6 more seeds of
+each size, which no trial ran: 96 of 96 chains, with 116 trainings. The first training solves each
+chain but `values`: at the full size it solves `values` for 5 of the 12 seeds. The module trains a
+chain again, with the same examples, up to 8 times, and one seed needed the 8. 166 of the 168
+learned tables are the hand-written ones, weight for weight. The 2 others are the table of the block
+`sound` of one seed at each size, from one training: it has the weight -2 where the hand-written
+table has -1, and it gives the same output in each state. The model with the tables of a seed makes
+the guesses of the normal program, in the same order, on each of the 1,000 formulas of its
+comparison at the full size, for each of the 12 seeds. The teacher is a check after a training: it
+makes states of its own, with the targets of its rule function. At the full size, 0 of its
+55,732,912 examples are wrong, and 34,647,794 of them are new to their chain: no example of the
+training has the same values of the neurons that the chain reads. At the small size 0 of 52,988,732
+are wrong and 7,251,920 are new: a model with 5 variables has few states, and its checks say little
+that the training did not see.
+
+So no state and no target of a training of the Sudoku or of the SAT of a model with the net comes
+from the teacher. The chain of the maze still has it. Still by hand for the formulas: the clauses
+are not learned, a hand-written attention reads them from the synapses. For three of the four
+chains, the answers give only which two literals are one variable, and the sums that make the
+targets hold the rest of the rule. The blocks, what they read, the sites of the shared weights, the
+two kinds of states and the settings of each chain are chosen by a person. And the learned tables
+give the outputs of the hand-written ones, so the search is the same search: the model guesses the
+first variable with no value. `experiments/formula_answers/README.md` has the runs.
+
 ## Tests
 
 Most tests use made-up data. Some tests read real files. One test reads the real results in
@@ -1193,6 +1254,7 @@ One test reads the logs in `experiments/guess_causes/logs/`, and one those in
 `experiments/guess_learned/logs/`. One test reads the logs in `experiments/guess_relayed/logs/`.
 One test reads the logs in `experiments/guess_inside/logs/`, with two logs of
 `experiments/guess_relayed/logs/` and a file of `results/inner/`.
+One test reads the logs in `experiments/formula_answers/logs/`.
 A last test reads two
 files of `results/inner/` with the saved outputs of the notebook of the inner neurons. This
 command does the tests that use only the CPU:

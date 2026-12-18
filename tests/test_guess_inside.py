@@ -1356,5 +1356,6 @@ def test_the_texts_of_the_experiment_and_the_logs():
     assert f"{text_of} {line['backs']:,} guesses on the {line['puzzles']:,} puzzles" in main
     text_of = "In the model with no net, the blocks `naked` and `can_branch` of Sudoku are in no"
     assert f"{text_of} chain" in main
-    assert "The chains of the maze and of the formulas still learn with the teacher." in main
+    assert "The chain of the maze still learns with the teacher. The formulas have chains" in main
+    assert "The chains of the maze and of the formulas still" not in main
     assert "- **The block `naked` as a chain.** A chain can have no inner block" in main

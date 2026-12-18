@@ -261,7 +261,16 @@ def causes(grids, order, limit=100_000):
     an answer that it did not get.
     """
     side = order * order
-    used = one_hot(grids, side).reshape(len(grids), -1)
+    return causes_of(one_hot(grids, side).reshape(len(grids), -1), limit)
+
+
+def causes_of(used, limit=100_000):
+    """Return the causes that a table of answers gives, and facts of the search: the search
+    of `causes`, for the answers of each task. `used` (answers, candidates) is True for a
+    candidate that the answer has. A cause is a list of the numbers of its candidates:
+    the columns of the table. `sat_answers.causes` calls it with the answers of formulas:
+    a candidate is then a literal that is true in the answer."""
+    used = np.asarray(used, dtype=bool)
     if not used.any(axis=0).all():
         raise TooFew("A candidate is in no answer: the search needs more answers.")
     numbers = used.astype(np.float32)

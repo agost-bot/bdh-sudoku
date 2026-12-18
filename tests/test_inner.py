@@ -26,7 +26,7 @@ from test_choice import small_puzzles
 from test_relayed import made_up_rule, plain_events
 
 from bdh_sudoku.backtracking import answers, circuit, costed, graph, inner, maze, relayed, sat
-from bdh_sudoku.backtracking import shared, trained
+from bdh_sudoku.backtracking import sat_answers, shared, trained
 from bdh_sudoku.backtracking import trained_report
 from bdh_sudoku.backtracking import inner_report as report
 from bdh_sudoku.backtracking.fast import FastKernel
@@ -2215,8 +2215,8 @@ def test_the_causes_of_the_answers_are_the_sites_of_a_chain(
 
 
 def test_a_chain_that_cannot_learn_from_answers(written, monkeypatch):
-    """The source "answers" is for a chain of Sudoku with the method "shared" that needs
-    no teacher, and whose groups are among the roles that the answers give."""
+    """The source "answers" is for a chain of Sudoku or of SAT with the method "shared"
+    that needs no teacher, and whose groups are among the roles that the answers give."""
 
     def refused(task, chain, text):
         with pytest.raises(ValueError, match=text):
@@ -2226,9 +2226,10 @@ def test_a_chain_that_cannot_learn_from_answers(written, monkeypatch):
         return dataclasses.replace(shared_chain(task, name), **changes)
 
     refused("sudoku", changed("sudoku", "conflict", source="books"), "there is no such source")
-    text = "it is for a chain of Sudoku with the method `shared`"
+    text = "it is for a chain of Sudoku or of SAT with the method `shared`"
     refused("maze", changed("maze", "moves", source="answers"), text)
-    refused("sat", changed("sat", "values", source="answers"), text)
+    refused("sat", dataclasses.replace(chain_of("sat", "values"), source="answers"), text)
+    refused("sat", dataclasses.replace(chain_of("sat", "conflict"), source="answers"), text)
     refused("sudoku", dataclasses.replace(chain_of("sudoku", "writes"), source="answers"), text)
     text = "with `small` or with the sites `found` needs the teacher"
     refused("sudoku", changed("sudoku", "guess", source="answers"), text)
@@ -2305,6 +2306,238 @@ def test_a_chain_that_cannot_learn_from_answers(written, monkeypatch):
     sizes = inner.sizes_of(written, "sudoku")
     for name in ("guess", "writes", "conflict"):
         assert inner._answer_form("sudoku", answer_chain(name), sizes, 4) is None
+
+
+def formula_chain(name):
+    return next(chain for chain in inner.ANSWER_FORMULAS if chain.name == name)
+
+
+def test_a_chain_of_sat_that_cannot_learn_from_answers(written, monkeypatch):
+    """A chain of SAT with the source "answers": the order of the neurons gives its sites,
+    it has no examples of two states, and its groups are among the roles that formulas and
+    their answers give. The errors come before a formula is made."""
+    monkeypatch.setattr(sat_answers, "planted", no_teacher)
+    monkeypatch.setattr(inner, "states_of", no_teacher)
+
+    def refused(chain, text, **numbers):
+        numbers = {"searches": 30, "random": 9, "few": 9} | numbers
+        with pytest.raises(ValueError, match=text):
+            inner.train(SIZE, written, ("sat",), {"sat": (chain,)}, **numbers)
+
+    def changed(name, **changes):
+        return dataclasses.replace(formula_chain(name), **changes)
+
+    text = "The chain values of sat has the source `answers`: a chain of SAT has no rule for two"
+    refused(changed("values", late=("pick",)), text)
+    for name in ("causes", "found", "grid", "digits", None):
+        text = f"The task sat has no sites `{name}` for the method `shared` and the source"
+        refused(changed("values", sites=name), text)
+        refused(changed("conflict", sites=name), text)
+    loose = changed("values", sites="one", loose=("free",))
+    refused(loose, "A chain with blocks of `loose` has no training with one site.")
+    # A role that formulas and their answers do not give: an inner block as a block with a
+    # target. The causes say nothing of a neuron that the training places itself.
+    for name, role in (("values", "free"), ("conflict", "empty")):
+        chain = changed(name, inner=(), taught=(formula_chain(name).inner[0],), sites="one")
+        chain = dataclasses.replace(chain, wide=(), small=None)
+        text = f"of sat has the source `answers`: the answers do not give the role `{role}`"
+        refused(chain, text)
+    # Only the states that are made from formulas have the target `sound`.
+    text = "The chain conflict of sat has the source `answers`: it learns `sound`, which only"
+    refused(formula_chain("conflict"), f"{text} the states made from formulas have", random=0)
+    # Numbers with no state.
+    for name in ("values", "writes", "can_branch", "conflict"):
+        text = "A training from answers needs a random state or a state with few candidates"
+        refused(formula_chain(name), text, random=0, few=0)
+    for random, few in ((-1, 5), (5, -1), (0, 0)):
+        with pytest.raises(ValueError, match=text):
+            inner._formula_lesson(SIZE, 30, random, few, 0)
+    # The four chains pass the check of the form: `small` is no error for a chain of SAT.
+    sizes = inner.sizes_of(written, "sat")
+    for chain in inner.ANSWER_FORMULAS:
+        assert inner._answer_form("sat", chain, sizes, 4) is None
+        assert inner._formula_form(chain, sizes, 4) is None
+    assert formula_chain("conflict").small == SIZE
+
+
+def test_the_chains_of_sat_with_answers(written):
+    """`ANSWER_FORMULAS`: each block of SAT that learns is in one of four chains with the
+    source "answers"."""
+    names = [chain.name for chain in inner.ANSWER_FORMULAS]
+    assert names == ["values", "conflict", "writes", "can_branch"]
+    assert {(chain.source, chain.method) for chain in inner.ANSWER_FORMULAS} == {
+        ("answers", "shared")
+    }
+    # The first two are the chains of the method "shared", with another source.
+    for chain, base in zip(inner.ANSWER_FORMULAS, inner.SHARED_CHAINS["sat"], strict=False):
+        assert chain == dataclasses.replace(base, source="answers") and base.source == "teacher"
+    # The two others are the blocks of no chain of the teacher: chains with no inner block.
+    writes, can_branch = inner.ANSWER_FORMULAS[2:]
+    assert (writes.inner, writes.taught, writes.sites) == ((), ("writes",), "variables")
+    assert (can_branch.inner, can_branch.taught, can_branch.sites) == ((), ("can_branch",), "one")
+    blocks = [name for chain in inner.ANSWER_FORMULAS for name in (*chain.inner, *chain.taught)]
+    assert sorted(blocks) == sorted(block.name for block in trained.BLOCKS["sat"])
+    assert len(blocks) == len(set(blocks)) == 7
+    left = set(blocks) - {n for c in inner.SHARED_CHAINS["sat"] for n in (*c.inner, *c.taught)}
+    assert left == {"writes", "can_branch"}
+    # What each chain reads and learns: the roles that formulas and their answers give.
+    sizes = inner.sizes_of(written, "sat")
+    needed = {
+        chain.name: inner._needed(inner.Layout("sat", chain, sizes, 4))
+        for chain in inner.ANSWER_FORMULAS
+    }
+    assert needed == {
+        "values": ["alive", "force_input", "pick"],
+        "conflict": ["tight", "sound"],
+        "writes": ["force", "decide", "undecide", "falsify", "falsify"],
+        "can_branch": ["pick", "can_branch"],
+    }
+    assert inner.SAT_ANSWER_ROLES == (
+        *("alive", "tight", "force", "decide", "undecide"),
+        *("force_input", "pick", "can_branch", "falsify", "sound"),
+    )
+    assert {name for names in needed.values() for name in names} == set(inner.SAT_ANSWER_ROLES)
+    # No role of an inner neuron is among them.
+    assert not {"free", "empty"} & set(inner.SAT_ANSWER_ROLES)
+    # No hand-written neuron reads an inner neuron of these chains, and no chain of SAT
+    # needs the roles of a guess of Sudoku.
+    for chain in inner.ANSWER_FORMULAS:
+        assert inner.obstacles(written, "sat", chain) == []
+        assert not inner._needs_guess("sat", chain, sizes, 4)
+
+
+def test_the_lesson_of_the_formulas(written, monkeypatch):
+    """`_formula_lesson`: made-up formulas with an answer each, the causes of the answers,
+    and the roles in states of two sets. The teacher makes no state and no target."""
+    monkeypatch.setattr(trained, "sat_roles", no_teacher)
+    monkeypatch.setattr(trained, "sat_steps", no_teacher)
+    monkeypatch.setattr(inner, "states_of", no_teacher)
+    drawn, planted = [], sat_answers.planted
+
+    def spied(count, size, seed):
+        drawn.append((count, size, seed))
+        return planted(count, size, seed)
+
+    monkeypatch.setattr(sat_answers, "planted", spied)
+    lesson = inner._formula_lesson(SIZE, 300, 4000, 1000, 7)
+    monkeypatch.undo()
+    # The formulas of the training, and a fifth as many others for the test.
+    assert drawn == [(300, SIZE, 7), (60, SIZE, 12)]
+    assert set(lesson) == {"roles", "fresh", "causes", "facts"}
+    assert lesson["causes"] == sat_answers.known_causes(5) == [[2 * v, 2 * v + 1] for v in range(5)]
+    facts = lesson["facts"]
+    assert (facts["answers"], facts["causes"], facts["sizes"]) == (300, 5, [2]) and facts["known"]
+    assert (facts["states"], facts["marked"]) == (5000, 4000)
+    assert facts["check"] == {"answers": 60, "misfits": 0, "states": 1000, "marked": 800}
+    numbers = {"roles": (300, 4000, 1000, 7), "fresh": (60, 800, 200, 12)}
+    for key, (count, random, few, seed) in numbers.items():
+        roles = lesson[key]
+        assert set(roles) == set(inner.SAT_ANSWER_ROLES)
+        # The states: those of the formulas first, then those with few causes.
+        quiz, values = sat_answers.planted(count, SIZE, seed)
+        states, sound = sat_answers.states(quiz, values, SIZE, random, seed + 1)
+        states = trained.joined(states, inner.sat_few(few, 5, 8, seed + 4))
+        for name in ("alive", "tight", "force", "decide", "undecide"):
+            assert roles[name].shape == (random + few, states[name].shape[1])
+            assert (roles[name] == states[name]).all()
+        # The states with few causes are not those of the teacher, which have the seed
+        # before: the check of the teacher has other states.
+        theirs = inner.sat_few(few, 5, 8, seed + 3)
+        assert (theirs["alive"] != roles["alive"][random:]).any(axis=1).mean() > 0.5
+        # The targets of the causes are those of the teacher, in each state.
+        told = trained.sat_roles(**states)
+        for name in ("force_input", "pick", "can_branch", "falsify"):
+            assert roles[name].shape == told[name].shape and (roles[name] == told[name]).all()
+            assert roles[name].dtype == told[name].dtype
+        # `sound` is for the states of the formulas only, and says what an answer is. For
+        # these states it is the role of the teacher too.
+        assert roles["sound"].shape == (random, 1) and (roles["sound"][:, 0] == sound).all()
+        assert (roles["sound"] == told["sound"][:random]).all()
+        assert 0.5 < roles["sound"].mean() < 0.9
+        # A state with few causes mostly has a clause with no alive literal, and no mark of
+        # the answers: its counts are random numbers.
+        assert (told["sound"][random:] == 0).mean() > 0.5
+    # A chain that learns `sound` has the states of the formulas only. Each other chain has
+    # each state.
+    sizes = inner.sizes_of(written, "sat")
+    for name in ("values", "conflict", "writes", "can_branch"):
+        layout = inner.Layout("sat", formula_chain(name), sizes, 4)
+        mine = inner._lesson_of(lesson, layout)
+        assert mine["causes"] is lesson["causes"] and mine["facts"] is lesson["facts"]
+        counts = (4000, 800) if name == "conflict" else (5000, 1000)
+        for key, count in zip(("roles", "fresh"), counts, strict=True):
+            given, targets = inner.examples(layout, mine[key])
+            lengths = {len(table) for table in (*given.values(), *targets.values())}
+            assert lengths == {count}
+            for role, table in mine[key].items():
+                assert (table == lesson[key][role][:count]).all()
+    # A lesson that failed stays as it is.
+    failed = {"failed": "The reason."}
+    layout = inner.Layout("sat", formula_chain("conflict"), sizes, 4)
+    assert inner._lesson_of(failed, layout) is failed
+    # One state for a test with no fifth: a state of a formula if there is one.
+    for random, few, counts in ((4, 0, (1, 1)), (0, 4, (1, 0)), (4, 4, (1, 1)), (5, 5, (2, 1))):
+        check = inner._formula_lesson(SIZE, 300, random, few, 7)["facts"]["check"]
+        assert (check["states"], check["marked"]) == counts
+    with pytest.raises(ValueError, match="needs a random state or a state with few candidates"):
+        inner._formula_lesson(SIZE, 300, 0, 0, 7)
+
+
+def test_the_keys_of_the_given_values_of_examples():
+    """`_keys`: two examples have the same key if each given neuron has the same value."""
+    first = {"b": np.array([[1, 0], [1, 0], [0, 1], [0, 0]]), "a": np.array([[2], [2], [2], [0]])}
+    keys = inner._keys(first)
+    assert len(keys) == 4 and keys[0] == keys[1] and len(set(keys)) == 3
+    assert all(isinstance(key, bytes) and len(key) == 16 for key in keys)
+    # The type of the numbers and the order of the groups in the dictionary change nothing.
+    other = {"a": first["a"].astype(np.int8), "b": first["b"].astype(bool)}
+    assert inner._keys(other) == keys
+    assert inner._keys({"a": first["a"].ravel(), "b": first["b"]}) == keys
+    # Another value of one neuron is another key, and so is a value in another group.
+    changed = {"a": first["a"], "b": np.array([[1, 0], [1, 1], [0, 1], [0, 0]])}
+    assert [a == b for a, b in zip(inner._keys(changed), keys, strict=True)] == [1, 0, 1, 1]
+    moved = {"a": np.array([[1], [0]]), "b": np.array([[0, 0], [1, 0]])}
+    assert len(set(inner._keys(moved))) == 2
+    # More examples than one part has, and no example.
+    many = {"a": np.arange(70_000) % 7, "b": np.zeros((70_000, 3))}
+    keys = inner._keys(many)
+    assert len(keys) == 70_000 and len(set(keys)) == 7 and keys[65_536] == keys[65_536 % 7]
+    assert inner._keys({"a": np.zeros((0, 4))}) == []
+
+
+def test_a_lesson_of_formulas_with_too_few_answers(monkeypatch):
+    """Three ways to fail, each with its reason and with no roles."""
+    made = []
+    monkeypatch.setattr(inner, "_formula_roles", lambda *given: made.append(given))
+    # One answer: a literal is in no answer.
+    reason = "A candidate is in no answer: the search needs more answers."
+    assert inner._formula_lesson(SIZE, 1, 30, 10, 0) == {"failed": reason}
+    # A few answers: the search returns sets that an answer of the test does not fit, or
+    # sets that are not one for each variable. Some seeds of 40 give each of the two.
+    kinds = collections.Counter()
+    for seed in range(40):
+        result = inner._formula_lesson(SIZE, 4, 30, 10, seed)
+        assert set(result) == {"failed"}
+        kinds[re.sub(r"^\d+ pairs", "pairs", result["failed"])] += 1
+    text = "pairs of an answer of the formulas of the test and a cause do not fit: the search"
+    form = "A literal is in no cause or in more than one cause. The search for the causes"
+    assert set(kinds) == {
+        reason,
+        f"{text} for the causes needs more answers.",
+        f"{form} needs more answers.",
+    }
+    assert min(kinds.values()) >= 2 and not made
+    # Sets with each literal in one cause, and fewer causes than variables.
+    wide = [[0, 1, 2, 3], [4, 5], [6, 7], [8, 9]]
+    monkeypatch.setattr(sat_answers, "causes", lambda values: (wide, {"causes": 4}))
+    monkeypatch.setattr(sat_answers, "misfits", lambda values, found: 0)
+    text = "There are not as many causes as neurons of a guess. The search for the causes"
+    assert inner._formula_lesson(SIZE, 300, 30, 10, 0) == {"failed": f"{text} needs more answers."}
+    assert not made
+    monkeypatch.undo()
+    # With answers enough, each lesson of 40 seeds has the causes of the formulas.
+    for seed in range(40):
+        assert inner._formula_lesson(SIZE, 30, 4, 4, seed)["facts"]["known"]
 
 
 def test_a_chain_learns_from_answers_with_no_target_of_the_teacher(written, monkeypatch):
@@ -2523,6 +2756,288 @@ def test_the_block_naked_learns_from_answers_as_a_chain_of_its_own(seed, written
     assert other["teacher_wrong_examples"] == other["teacher_examples"] == fact["teacher_examples"]
     assert other["teacher_test_wrong_examples"] == other["teacher_test_examples"]
     assert (again["sudoku", "naked"] == table).all()
+
+
+FORMULA_NUMBERS = {"searches": 300, "random": 20_000, "few": 5_000, "steps": 3000, "calm": 500}
+FORMULA_NUMBERS |= {"harden": 1500, "batch": 1024, "device": "cpu"}
+
+
+@pytest.mark.parametrize("seed", [1, 4])
+def test_the_chains_of_sat_learn_from_formulas_and_their_answers(seed, written, monkeypatch):
+    """The four chains of `ANSWER_FORMULAS`, trained on the CPU. Each example of each
+    training comes from formulas and their answers: the lesson that is made with no
+    function of the teacher. The teacher is a check after a training."""
+    few, base_of = FORMULA_NUMBERS | {"seed": seed}, hand_store(written)
+    # The lesson, with no teacher: its seed is the one of the task in a training.
+    start = seed + 10 * trained.TASKS.index("sat")
+    with monkeypatch.context() as patch:
+        patch.setattr(trained, "sat_roles", no_teacher)
+        patch.setattr(trained, "sat_steps", no_teacher)
+        patch.setattr(inner, "states_of", no_teacher)
+        lesson = inner._formula_lesson(SIZE, 300, 20_000, 5_000, start)
+    sizes = inner.sizes_of(written, "sat")
+    seen, real, events = [], inner.learn, []
+
+    def learn(layout, given, targets, **named):
+        tables, more = real(layout, given, targets, **named)
+        seen.append((layout.chain.name, given, targets, tables, dict(more), named["sites"]))
+        events.append(("learn", layout.chain.name))
+        return tables, more
+
+    rules, states_of, planted = trained.sat_roles, inner.states_of, sat_answers.planted
+
+    def told(*given, **named):
+        events.append("rules of the teacher")
+        return rules(*given, **named)
+
+    def asked(*given, **named):
+        events.append(("states of the teacher", given))
+        return states_of(*given, **named)
+
+    def drawn(count, size, seed):
+        events.append(("formulas", count, size, seed))
+        return planted(count, size, seed)
+
+    monkeypatch.setattr(inner, "learn", learn)
+    monkeypatch.setattr(inner, "teacher", no_teacher)
+    monkeypatch.setattr(trained, "sat_roles", told)
+    monkeypatch.setattr(inner, "states_of", asked)
+    monkeypatch.setattr(sat_answers, "planted", drawn)
+    chains = {"sat": inner.ANSWER_FORMULAS}
+    learned, facts = inner.train(SIZE, written, ("sat",), chains, **few)
+    monkeypatch.undo()
+    names = ["values", "conflict", "writes", "can_branch"]
+    assert [fact["chain"] for fact in facts] == names
+    # The formulas are drawn once for the lesson of the task and once for its test, before
+    # each training. The teacher makes its states once, after the last training of the
+    # first chain: a check of each chain reads them.
+    assert events[:2] == [("formulas", 300, SIZE, start), ("formulas", 60, SIZE, start + 5)]
+    assert [event for event in events if event[0] == "formulas"] == events[:2]
+    asked_for = [event for event in events if event[0] == "states of the teacher"]
+    assert [event[1] for event in asked_for] == [
+        ("sat", SIZE, 300, 20_000, 5_000, start),
+        ("sat", SIZE, 60, 4_000, 1_000, start + 5),
+    ]
+    first = events.index(asked_for[0])
+    assert events.index("rules of the teacher") > first
+    assert {event[1] for event in events[2:first]} == {"values"}
+    assert [event[1] for event in events[first:] if event[0] == "learn"][0] == "conflict"
+    # Each training of a chain has the examples of the lesson, and no other one: those of
+    # the states of the formulas for `conflict`, and each state for each other chain.
+    assert [one[0] for one in seen] == [event[1] for event in events if event[0] == "learn"]
+    for name, given, targets, *_ in seen:
+        layout = inner.Layout("sat", formula_chain(name), sizes, 4)
+        mine = inner._lesson_of(lesson, layout)
+        expected = inner.examples(layout, mine["roles"])
+        for got, wanted in zip((given, targets), expected, strict=True):
+            assert set(got) == set(wanted)
+            assert all(np.array_equal(got[role], wanted[role]) for role in wanted)
+    counts = {"values": 25_000, "conflict": 20_000, "writes": 25_000, "can_branch": 25_000}
+    for fact in facts:
+        name = fact["chain"]
+        assert fact["exact"] and (fact["source"], fact["method"]) == ("answers", "shared")
+        assert (fact["examples"], fact["test_examples"]) == (counts[name], counts[name] // 5)
+        assert fact["wrong_examples"] == fact["test_wrong_examples"] == 0
+        # The facts of the lesson.
+        told = fact["answers"]
+        assert (told["answers"], told["causes"], told["known"]) == (300, 5, True)
+        assert (told["states"], told["marked"]) == (25_000, 20_000)
+        assert told["check"] == {"answers": 60, "misfits": 0, "states": 5_000, "marked": 4_000}
+        assert "small" not in fact and "small_answers" not in fact and "failed" not in fact
+        # The check with the teacher: its states are others, and each of them is right.
+        assert fact["teacher_examples"] > 25_000 and fact["teacher_test_examples"] > 5_000
+        assert fact["teacher_wrong_examples"] == fact["teacher_test_wrong_examples"] == 0
+        # A training can fail: the next one follows, with the same examples.
+        assert 1 <= len(fact["tried"]) <= inner.SHARED["tries"]
+        assert fact["tried"][-1] == {"seed": fact["tried"][-1]["seed"], "fits": True, "wrong": 0}
+        line = inner._line(fact)
+        assert line.startswith(f"sat {name} (shared, from answers): solved, 0 of {counts[name]}")
+    assert [fact["sites"] for fact in facts] == [5, 8, 5, 1]
+    assert [fact["in_use"] for fact in facts] == [{"free": 5}, {"empty": 8}, {}, {}]
+    # The examples of each check that the lesson has too: the count of the facts is the
+    # count of the lines that are the same, neuron for neuron.
+    told = [states_of("sat", SIZE, 300, 20_000, 5_000, start)]
+    told += [states_of("sat", SIZE, 60, 4_000, 1_000, start + 5)]
+
+    def lines_of(given):
+        tables = [np.asarray(given[name]).reshape(len(given[name]), -1) for name in sorted(given)]
+        return [tuple(line) for line in np.concatenate(tables, axis=1).tolist()]
+
+    for fact in facts:
+        layout = inner.Layout("sat", formula_chain(fact["chain"]), sizes, 4)
+        mine = inner._lesson_of(lesson, layout)
+        known = set(lines_of(inner.examples(layout, mine["roles"])[0]))
+        checks = [mine["fresh"], *told]
+        names = ("test_seen", "teacher_seen", "teacher_test_seen")
+        for name, roles in zip(names, checks, strict=True):
+            lines = lines_of(inner.examples(layout, roles)[0])
+            assert fact[name] == sum(line in known for line in lines)
+            assert len(lines) == fact[name.replace("seen", "examples")]
+    # A model of this size has few states: most examples of a check are no new states. The
+    # neuron of `can_branch` reads 5 neurons of which one fires at most.
+    by_name = {fact["chain"]: fact for fact in facts}
+    assert by_name["can_branch"]["teacher_seen"] == by_name["can_branch"]["teacher_examples"]
+    assert 0 < by_name["conflict"]["teacher_seen"] < by_name["conflict"]["teacher_examples"]
+    assert 0 < by_name["writes"]["teacher_seen"] < by_name["writes"]["teacher_examples"]
+    assert by_name["values"]["test_seen"] > 0.9 * by_name["values"]["test_examples"]
+    assert all("no inner neuron" in inner._line(fact) for fact in facts[2:])
+    assert all("inner neurons in use" in inner._line(fact) for fact in facts[:2])
+    # Each table is the hand-written one: each block of SAT that learns has one.
+    blocks = ("free", "force", "pick", "empty", "sound", "writes", "can_branch")
+    assert set(learned) == {("sat", name) for name in blocks}
+    for name in blocks:
+        hand = trained.hand(written, "sat", block_of("sat", name))
+        assert learned["sat", name].shape == hand.shape and (learned["sat", name] == hand).all()
+    # A store with these tables only gives a model with the net: no block of SAT has a
+    # table of the base store then. The model runs each formula as the normal program.
+    store = {trained.key("sat", SIZE): {name: learned["sat", name] for name in blocks}}
+    base = {key: {name: 0 * table for name, table in one.items()} for key, one in base_of.items()}
+    base |= {key: base_of[key] for key in base_of if not key.startswith("sat")}
+    model = inner.inner_model(store, base, 3, 4, 5, 8, order=2, form=NET)
+    formulas = sat.mixed_formulas(60, 5, 0, 8, seed=70 + seed)
+    counts = shared.compare_formulas(FastKernel(model), formulas, LIMIT)
+    assert counts["stopped"] == counts["same_answer"] == counts["same_guesses"] == 60
+    assert counts["formulas"] == 60
+
+    # A teacher that says the opposite of each target. The trainings have the same
+    # examples, and each chain is still solved with the same tables: only the check differs.
+    results = {}
+    for name, given, targets, tables, more, _ in seen:
+        results[name] = (given, targets, tables, more)
+
+    def opposite(task, size, *numbers):
+        roles = dict(states_of(task, size, *numbers))
+        for role in ("force_input", "pick", "can_branch", "sound"):
+            roles[role] = 1 - roles[role]
+        return roles | {"falsify": roles["falsify"] + 1}
+
+    def same_result(layout, given, targets, **named):
+        wanted = results[layout.chain.name]
+        for got, old in zip((given, targets), wanted[:2], strict=True):
+            assert all(np.array_equal(got[role], old[role]) for role in old)
+        return wanted[2], dict(wanted[3])
+
+    monkeypatch.setattr(inner, "states_of", opposite)
+    monkeypatch.setattr(inner, "learn", same_result)
+    again, others = inner.train(SIZE, written, ("sat",), chains, **few)
+    assert set(again) == set(learned)
+    assert all((again[key] == table).all() for key, table in learned.items())
+    for fact, other in zip(facts, others, strict=True):
+        assert other["exact"] and other["wrong_examples"] == other["test_wrong_examples"] == 0
+        assert other["teacher_examples"] == fact["teacher_examples"]
+        assert other["teacher_wrong_examples"] > 0.2 * other["teacher_examples"]
+        assert other["teacher_test_wrong_examples"] > 0.2 * other["teacher_test_examples"]
+        same = ("examples", "test_examples", "answers", "weights", "in_use", "sites")
+        # `can_branch` reads the neurons of `pick`, which this teacher gives other values:
+        # its examples of the teacher are others. Each other chain reads the state.
+        same += ("test_seen",)
+        if fact["chain"] != "can_branch":
+            same += ("teacher_seen", "teacher_test_seen")
+        assert all(other[key] == fact[key] for key in same)
+
+
+def test_the_chain_conflict_of_sat_learns_from_answers_with_the_small_sizes(monkeypatch):
+    """The model has 12 clauses and 6 variables. The chain trains with 8 clauses, and both
+    lessons come from formulas and their answers: that of the small sizes for the training,
+    and that of the model for the check of the whole numbers."""
+    size = shared.Sizes(2, 3, 4, 6, 12)
+    model, chain, seed = build(size), formula_chain("conflict"), 2
+    assert chain.small == SIZE != size
+    few = FORMULA_NUMBERS | {"seed": seed}
+    start = seed + 10 * trained.TASKS.index("sat")
+    planted, states_of, real = sat_answers.planted, inner.states_of, inner.learn
+    drawn, seen, events = [], [], []
+
+    def spied(count, sizes, seed):
+        drawn.append((count, sizes, seed))
+        return planted(count, sizes, seed)
+
+    def asked(*given, **named):
+        events.append("teacher")
+        return states_of(*given, **named)
+
+    def learn(layout, given, targets, **named):
+        seen.append((given, targets))
+        events.append("learn")
+        return real(layout, given, targets, **named)
+
+    monkeypatch.setattr(sat_answers, "planted", spied)
+    monkeypatch.setattr(inner, "states_of", asked)
+    monkeypatch.setattr(inner, "learn", learn)
+    learned, (fact,) = inner.train(size, model, ("sat",), {"sat": (chain,)}, **few)
+    monkeypatch.undo()
+    # The lesson of the model and its test, then those of the small sizes. No state of the
+    # teacher is made before the last training.
+    assert drawn == [
+        (300, size, start),
+        (60, size, start + 5),
+        (300, SIZE, start),
+        (60, SIZE, start + 5),
+    ]
+    last = len(events) - 1 - events[::-1].index("learn")
+    assert events[last + 1 :] == ["teacher", "teacher"] and "teacher" not in events[:last]
+    assert fact["exact"] and fact["wrong_examples"] == fact["test_wrong_examples"] == 0
+    assert fact["small"] == dataclasses.asdict(SIZE) and fact["small_examples"] == 20_000
+    assert (fact["examples"], fact["test_examples"]) == (20_000, 4_000)
+    assert fact["sites"] == 8 and fact["in_use"] == fact["places"] == {"empty": 12}
+    assert fact["tried"][-1] == {"seed": fact["tried"][-1]["seed"], "fits": True, "wrong": 0}
+    assert fact["widened"] == 0
+    assert fact["teacher_wrong_examples"] == fact["teacher_test_wrong_examples"] == 0
+    assert fact["teacher_examples"] > 20_000
+    # The facts of the two lessons: 6 variables in the model, and 5 in the training.
+    assert (fact["answers"]["causes"], fact["answers"]["marked"]) == (6, 20_000)
+    assert (fact["small_answers"]["causes"], fact["small_answers"]["marked"]) == (5, 20_000)
+    # The counts of the examples of a check that the lesson of the model has too.
+    assert 0 < fact["teacher_seen"] < fact["teacher_examples"]
+    assert 0 < fact["test_seen"] <= fact["test_examples"]
+    assert 0 < fact["teacher_test_seen"] < fact["teacher_test_examples"]
+    assert fact["small_answers"]["known"] and fact["small_answers"]["check"]["misfits"] == 0
+    assert list(fact).index("small") < list(fact).index("small_answers")
+    # The examples of each training are those of the lesson of the small sizes.
+    little = inner._formula_lesson(SIZE, 300, 20_000, 5_000, start)["roles"]
+    for given, targets in seen:
+        assert set(given) == {"tight"} and set(targets) == {"sound"}
+        assert np.array_equal(given["tight"], little["tight"][:20_000])
+        assert np.array_equal(targets["sound"], little["sound"])
+    for name in ("empty", "sound"):
+        hand = trained.hand(model, "sat", block_of("sat", name))
+        assert learned["sat", name].shape == hand.shape and (learned["sat", name] == hand).all()
+    line = inner._line(fact)
+    assert "trained with the sizes of a smaller model (20000 examples)" in line
+
+    # A lesson of the small sizes that fails is the reason of the chain: no training.
+    whole = inner._formula_lesson
+
+    def lesson(sizes, *numbers):
+        if sizes == SIZE:
+            return {"failed": "The reason of the small sizes."}
+        return whole(sizes, *numbers)
+
+    monkeypatch.setattr(inner, "_formula_lesson", lesson)
+    monkeypatch.setattr(inner, "learn", no_teacher)
+    monkeypatch.setattr(inner, "states_of", no_teacher)
+    learned, (fact,) = inner.train(size, model, ("sat",), {"sat": (chain,)}, **few)
+    assert not learned and not fact["exact"] and fact["examples"] == 0
+    assert fact["failed"] == "The reason of the small sizes." and "tried" not in fact
+    assert fact["small_answers"] is None and fact["answers"]["causes"] == 6
+
+
+def test_too_few_formulas_fail_each_chain_of_sat_with_answers(written, monkeypatch):
+    """With too few answers the lesson fails: no chain trains, and the teacher makes no
+    state."""
+    monkeypatch.setattr(inner, "learn", no_teacher)
+    monkeypatch.setattr(inner, "states_of", no_teacher)
+    monkeypatch.setattr(trained, "sat_roles", no_teacher)
+    chains = {"sat": inner.ANSWER_FORMULAS}
+    options = {"searches": 1, "random": 300, "few": 100, "device": "cpu"}
+    learned, facts = inner.train(SIZE, written, ("sat",), chains, **options)
+    assert not learned and len(facts) == 4
+    for fact in facts:
+        assert fact["source"] == "answers" and not fact["exact"] and fact["examples"] == 0
+        assert fact["failed"] == "A candidate is in no answer: the search needs more answers."
+        assert "tried" not in fact and "answers" not in fact and "wrong_examples" not in fact
+        assert "small" not in fact
+        assert inner._line(fact).startswith(f"sat {fact['chain']} (shared, from answers): not")
 
 
 def test_too_few_answers_fail_the_chains_with_this_source_only(written, monkeypatch):
@@ -7846,9 +8361,22 @@ def test_the_chains_of_a_model_with_the_net():
             # The Sudoku has one chain more, the last one: the block `naked` alone.
             *known, last = known
             assert last is inner.ANSWER_NAKED
+        if task == "sat":
+            # The formulas have the chains with the source "answers": those of the method
+            # "shared" with this source, and two more.
+            assert known is inner.ANSWER_FORMULAS
+            *known, writes, can_branch = known
+            assert (writes.name, can_branch.name) == ("writes", "can_branch")
+            known = [dataclasses.replace(one, source="teacher") for one in known]
         pairs = zip(known, inner.ANSWER_CHAINS[task], strict=True)
         for mine, other in pairs:
             assert mine == (chain if (task, other.name) == ("sudoku", "guess") else other)
+    # Each block of SAT is in one of the chains of such a model, with the source "answers".
+    # The maze keeps its chain of the teacher.
+    names = [n for one in inner.COST_CHAINS["sat"] for n in (*one.inner, *one.taught)]
+    assert sorted(names) == sorted(b.name for b in trained.BLOCKS["sat"]) and len(names) == 7
+    assert {one.source for one in inner.COST_CHAINS["sat"]} == {"answers"}
+    assert [one.source for one in inner.COST_CHAINS["maze"]] == ["teacher"]
     assert [one.name for one in inner.COST_CHAINS["sudoku"]] == [
         "guess",
         "writes",
@@ -7873,6 +8401,43 @@ def test_the_chains_of_a_model_with_the_net():
         assert inner.obstacles(model, "sudoku", answer_chain(name)) == []
     # The chain `naked` has no inner neuron.
     assert inner.obstacles(model, "sudoku", inner.ANSWER_NAKED) == []
+
+
+def test_the_model_with_the_net_gets_the_chains_of_sat_of_a_store(written):
+    """The blocks `writes` and `can_branch` of SAT are chains of a model with the net: a
+    store can have them, each alone too."""
+    base, sizes, key = hand_store(written), (3, 4, 5, 8), trained.key("sat", SIZE)
+    assert key == "sat-5x8"
+    blocks = {name: block_of("sat", name) for name in ("writes", "can_branch")}
+    hands = {name: trained.hand(written, "sat", block) for name, block in blocks.items()}
+    assert all(table.any() for table in hands.values())
+    plain = inner.inner_model({}, base, *sizes, order=2, form=NET)
+    # Tables of their own: not the hand-written ones, and not those of the base store.
+    for names in (("writes",), ("can_branch",), ("writes", "can_branch")):
+        store = {key: {name: 3 * hands[name] for name in names}}
+        mine = inner.inner_model(store, base, *sizes, order=2, form=NET)
+        for name, block in blocks.items():
+            factor = 3 if name in names else 1
+            assert (trained.hand(mine, "sat", block) == factor * hands[name]).all()
+        assert edges(mine) != edges(plain)
+        # A model with no net has no such chain: the block is a block of no chain there.
+        text = f"The store has the block {sorted(names)[0]} of sat, which is in no chain."
+        with pytest.raises(ValueError, match=text):
+            inner.inner_model(store, base, *sizes, order=2)
+    # A part of a chain of SAT is still an error, with the net too.
+    free = trained.hand(written, "sat", block_of("sat", "free"))
+    with pytest.raises(ValueError, match="The store has only a part of the chain values of sat"):
+        inner.inner_model({key: {"free": free}}, base, *sizes, order=2, form=NET)
+    # A store with each block of SAT leaves no block of SAT to the base store.
+    whole = {key: dict(base[key])}
+    assert set(whole[key]) == {
+        name for chain in inner.COST_CHAINS["sat"] for name in (*chain.inner, *chain.taught)
+    }
+    other = {name: dict(one) for name, one in base.items()}
+    other[key] = {name: 0 * table for name, table in base[key].items()}
+    full = inner.inner_model(whole, other, *sizes, order=2, form=NET)
+    assert edges(full) == edges(plain)
+    assert edges(inner.inner_model({}, other, *sizes, order=2, form=NET)) != edges(plain)
 
 
 @pytest.mark.parametrize("seed", [0, 3])

@@ -78,8 +78,9 @@ its table is the hand-written one each time, weight for weight (section 5). At 1
 training of a seed solves it. At 81 cells the first training does for 3 of the 6 seeds: the others
 take 2, 2 and 4 trainings, because the module stopped the ones before at a check. In a control with
 no such stop, the first training solves the chain for each seed. With the four chains of one run, no
-weight of the Sudoku of the model comes from a training with the teacher. The chains of the maze and
-of the formulas still do.
+weight of the Sudoku of the model comes from a training with the teacher. The chain of the maze
+still does. The chains of the formulas did when these runs ran: a later experiment,
+`experiments/formula_answers`, trains them with no teacher.
 
 ## The words
 
@@ -461,8 +462,10 @@ come from puzzles and their answers. The two rule chains `writes` and `conflict`
 and their answers since `experiments/answer_targets`. The block `naked` was the last part of the
 Sudoku of the model with the net that learned with the teacher, and the chain `naked` ends that
 (section 5). So for this Sudoku no state and no target of a training comes from the teacher: the
-teacher is a check after a training. The chains of the maze and of the formulas still come from
-trainings with the teacher: the search for the causes is for one form of rule, which Sudoku has.
+teacher is a check after a training. In these runs the chains of the maze and of the formulas still
+came from trainings with the teacher. A later experiment, `experiments/formula_answers`, trains the
+chains of the formulas from formulas and their answers: the search for the causes finds the two
+literals of each variable there, and no clause.
 
 **The second limit: people choose the layout.** By hand, as in `guess_relayed`:
 
@@ -511,7 +514,8 @@ New here, and also by hand:
   puzzles are among the 2,398 puzzles of the second checks of the six trainings here. A second check
   searched them with the learned rule of its seed, and it refused no chain.
 - One run of the module trains the four chains of Sudoku of the model with the net (section 5). It
-  does not train the chains of the maze and of the formulas, which still learn with the teacher. The
+  does not train the chains of the maze and of the formulas. The chain of the maze still learns with
+  the teacher, and `experiments/formula_answers` has the chains of the formulas with no teacher. The
   chain `naked` is for the model with the net. In the model without the net, the blocks `naked` and
   `can_branch` of Sudoku are in no chain, and their learned weights are still those of a training
   with the teacher.
