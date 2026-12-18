@@ -1,0 +1,20 @@
+$ OMP_NUM_THREADS=1 PYTHONPATH=../../src python readers.py size=small
+small size, 8224 neurons
+{"task": "sudoku", "chain": "guess", "block": "level", "group": "level", "neurons": 960, "hand": [["input", "sudoku.absent"]], "learned": [], "inner": false}
+{"task": "sudoku", "chain": "guess", "block": "pick", "group": "pick", "neurons": 64, "hand": [["input", "sudoku.branch"], ["input", "sudoku.cell_pick"]], "learned": [], "inner": false}
+{"task": "sudoku", "chain": "guess", "block": "pick", "group": "pick_over", "neurons": 64, "hand": [["input", "sudoku.branch"], ["input", "sudoku.cell_pick"]], "learned": [], "inner": false}
+{"task": "sudoku", "chain": "writes", "block": "writes", "group": "elim", "neurons": 64, "hand": [["gate", "sudoku.cand"], ["gate", "sudoku.elim"], ["gate", "sudoku.trail"], ["input", "activity"], ["memory", "synapses"]], "learned": [], "inner": false}
+{"task": "sudoku", "chain": "writes", "block": "writes", "group": "trail", "neurons": 64, "hand": [["gate", "sudoku.unelim"], ["gate", "sudoku.untrail"], ["memory", "synapses"]], "learned": [], "inner": false}
+{"task": "sudoku", "chain": "conflict", "block": "sound", "group": "sound", "neurons": 1, "hand": [["input", "done"], ["input", "failed"], ["input", "pop"], ["input", "push"]], "learned": [], "inner": false}
+{"task": "sudoku", "chain": "naked", "block": "naked", "group": "naked", "neurons": 64, "hand": [["input", "sudoku.answer"]], "learned": [["input", "sudoku.elim"], ["input", "sudoku.trail"]], "inner": false}
+{"task": "maze", "chain": "moves", "block": "can_move", "group": "can_move", "neurons": 1, "hand": [["input", "failed"], ["input", "pop"], ["input", "push"]], "learned": [], "inner": false}
+{"task": "maze", "chain": "moves", "block": "enters", "group": "visit", "neurons": 12, "hand": [["gate", "maze.depart"], ["gate", "maze.free"], ["gate", "maze.path"], ["input", "activity"], ["memory", "synapses"]], "learned": [], "inner": false}
+{"task": "maze", "chain": "moves", "block": "enters", "group": "step", "neurons": 12, "hand": [["gate", "maze.here"], ["gate", "maze.left"], ["gate", "maze.unstep"], ["memory", "synapses"]], "learned": [], "inner": false}
+{"task": "maze", "chain": "arrived", "block": "arrived", "group": "arrived", "neurons": 1, "hand": [["input", "done"], ["input", "failed"], ["input", "pop"], ["input", "push"]], "learned": [], "inner": false}
+{"task": "sat", "chain": "values", "block": "force", "group": "force", "neurons": 10, "hand": [], "learned": [["input", "sat.false"], ["input", "sat.trail"]], "inner": true}
+{"task": "sat", "chain": "values", "block": "pick", "group": "pick", "neurons": 5, "hand": [["input", "sat.decide"]], "learned": [["input", "sat.can_branch"]], "inner": false}
+{"task": "sat", "chain": "conflict", "block": "sound", "group": "sound", "neurons": 1, "hand": [["input", "done"], ["input", "failed"], ["input", "pop"], ["input", "push"]], "learned": [], "inner": false}
+{"task": "sat", "chain": "writes", "block": "writes", "group": "false", "neurons": 10, "hand": [["gate", "sat.alive"], ["gate", "sat.false"], ["gate", "sat.trail"], ["input", "activity"], ["memory", "synapses"]], "learned": [], "inner": false}
+{"task": "sat", "chain": "writes", "block": "writes", "group": "trail", "neurons": 10, "hand": [["gate", "sat.unfalse"], ["gate", "sat.untrail"], ["memory", "synapses"]], "learned": [], "inner": false}
+{"task": "sat", "chain": "can_branch", "block": "can_branch", "group": "can_branch", "neurons": 1, "hand": [["input", "done"], ["input", "push"]], "learned": [], "inner": false}
+{"groups": 17, "inner": 1, "names": ["sat.force"]}
