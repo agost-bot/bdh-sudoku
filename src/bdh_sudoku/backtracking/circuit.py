@@ -13,7 +13,9 @@ The guess is the smallest digit of the first cell with 2 candidates, or of the f
 if no cell has 2. With an order of the classes of `choice.py`, `build` gives a second form of
 the model: the neurons of `choice.wire` choose the guess, with a rule that reads the four causes
 of each candidate. With a score of `scored.py`, the neurons of `scored.wire` choose the guess:
-the first candidate of the best class of a learned cost. The search and its memory are the same.
+the first candidate of the best class of a learned cost. With a rule of `relayed.py`, the
+neurons of `relayed.wire` choose it: the layout of that net comes from the graph of the causes.
+The search and its memory are the same, but for the rounds that the search waits for a rest.
 
 The model reads the puzzle as a sequence of tokens, one token in each round: the digit of each
 cell, 0 for an empty cell. Two embedding tables and an encoder make neuron activity from a token
@@ -99,8 +101,8 @@ def units(order):
 def build(order=3, classes=None, score=None):
     """Return the model for a Sudoku whose boxes have the side `order`. With `classes`, an
     order of the classes of `choice.py`, the model chooses its guess with the four causes of
-    a candidate. With `score`, a `scored.Score`, it chooses the guess with a learned cost of
-    each candidate."""
+    a candidate. With `score`, a `scored.Score` or a `relayed.Rule`, it chooses the guess
+    with a learned cost of each candidate."""
     side = order * order
     cells = side * side
     c = Circuit(side + 1, cells)
@@ -124,11 +126,22 @@ def rules(c, begin, order=3, search=None, classes=None, score=None):
     With `classes`, an order of the classes of `choice.py`, the neurons of `choice.wire` choose
     the guess, and the circuit has no group `pair`, `open`, `pick_pair` and `pick_open`.
     With `score`, a `scored.Score`, the neurons of `scored.wire` choose it, and the circuit
-    has no group `two_up` and `three_up` either. A circuit has one rule of the guess:
-    `classes` and `score` together are a `ValueError`.
+    has no group `two_up` and `three_up` either. With a `relayed.Rule` as `score`, the neurons
+    of `relayed.wire` choose it, and the search waits `relayed.MORE` rounds longer for a rest:
+    a search that some tasks share has one window, so such a rule with `search` is a
+    `ValueError`. A circuit has one rule of the guess: `classes` and `score` together are a
+    `ValueError`.
     """
     if classes is not None and score is not None:
         raise ValueError("A model has an order of the classes or a score, and not both.")
+    window, graph_rule = WINDOW, False
+    if score is not None:
+        # `scored` and `relayed` read this module.
+        from bdh_sudoku.backtracking import relayed, scored
+
+        graph_rule = isinstance(score, relayed.Rule)
+        if graph_rule and search is not None:
+            raise ValueError("A rule of `relayed.py` needs a search of its own.")
     side = order * order
     cells = side * side
     levels = cells + 1
@@ -191,9 +204,10 @@ def rules(c, begin, order=3, search=None, classes=None, score=None):
     g.excite(sound, no_place, -1)
 
     # --- The choice of the next guess -------------------------------------------------------
-    if score is not None:
-        from bdh_sudoku.backtracking import scored  # `scored` reads this module.
-
+    if graph_rule:
+        branch, can_branch = relayed.wire(c, cand, score)
+        window += relayed.MORE
+    elif score is not None:
         branch, can_branch = scored.wire(c, cand, order, score)
     elif classes is not None:
         from bdh_sudoku.backtracking import choice  # `choice` reads this module.
@@ -235,7 +249,7 @@ def rules(c, begin, order=3, search=None, classes=None, score=None):
     # - a guess, if the grid has no conflict and a cell is open,
     # - a step back, if the grid has a conflict,
     # - a stop, if the grid has no conflict and no open cell.
-    search = parts.search_for(c, levels, begin, WINDOW, search)
+    search = parts.search_for(c, levels, begin, window, search)
     search.writes(elim)
     search.guess_if(yes=[can_branch, sound])
     search.back_if(no=[sound])

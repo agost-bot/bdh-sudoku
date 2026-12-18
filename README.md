@@ -377,9 +377,9 @@ python -m bdh_sudoku.rule_copy.probabilistic --file data/train.csv --limit 10
 
 The [backtracking notebook](notebooks/backtracking.ipynb) shows a second model. It is a model of
 the BDH family that solves a Sudoku with a backtracking search inside the model. Nobody trained
-it: the module `bdh_sudoku.backtracking.circuit` writes each weight. The last three parts of this
-section have other rules for its guess. In the last of them gradient descent learns the rule, and
-a program still writes the rest of the model. This part of the project does
+it: the module `bdh_sudoku.backtracking.circuit` writes each weight. The last four parts of this
+section have other rules for its guess. In the last two of them gradient descent learns the rule,
+and a program still writes the rest of the model. This part of the project does
 not use the split, the trained models or the rules of the official test. It never reads
 `test.csv`. The parts of the search that know nothing about Sudoku are in
 `bdh_sudoku.backtracking.parts` (see "Maze model" below).
@@ -485,6 +485,33 @@ run with the scores of three of the trainings, and has 44,351 to 49,454 neurons 
 clues, and it takes back 4.4% to 10.6% fewer guesses than the model with the four classes. A
 person still chose what the net reads. `experiments/guess_learned/README.md` has the training
 and the runs.
+
+### A layout of the net from the graph of the causes
+
+A person chose what the net above reads, and which causes share their weights.
+`bdh_sudoku.backtracking.relayed` takes this layout from the graph of the causes: the candidates,
+the causes, and which candidate is in which cause. A rule that knows no cell, no row and no box says
+which causes are of one kind, and the causes of one kind share their weights: for Sudoku it finds
+the cells, the rows with the columns, and the boxes. A candidate reads the causes that it is in, and
+in a second form of the net it also hears what the other candidates of its causes send.
+`bdh_sudoku.backtracking.costed` sets the weights by gradient descent, in turns, from the costs of
+first guesses that plain searches measure, with no teacher. Two bars were stated before the
+trainings ran: the net that reads only was to be no worse than the learned score above, and the net
+that also hears was to be better than the net that reads only. With a first form of the loss, the
+first bar is missed (+12.6% guesses taken back, as a mean of six trainings on the puzzles of their
+checks) and the second is met. A control with the layout by hand says that the fault was in the
+loss. With a second form of the loss, chosen after these results, both bars are met: the net that
+reads only takes back 8.1% fewer guesses than the learned score above, as a mean of six trainings on
+the puzzles of their checks, and the net that also hears takes back 50.8% fewer than the learned
+score. On 19,450 puzzles of the second half of `train.csv` that no training and no check of this
+part or of the part above read, and with which no choice of either was made, plain searches with the
+six nets that also hear take back 52.1% to 57.7% fewer guesses than the four classes, and 45.9% to
+55.8% fewer than the learned score above of the same seed. `circuit.build(3, score=...)` writes such
+a net into the model as neurons. The model was run with three of the nets and has 80,172 neurons. On
+the same puzzles, each of its runs ends with a correct grid that has the clues, and it takes back
+53.5% to 57.7% fewer guesses than the model with the four classes. A person still chooses the form
+of the net and of the training, and the training runs outside the model.
+`experiments/guess_relayed/README.md` has the layout, the training and the runs.
 
 ## Maze model
 
@@ -1082,7 +1109,7 @@ the logs of the trainings of the conflict chain of SAT there. Six tests read the
 `experiments/answer_targets/logs/`, and two of these also read a file of `results/inner/`.
 One test reads the logs in `experiments/guess_causes/logs/`, and one those in
 `experiments/guess_turns/logs/`. One test reads the logs in
-`experiments/guess_learned/logs/`.
+`experiments/guess_learned/logs/`. One test reads the logs in `experiments/guess_relayed/logs/`.
 A last test reads two
 files of `results/inner/` with the saved outputs of the notebook of the inner neurons. This
 command does the tests that use only the CPU:
