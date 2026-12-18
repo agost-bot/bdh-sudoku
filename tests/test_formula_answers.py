@@ -2,7 +2,9 @@
 the logs of the runs."""
 
 import collections
+import dataclasses
 import importlib.util
+import inspect
 import json
 
 import numpy as np
@@ -100,6 +102,29 @@ def test_the_script_of_the_training(scripts, monkeypatch, capsys):
     assert train.compare(model, 40, 2) == first["formulas"]
     whole = shared.compare_formulas(train.FastKernel(model), some, None, 2)
     assert whole["formulas"] == 40 and round(whole["rounds_mean"], 1) == hand["rounds_mean"]
+    # A run of a model has the limit of rounds of the module: a model with learned tables
+    # that are wrong outside their lesson could search with no end.
+    real, limits = shared.compare_formulas, []
+
+    def limited(fast, formulas, max_rounds=None, threads=None):
+        limits.append((len(formulas), max_rounds, threads))
+        return real(fast, formulas, max_rounds, threads)
+
+    monkeypatch.setattr(shared, "compare_formulas", limited)
+    assert train.compare(model, 7, 2) == train.compare(model, 7, 1) != first["formulas"]
+    assert limits == [(7, shared.ROUNDS, 2), (7, shared.ROUNDS, 1)]
+    # With a limit below the rounds of a search, the run counts as not stopped.
+    monkeypatch.setattr(shared, "ROUNDS", 3)
+    (short,) = train.compare(model, 7, 2)
+    assert limits[-1] == (7, 3, 2) and short["formulas"] == 7 and short["stopped"] < 7
+    monkeypatch.undo()
+    # `compare` is the largest number of the formulas of a set: a set with fewer formulas
+    # has each of them.
+    monkeypatch.setattr(train, "sets_of", lambda size: (("mixed", 5, 0, 8, 12),))
+    (capped,) = train.compare(model, 40, 2)
+    assert capped["formulas"] == 12 and capped["stopped"] == 12
+    (fewer,) = train.compare(model, 5, 2)
+    assert fewer["formulas"] == 5
 
 
 def test_the_sets_of_the_comparison(scripts):
@@ -246,12 +271,20 @@ def test_the_lines_of_the_script_of_the_training(scripts, monkeypatch, capsys):
         run(train, monkeypatch, capsys, "size=Full")
     with pytest.raises(SystemExit, match="The script has no argument `chains`"):
         run(train, monkeypatch, capsys, "chains=sat")
-    for name in ("lesson", "threads"):
-        with pytest.raises(SystemExit, match=f"The argument `{name}` is 1 or more"):
-            run(train, monkeypatch, capsys, f"{name}=0")
-    for name in ("seeds", "random", "few", "compare"):
+    # The chain `conflict` has the states that are made from formulas only: a run with none
+    # of them stops before a model runs.
+    compared.clear()
+    for name in ("lesson", "random", "threads"):
+        for number in (0, -1):
+            with pytest.raises(SystemExit, match=f"The argument `{name}` is 1 or more"):
+                run(train, monkeypatch, capsys, f"{name}={number}", "compare=5")
+    for name in ("seeds", "few", "compare"):
         with pytest.raises(SystemExit, match=f"The argument `{name}` is 0 or more"):
             run(train, monkeypatch, capsys, f"{name}=-1")
+    assert not compared
+    count = len(calls)
+    run(train, monkeypatch, capsys, "random=1", "few=0", "seeds=0", "compare=0")
+    assert len(calls) == count + 1 and (calls[-1]["random"], calls[-1]["few"]) == (1, 0)
 
 
 def test_the_script_of_the_causes(scripts, monkeypatch, capsys):
@@ -408,11 +441,17 @@ def test_the_script_of_the_tables(scripts, monkeypatch, capsys):
     for name in ("compare", "threads"):
         with pytest.raises(SystemExit, match=f"The script has no argument `{name}`"):
             run(tables, monkeypatch, capsys, f"{name}=2")
-    with pytest.raises(SystemExit, match="The argument `lesson` is 1 or more"):
-        run(tables, monkeypatch, capsys, "lesson=0")
-    for name in ("seeds", "random", "few"):
+    count = len(calls)
+    for name in ("lesson", "random"):
+        for number in (0, -1):
+            with pytest.raises(SystemExit, match=f"The argument `{name}` is 1 or more"):
+                run(tables, monkeypatch, capsys, f"{name}={number}")
+    for name in ("seeds", "few"):
         with pytest.raises(SystemExit, match=f"The argument `{name}` is 0 or more"):
             run(tables, monkeypatch, capsys, f"{name}=-1")
+    assert len(calls) == count
+    run(tables, monkeypatch, capsys, "random=1", "few=0")
+    assert len(calls) == count + 1 and (calls[-1]["random"], calls[-1]["few"]) == (1, 0)
 
 
 CHAINS = tuple(BLOCKS)
@@ -648,12 +687,50 @@ def test_the_texts_of_the_experiment_and_the_logs():
     text_of = f"At the small size {values[1]:,} of the {values[0]:,} examples of the teacher of"
     text_of += f" `values` are new, and {conflict[1]:,} of {conflict[0]:,} of `conflict`"
     assert text_of in flat
-    # The seconds of the four trainings of a seed at the full size.
+    # The seconds of the four chains of a seed at the full size.
     for name, end in (("train_full", " on one graphics card."), ("fresh_full", ".")):
         by_chain = logs[name][0]
         sums = [sum(by_chain[chain][place]["seconds"] for chain in CHAINS) for place in range(6)]
-        text_of = f"the four trainings of a seed take {min(sums):.0f} to {max(sums):.0f} seconds"
+        text_of = f"the four chains of a seed take {min(sums):.0f} to {max(sums):.0f} seconds"
         assert f"{text_of} together{end}" in flat
+    assert "the four trainings of a seed take" not in flat
+    assert "For `conflict` it also has the making of the lesson of the small sizes." in flat
+    # The states of the teacher of a seed: those that it draws, for its two sets, and the
+    # states of its searches. Each chain has the same states.
+    drawn = 300_000 + 600_000 + (300_000 + 600_000) // 5
+    searched = {}
+    for size, some in (("full", big), ("small", little)):
+        counts = collections.Counter()
+        for line in some:
+            assert line["teacher_examples"] > 900_000 and line["teacher_test_examples"] > 180_000
+            both = line["teacher_examples"] + line["teacher_test_examples"]
+            counts[line["seed"], both - drawn] += 1
+        assert len(counts) == 12 and set(counts.values()) == {4}
+        searched[size] = sorted(count for _, count in counts)
+    text_of = f"a seed has {drawn:,} of them at each size, next to {searched['full'][0]:,} to"
+    text_of += f" {searched['full'][-1]:,} states of searches at the full size, and"
+    assert f"{text_of} {searched['small'][0]:,} to {searched['small'][-1]:,} at the small" in flat
+    assert "The second set has a fifth as many of each, with other seeds." in flat
+    assert "No run counted how many states of the searches are of neither kind." in flat
+    assert "mostly of neither kind" not in flat and "mostly of neither kind" not in main
+    # The settings: those of the two chains of the runs with the teacher, and those of a
+    # chain with no setting of its own for the two blocks that are new as chains.
+    by_name = {chain.name: chain for chain in inner.ANSWER_FORMULAS}
+    for name in ("writes", "can_branch"):
+        chain = by_name[name]
+        assert (chain.steps, chain.cost, chain.tries, chain.options) == (10_000, 0.001, None, ())
+    assert by_name["writes"].sites == "variables" and by_name["can_branch"].sites == "one"
+    learn = inspect.signature(trained.learn).parameters
+    assert (learn["steps"].default, learn["cost"].default) == (3000, 0.0001)
+    assert inner.SHARED["stages"] is True
+    text_of = "with 3,000 steps and a cost of 0.0001 for the size of a weight (`trained.learn`)."
+    assert text_of in flat
+    text_of = "10,000 steps, a cost of 0.001, the stages of the method with shared weights, and"
+    assert f"{text_of} up to 8 trainings. A variable is a site of `writes`." in flat
+    assert "No setting was changed" not in flat
+    for name in ("values", "conflict"):
+        known = {chain.name: chain for chain in inner.SHARED_CHAINS["sat"]}[name]
+        assert by_name[name] == dataclasses.replace(known, source="answers")
     # The comparison.
     for name, variables in (("train_full", (10, 20, 30, 50, 12)), ("train_small", (5,))):
         hand = logs[name][2]
@@ -675,8 +752,32 @@ def test_the_texts_of_the_experiment_and_the_logs():
             "on": {"learned": {"1": 1}, "hand": {"1": 1}},
         }
     assert "For 5 of these 6 seeds each table is the hand-written one again" in flat
-    text_of = "The neuron of `sound` has the weight -2 from each of the 8 or 240 neurons of"
-    assert f"{text_of} `empty`, where the hand-written table has -1." in flat
+    text_of = "the neuron of `sound` has the weight -2 from each of the 8 or 240 neurons of"
+    assert f"In the replay, {text_of} `empty`, where the hand-written table has -1." in flat
+    # The first runs have the number of the weights of the table that are not 0, and not
+    # the weights: as many as the hand-written table has.
+    for name, clauses in (("fresh_small", 8), ("fresh_full", 240)):
+        (line,) = [one for one in logs[name][0]["conflict"] if one["seed"] == 103]
+        assert line["weights"] == {"empty": 2 * clauses, "sound": clauses + 1}
+        assert line["hand"] == {"empty": True, "sound": False}
+    assert "how many of its weights are not 0: 9 and 241, as many as the hand-written" in flat
+    assert "nothing else ties the weights of the replay to the first runs" in flat
+    assert "Each of them runs a training of its own, but with the same examples" in flat
+    assert "both come from one training" not in flat and "from one training" not in main
+    # The program of the comparison has the variables of the model.
+    assert "The program gets the variables of the model, 50 at the full size, for each set" in flat
+    assert shared.BASE["variables"] == 50
+    assert "The program gets the 50 variables of the model there" in main
+    # The logs are those of the code before a review: the limit of rounds is one of its
+    # changes, and each run of the logs stopped with no limit.
+    assert "A run of a model in the comparison has a limit of rounds (`shared.ROUNDS`)." in flat
+    assert "A replay with the code after the review gave each line again, but for its" in flat
+    for name in TRAININGS:
+        for run_of in (logs[name][2], *logs[name][1]):
+            assert all(line["stopped"] == line["formulas"] for line in run_of["formulas"])
+    # A clause can have the literals of a cause.
+    assert "The clauses are no causes" not in flat
+    assert "a clause with a variable and its opposite, which a made-up formula can have" in flat
     # How many answers the search needs.
     for name in LOGS[:2]:
         _, head, lines = read(name)
@@ -704,6 +805,12 @@ def test_the_texts_of_the_experiment_and_the_logs():
     assert f"96 of 96 chains, with {trainings:,} trainings." in main
     assert f"at the full size it solves `values` for {first} of the 12 seeds" in main
     assert "166 of the 168 learned tables are the hand-written ones, weight for weight." in main
+    text_of = f"states that it draws at random, {drawn:,} for a seed, and the others are the"
+    middle = sum(searched["full"]) / 12
+    assert 80_500 < middle < 81_500 and all(79_000 < one < 83_000 for one in searched["full"])
+    assert f"{text_of} states of its searches, about 81,000 for a seed at the full size" in main
+    assert "In a replay of these trainings the table has the weight -2" in main
+    assert "The settings of `writes` and `can_branch` as chains are new choices" in main
     text_of = f"At the full size, 0 of its {big_whole:,} examples are wrong, and"
     assert f"{text_of} {big_new:,} of them are new to their chain" in main
     text_of = f"At the small size 0 of {small_whole:,} are wrong and {small_new:,} are new"

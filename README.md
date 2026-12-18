@@ -1212,8 +1212,8 @@ no program solves a formula. Two things come from the answers.
   variables.
 - **What an answer is.** The chain `conflict` has no such sum. Its lesson has states of two kinds
   with a mark. A state with the answer of its formula inside is sound. A state with a value for each
-  variable is sound if these values are an answer, and only then. The states of a search are mostly
-  of neither kind, and none of them has a mark in the lesson.
+  variable is sound if these values are an answer, and only then. A state of a search can be of
+  neither kind, and no such state has a mark in the lesson. No run counted how many are.
 
 Each of the four chains is solved for each of 6 seeds at the small size, 5 variables and 8 clauses,
 and at the full size, 50 variables and 240 clauses. It is also solved for each of 6 more seeds of
@@ -1221,24 +1221,29 @@ each size, which no trial ran: 96 of 96 chains, with 116 trainings. The first tr
 chain but `values`: at the full size it solves `values` for 5 of the 12 seeds. The module trains a
 chain again, with the same examples, up to 8 times, and one seed needed the 8. 166 of the 168
 learned tables are the hand-written ones, weight for weight. The 2 others are the table of the block
-`sound` of one seed at each size, from one training: it has the weight -2 where the hand-written
-table has -1, and it gives the same output in each state. The model with the tables of a seed makes
-the guesses of the normal program, in the same order, on each of the 1,000 formulas of its
-comparison at the full size, for each of the 12 seeds. The teacher is a check after a training: it
-makes states of its own, with the targets of its rule function. At the full size, 0 of its
-55,732,912 examples are wrong, and 34,647,794 of them are new to their chain: no example of the
-training has the same values of the neurons that the chain reads. At the small size 0 of 52,988,732
-are wrong and 7,251,920 are new: a model with 5 variables has few states, and its checks say little
-that the training did not see.
+`sound` of one seed at each size: the same lesson of the small sizes and the same seed, trained two
+times. In a replay of these trainings the table has the weight -2 where the hand-written table has
+-1, and it gives the same output in each state. The model with the tables of a seed makes the
+guesses of the normal program, in the same order, on each of the 1,000 formulas of its comparison at
+the full size, for each of the 12 seeds. The program gets the 50 variables of the model there, also
+for a formula with fewer. The teacher is a check after a training: it makes states of its own, with
+the targets of its rule function. Most of them are states that it draws at random, 1,080,000 for a
+seed, and the others are the states of its searches, about 81,000 for a seed at the full size. At
+the full size, 0 of its 55,732,912 examples are wrong, and 34,647,794 of them are new to their
+chain: no example of the training has the same values of the neurons that the chain reads. At the
+small size 0 of 52,988,732 are wrong and 7,251,920 are new: a model with 5 variables has few states,
+and its checks say little that the training did not see.
 
 So no state and no target of a training of the Sudoku or of the SAT of a model with the net comes
 from the teacher. The chain of the maze still has it. Still by hand for the formulas: the clauses
 are not learned, a hand-written attention reads them from the synapses. For three of the four
 chains, the answers give only which two literals are one variable, and the sums that make the
 targets hold the rest of the rule. The blocks, what they read, the sites of the shared weights, the
-two kinds of states and the settings of each chain are chosen by a person. And the learned tables
-give the outputs of the hand-written ones, so the search is the same search: the model guesses the
-first variable with no value. `experiments/formula_answers/README.md` has the runs.
+two kinds of states and the settings of each chain are chosen by a person. The settings of `writes`
+and `can_branch` as chains are new choices of this step, and no run compared them with others. And
+the learned tables give the outputs of the hand-written ones, so the search is the same search: the
+model guesses the first variable with no value. `experiments/formula_answers/README.md` has the
+runs.
 
 ## Tests
 

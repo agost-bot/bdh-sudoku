@@ -23,9 +23,10 @@ def test_a_planted_formula_has_its_answer(size):
         assert sat.satisfied(formula, answer.tolist())
         assert len(formula) <= size.clauses
         assert all(1 <= abs(k) <= size.variables for clause in formula for k in clause)
-    # No clause is empty, and a half of the formulas have clauses of 3 different variables:
-    # each second one, if it has 3 variables or more. Such a formula has 2 clauses for each
-    # of its variables or more, if the model has so many.
+    # No clause is empty, and each second formula has clauses of 3 different variables if
+    # it has 3 variables or more: fewer than a half of the formulas of the small model.
+    # Such a formula has 2 clauses for each of its variables or more, if the model has so
+    # many.
     widths = {len(clause) for formula in formulas for clause in formula}
     assert widths == {1, 2, 3, 4}
     used = [max((abs(k) for clause in f for k in clause), default=0) for f in formulas]
@@ -35,6 +36,12 @@ def test_a_planted_formula_has_its_answer(size):
     ]
     assert all(three[n] or used[n] <= 2 for n in range(1, 300, 2)) and sum(three[1::2]) > 60
     assert sum(three[0::2]) < 50
+    share = sum(three) / 300
+    assert 0.2 < share < 0.4 if size == SIZE else 0.45 < share < 0.55
+    if size == SIZE:
+        # 5 variables need 10 clauses, and the small model has 8.
+        short = [n for n in range(1, 300, 2) if three[n] and used[n] == 5]
+        assert short and all(len(formulas[n]) == 8 for n in short)
     for number in range(1, 300, 2):
         if three[number]:
             assert len(formulas[number]) >= min(size.clauses, 2 * used[number])
@@ -159,14 +166,19 @@ def test_the_states_of_formulas_and_their_answers(size, monkeypatch):
     assert len(owner) == count
     true = sat_answers.true_literals(values)[owner]
     place = np.concatenate([np.arange(30 + (number < 7)) for number in range(200)])
-    inside, whole = place % 2 == 0, place % 2 == 1
+    # The kinds take turns. A formula with 31 states has one state more of one kind: of the
+    # first kind for the formulas 0, 1, 4 and 5, and of the second kind for 2, 3 and 6.
+    kind = (place + np.where(owner < 7, owner // 2, 0)) % 2
+    inside, whole = kind == 0, kind == 1
+    assert [int(kind[owner == number][0]) for number in range(8)] == [0, 0, 1, 1, 0, 0, 1, 0]
+    assert [int(inside[owner == number].sum()) for number in range(8)] == [16, 16, 15, 15] * 2
     # The first kind: each true literal of the answer is alive. Such a state is sound.
     assert (made["alive"][inside] >= true[inside]).all() and sound[inside].all()
     more = (made["alive"][inside] & ~true[inside]).sum(axis=1) / size.variables
     assert more.min() == 0 and more.max() == 1 and 0.4 < more.mean() < 0.6
     # Each formula has random numbers of its own: the share of the other alive literals of
     # the first state differs from formula to formula, from none to all.
-    first = np.flatnonzero(place == 0)
+    first = np.flatnonzero(inside & (place < 2))
     assert len(first) == 200 and (owner[first] == np.arange(200)).all()
     share = (made["alive"][first] & ~true[first]).sum(axis=1) / size.variables
     assert share.std() > 0.2 and len(np.unique(share)) >= min(size.variables, 20)
@@ -233,14 +245,92 @@ def test_the_numbers_of_the_states_of_formulas():
         assert made["tight"].shape == (0, 8) and made["decide"].shape == (0, 5)
     made, sound = sat_answers.states([], values[:0], SIZE, 9, 0)
     assert sound.shape == (0,) and all(len(table) == 0 for table in made.values())
-    # Fewer states than formulas: the first formulas have one each. The first state of a
-    # formula has its answer inside.
+    # Fewer states than formulas: the first formulas have one each. The kinds take turns
+    # in pairs of formulas: the answer inside for the formulas 0, 1, 4 and 5, and a value
+    # for each variable for 2 and 3.
     made, sound = sat_answers.states(formulas, values, SIZE, 6, 0)
-    assert len(sound) == 6 and sound.all()
-    assert (made["alive"] >= sat_answers.true_literals(values[:6])).all()
-    # A formula with no clause: each state is sound, and no clause counts.
+    assert len(sound) == 6 and sound[[0, 1, 4, 5]].all()
+    true = sat_answers.true_literals(values[:6])
+    assert (made["alive"][[0, 1, 4, 5]] >= true[[0, 1, 4, 5]]).all()
+    assert (made["alive"][[2, 3]].reshape(2, 5, 2).sum(axis=2) == 1).all()
+    # One state for each formula: a half of the states of each kind, and so states that are
+    # not sound too. With the same kind first for each formula, each of them would be
+    # sound, and a rule that says "sound" of each state would fit the lesson.
+    formulas, values = sat_answers.planted(400, SIZE, 1)
+    for count in (400, 300):
+        made, sound = sat_answers.states(formulas, values, SIZE, count, 0)
+        whole = made["alive"].reshape(count, 5, 2).sum(axis=2) == 1
+        expected = np.arange(count) // 2 % 2 == 1
+        assert (whole.all(axis=1) >= expected).all() and expected.sum() == count // 2
+        assert sound[~expected].all() and 0.1 < (~sound[expected]).mean() < 0.9
+    # An odd number of states for each formula: the two kinds have the same number of
+    # states in all, to one state for each pair of formulas.
+    made, sound = sat_answers.states(formulas, values, SIZE, 400 * 3, 0)
+    whole = (made["alive"].reshape(1200, 5, 2).sum(axis=2) == 1).all(axis=1)
+    assert (~whole).sum() <= 600 and (~sound).sum() > 100
+    formulas, values = sat_answers.planted(20, SIZE, 0)
+    # A formula with no clause: each state is sound, and no clause counts. It counts as a
+    # formula with the variable 1: only this variable has another value than the answer.
     made, sound = sat_answers.states([[]], values[:1], SIZE, 40, 0)
     assert sound.all() and not made["tight"].any() and not made["force"].any()
+    pairs = made["alive"][1::2].reshape(20, 5, 2)
+    assert (pairs.sum(axis=2) == 1).all() and (pairs[:, 1:, 0] == values[0, 1:]).all()
+    assert (pairs[:, 0, 0] != values[0, 0]).any()
+
+
+def test_the_states_of_a_formula_with_a_gap_in_its_variables():
+    """The formula has the variable 5 only. A state with a value for each variable can
+    have another value than the answer for each variable up to 5: the variables 1 to 4 are
+    in no clause, and their values change no clause. The state is sound if the variable 5
+    is true, and only then."""
+    size, answer = shared.Sizes(2, 3, 4, 8, 8), np.array([[1, 0, 1, 0, 1, 0, 1, 0]], dtype=bool)
+    made, sound = sat_answers.states([[[5]]], answer, size, 4000, 3)
+    pairs = made["alive"][1::2].reshape(2000, 8, 2)
+    assert (pairs.sum(axis=2) == 1).all()
+    values = pairs[:, :, 0]
+    assert (sound[1::2] == values[:, 4]).all() and 0.1 < (~sound[1::2]).mean() < 0.9
+    assert sat.satisfied([[5]], values[0].tolist()) == bool(values[0, 4])
+    changed = values != answer
+    # No variable above the largest one of the formula has another value, and each one up
+    # to it has one in some states.
+    assert not changed[:, 5:].any() and changed[:, :5].any(axis=0).all()
+    # A state with other values for variables that are in no clause is sound.
+    assert (changed[:, :4].any(axis=1) & ~changed[:, 4] & sound[1::2]).sum() > 100
+    assert sound[0::2].all()
+
+
+def test_the_causes_say_which_literals_of_a_state_can_be_forced():
+    """`force` of a literal is the number of the tight clauses with it, and only if its
+    cause is open: each literal of the cause is alive. The causes say which literals belong
+    to a cause. With None they are the two literals of each variable."""
+    formulas, values = sat_answers.planted(60, SIZE, 2)
+    known = sat_answers.known_causes(5)
+    plain, sound = sat_answers.states(formulas, values, SIZE, 1800, 4)
+    same, again = sat_answers.states(formulas, values, SIZE, 1800, 4, known)
+    turned, _ = sat_answers.states(formulas, values, SIZE, 1800, 4, known[::-1])
+    for other in (same, turned):
+        assert all((other[name] == plain[name]).all() for name in plain)
+        assert other["force"].dtype == plain["force"].dtype == np.int64
+    assert (again == sound).all()
+    # Other causes: the literals 0 and 3 share one, and 1 and 2. Each other part of a
+    # state stays, and `force` has the clauses of a literal if its partner is alive too.
+    mixed = [[4, 5], [3, 0], [6, 7], [1, 2], [8, 9]]
+    partner = np.array([3, 2, 1, 0, 5, 4, 7, 6, 9, 8])
+    made, marks = sat_answers.states(formulas, values, SIZE, 1800, 4, mixed)
+    assert (marks == sound).all()
+    assert all((made[name] == plain[name]).all() for name in plain if name != "force")
+    assert (made["force"] != plain["force"]).any()
+    owner = np.repeat(np.arange(60), 30)
+    for state in range(0, 1800, 7):
+        counts = sat_answers.counts_of(formulas[owner[state]], 5)
+        alive, tight = made["alive"][state], made["tight"][state]
+        expected = [
+            int(alive[k] and alive[partner[k]])
+            * sum(int(tight[clause]) * int(counts[clause, k]) for clause in range(len(counts)))
+            for k in range(10)
+        ]
+        assert made["force"][state].tolist() == expected
+    assert made["force"].max() >= 2
 
 
 @pytest.mark.parametrize("size", [SIZE, FULL])

@@ -84,9 +84,11 @@ weight of the Sudoku of such a model then comes from puzzles and their answers.
 
 The chains of SAT can have this source too (`ANSWER_FORMULAS`, `sat_answers.py`): made-up
 formulas with an answer each (`_formula_lesson`). The same search reads the answers, and
-its causes are the two literals of each variable. The clauses of a formula are no causes of
-this form, and no search finds them: they are in the formula, and the hand-written attention
-of the model reads them, as with the teacher.
+its causes are the two literals of each variable. A clause of a formula is no cause of
+this form, but for a clause with a variable and its opposite: an answer has one true
+literal or more in a clause, and not exactly one. The search reads answers and no formula,
+so it finds no clause: the clauses are in the formula, and the hand-written attention of
+the model reads them, as with the teacher.
 
 - `conflict` learns what an answer is. Its states are made from the formulas, in two
   kinds: a state with the answer of its formula inside is sound, and a state with a value
@@ -5179,9 +5181,12 @@ def _formula_roles(size, quiz, values, causes, random, few, start):
 
     `sound` says what an answer is, and only the states that are made from formulas have
     it: this table has `random` lines, and each other one has a line for each state. The
-    other targets come from the causes (`sat_answers.cause_roles`).
+    other targets come from the causes (`sat_answers.cause_roles`), and so do the pairs of
+    the literals in `force` of the states that are made from formulas. The states with few
+    causes are those of the trainings with the teacher: their generator has the variables
+    of the model, and not the causes.
     """
-    states, sound = sat_answers.states(quiz, values, size, random, start + 1)
+    states, sound = sat_answers.states(quiz, values, size, random, start + 1, causes)
     if few:
         states = trained.joined(states, sat_few(few, size.variables, size.clauses, start + 4))
     names = ("alive", "force", "decide", "undecide")
@@ -5238,10 +5243,11 @@ def _formula_lesson(size, formulas, random, few, seed):
     still be one of the training: many short formulas are alike. The causes come from the
     answers of the training. The states are those of `_formula_roles`: `random` states made
     from the formulas and their answers, and `few` states with few causes. The test has a
-    fifth as many of each, and one state or more, with the targets of the causes of the
-    training. `states` of the facts is the number of the states, and `marked` the number
-    of those with the target `sound`, which come first: a chain that learns `sound` has
-    these states only (`train`). The facts of the test are under `check`.
+    fifth as many of each, with the targets of the causes of the training: one state made
+    from a formula or more if the training has such a state, and one state or more in
+    all. `states` of the facts is the number of the states, and `marked` the number of
+    those with the target `sound`, which come first: a chain that learns `sound` has these
+    states only (`train`). The facts of the test are under `check`.
 
     The result has `failed` only, the reason, if the answers give no causes for the
     targets (`formula_causes`). No training of such a chain starts then, and no roles are
@@ -5252,10 +5258,12 @@ def _formula_lesson(size, formulas, random, few, seed):
     if "failed" in found:
         return found
     causes, facts, check = found["causes"], found["facts"], found["check"]
-    # A fifth as many states for the test, and one state or more.
-    less = [random // 5, few // 5]
+    # A fifth as many states of each kind for the test. A lesson with a state made from a
+    # formula has such a state in its test too: a chain that learns `sound` has no other
+    # state. A lesson with no such state has a state with few causes in its test.
+    less = [max(1, random // 5) if random else 0, few // 5]
     if not sum(less):
-        less = [1, 0] if random else [0, 1]
+        less = [0, 1]
     roles = _formula_roles(size, found["quiz"], found["values"], causes, random, few, seed)
     places = size, found["fresh_quiz"], found["fresh_values"], causes
     fresh = _formula_roles(*places, *less, seed + 5)

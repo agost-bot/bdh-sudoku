@@ -25,18 +25,20 @@ The results:
   116 trainings. The whole numbers of a training are right in each example of its own, 0 of
   72,000,000 wrong, and in each example of its test, 0 of 14,400,000 (sections 4 and 6).
 - **The teacher agrees.** The teacher is a check after a training. It makes states of its own, with
-  the targets of its rule function: 0 of 108,721,644 examples are wrong. At the full size,
+  the targets of its rule function: 0 of 108,721,644 examples are wrong. Most of them are states
+  that the teacher draws at random, and the others are states of its searches. At the full size,
   34,647,794 of its 55,732,912 examples are new to their chain: no example of the training has the
   same values of the neurons that the chain reads. At the small size 7,251,920 of 52,988,732 are: a
   model with 5 variables has few states, so its checks say little that the training did not see
   (section 4).
-- **The tables are the hand-written ones, but for one training.** The 96 chains have 168 learned
-  tables, and 166 of them are the table that a person wrote for the model, weight for weight. The 2
-  others are the table of the block `sound` of the seed 103 at each size: both come from one
-  training. This table has the weight -2 where the hand-written one has -1, and it gives the same
-  output in each state (section 6). The model with the learned tables of a seed makes the guesses of
-  the normal program, in the same order, on each of 1,000 formulas of the comparison at the full
-  size, for each of the 12 seeds (sections 5 and 6).
+- **The tables are the hand-written ones, but for one seed.** The 96 chains have 168 learned tables,
+  and 166 of them are the table that a person wrote for the model, weight for weight. The 2 others
+  are the table of the block `sound` of the seed 103 at each size: the same lesson of the small
+  sizes and the same seed, trained two times. In a replay of these trainings the table has the
+  weight -2 where the hand-written one has -1, and it gives the same output in each state (section
+  6). The model with the learned tables of a seed makes the guesses of the normal program, in the
+  same order, on each of 1,000 formulas of the comparison at the full size, for each of the 12 seeds
+  (sections 5 and 6).
 - **One chain often needs more than one training.** At the full size the first training solves
   `values` for 5 of the 12 seeds. The module trains a chain again, with the same examples, up to 8
   times, and one seed needed the 8 (sections 4 and 6). Each other chain is solved at the first
@@ -136,15 +138,18 @@ fails, and the lesson is still made.
   first, a random value for each variable. Each clause is then drawn again until the answer has a
   true literal in it. So no program solves a formula. A formula has a random number of the variables
   of the model, and up to 6 clauses for each of them, but no more than the model has. Each second
-  formula with 3 variables or more has clauses of 3 different variables, and each other formula has
-  clauses of 1 to 4 literals. A lesson has 2,000 formulas.
+  formula has clauses of 3 different variables, if it has 3 variables or more: about a half of the
+  formulas at the full size, and 3 of 10 at the small size. Each other formula has clauses of 1 to 4
+  literals. A lesson has 2,000 formulas.
 - **The causes.** The answers are a table: a line for each answer, a column for each literal, and a
   mark where the literal is true. The search of `answers.causes_of` reads this table and returns the
   causes. It is the search that reads the answers of Sudoku, where it finds the cells, the rows, the
   columns and the boxes. It is told the form of a cause only: exactly one of its members is true in
   each answer. For the formulas it returns one cause for each variable, with the two literals of the
-  variable. The clauses are no causes: an answer has one true literal or more in a clause, and not
-  exactly one.
+  variable. A clause is no cause as a rule: an answer has one true literal or more in a clause, and
+  not exactly one. The search reads the answers and no formula, so it returns no clause. One clause
+  has the literals of a cause: a clause with a variable and its opposite, which a made-up formula
+  can have.
 - **The targets from the causes.** For `values`, `writes` and `can_branch`, sums over the causes
   give the targets (`sat_answers.cause_roles`). A cause is open if each of its literals is alive.
   `force` gets, for a literal, that its cause is open. `pick` gets the first open cause, and
@@ -159,10 +164,16 @@ fails, and the lesson is still made.
   have a conflict, because the true literal of the answer is alive in it. In the second kind each
   variable has a value. Such a state is sound if the values are an answer of the formula, and only
   then: this is what an answer is. 70% of these states are near the answer, with 1 to 5 variables
-  changed, and the others have random values. No run compared this share with another one.
+  changed, and the others have random values. A changed variable is one of those up to the largest
+  variable of the formula: it can be a variable that no clause has, and then it changes no clause.
+  No run compared this share with another one.
 - **The states.** A lesson has 300,000 states of these two kinds, a half each, 150 for each formula.
   `tight` and `force` of such a state come from the formula and from its alive literals, as the
-  attention of the model gives them (`trained.sat_state`). 30% of the states have a guess, and 30% a
+  attention of the model gives them (`trained.sat_state`). `force` of a literal is the number of the
+  clauses that force it, and it counts only while the cause of the literal is open. The causes of
+  the answers say which literals share a cause. That a clause forces a literal of an open cause only
+  is written by hand: it is the rule that the blocks `free` and `force` learn in the chain `values`,
+  and the chain `writes` reads these counts as given. 30% of the states have a guess, and 30% a
   guess that is taken back, for random variables. A lesson has 600,000 more states with few causes
   (`inner.sat_few`), which need no formula: few variables with no value, few clauses with a
   conflict, and random numbers for the counts of the clauses. They are the states of this kind of
@@ -174,19 +185,25 @@ fails, and the lesson is still made.
   each answer of the formulas of the test has exactly one true literal of each cause. If one does
   not, or if the causes are not one for each variable, no training starts and the chain fails with
   the reason. After that, the test changes no weight.
-- **The check with the teacher.** After a training, the teacher makes states of its own, with its
-  targets: the states of searches of 2,000 formulas that it makes up, 300,000 random states, and
-  600,000 states with few causes, drawn with another seed than those of the lesson. The whole
-  numbers of the training must be right in each of them. This check changes no weight, and a chain
-  is solved without it. It is there to show a rule that fits the lesson and is still not the rule of
-  the search.
+- **The check with the teacher.** After a training, the teacher makes two sets of states of its own,
+  with its targets. The first set has the states of searches of 2,000 formulas that it makes up,
+  300,000 random states, and 600,000 states with few causes, drawn with another seed than those of
+  the lesson. The second set has a fifth as many of each, with other seeds. The whole numbers of the
+  training must be right in each state of both sets. This check changes no weight, and a chain is
+  solved without it. It is there to show a rule that fits the lesson and is still not the rule of
+  the search. The numbers of the examples of the teacher in this text are those of both sets
+  together. Most are states that the teacher draws at random: a seed has 1,080,000 of them at each
+  size, next to 80,264 to 82,217 states of searches at the full size, and 23,614 to 24,248 at the
+  small size.
 
 On the states of the first two kinds, the mark of the lesson and the target `sound` of the teacher
 are the same in each state: a test checks this. This is no surprise. With a value for each variable,
-"no clause has a conflict" and "the values are an answer" say the same. The states of a search are
-mostly of neither kind: some variables have a value, and the answer of the formula is often not
-inside. No such state has a mark in the lesson. The check with the teacher has them, and it says if
-the learned neurons are right there too.
+"no clause has a conflict" and "the values are an answer" say the same. A state of a search can be
+of neither kind: some variables have a value, and the answer of the formula need not be inside. No
+such state has a mark in the lesson. The states of the teacher are not made in the two ways of the
+lesson: its random states have random counts of the clauses and no formula, and its searches give
+the states that a search comes to. The check says if the learned neurons are right in each of them.
+No run counted how many states of the searches are of neither kind.
 
 ## 3. How many answers the search needs
 
@@ -286,13 +303,16 @@ The checks at the small size, the six seeds together:
   training of a seed solves `values` for 5 of the 6 seeds, and each other chain for each seed.
 - **What the checks say.** At the full size, 13,821,750 of the 13,933,228 examples of the teacher of
   `values` are new to the chain, over the twelve seeds of this text, and 12,382,029 of 13,933,228 of
-  `conflict`, with no wrong example. For `conflict` the lesson has a mark on two kinds of states
-  only, and the states of the teacher are mostly of neither kind: this is the check that the neurons
-  learned the rule of a conflict and not the two kinds. The neuron of `can_branch` reads the 50
-  neurons of `pick`, of which one fires or none: it has 51 different inputs in all, and no example
-  of a check is new. At the small size 0 of the 13,247,183 examples of the teacher of `values` are
-  new, and 2,925,376 of 13,247,183 of `conflict`: a model with 5 variables has few states. The
-  trainings of the small size show that the method works there, and their checks show little more.
+  `conflict`, with no wrong example. An example is new if no example of the lesson gives the neurons
+  that the chain reads the same values: this does not say of which kind its state is. For `conflict`
+  the lesson has a mark on two kinds of states only, and the states of the teacher are made in other
+  ways (section 2). So the check says that the neurons give the mark of the teacher outside the
+  lesson too, for the counts of the clauses that the teacher draws and for those of its searches.
+  The neuron of `can_branch` reads the 50 neurons of `pick`, of which one fires or none: it has 51
+  different inputs in all, and no example of a check is new. At the small size 0 of the 13,247,183
+  examples of the teacher of `values` are new, and 2,925,376 of 13,247,183 of `conflict`: a model
+  with 5 variables has few states. The trainings of the small size show that the method works there,
+  and their checks show little more.
 - **The chain `values` with the teacher.** In the runs with the teacher of
   `experiments/shared_weights/README.md`, the chain `values` needed 1, 1 and 2 trainings for the
   seeds 0, 1 and 2 at the full size, and the module stopped the first training of the seed 2 in the
@@ -309,9 +329,10 @@ The checks at the small size, the six seeds together:
   the 240 clauses of the model, and the 300,000 examples of the lesson of the full size check them:
   they are the examples of the table. This is the setting of this chain in the trainings with the
   teacher too, and `experiments/shared_weights/README.md` has the runs behind it.
-- **The time.** At the full size the four trainings of a seed take 89 to 219 seconds together on one
-  graphics card. This is the time of the trainings and of their checks. The time that makes the
-  lesson and the states of the teacher is in no line of a log.
+- **The time.** At the full size the four chains of a seed take 89 to 219 seconds together on one
+  graphics card. The time of a chain has each of its trainings, also one that did not solve it, and
+  its checks. For `conflict` it also has the making of the lesson of the small sizes. The time that
+  makes the lesson of the full size and the states of the teacher is in no line of a log.
 
 ## 5. The model with the learned tables
 
@@ -320,7 +341,12 @@ their blocks (`inner.wire`). Each other weight of the model is hand-written. The
 whose Sudoku has the net of the module (`inner.NET_FORM`): the chains of `inner.COST_CHAINS` are for
 this model. The script then compares the model with the normal program on the first 200 formulas of
 each set of the comparison of the repository (`sat.SETS`, `shared.compare_formulas`). No set fits
-the small model: its set has 200 mixed formulas with 5 variables and up to 8 clauses.
+the small model: its set has 200 mixed formulas with 5 variables and up to 8 clauses. The column of
+the variables has the number of the variables of a formula of the set. The program gets the
+variables of the model, 50 at the full size, for each set: when a search comes to a variable that no
+clause has, the model guesses a value for it, and so does this program. So the lines of the sets
+with fewer variables do not compare the model with a program that has the variables of the formula
+only.
 
 The full size (`logs/train_full.log`), the same counts for the hand-written model and for the
 model of each of the six seeds:
@@ -398,21 +424,25 @@ The small size, the seeds 100 to 105 (`logs/fresh_small.log`):
   model). The next training of the seed followed each of them, with the same examples. The first
   training of a seed solves `values` for 5 of the 6 seeds, and each other chain for each seed.
 - Each model makes the guesses of the normal program on each formula of its comparison: 1,000 at the
-  full size and 200 at the small size. At the full size the four trainings of a seed take 87 to 326
+  full size and 200 at the small size. At the full size the four chains of a seed take 87 to 326
   seconds together.
 - **One table is not the hand-written one.** For 5 of these 6 seeds each table is the hand-written
   one again, and the model has the edges of the hand-written model. For the seed 103 the first
   training solves the chain `conflict`, and its table of `sound` is another one, at both sizes
-  (`hand` of the logs). `tables.py` runs the trainings of this seed again and shows the weights
-  (`logs/tables_small.log`, `logs/tables_full.log`). The neuron of `sound` has the weight -2 from
-  each of the 8 or 240 neurons of `empty`, where the hand-written table has -1. Its weight from the
-  neuron that is always on is 1 in both tables. The table of `empty` is the hand-written one: such a
-  neuron gives 1 if its clause has no alive literal, and 0 if not. So with both tables the neuron of
-  `sound` gives 1 if no neuron of `empty` gives 1, and 0 if one or more do. The output is the same
-  in each state, and the weights are not. This is one training and not two: the chain trains with
-  the sizes of the small model at both sizes, with the same seed, and the full model gets the
-  weights of a clause at each of its 240 clauses. The model of this seed has other edges than the
-  hand-written model (`hand_edges` of the logs is false).
+  (`hand` of the logs). The logs of these runs say that the table is another one, and how many of
+  its weights are not 0: 9 and 241, as many as the hand-written table has. They do not have the
+  weights. `tables.py` runs the trainings of this seed again and shows the weights
+  (`logs/tables_small.log`, `logs/tables_full.log`): the same seed on the same kind of device, and
+  nothing else ties the weights of the replay to the first runs. In the replay, the neuron of
+  `sound` has the weight -2 from each of the 8 or 240 neurons of `empty`, where the hand-written
+  table has -1. Its weight from the neuron that is always on is 1 in both tables. The table of
+  `empty` is the hand-written one: such a neuron gives 1 if its clause has no alive literal, and 0
+  if not. So with both tables the neuron of `sound` gives 1 if no neuron of `empty` gives 1, and 0
+  if one or more do. The output is the same in each state, and the weights are not. The two sizes
+  are not two findings. Each of them runs a training of its own, but with the same examples: the
+  chain trains with a lesson of the sizes of the small model at both sizes, with the same seed, and
+  the full model then gets the weights of a clause at each of its 240 clauses. The model of this
+  seed has other edges than the hand-written model (`hand_edges` of the logs is false).
 - So the training does not always end at the weights that a person wrote. It ends at whole numbers
   that give each target of each example, and for this block more than one table does.
 
@@ -438,9 +468,10 @@ stands for the formulas after this experiment.
 - **For `values`, `writes` and `can_branch`, a part of the rule is still given.** The answers give
   which two literals are one variable. The sums that make the targets are by hand: that a variable
   has no value while both of its literals are alive, that the guess is for the first such variable
-  and makes its first literal true, and that a forced literal makes the other literal of its cause
-  false. These three chains learn weights for a rule that a person wrote down as targets. The
-  teacher is gone, and the knowledge of the rule is not.
+  and makes its first literal true, that a clause forces a literal only while its variable has no
+  value, and that a forced literal makes the other literal of its cause false. These three chains
+  learn weights for a rule that a person wrote down as targets. The teacher is gone, and the
+  knowledge of the rule is not.
 - **The clauses are outside.** The search for the causes cannot find a clause, and no training
   learns to read one. The attention that counts the alive literals of a clause is hand-written.
 - **The maze still has the teacher.** Its chain is the last chain of the model with the net that has
@@ -456,10 +487,15 @@ stands for the formulas after this experiment.
 - The lesson is designed with knowledge of the task: the two kinds of states of `conflict`, the
   share of the states near an answer, the numbers of the changed variables, the states with few
   causes, and the numbers of the formulas and of the states.
-- The settings of the chains are those that earlier runs with the teacher found: the smaller sizes
-  for the training of `conflict` and its option `fold`, the weights of `pick` across the variables,
-  the cost and the steps. No setting was changed for this experiment, and none was searched again
-  with no teacher.
+- The settings of `values` and `conflict` are those that earlier runs with the teacher found: the
+  smaller sizes for the training of `conflict` and its option `fold`, the weights of `pick` across
+  the variables, the cost and the steps. None of them was changed for this experiment, and none was
+  searched again with no teacher.
+- The settings of `writes` and `can_branch` are new choices of this experiment. With the teacher,
+  each of the two is a block that trains alone, with 3,000 steps and a cost of 0.0001 for the size
+  of a weight (`trained.learn`). As chains they have the numbers of a chain with no setting of its
+  own: 10,000 steps, a cost of 0.001, the stages of the method with shared weights, and up to 8
+  trainings. A variable is a site of `writes`. No run compared these choices with others.
 - The form of a cause is told to the search: a set of which each answer has exactly one member.
 
 **What a next step can be.**
@@ -489,3 +525,12 @@ shows the weights of each learned table that is not the hand-written one. The te
 `tests/test_formula_answers.py` run `train.py` and `causes.py` with small numbers on the processor,
 and `tables.py` with made-up trainings. One of them checks the numbers of this text against the
 logs.
+
+The logs are those of the first runs, with the code as it was before a review. The review changed
+the code in five places. A run of a model in the comparison has a limit of rounds (`shared.ROUNDS`).
+A lesson with an odd number of states for a formula has both kinds of states. The test of a lesson
+with a state of a formula has such a state too. The states get the pairs of the literals of `force`
+from the causes of the answers. And the scripts refuse a lesson with no state of a formula. None of
+these changes a line of the runs of the logs. A replay with the code after the review gave each line
+again, but for its seconds: the six seeds of `train_small`, the seeds 0 and 1 of `train_full`, and
+`tables_small`. The seeds 100 to 105 did not run again with `train.py`.

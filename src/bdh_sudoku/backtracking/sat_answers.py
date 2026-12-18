@@ -25,7 +25,10 @@ function here calls that rule function.
 
 What a state has of its formula comes from the hand-written attention of the model, as in
 each other training: the count of each clause (`tight`) and the number of the clauses that
-force a literal (`force`). No training learns these (`trained.sat_state`).
+force a literal (`force`). No training learns these (`trained.sat_state`). `force` counts
+for a literal only while each literal of its cause is alive. The causes of the answers say
+which literals share a cause, and that the count is for such a literal only is written by
+hand in `states`: it is the rule that the blocks `free` and `force` of the model learn.
 
 `inner.py` uses these functions for a chain of SAT whose `Chain.source` is "answers".
 """
@@ -53,12 +56,15 @@ def planted(count, size, seed):
     more answers than this one.
 
     The formulas have the sizes of those of the teacher (`trained.problems`): a random
-    number of the variables of the model, and 6 clauses for each variable at most. A half
-    of them have clauses of 3 different variables, and 2 clauses for each variable or more.
-    The other half have clauses of 1 to 4 literals with no rule: a clause can have a
-    literal two times, or a variable and its opposite. No formula has a clause with no
-    literal: such a formula has no answer. A variable that the formula does not have has a
-    random value in the answer.
+    number of the variables of the model, and 6 clauses for each variable at most, but no
+    more clauses than the model has. Each second formula has clauses of 3 different
+    variables if it has 3 variables or more: with the 5 variables of the small model these
+    are 3 of 10 formulas, and not a half. Such a formula has 2 clauses for each variable or
+    more, or as many as the model has if these are fewer. Each other formula has clauses of
+    1 to 4 literals with no rule: a clause can have a literal two times, or a variable and
+    its opposite. No formula has a clause with no literal: such a formula has no answer. A
+    formula need not have each of its variables in a clause. A variable that the formula
+    does not have has a random value in the answer.
     """
     rng = np.random.default_rng(seed)
     formulas = []
@@ -126,7 +132,7 @@ def counts_of(formula, variables):
     return counts
 
 
-def states(formulas, values, size, count, seed):
+def states(formulas, values, size, count, seed, found=None):
     """Return `count` states made from the formulas and their answers, and for each state
     if it is sound (count,).
 
@@ -139,15 +145,30 @@ def states(formulas, values, size, count, seed):
        literal is alive at random. The share of these differs from state to state, from
        none to all. Such a state is sound.
     1. A value for each variable: one literal of each variable is alive. `NEAR` of these
-       states are near the answer: some variables of the formula have the other value
-       (`FLIPS`). In the others, each variable of the formula has a random value. Such a
-       state is sound if its values are an answer of the formula: each clause has a true
-       literal (`sat.satisfied`).
+       states are near the answer: some of the variables up to the largest one of the
+       formula have the other value (`FLIPS`). One of them can be a variable that no
+       clause of the formula has: its value changes no clause. In the others, each
+       variable up to the largest one of the formula has a random value. A formula with
+       no clause counts as one with the variable 1. Such a state is sound if its values
+       are an answer of the formula: each clause has a true literal (`sat.satisfied`).
 
-    So `sound` says what an answer is, and no rule of a search. `tight` and `force` come
-    from the formula and from `alive`, as the attention of the model gives them
-    (`trained.sat_state`). A state has one guess with the share `MARKS`, and one guess that
-    is taken back with the same share: random variables, as in `trained.sat_random`.
+    A formula with an odd number of states has one state more of one kind: of the kind 0
+    for the formulas 0, 1, 4, 5 and so on, and of the kind 1 for the others. So a lesson
+    with one state for each formula has both kinds too.
+
+    So `sound` says what an answer is, and no rule of a search. The function knows the
+    variables, as the answers do: an answer is a value for each variable, and a state of
+    the kind 1 is too. `tight` and `force` come from the formula and from `alive`, as the
+    attention of the model gives them (`trained.sat_state`). `tight` is the count of a
+    clause. `force` is the number of the tight clauses with a literal, and only for a
+    literal whose cause is open: each literal of the cause is alive. `found` has the
+    causes, as `causes` returns them. With None they are the two literals of each
+    variable (`known_causes`). A lesson gives the causes of its answers here (`inner`),
+    so the pairs of the literals in `force` come from the answers too. That `force` counts
+    for an open cause only is the rule that the blocks `free` and `force` of the model
+    learn, and it is written by hand here. A state has one guess with the share `MARKS`,
+    and one guess that is taken back with the same share: random variables, as in
+    `trained.sat_random`.
     """
     variables, clauses = size.variables, size.clauses
     values = np.asarray(values, dtype=bool)
@@ -161,6 +182,10 @@ def states(formulas, values, size, count, seed):
             "undecide": np.zeros((0, variables), dtype=bool),
         }
         return empty, np.zeros(0, dtype=bool)
+    found = known_causes(variables) if found is None else found
+    members = np.zeros((len(found), 2 * variables), dtype=np.float32)
+    for place, cause in enumerate(found):
+        members[place, sorted(cause)] = 1
     each, more = divmod(count, len(formulas))
     for number, formula in enumerate(formulas):
         own = each + (number < more)
@@ -181,7 +206,9 @@ def states(formulas, values, size, count, seed):
         other = rng.integers(2, size=(own, variables)).astype(bool)
         other[:, used:] = values[number, used:]
         full = true_literals(np.where(near, values[number] ^ change, other))
-        kind = np.arange(own) % 2
+        # With an odd number of states, the formulas take turns in pairs for the kind of
+        # the one state more.
+        kind = (np.arange(own) + (number // 2 if own % 2 else 0)) % 2
         alive = np.where((kind == 0)[:, None], inside, full)
         seen = alive.astype(np.int64) @ counts.T
         # For a value of each variable, the alive literals are the true ones: the values
@@ -189,7 +216,9 @@ def states(formulas, values, size, count, seed):
         sound = (kind == 0) | (seen > 0).all(axis=1)
         tight = np.zeros((own, clauses), dtype=np.int64)
         tight[:, : len(counts)] = np.maximum(2 - seen, 0)
-        free = np.repeat(alive.reshape(own, variables, 2).all(axis=2), 2, axis=1)
+        # A literal of an open cause: each literal of its cause is alive.
+        whole = (alive.astype(np.float32) @ members.T) == members.sum(axis=1)
+        free = (whole.astype(np.float32) @ members) > 0
         force = free * (tight[:, : len(counts)] @ counts)
         for name, value in zip(parts, (alive, tight, force, sound), strict=True):
             parts[name].append(value)

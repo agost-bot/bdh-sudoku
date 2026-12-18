@@ -7,9 +7,10 @@ the learned weights.
 The arguments are key=value: `size` (small or full: small), `seeds` (0), `lesson` (the
 number of the formulas of a seed: 2000), `random` and `few` (the numbers of the states:
 300000 and 600000, those of the script of the module), `device` (cpu, or cuda for the
-graphics card), `compare` (the number of the formulas of each set of the comparison: 0, no
-comparison) and `threads` (those of the comparison: each processor). A seed, `random`,
-`few` and `compare` are 0 or more, and `lesson` and `threads` are 1 or more.
+graphics card), `compare` (the largest number of the formulas of each set of the
+comparison: 0, no comparison) and `threads` (those of the comparison: each processor). A
+seed, `few` and `compare` are 0 or more, and `lesson`, `random` and `threads` are 1 or
+more: the chain `conflict` has the `random` states only, which are made from formulas.
 
 The teacher is the rule function of the normal search program (`trained.sat_roles`): it
 says what each neuron must give in a state of a search. No training of this script reads
@@ -56,10 +57,12 @@ A line of a chain has the facts of its training for one seed (`inner.train`):
 - `trainings`, `tried`: the number of the trainings of the chain, and one entry for each of
   them. Each training has the same examples. The random batches differ, and so do the
   first weights of a chain with inner neurons: the weights of a chain with no inner neuron
-  start at 0. `wrong` is the number of the examples that its whole numbers get wrong, and
-  `fits` says if its inner neurons fit the places of the model. `stopped` is for a
-  training that the module stopped before its end, and says where. The next training
-  follows a training that is stopped, has a wrong example or does not fit.
+  start at 0. `wrong` is the number of the examples that its whole numbers get wrong.
+  `fits` says if the training gave tables with the form of the model: its inner neurons
+  that are in use fit the places of the model. `stopped` is for a training that the module
+  stopped before its end, and says where. Such a training gave no tables: its `fits` is
+  false, and nothing was checked for it. The next training follows a training that is
+  stopped, has a wrong example or does not fit.
 - `weights`: for each block of the chain, the number of the weights of its table that are
   not 0.
 - `hand`: for each block of the chain, if its table is the hand-written one of the model.
@@ -77,8 +80,13 @@ A line with `model` is a run of a model on formulas (with `compare`):
 - `formulas`: for each set of formulas that fits the model (`sat.SETS`), the counts of the
   comparison with the normal program `sat.dpll` (`shared.compare_formulas`): the number of
   the formulas, of those for which the model stopped, of those with the same answer, and
-  of those with the same guesses in the same order. No set of `sat.SETS` fits the small
-  model: its set has mixed formulas with its 5 variables and up to 8 clauses.
+  of those with the same guesses in the same order. A set has its first `compare`
+  formulas, or each of its formulas if it has fewer: `formulas` is the number that ran. A
+  run of the model has `shared.ROUNDS` rounds at most. `variables` is the number of the
+  variables of a formula of the set. The program gets the number of the variables of the
+  model: when a search comes to a variable that no clause has, the model guesses a value
+  for it, and so does this program. No set of `sat.SETS` fits the small model: its set
+  has mixed formulas with its 5 variables and up to 8 clauses.
 """
 
 import json
@@ -104,12 +112,15 @@ def sets_of(size):
 
 def compare(model, count, threads):
     """Return the counts of the comparison of a model with the normal program for the first
-    `count` formulas of each set."""
+    `count` formulas of each set, or for each formula of a set with fewer. A run of the
+    model has `shared.ROUNDS` rounds at most: a model with learned tables that are wrong
+    outside their lesson could search with no end, and such a run then counts as not
+    stopped."""
     fast, lines = FastKernel(model), []
     for kind, variables, least, most, whole in sets_of(shared.sizes(model)):
         make = sat.mixed_formulas if kind == "mixed" else sat.random_formulas
         some = make(min(whole, count), variables, least, most, sat.SEED)
-        counts = shared.compare_formulas(fast, some, None, threads)
+        counts = shared.compare_formulas(fast, some, shared.ROUNDS, threads)
         names = ("formulas", "stopped", "same_answer", "same_guesses")
         line = {"kind": kind, "variables": variables} | {name: counts[name] for name in names}
         lines.append(line | {"rounds_mean": round(counts["rounds_mean"], 1)})
@@ -168,10 +179,11 @@ def main():
     threads = int(options.pop("threads", os.cpu_count()))
     if options:
         raise SystemExit(f"The script has no argument `{sorted(options)[0]}`.")
-    for name, number in ({"seeds": min(seeds)} | states | {"compare": count}).items():
+    for name, number in {"seeds": min(seeds), "few": states["few"], "compare": count}.items():
         if number < 0:
             raise SystemExit(f"The argument `{name}` is 0 or more.")
-    for name, number in {"lesson": lesson, "threads": threads}.items():
+    # The chain `conflict` has the states that are made from formulas only: `random`.
+    for name, number in {"lesson": lesson, "random": states["random"], "threads": threads}.items():
         if number < 1:
             raise SystemExit(f"The argument `{name}` is 1 or more.")
     size = inner.SMALL_SIZES if size_name == "small" else shared.Sizes(3, **shared.BASE)

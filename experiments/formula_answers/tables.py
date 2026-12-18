@@ -73,11 +73,12 @@ def main():
     states = {name: int(options.pop(name, count)) for name, count in STATES.items()}
     if options:
         raise SystemExit(f"The script has no argument `{sorted(options)[0]}`.")
-    for name, number in ({"seeds": min(seeds)} | states).items():
+    for name, number in {"seeds": min(seeds), "few": states["few"]}.items():
         if number < 0:
             raise SystemExit(f"The argument `{name}` is 0 or more.")
-    if lesson < 1:
-        raise SystemExit("The argument `lesson` is 1 or more.")
+    for name, number in {"lesson": lesson, "random": states["random"]}.items():
+        if number < 1:
+            raise SystemExit(f"The argument `{name}` is 1 or more.")
     size = inner.SMALL_SIZES if size_name == "small" else shared.Sizes(3, **shared.BASE)
     model = shared.build(
         size.rows, size.columns, size.variables, size.clauses, size.order, inner.NET_FORM

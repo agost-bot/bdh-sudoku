@@ -2475,12 +2475,90 @@ def test_the_lesson_of_the_formulas(written, monkeypatch):
     failed = {"failed": "The reason."}
     layout = inner.Layout("sat", formula_chain("conflict"), sizes, 4)
     assert inner._lesson_of(failed, layout) is failed
-    # One state for a test with no fifth: a state of a formula if there is one.
-    for random, few, counts in ((4, 0, (1, 1)), (0, 4, (1, 0)), (4, 4, (1, 1)), (5, 5, (2, 1))):
-        check = inner._formula_lesson(SIZE, 300, random, few, 7)["facts"]["check"]
+    # One state for a test with no fifth: a state of a formula if the lesson has one, also
+    # next to states with few causes. So the test of a chain that learns `sound` has an
+    # example.
+    cases = ((4, 0, (1, 1)), (0, 4, (1, 0)), (4, 4, (1, 1)), (5, 5, (2, 1)))
+    cases += ((4, 5, (2, 1)), (1, 600, (121, 1)), (0, 600, (120, 0)), (9, 4, (1, 1)))
+    for random, few, counts in cases:
+        small = inner._formula_lesson(SIZE, 300, random, few, 7)
+        check = small["facts"]["check"]
         assert (check["states"], check["marked"]) == counts
+        given, targets = inner.examples(layout, inner._lesson_of(small, layout)["fresh"])
+        assert len(targets["sound"]) == len(given["tight"]) == min(random, 1)
     with pytest.raises(ValueError, match="needs a random state or a state with few candidates"):
         inner._formula_lesson(SIZE, 300, 0, 0, 7)
+
+
+def test_the_lesson_of_the_formulas_has_the_targets_of_its_causes(monkeypatch):
+    """The causes of a lesson are those of the search in its answers, and no fixed pairs.
+    The check gives a lesson other causes than the two literals of each variable: each
+    target of a rule neuron then follows these causes, and so does `force` of the states
+    that are made from formulas."""
+    mixed = [[4, 5], [3, 0], [6, 7], [1, 2], [8, 9]]
+    partner = [3, 2, 1, 0, 5, 4, 7, 6, 9, 8]
+    # The cause number n, in the order of its smallest literal, has the guess neuron n.
+    ordered = [[0, 3], [1, 2], [4, 5], [6, 7], [8, 9]]
+    quiz, values = sat_answers.planted(300, SIZE, 7)
+    roles = inner._formula_roles(SIZE, quiz, values, mixed, 4000, 1000, 7)
+    plain = inner._formula_roles(SIZE, quiz, values, sat_answers.known_causes(5), 4000, 1000, 7)
+    states, sound = sat_answers.states(quiz, values, SIZE, 4000, 8, mixed)
+    states = trained.joined(states, inner.sat_few(1000, 5, 8, 11))
+    for name in ("alive", "tight", "force", "decide", "undecide"):
+        assert (roles[name] == states[name]).all()
+    assert (roles["sound"][:, 0] == sound).all() and (roles["sound"] == plain["sound"]).all()
+    for name in ("alive", "tight", "decide", "undecide"):
+        assert (roles[name] == plain[name]).all()
+    # `force` of a state of a formula: the tight clauses of a literal whose partner in the
+    # cause is alive too. The states with few causes have random numbers.
+    owner = np.repeat(np.arange(300), 13 + (np.arange(300) < 100))
+    assert len(owner) == 4000
+    assert (roles["force"][4000:] == plain["force"][4000:]).all()
+    for name in ("force", "force_input", "pick", "falsify"):
+        assert (roles[name] != plain[name]).any(), name
+    for state in (*range(0, 4000, 37), *range(4000, 5000, 11)):
+        alive, force = roles["alive"][state], roles["force"][state]
+        decide, undecide = roles["decide"][state], roles["undecide"][state]
+        open_ = [bool(alive[a] and alive[b]) for a, b in ordered]
+        assert roles["force_input"][state].tolist() == [
+            int(alive[k] and alive[partner[k]]) for k in range(10)
+        ]
+        first = open_.index(True) if any(open_) else None
+        assert roles["pick"][state].tolist() == [int(n == first) for n in range(5)]
+        assert roles["can_branch"][state].tolist() == [int(any(open_))]
+        falsify = [int(force[partner[k]]) for k in range(10)]
+        for number, (low, high) in enumerate(ordered):
+            falsify[low] += int(undecide[number])
+            falsify[high] += int(decide[number])
+        assert roles["falsify"][state].tolist() == falsify
+        if state < 4000:
+            counts = sat_answers.counts_of(quiz[owner[state]], 5)
+            tight = roles["tight"][state]
+            assert force.tolist() == [
+                int(alive[k] and alive[partner[k]])
+                * sum(int(tight[c]) * int(counts[c, k]) for c in range(len(counts)))
+                for k in range(10)
+            ]
+    assert roles["can_branch"].mean() > 0.3 and roles["falsify"].max() >= 2
+    # The lesson gives the causes that it found to each of its two sets of states.
+    real = inner.formula_causes
+
+    def found(size, formulas, seed):
+        return real(size, formulas, seed) | {"causes": mixed}
+
+    monkeypatch.setattr(inner, "formula_causes", found)
+    lesson = inner._formula_lesson(SIZE, 300, 4000, 1000, 7)
+    monkeypatch.undo()
+    assert lesson["causes"] == mixed
+    for name, table in roles.items():
+        assert (lesson["roles"][name] == table).all(), name
+    fresh_quiz, fresh_values = sat_answers.planted(60, SIZE, 12)
+    fresh = inner._formula_roles(SIZE, fresh_quiz, fresh_values, mixed, 800, 200, 12)
+    for name, table in fresh.items():
+        assert (lesson["fresh"][name] == table).all(), name
+    usual = inner._formula_lesson(SIZE, 300, 4000, 1000, 7)
+    assert usual["causes"] == sat_answers.known_causes(5)
+    assert all((usual["roles"][name] == plain[name]).all() for name in plain)
 
 
 def test_the_keys_of_the_given_values_of_examples():
@@ -2785,14 +2863,29 @@ def test_the_chains_of_sat_learn_from_formulas_and_their_answers(seed, written, 
         return tables, more
 
     rules, states_of, planted = trained.sat_roles, inner.states_of, sat_answers.planted
+    steps, program, inside = trained.sat_steps, sat.dpll, []
 
+    # The functions of the teacher run when the teacher makes its states for a check, and
+    # at no other time: not for a lesson, and not in a training.
     def told(*given, **named):
-        events.append("rules of the teacher")
+        events.append("rules of the teacher" if inside else "rules with no check")
         return rules(*given, **named)
+
+    def searched(*given, **named):
+        events.append("search of the teacher" if inside else "search with no check")
+        return steps(*given, **named)
+
+    def solved(*given, **named):
+        events.append("program")
+        return program(*given, **named)
 
     def asked(*given, **named):
         events.append(("states of the teacher", given))
-        return states_of(*given, **named)
+        inside.append(True)
+        try:
+            return states_of(*given, **named)
+        finally:
+            inside.pop()
 
     def drawn(count, size, seed):
         events.append(("formulas", count, size, seed))
@@ -2801,6 +2894,8 @@ def test_the_chains_of_sat_learn_from_formulas_and_their_answers(seed, written, 
     monkeypatch.setattr(inner, "learn", learn)
     monkeypatch.setattr(inner, "teacher", no_teacher)
     monkeypatch.setattr(trained, "sat_roles", told)
+    monkeypatch.setattr(trained, "sat_steps", searched)
+    monkeypatch.setattr(sat, "dpll", solved)
     monkeypatch.setattr(inner, "states_of", asked)
     monkeypatch.setattr(sat_answers, "planted", drawn)
     chains = {"sat": inner.ANSWER_FORMULAS}
@@ -2820,6 +2915,8 @@ def test_the_chains_of_sat_learn_from_formulas_and_their_answers(seed, written, 
     ]
     first = events.index(asked_for[0])
     assert events.index("rules of the teacher") > first
+    assert "search of the teacher" in events
+    assert not {"rules with no check", "search with no check", "program"} & set(events)
     assert {event[1] for event in events[2:first]} == {"values"}
     assert [event[1] for event in events[first:] if event[0] == "learn"][0] == "conflict"
     # Each training of a chain has the examples of the lesson, and no other one: those of
@@ -2946,7 +3043,8 @@ def test_the_chain_conflict_of_sat_learns_from_answers_with_the_small_sizes(monk
     few = FORMULA_NUMBERS | {"seed": seed}
     start = seed + 10 * trained.TASKS.index("sat")
     planted, states_of, real = sat_answers.planted, inner.states_of, inner.learn
-    drawn, seen, events = [], [], []
+    rules, steps, program = trained.sat_roles, trained.sat_steps, sat.dpll
+    drawn, seen, events, inside = [], [], [], []
 
     def spied(count, sizes, seed):
         drawn.append((count, sizes, seed))
@@ -2954,20 +3052,38 @@ def test_the_chain_conflict_of_sat_learns_from_answers_with_the_small_sizes(monk
 
     def asked(*given, **named):
         events.append("teacher")
-        return states_of(*given, **named)
+        inside.append(True)
+        try:
+            return states_of(*given, **named)
+        finally:
+            inside.pop()
 
     def learn(layout, given, targets, **named):
         seen.append((given, targets))
         events.append("learn")
         return real(layout, given, targets, **named)
 
+    # A function of the teacher that runs when the teacher makes no states for a check, and
+    # the search program at any time.
+    def other(name, function):
+        def run(*given, **named):
+            if name == "program" or not inside:
+                events.append(name)
+            return function(*given, **named)
+
+        return run
+
     monkeypatch.setattr(sat_answers, "planted", spied)
     monkeypatch.setattr(inner, "states_of", asked)
     monkeypatch.setattr(inner, "learn", learn)
+    monkeypatch.setattr(trained, "sat_roles", other("rules", rules))
+    monkeypatch.setattr(trained, "sat_steps", other("search", steps))
+    monkeypatch.setattr(sat, "dpll", other("program", program))
     learned, (fact,) = inner.train(size, model, ("sat",), {"sat": (chain,)}, **few)
     monkeypatch.undo()
     # The lesson of the model and its test, then those of the small sizes. No state of the
-    # teacher is made before the last training.
+    # teacher is made before the last training, and no function of the teacher runs for a
+    # lesson or in a training: the targets of the small sizes come from the answers too.
     assert drawn == [
         (300, size, start),
         (60, size, start + 5),
@@ -2976,6 +3092,7 @@ def test_the_chain_conflict_of_sat_learns_from_answers_with_the_small_sizes(monk
     ]
     last = len(events) - 1 - events[::-1].index("learn")
     assert events[last + 1 :] == ["teacher", "teacher"] and "teacher" not in events[:last]
+    assert set(events) == {"learn", "teacher"}
     assert fact["exact"] and fact["wrong_examples"] == fact["test_wrong_examples"] == 0
     assert fact["small"] == dataclasses.asdict(SIZE) and fact["small_examples"] == 20_000
     assert (fact["examples"], fact["test_examples"]) == (20_000, 4_000)
