@@ -1273,39 +1273,46 @@ random, so no program solves a maze. One thing comes from the ways.
 - **Which cells are next to each other.** A link is a pair of two cells of which the second follows
   the first in a way. What reads the ways gets the numbers of the cells only, and no row and no
   column. With the 2,000 mazes of a lesson, the links are the 960 pairs of two neighbors of the grid
-  of 16 by 16 cells, for each of 40 draws. The targets are sums over the links. A person wrote the
-  sums: the search enters the first free cell that a link from its place enters.
+  of 16 by 16 cells, for each of 40 draws. The targets of the chain `moves` are sums over the links.
+  A person wrote the sums: the search enters the first free cell that a link from its place enters.
+  The target of `arrived` reads no link: it says that the search is in the goal, which is the last
+  cell of the way in a state of a way.
 
-A way gives no order of the neighbors of a cell: each free neighbor is a right move. The targets
-take the order of the cells, which is the order of the neurons, so the search tries up, left, right,
-down. The hand-written model tries up, right, down, left. A model with these tables is thus the
-first one of this repository whose learned tables do not give the outputs of the hand-written ones:
-it makes another depth-first search, and the normal program that checks it has its order
-(`maze.escape` with `maze.CELL_ORDER`).
+A way gives no order of the neighbors of a cell: a search may try each free neighbor that it did not
+enter, and a way does not say which one first. The targets take the order of the cells, which is the
+order of the neurons, so the search tries up, left, right, down. The hand-written model tries up,
+right, down, left. So the learned tables of the maze do not give the outputs of the hand-written
+ones, which is new for the maze: each earlier training of it had the targets of the teacher. A model
+with these tables makes another depth-first search, and the normal program that checks it has its
+order (`maze.escape` with `maze.CELL_ORDER`).
 
 Each of the two chains is solved for each of 6 seeds at the small size, a grid of 3 by 4 cells, and
 at the full size, 16 by 16 cells. It is also solved for each of 6 more seeds of each size, which no
 trial ran: 48 of 48 chains. The chain `moves` learns the weights of one cell with a small grid, at
 both sizes: its trainings at the full size are those of the small size again, and the full size adds
-the check of the weights at each cell of the larger grid. So the 12 seeds have 15 trainings of it.
-The first training solves it for 9 of the 12 seeds, and no seed needed more than 2: a count of these
-seeds, and no promise for another one. The teacher is a check after a training, with the order of
-the cells as its order: it makes states of its own, with the targets of its rule function, and 0 of
-its 19,152,218 examples are wrong. At the full size, 5,084,087 of the 5,124,662 examples of `moves`
-are new to the chain: no example of the training has the same values of the neurons that the chain
-reads. The model with the tables of a seed makes the moves of the normal program with the order of
-the cells, in the same order, on each of the 6,000 mazes of its comparison at the full size, for
-each of the 12 seeds. The two orders find a way out of the same 5,178 of these mazes, and the same
-way for 3,362 of the 6,000.
+the check of the weights at each cell of the larger grid. So the 12 seeds have 15 different
+trainings of it, and each ran at both sizes. The first training solves it for 9 of the 12 seeds, and
+no seed needed more than 2: a count of these seeds, and no promise for another one. The teacher is a
+check after a training, with the order of the cells as its order: it makes states of its own, with
+the targets of its rule function, and 0 of its 19,152,218 examples are wrong. At the full size,
+5,084,087 of the 5,124,662 examples of the teacher of `moves` are new to the chain: no example of
+the lesson of the same seed at this size has the same values of the neurons that the chain reads.
+The fit of `moves` has examples of the small grid only, and the counts are for each seed. The model
+with the tables of a seed makes the moves of the normal program with the order of the cells, in the
+same order, on each of the 6,000 mazes of its comparison at the full size, for each of the 12 seeds.
+The two orders find a way out of the same 5,178 of these mazes, and the same way, cell for cell, for
+2,538 of them.
 
 So no state and no target of a training of a model with the net comes from the teacher, in each of
 the three tasks. Still by hand for the maze: the sums that make the targets from the links, which
 say that the search goes to a free cell and to the first one; the order of the search; the states of
 a lesson; and the layout. The sites of the shared weights of `moves` are the cells of the grid, and
-their classes come from the rows and the columns: the lesson does not know the grid, and this part
-of the training still does. A program that knows the grid makes the mazes of a lesson. And a lesson
-with too few mazes can miss a link and pass its check: with 500 mazes at the full size, 4 of 40
-lessons do, and no step of the method would see it. `experiments/maze_ways/README.md` has the runs.
+their classes come from the rows and the columns: this part of the training still gets the grid.
+What reads the ways and what makes the targets get no row and no column, but a program that knows
+the grid makes the mazes of a lesson. And a lesson with too few mazes can miss a link and pass its
+check: with 500 mazes at the full size, 4 of 40 lessons do. A fact of the lesson that compares the
+links with the grid says so, and no step of the method reads it. `experiments/maze_ways/README.md`
+has the runs.
 
 ## Tests
 
