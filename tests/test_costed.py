@@ -169,6 +169,35 @@ def test_the_groups_of_the_candidates_of_a_state():
     assert len(can) == len(group) == 0
 
 
+@pytest.mark.parametrize("order", [2, 3])
+def test_the_groups_of_the_two_layouts(order):
+    # The layout says the groups. With the kinds by hand, the groups of a state are the
+    # patterns of `learned.py`: the number of the cell, and those of the three other causes
+    # in each order. With the kinds of the graph, the box is a kind of its own: two
+    # candidates of one group are in one pattern, and a pattern is one group or more.
+    side = order * order
+    found = answers.known_causes(order)
+    graph = graph_of(order)
+    hand = relayed.Graph(found, side**3, relayed.cell_kinds(found, side))
+    form = patterns.Form(found, side, side)
+    states = search_states(order, 40 if order == 2 else 12, seed=3)
+    states = states[:: max(len(states) // 25, 1)]
+    assert len(states) >= 20
+    split = 0
+    for flat in states:
+        can, mine = costed.groups_of(hand, flat)
+        again, fine = costed.groups_of(graph, flat)
+        assert (can == again).all() and len(can)
+        codes = form.codes(flat)[can].tolist()
+        pairs = set(zip(mine.tolist(), codes, strict=True))
+        assert len(pairs) == len(set(codes)) == int(mine.max()) + 1
+        both = set(zip(fine.tolist(), mine.tolist(), strict=True))
+        assert len(both) == int(fine.max()) + 1 >= int(mine.max()) + 1
+        split += int(fine.max()) > int(mine.max())
+    # At 81 cells most states of a search have a pattern that is split.
+    assert split > (len(states) // 2 if order == 3 else 0)
+
+
 def slow_loss(scores, cand, target, share=None):
     """Return the loss of `costed.loss_of` from its text."""
     total, states = 0.0, 0
@@ -318,19 +347,22 @@ def test_the_net_of_a_fit_is_the_rule_with_floats(order, sends):
     states = np.concatenate([states, np.array(search_states(order, 4, seed=1)[:6])])
     with torch.no_grad():
         net = model(torch.from_numpy(states).float()).numpy()
-    opened = 0
+    opened, closed = 0, 0.0
     for state, mine in zip(states, net, strict=True):
         cost, can = costed.float_costs(graph, weights, state)
         assert np.allclose(cost[can], mine[can], atol=1e-4)
         assert not cost[~can].any()
         opened += int(can.sum())
+        # The net has a number for a candidate that is not open too. It is no cost of the
+        # rule, which has 0 there: a fit reads the numbers of tried candidates only.
+        closed = max(closed, float(np.abs(mine[~can]).max(initial=0.0)))
         # The rule with these weights as whole numbers: the slow form of the text.
         score, unit = costed.whole(graph, weights, 2**10, 2**22, 2**36)
         slow = slow_costs(graph, score, state)
         assert sorted(slow) == np.flatnonzero(can).tolist()
         near = np.array([slow[one] for one in sorted(slow)]) / unit
         assert np.allclose(near, cost[can], atol=0.02)
-    assert opened > 100
+    assert opened > 100 and closed > 0.01
     # The same seed gives the same net, and another seed another one.
     again = costed._tables_of(graph, costed._net(graph, sends, 5, [0, order], "cpu"))
     other = costed._tables_of(graph, costed._net(graph, sends, 5, [1, order], "cpu"))
@@ -470,9 +502,82 @@ def test_whole_numbers_of_the_weights_of_a_net():
     heavy = weights | {"out": weights["out"] * 2**20}
     score, unit = costed.whole(graph, heavy, 2**10, 2**22, 2**36)
     assert unit < 2**36 and relayed.Rule(graph, score).largest > relayed.LARGEST // 2
-    for wrong in (np.inf, np.nan, 1e30):
-        with pytest.raises(ValueError, match="too large for a whole number of a score"):
-            costed.whole(graph, weights | {"bias": np.full(4, wrong)}, 2**10, 2**22, 2**36)
+    with pytest.raises(ValueError, match="too large for a whole number of a score"):
+        costed.whole(graph, weights | {"bias": np.full(4, 1e30)}, 2**10, 2**22, 2**36)
+    # A weight that is no number is an error, in each table: it is not left out as a 0.
+    for name in ("send", "send_bias", "marks", "bias", "out"):
+        for wrong in (np.inf, -np.inf, np.nan):
+            table = weights[name].copy()
+            table[(0,) * table.ndim] = wrong
+            with pytest.raises(ValueError, match="A weight of the net is no number"):
+                costed.whole(graph, weights | {name: table}, 2**10, 2**22, 2**36)
+    # The number for a cost of 1 is a power of 2: the largest one that is not above `fine`.
+    assert costed.whole(graph, weights, 64, 2**10, 1000)[1] == 512
+    assert costed.whole(graph, weights, 64, 2**10, 1)[1] == 1
+    with pytest.raises(ValueError, match="for a cost of 1 is 1 or more"):
+        costed.whole(graph, weights, 64, 2**10, 0.5)
+
+
+def test_a_sent_number_that_is_the_same_for_each_open_candidate():
+    graph = graph_of(2)
+    reads = graph.kinds * graph.steps
+    rng = np.random.default_rng(5)
+    weights = {"send": rng.normal(size=(2, reads)), "send_bias": rng.normal(size=2)}
+    weights |= {"marks": rng.normal(size=(3, reads + 6)), "bias": 3 + rng.random(3)}
+    weights |= {"out": np.array([0.5, -1.5, 2.0])}
+    # The first sent number has no weight and a bias above 0: each open candidate sends the
+    # bias, and a cause relays it times the number of its open candidates. It stays, and
+    # its bias becomes `scale`.
+    weights["send"][0], weights["send_bias"][0] = 0.0, 0.7
+    score, unit = costed.whole(graph, weights, 2**10, 2**22, 2**36)
+    assert score.send.shape == (2, reads) and not score.send[0].any()
+    assert score.send_bias[0] == 2**10 and score.marks.shape == (3, reads + 6)
+    rule = relayed.Rule(graph, score)
+    less = weights | {"send_bias": np.array([0.0, weights["send_bias"][1]])}
+    near, mine, other = [], [], []
+    for state in search_states(2, 10, seed=4)[:10]:
+        cost, can = costed.float_costs(graph, weights, state)
+        near.append(cost[can])
+        mine.append(rule.costs(state)[0][can] / unit)
+        other.append(costed.float_costs(graph, less, state)[0][can])
+    near, mine, other = (np.concatenate(one) for one in (near, mine, other))
+    # The costs of the score are those of the net, but for the rounding. Without this sent
+    # number the costs are others, by much more than the rounding.
+    error, apart = np.abs(mine - near).max(), np.abs(other - near)
+    assert error < 0.01 * np.abs(near).max()
+    assert apart.max() > 20 * error and (apart > 0.1).sum() > 20
+    # With a bias that is not above 0 it is 0 for each candidate, and is left out.
+    for bias in (0.0, -0.7):
+        less = weights | {"send_bias": np.array([bias, weights["send_bias"][1]])}
+        score, _ = costed.whole(graph, less, 2**10, 2**22, 2**36)
+        assert score.send.shape == (1, reads) and score.marks.shape == (3, reads + 3)
+        assert score.send.any()
+
+
+def test_the_whole_numbers_leave_room_for_the_levels():
+    # A graph with 4 candidates and causes of 2: a level as large as a cost makes a sum
+    # of the rule twice as large. The number for a cost of 1 is one for which the rule
+    # takes each level that a cost can be.
+    graph = relayed.Graph([[0, 1], [2, 3], [0, 2], [1, 3]], 4)
+    assert (graph.kinds, graph.steps, graph.most) == (1, 1, 2)
+    weights = {"send": np.zeros((0, 1)), "send_bias": np.zeros(0)}
+    weights |= {"marks": np.array([[1.0]]), "bias": np.array([0.5]), "out": np.array([1.0])}
+    score, unit = costed.whole(graph, weights, 2**10, 2**22, 2**60)
+    cost = int(relayed.Rule(graph, score).bounds[-1])
+    assert unit == 2**46 and cost == 5 * 2**45
+    for level in (cost, -cost, 0):
+        relayed.Rule(graph, costed._with_levels(score, [level]))
+    # A number for a cost of 1 with which a weight of the cost is no whole number of a
+    # score is too large too: a smaller one is tried.
+    large = weights | {"out": np.array([2.0**20])}
+    other, small = costed.whole(graph, large, 2**10, 2**22, 2**60)
+    assert small == 2**26 and (other.out == score.out).all()
+    # With twice this number, the score alone is a rule, and the score with a level is not.
+    tables = (score.send, score.send_bias, score.marks, score.bias, 2 * score.out, [])
+    twice = relayed.Score(1, 1, *tables)
+    relayed.Rule(graph, twice)
+    with pytest.raises(ValueError, match="too large: a sum of its rule is"):
+        relayed.Rule(graph, costed._with_levels(twice, [2 * cost]))
 
 
 def slow_lost(costs, levels):
@@ -660,11 +765,17 @@ def test_the_costs_of_first_guesses_in_the_states_of_a_turn():
             assert sorted(set(where)) == list(range(int(group.max()) + 1))
             assert max(where.count(one) for one in set(where)) <= 2
             assert len(set(tried.tolist())) == len(tried) and (mine >= 1).all()
-            if lists is not None:
-                # The cost: the guesses of the search with this first guess and the rule.
-                for one, cost in zip(tried.tolist(), mine.tolist(), strict=True):
+            for one, cost in zip(tried.tolist(), mine.tolist(), strict=True):
+                if lists is None:
+                    # The cost: the guesses of the search with this first guess and random
+                    # later guesses, with the random numbers of the state after those of
+                    # the choice of the candidates.
+                    right = answers.random_search(state, tables, side, rng, 50, first=one)
+                else:
+                    # With a rule: the guesses of the search with this first guess and
+                    # the rule.
                     right = costed.rule_search(state, tables, side, rule, 50, first=one)[0]
-                    assert cost == right
+                assert cost == right
         # The same with processes.
         again = costed.costs_of(kept, start, [5, 6], numbers, workers=2)
         assert (again[0] == states).all()
@@ -684,6 +795,9 @@ def test_a_training_with_too_few_states_says_nothing(monkeypatch):
     monkeypatch.setattr(costed, "_mapped", None)
     with pytest.raises(ValueError, match="has no number `turn`"):
         costed.learned_rule(quiz, grids, found, 2, 0, turn=2)
+    names = {"turns", "marks", "steps", "batch", "scale", "top", "fine", "classes", "bins"}
+    # With no state or no tried candidate, a fit would have nothing to read.
+    assert set(costed.WHOLE) == names | {"states", "tried"}
     for name in costed.WHOLE:
         for wrong in (0, -3, 2.5):
             text = f"`{name}` of a training is a whole number above 0"

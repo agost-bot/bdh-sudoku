@@ -129,8 +129,9 @@ def rules(c, begin, order=3, search=None, classes=None, score=None):
     has no group `two_up` and `three_up` either. With a `relayed.Rule` as `score`, the neurons
     of `relayed.wire` choose it, and the search waits `relayed.MORE` rounds longer for a rest:
     a search that some tasks share has one window, so such a rule with `search` is a
-    `ValueError`. A circuit has one rule of the guess: `classes` and `score` together are a
-    `ValueError`.
+    `ValueError`. So is a rule whose graph does not have the causes of the Sudoku of this
+    order, in the order of the candidates of the model. A circuit has one rule of the guess:
+    `classes` and `score` together are a `ValueError`.
     """
     if classes is not None and score is not None:
         raise ValueError("A model has an order of the classes or a score, and not both.")
@@ -142,6 +143,14 @@ def rules(c, begin, order=3, search=None, classes=None, score=None):
         graph_rule = isinstance(score, relayed.Rule)
         if graph_rule and search is not None:
             raise ValueError("A rule of `relayed.py` needs a search of its own.")
+        if graph_rule:
+            # The search reads `can_branch` as "a cell has 2 or more candidates": that is
+            # an open candidate only with the causes of the Sudoku of this model.
+            from bdh_sudoku.backtracking import answers  # `answers` reads this module.
+
+            mine = {frozenset(cause) for cause in score.graph.found}
+            if mine != {frozenset(cause) for cause in answers.known_causes(order)}:
+                raise ValueError("A rule of `relayed.py` needs the causes of this Sudoku.")
     side = order * order
     cells = side * side
     levels = cells + 1

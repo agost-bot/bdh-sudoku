@@ -8,6 +8,7 @@ of `costed.py`, guess by guess. The scores of these tests are made up: random wh
 
 import itertools
 import json
+import types
 
 import numpy as np
 import pytest
@@ -207,6 +208,9 @@ def test_what_a_candidate_reads_and_what_a_cause_relays():
             is_open = graph.open(flat, counts)
             reads = graph.reads(counts)
             assert reads.shape == (side**3, 3 * (side - 1))
+            # A cause with no candidate has the counters of a cause with one: what a
+            # candidate reads is the same for both.
+            assert (graph.reads(np.maximum(counts, 1)) == reads).all()
             for one in range(0, side**3, 7):
                 mine = [c for c, cause in enumerate(graph.found) if one in cause]
                 assert is_open[one] == (flat[one] and all(counts[c] >= 2 for c in mine))
@@ -360,6 +364,35 @@ def test_a_rule_with_a_sum_that_is_too_large_is_an_error():
     heard[0, reads + 1] = 2**6
     with pytest.raises(ValueError, match="too large: a weight of an edge is"):
         relayed.Rule(graph, relayed.Score(3, 3, zero, [2**24], heard, [0], [1], []))
+    # The neurons of a cell add what `pick` has for each of its candidates. One mark
+    # that is 2**24 - 1 for each open candidate, with the weight -2**25: `pick` is
+    # 2**50 - 2**26 + 1, and 9 of them are above 2**53. Half of that mark is not too large.
+    for order in (2, 3):
+        wide = graph_of(order)
+        none = np.zeros((0, wide.kinds * wide.steps), dtype=int)
+        flat = np.zeros((1, wide.kinds * wide.steps), dtype=int)
+        large = relayed.Score(3, wide.steps, none, [], flat, [2**24 - 1], [-(2**25)], [])
+        with pytest.raises(ValueError, match="too large: a sum of its rule is"):
+            relayed.Rule(wide, large)
+        kept = relayed.Score(3, wide.steps, none, [], flat, [2**20], [-(2**25)], [])
+        cost = 2**45
+        assert relayed.Rule(wide, kept).largest == 2 * wide.most * (2 * cost + 1) + 2
+        # A level raises the last bound, and with it each `pick`.
+        level = relayed.Score(3, wide.steps, none, [], flat, [2**20], [-(2**25)], [3 * cost])
+        assert relayed.Rule(wide, level).largest == 2 * wide.most * (4 * cost + 1) + 2
+    # A bias is two edges if it is above 32 bits, and the second one has the bias divided
+    # by `BIG`: a bias of -3 * 2**50 has no such edge, and one of -2**50 has.
+    none, flat = np.zeros((0, reads), dtype=int), np.zeros((1, reads), dtype=int)
+    relayed.Rule(graph, relayed.Score(3, 3, none, [], flat, [-(2**50)], [1], []))
+    with pytest.raises(ValueError, match="too large: a weight of an edge is"):
+        relayed.Rule(graph, relayed.Score(3, 3, none, [], flat, [-3 * 2**50], [1], []))
+    with pytest.raises(ValueError, match="too large: a weight of an edge is"):
+        relayed.Rule(graph, relayed.Score(3, 3, flat, [-3 * 2**50], one, [0], [1], []))
+    # The edge has the bias less the gate times 1 plus the number of the causes of a
+    # candidate: with a gate of 1 and 4 causes, 5 less than the bias.
+    relayed.Rule(graph, relayed.Score(3, 3, none, [], flat, [-(2**51) + 6], [1], []))
+    with pytest.raises(ValueError, match="too large: a weight of an edge is"):
+        relayed.Rule(graph, relayed.Score(3, 3, none, [], flat, [-(2**51) + 5], [1], []))
     # The gates are above each sum of their neurons, in each state.
     rule = made_up_rule(2, 3, 4, 3, 7)
     sent, marks = 0, 0
@@ -543,10 +576,39 @@ def test_the_groups_and_the_times_of_a_rule():
         assert pairs > 20
     # The last change of a guess is in the round 11 for a rule with large thresholds.
     assert latest == 11
-    with pytest.raises(ValueError, match="The rule is for a task with 64 candidates"):
-        build(3, score=rule)
     with pytest.raises(ValueError, match="an order of the classes or a score, and not both"):
         build(2, classes=choice.CLASSES, score=rule)
+
+
+def test_a_rule_in_a_model_needs_the_causes_of_its_sudoku():
+    rule = made_up_rule(2, 1, 2, 1, 0)
+    tables = rule.score.lists()
+    # A rule for 16 cells in a model of 81 cells.
+    with pytest.raises(ValueError, match="needs the causes of this Sudoku"):
+        build(3, score=rule)
+    # A graph with as many candidates and other causes: one cause, with which the search
+    # of the model would not end, or the causes of Sudoku with two candidates exchanged.
+    found = [list(cause) for cause in answers.known_causes(2)]
+    moved = [[{0: 5, 5: 0}.get(one, one) for one in cause] for cause in found]
+    for other in ([[0, 1, 2, 3]], found[:-1], moved):
+        graph = relayed.Graph(other, 64)
+        lists = tables if graph.kinds == 3 else {name: [] for name in tables}
+        mine = relayed.Rule(graph, relayed.Score.of(graph.kinds, graph.steps, lists))
+        with pytest.raises(ValueError, match="needs the causes of this Sudoku"):
+            build(2, score=mine)
+    # The causes in another order, and the candidates of a cause in another order, are the
+    # same causes.
+    again = relayed.Graph([cause[::-1] for cause in found[::-1]], 64)
+    assert sorted(np.bincount(again.kind).tolist()) == [16, 16, 32]
+    build(2, score=relayed.Rule(again, rule.score))
+    # `wire` itself: the neurons of the candidates are those of the graph, in cells with as
+    # many candidates as the largest cause at most.
+    stub = types.SimpleNamespace(g=None, one=None, plain=None)
+    for shape in ((16, 3), (81, 9), (64,)):
+        with pytest.raises(ValueError, match="The rule is for a task with 64 candidates"):
+            relayed.wire(stub, np.zeros(shape, dtype=int), rule)
+    with pytest.raises(ValueError, match="for cells with 4 candidates at most"):
+        relayed.wire(stub, np.zeros((8, 8), dtype=int), rule)
 
 
 def test_a_rule_needs_a_search_of_its_own():
@@ -668,6 +730,42 @@ def test_the_neurons_of_a_rule_are_their_roles_at_a_rest():
         assert rests > 2 * len(puzzles)
     # A pick is above 1 in some rounds: `pick_over` is needed.
     assert most > 1
+
+
+def test_the_model_of_81_cells_with_the_largest_picks():
+    # One mark that is the same for each open candidate, with a weight below 0 in the cost:
+    # each open candidate is picked, and `pick` is twice the size of the cost. A cell adds
+    # 9 of them. With the largest such numbers that a rule can have, the model still makes
+    # the guesses of the plain search, and both kernels give the same sums.
+    graph = graph_of(3)
+    none, flat = np.zeros((0, 24), dtype=int), np.zeros((1, 24), dtype=int)
+    rule = heavy(relayed.Rule(graph, relayed.Score(3, 8, none, [], flat, [1], [-1], [])))
+    cost = int(rule.bounds[-1])
+    assert rule.largest == 18 * (2 * cost + 1) + 2 and 2**51 < rule.largest <= 2**52
+    with pytest.raises(ValueError, match="too large: a sum of its rule is"):
+        scaled(rule, 1, 2)
+    fast = FastKernel(build(3, score=rule))
+    puzzles = random_clues(random_solutions(4, seed=5), seed=6, smallest=20, largest=26)
+    puzzles = np.concatenate([puzzles, np.zeros((1, 81), dtype=np.uint8)])
+    result = solve(fast, puzzles, LIMIT)
+    assert (result.rounds > 0).all() and result.done.all() and result.pushes.sum() > 60
+    for number, puzzle in enumerate(puzzles):
+        events, full = plain_events(puzzle, 3, rule)
+        assert full and model_events(fast, puzzle, int(result.rounds[number])) == events
+        rounds = min(int(result.rounds[number]), 400)
+        sums = fast.checksums(puzzle, rounds)
+        assert np.array_equal(sums, reference_checksums(fast, puzzle, rounds))
+    # With no clue each cell has 9 candidates: in the round before the first guess, the
+    # neurons of each cell add 9 picks.
+    names = ("decide", "pick", "pick_over", "cell_pick", "branch")
+    groups = fast.model.groups
+    numbers = np.concatenate([groups[name].ravel() for name in names])
+    y, _ = fast.record(puzzles[-1], int(result.rounds[-1]), numbers)
+    ends = np.cumsum([groups[name].size for name in names])
+    decide, pick, over, cell, branch = np.split(y, ends[:-1], axis=1)
+    at = int(np.flatnonzero(decide.any(axis=1))[0]) - 1
+    assert (pick[at] == 2 * cost + 1).all() and (over[at] == 2 * cost).all()
+    assert (cell[at] == 9).all() and branch[at].tolist() == [1] + [0] * 728
 
 
 @pytest.mark.parametrize(("sends", "marks", "levels", "seed"), [(2, 5, 4, 0), (0, 3, 6, 1)])

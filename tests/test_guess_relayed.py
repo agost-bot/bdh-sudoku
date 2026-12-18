@@ -172,8 +172,10 @@ def test_the_script_of_the_training_at_81_cells(scripts, monkeypatch, capsys):
     monkeypatch.setattr(costed, "learned_rule", training)
     monkeypatch.setattr(costed, "searches", searched)
     monkeypatch.setattr(patterns, "searches", searched_old)
-    # The teacher is the rule function of the normal search program: no step reads it.
+    # The teacher is the rule function of the normal search program, of a model or of the
+    # Sudoku: no step reads one of the two.
     monkeypatch.setattr(trained, "roles_of", teacher)
+    monkeypatch.setattr(trained, "sudoku_roles", teacher)
     few = ("lesson=100", "check=20", "puzzles=30", "states=60", "tried=2", "least=5")
     few += ("sends=2", "marks=6", "steps=200", "batch=32", "classes=4", "turns=1")
     head, *lines = run(train, monkeypatch, capsys, "size=full", "seeds=1", *few)
@@ -609,7 +611,9 @@ def test_the_texts_of_the_experiment_and_the_logs():
     assert f"{words} {numbers['batch']:,} states." in flat
     assert f"A search stops at {numbers['limit']:,} guesses: no search of these runs" in flat
     levels = numbers["classes"] - 1
-    assert f"{levels} levels cut the cost into {numbers['classes']} classes:" in flat
+    words = f"{levels} levels cut the cost into {numbers['classes']} classes. The costs of the"
+    words += f" open candidates of the states are first put into about {numbers['bins']} bins,"
+    assert f"{words} and a bin counts as its largest cost." in flat
     words = f"{levels} rising levels cut the cost into {numbers['classes']}"
     assert f"{words} classes, as in `guess_learned`." in flat
     assert f"(second form only): {numbers['sends']} numbers." in flat
@@ -651,7 +655,27 @@ def test_the_texts_of_the_experiment_and_the_logs():
     rounding = max(abs(line["loss"]["whole"] / line["loss"]["fit"] - 1) for line in every)
     assert f"The whole numbers change the loss of a turn by {100 * rounding:.2f}% at most." in flat
     lost = max(line["lost"] for line in every)
-    assert f"the 16 classes lose {lost:.5f} at most as a mean of the states of a turn" in flat
+    words = f"Against a class for each bin of step 5, the 16 classes lose {lost:.5f} at most as"
+    assert f"{words} a mean of the states of a turn, as a logarithm of a cost." in flat
+    # The groups of the two layouts: the first turn of a seed has the same states with both,
+    # and the layout by hand has fewer groups, so fewer first guesses.
+    both = ("state", "group")
+    zero = {(loss, net): by[loss, net][0, "turn", 0] for loss in both for net in nets}
+    for name in ("guesses", "kept", "states", "first_guesses"):
+        assert zero["state", "cell"][name] == zero["group", "cell"][name]
+        assert zero["state", "read"][name] == zero["group", "read"][name]
+        assert zero["state", "read"][name] == zero["state", "hear"][name]
+        same = zero["state", "cell"][name] == zero["state", "read"][name]
+        assert same == (name != "first_guesses")
+    cell_first, read_first = (zero["state", net]["first_guesses"] for net in ("cell", "read"))
+    assert f"and a turn tries up to {numbers['tried']} candidates of each group." in flat
+    words = f"the two have the same {zero['state', 'cell']['states']:,} states, and the control"
+    words += f" has {cell_first:,} first guesses where the layout from the graph has"
+    assert f"{words} {read_first:,}." in flat and cell_first < read_first
+    for seed in seeds:
+        for loss in both:
+            mine = [by[loss, net][seed, "turn", 0]["first_guesses"] for net in ("cell", "read")]
+            assert mine[0] < mine[1]
 
     # Another draw, with which no choice was made: the last score of each training.
     half, end = answers.most_puzzles(3), data.TRAIN_PUZZLES
@@ -659,8 +683,38 @@ def test_the_texts_of_the_experiment_and_the_logs():
     drawn = answers.dataset_lines(20000, 1002, half, end)
     others = [answers.dataset_lines(20000, 1000 + one, half, end) for one in (0, 1)]
     checks = [answers.dataset_lines(2000, seed, half, end) for seed in seeds]
-    puzzles = int((~np.isin(drawn, np.concatenate([*others, *checks]))).sum())
+    kept = drawn[~np.isin(drawn, np.concatenate([*others, *checks]))]
+    puzzles = len(kept)
     left = 20000 - puzzles
+    # The last model run of `guess_learned` has 200,000 other puzzles of the second half, less
+    # the checks of its three seeds: some of them are puzzles of this draw.
+    large = answers.dataset_lines(200000, 1000, half, end)
+    large = large[~np.isin(large, np.concatenate(checks[:3]))]
+    old_head = (REPO_DIR / "experiments/guess_learned/logs/model_full.log").read_text()
+    old_head = old_head.splitlines()[1]
+    assert old_head.startswith(f"log train_full, full size, {len(large)} puzzles, 609 left out,")
+    shared = int(np.isin(kept, large).sum())
+    assert 0 < shared < puzzles // 5
+    assert f"One model run of `guess_learned` had {shared:,} of them." in flat
+    notes = " ".join((FOLDER / "runs.sh").read_text().replace("\n# ", " ").split())
+    words = f"The {200000:,} puzzles of the last model run of that experiment are not left out:"
+    assert f"{words} {shared:,} of them are puzzles of this draw." in notes
+    words = f"One run of that experiment did read {shared:,} of them, and they are not left out:"
+    words += " its last model run (`experiments/guess_learned/logs/model_full.log`), which has"
+    assert f"{words} {len(large):,} puzzles of the second half." in flat
+    # No other run of that experiment has puzzles of this draw: each of its searches of
+    # puzzles of the file has one of the two draws that are left out, or its own check.
+    runs = (REPO_DIR / "experiments/guess_learned/runs.sh").read_text().splitlines()
+    runs = [line.split() for line in runs if line.startswith("./run.sh")]
+    assert len(runs) == 11
+    for _, name, script, *options in runs:
+        options = dict(one.split("=") for one in options)
+        if script == "train.py" or options["log"] == "train_small":
+            continue
+        count, seed = int(options.get("puzzles", 20000)), int(options.get("seed", 0))
+        assert (script, count, seed) in (("searches.py", 20000, 0), ("searches.py", 20000, 1)) or (
+            (name, script, count, seed) == ("model_full", "model.py", 200000, 0)
+        )
     _, head, fresh = logs["fresh"]
     mine = [f"{before}_{net}" for before in ("group", "train") for net in ("hear", "read", "cell")]
     listed = ",".join([*mine, "train_full", "train_more"])
@@ -696,9 +750,11 @@ def test_the_texts_of_the_experiment_and_the_logs():
     for loss, word in (("state", "First"), ("group", "Second")):
         for net in nets:
             assert f"| {word} loss: {names[net]} | {more_cells(f_of[loss, net])} |" in rows
-    words = f"less the {left:,} that are in one of the two draws of `experiments/guess_learned`"
-    words += f" or are puzzles of a check of one of the six seeds. That leaves {puzzles:,}"
-    assert f"{words} puzzles." in flat
+    words = f"of the second half of the file: {left + puzzles:,} puzzles, chosen at random with"
+    assert f"{words} another seed, less the {left:,} that are in" in flat and len(drawn) == 20000
+    words = f"less the {left:,} that are in one of the two draws of the searches of"
+    words += " `experiments/guess_learned` or are puzzles of a check of one of the six seeds."
+    assert f"{words} That leaves {puzzles:,} puzzles." in flat
     words = f"The rule of the present model takes back {f_present:,} guesses, and the four classes"
     assert f"{words} {f_hand:,}." in flat
     f_hear, f_read = f_of["group", "hear"], f_of["group", "read"]
@@ -841,8 +897,8 @@ def test_the_texts_of_the_experiment_and_the_logs():
     assert f"{words} four classes." in flat
 
     # The text of the project.
-    words = f"On {puzzles:,} puzzles of the second half of `train.csv` that no training and no"
-    assert words in main
+    words = f"On {puzzles:,} puzzles of the second half of `train.csv` with which no choice of"
+    assert f"{words} this part or of the part above was made," in main
     words = f"take back {span(f_hear, f_hand)} fewer guesses than the four classes, and"
     assert f"{words} {span(f_hear, f_old)} fewer than the learned score above of the same" in main
     words = f"it takes back {span(backs, m_hand['backs'])} fewer guesses than the model with the"

@@ -256,9 +256,11 @@ def targets_of(graph, states, cand, cost, loss):
       is 1 by the number of the tried candidates of the group: each group counts the same,
       and a state counts by the number of its groups. The target is the logarithm of the
       cost plus a number of the group, with which the mean of the targets of the group is
-      the logarithm of the mean of its costs. So a net that reads only, which gives each
-      candidate of a group the same cost, has the target of `learned.targets_of`. Inside a
-      group, the differences of the targets are those of the logarithms of the costs: a
+      the logarithm of the mean of its costs. A net that reads only gives each candidate
+      of a group the same cost. Its loss is then that of the targets of
+      `learned.targets_of` with the groups in the place of the patterns, plus a number
+      that does not depend on the net: the spread of the targets inside each group. Inside
+      a group, the differences of the targets are those of the logarithms of the costs: a
       net that hears can fit them.
 
     The cost of a single search has a long tail, and the mean of the logarithms of some
@@ -308,7 +310,9 @@ def loss_of(scores, cand, target, share):
 def _net(graph, sends, marks, seed, device):
     """Return the net of a fit as a module of torch: the rule of `relayed.py` with floats.
     It reads the graph as tables of numbers: the candidates of each cause, and the causes of
-    each kind of each candidate. A place with nothing has the number of a line of zeros."""
+    each kind of each candidate. A place with nothing has the number of a line of zeros.
+    The net gives a number for each candidate. Only that of an open candidate is a cost of
+    the rule: a fit reads the costs of tried candidates, and each of them is open."""
     import torch
     from torch import nn
 
@@ -463,18 +467,29 @@ def whole(graph, weights, scale, top, fine):
     its sums, and a weight of an edge has 32 bits: a mark with a gate that is too large is
     multiplied by a smaller number. The weights of the cost are multiplied by the largest
     power of 2 that is not above `fine` and that keeps each sum of the rule below 2**52
-    (`relayed.Rule`), and rounded. A sent number or a mark whose weights are all 0 is left
-    out: it is the same for each open candidate. A mark whose weight in the cost is rounded
-    to 0 is left out too.
+    (`relayed.Rule`), and rounded. The sums are those of a rule with a level as large as a
+    cost can be: each level that `levels_of` gives then fits too.
+
+    A mark whose weights are all 0 is left out: it is the same for each open candidate. So
+    is a mark whose weight in the cost is rounded to 0. A sent number whose weights are all
+    0 is its bias for each open candidate. With a bias above 0 it stays, and the bias
+    becomes `scale`: what a cause relays of it is the number of its open candidates. With
+    another bias it is 0 and is left out.
 
     A cost of the score is about the returned number times a cost of the net, and not
-    exactly: the weights are rounded.
+    exactly: the weights are rounded. A weight that is no number is a `ValueError`.
     """
+    for name in ("send", "send_bias", "marks", "bias", "out"):
+        if not np.isfinite(np.asarray(weights[name], dtype=float)).all():
+            raise ValueError("A weight of the net is no number.")
+    if fine < 1:
+        raise ValueError("The largest whole number for a cost of 1 is 1 or more.")
     reads = graph.kinds * graph.steps
     slots, most = [int(one) for one in graph.slots], graph.most
     sizes = np.abs(weights["send"]).max(axis=1) if len(weights["send_bias"]) else np.zeros(0)
-    keep = sizes > 1e-12
-    first = scale / sizes[keep]
+    same = (sizes <= 1e-12) & (np.asarray(weights["send_bias"]) > 1e-12)
+    keep = (sizes > 1e-12) | same
+    first = scale / np.where(same, weights["send_bias"], sizes)[keep]
     send = _rounded(weights["send"][keep] * first[:, None])
     send_bias = _rounded(weights["send_bias"][keep] * first)
     table = weights["marks"][:, :reads]
@@ -500,14 +515,16 @@ def whole(graph, weights, scale, top, fine):
         marks[number] = mine
     bias = _rounded(bias * second)
     none = np.zeros(0, dtype=np.int64)
-    unit = int(fine)
+    unit = 1 << (int(fine).bit_length() - 1)
     while True:
-        cost = _rounded(out / second * unit)
-        used = cost != 0
-        tables = (send, send_bias, marks[used], bias[used], cost[used], none)
-        score = relayed.Score(graph.kinds, graph.steps, *tables)
         try:
-            relayed.Rule(graph, score)
+            cost = _rounded(out / second * unit)
+            used = cost != 0
+            tables = (send, send_bias, marks[used], bias[used], cost[used], none)
+            score = relayed.Score(graph.kinds, graph.steps, *tables)
+            # A level is a cost of a candidate: none is above the last bound in size.
+            most_cost = int(relayed.Rule(graph, score).bounds[-1])
+            relayed.Rule(graph, _with_levels(score, [most_cost]))
         except ValueError:
             if unit <= 1:
                 raise
@@ -547,6 +564,7 @@ def levels_of(costs, classes, bins):
 # ---- The turns ---------------------------------------------------------------------------------
 
 WHOLE = ("turns", "marks", "steps", "batch", "scale", "top", "fine", "classes", "bins")
+WHOLE += ("states", "tried")
 
 
 def learned_rule(
@@ -592,7 +610,8 @@ def learned_rule(
     limit), `loss` (of a net that gives each candidate the same cost, of the fit, and of
     the whole numbers), `unit` (the whole number that stands for a cost of 1), `sends` and
     `marks` (those of the score), `classes` (the number of the classes that a candidate of
-    the states has), `lost` (what the classes lose for a state, as a logarithm of a cost)
+    the states has), `lost` (what the classes lose for a state, as a logarithm of a cost:
+    the number of `levels_of`, for the bins of the costs and not for each cost)
     and `score` (the lists of `relayed.Score.lists`). With puzzles of few clues, the first
     turn also has `guesses_before` and `capped_before`: the guesses of the searches of the
     puzzles themselves, and those of them that ended at the limit.

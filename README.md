@@ -503,14 +503,14 @@ checks) and the second is met. A control with the layout by hand says that the f
 loss. With a second form of the loss, chosen after these results, both bars are met: the net that
 reads only takes back 8.1% fewer guesses than the learned score above, as a mean of six trainings on
 the puzzles of their checks, and the net that also hears takes back 50.8% fewer than the learned
-score. On 19,450 puzzles of the second half of `train.csv` that no training and no check of this
-part or of the part above read, and with which no choice of either was made, plain searches with the
-six nets that also hear take back 52.1% to 57.7% fewer guesses than the four classes, and 45.9% to
-55.8% fewer than the learned score above of the same seed. `circuit.build(3, score=...)` writes such
-a net into the model as neurons. The model was run with three of the nets and has 80,172 neurons. On
-the same puzzles, each of its runs ends with a correct grid that has the clues, and it takes back
-53.5% to 57.7% fewer guesses than the model with the four classes. A person still chooses the form
-of the net and of the training, and the training runs outside the model.
+score. On 19,450 puzzles of the second half of `train.csv` with which no choice of this part or of
+the part above was made, and which no training and no search of a check of either read, plain
+searches with the six nets that also hear take back 52.1% to 57.7% fewer guesses than the four
+classes, and 45.9% to 55.8% fewer than the learned score above of the same seed. `circuit.build(3,
+score=...)` writes such a net into the model as neurons. The model was run with three of the nets
+and has 80,172 neurons. On the same puzzles, each of its runs ends with a correct grid that has the
+clues, and it takes back 53.5% to 57.7% fewer guesses than the model with the four classes. A person
+still chooses the form of the net and of the training, and the training runs outside the model.
 `experiments/guess_relayed/README.md` has the layout, the training and the runs.
 
 ## Maze model

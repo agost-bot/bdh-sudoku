@@ -30,29 +30,32 @@ as a mean and in 5 of the 6 trainings or more.
 - **With the first loss, the first bar is missed and the second is met.** The net that reads only
   has +12.6% against the learned score, and it is behind in 6 of the 6 trainings. The net that also
   hears is below it in 6 of the 6 trainings, by 52.5% as a mean.
-- **The fault was in the loss.** The control has the layout that a person chose, with the same
-  training: with the first loss it has +29.5% against the learned score, which has the same layout.
-  The first loss takes the logarithm of the cost of one search, and it counts each state the same.
-  The second loss takes the logarithm of a mean cost, as `guess_learned` does, and it counts a state
-  by the number of the kinds of candidates that it has (section 3). It was chosen after the first
-  results, with the puzzles of the check of the seed 0 only, and the same two bars were stated again
-  before its trainings ran.
+- **The fault was in the loss.** The control has the layout that a person chose, with the steps of
+  this training: with the first loss it has +29.5% against the learned score, which has the same
+  layout. The first loss takes the logarithm of the cost of one search, and it counts each state the
+  same. The second loss takes the logarithm of a mean cost, as `guess_learned` does, and it counts a
+  state by the number of the kinds of candidates that it has (section 3). It was chosen after the
+  first results, with the puzzles of the check of the seed 0 only, and the same two bars were stated
+  again before its trainings ran.
 - **With the second loss, both bars are met.** The net that reads only has a mean of 47,951, 8.1%
   fewer guesses taken back than the learned score, and it is ahead in 6 of the 6 trainings. The net
   that also hears has 25,658: it is below the net that reads only in 6 of the 6 trainings, by 46.5%
   as a mean.
 - **With the same loss, the layout from the graph is ahead of the layout by hand:** by 13.1% with
-  the first loss and by 6.6% with the second, for the nets that read only.
+  the first loss and by 6.6% with the second, for the nets that read only. The layout says which
+  causes share their weights, and also which candidates of a state a turn tries as one group: the
+  two nets differ in both (section 5).
 - **The net that also hears takes back 50.8% fewer guesses than the learned score of
   `guess_learned`** with the second loss, and 46.6% fewer with the first.
 
 The puzzles of the check of the seed 0 chose numbers and the second loss. So a last run has other
-puzzles: 19,450 puzzles of the second half of `data/train.csv` that no training and no check of this
-experiment or of `experiments/guess_learned` read, and with which no choice of either was made
-(section 6). The run was made once, after the choices. On these puzzles the four classes take back
-554,016 guesses, the six learned scores of `guess_learned` 490,255 to 543,466, and the six nets that
-also hear, with the second loss, 234,346 to 265,348: 52.1% to 57.7% fewer than the four classes, and
-45.9% to 55.8% fewer than the learned score of the same seed.
+puzzles: 19,450 puzzles of the second half of `data/train.csv` that no training and no search of a
+check or of a choice of this experiment or of `experiments/guess_learned` read, and with which no
+choice of either was made (section 6). One model run of `guess_learned` had 2,021 of them. The run
+was made once, after the choices. On these puzzles the four classes take back 554,016 guesses, the
+six learned scores of `guess_learned` 490,255 to 543,466, and the six nets that also hear, with the
+second loss, 234,346 to 265,348: 52.1% to 57.7% fewer than the four classes, and 45.9% to 55.8%
+fewer than the learned score of the same seed.
 
 The model was run with the nets of three trainings (section 7): nets that also hear, with the second
 loss. It has 80,172 neurons with each of them. On the same 19,450 puzzles, each of its runs ends
@@ -177,7 +180,9 @@ synapses do not change.
    has a number of its own, which says how hard it is, so only the differences of the candidates of
    one state count.
 4. The weights become whole numbers, each layer with a scale of its own.
-5. 15 levels cut the cost into 16 classes: those that lose least against a class for each cost.
+5. 15 levels cut the cost into 16 classes. The costs of the open candidates of the states are first
+   put into about 512 bins, and a bin counts as its largest cost. The levels are those that lose
+   least against a class for each bin.
 
 **The two forms of the loss** (`costed.targets_of`).
 
@@ -197,10 +202,13 @@ The first loss has two faults.
   decides most of the cost of the search. With the first loss it counts as much as a late state with
   two groups.
 
-For a net that reads only, each candidate of a group gets the same cost. The second loss is then
-that of the targets of `guess_learned`: the logarithm of the mean cost of each pattern of a state,
-with each pattern of a state counted once. Inside a group, the differences of the targets are those
-of the logarithms of the costs, so a net that hears can fit them.
+For a net that reads only, each candidate of a group gets the same cost. Its second loss is then the
+loss of the targets of `guess_learned` (the logarithm of the mean cost of each pattern of a state,
+with each pattern of a state counted once), with the groups in the place of the patterns, plus a
+number that does not depend on the net: the spread of the targets inside the groups. With the layout
+by hand, the groups are the patterns of `guess_learned`. With the layout from the graph, the box is
+a kind of its own, and a pattern is one group or more (section 5). Inside a group, the differences
+of the targets are those of the logarithms of the costs, so a net that hears can fit them.
 
 The training reads the puzzles and the causes that their answers give. It reads no teacher. Its
 searches are plain searches, written by hand. A search stops at 20,000 guesses: no search of these
@@ -232,8 +240,10 @@ a small part of the loss: the cost of one search has much chance in it.
 | Layout from the graph, reads only | 11.1% to 12.3% | 9.4% to 10.3% |
 | Layout from the graph, also hears | 15.1% to 18.8% | 12.6% to 15.0% |
 
-The whole numbers change the loss of a turn by 0.03% at most. Against a class for each cost, the 16
-classes lose 0.00273 at most as a mean of the states of a turn, as a logarithm of a cost.
+The whole numbers change the loss of a turn by 0.03% at most. Against a class for each bin of step
+5, the 16 classes lose 0.00273 at most as a mean of the states of a turn, as a logarithm of a cost.
+This number is for the bins, and each bin of a state counts once: no run measured it for each cost
+of each candidate.
 
 ## 4. 81 cells: the puzzles of the checks, and the two bars
 
@@ -293,21 +303,31 @@ first results were known. Section 6 has puzzles with which no choice was made.
 ## 5. The control: the layout by hand with this training
 
 The first bar compares two things at a time: the layout and the training. `train.py` with
-`kinds=cell` is a control that changes the layout only (`logs/train_cell.log` and
-`logs/group_cell.log`). Its net reads only, and its kinds are chosen by hand as in `guess_learned`:
-the causes of a cell are one kind, and each other cause is of a second kind (`relayed.cell_kinds`).
-So its marks read the 16 numbers that the net of `guess_learned` reads, and the training is that of
-section 3.
+`kinds=cell` is a control with the layout of `guess_learned` and the steps of the training of
+section 3 (`logs/train_cell.log` and `logs/group_cell.log`). Its net reads only, and its kinds are
+chosen by hand as in `guess_learned`: the causes of a cell are one kind, and each other cause is of
+a second kind (`relayed.cell_kinds`). So its marks read the 16 numbers that the net of
+`guess_learned` reads.
+
+**The layout changes two things together.** It says which causes share their weights. It also says
+the groups of a turn: a group has the open candidates of a state that read the same, and a turn
+tries up to 6 candidates of each group. With the layout by hand, the groups are the patterns of
+`guess_learned`. With the layout from the graph, a pattern is split where the boxes differ. So the
+control tries fewer candidates. In the first turn of the seed 0, the two have the same 8,000 states,
+and the control has 1,069,813 first guesses where the layout from the graph has 1,101,892. With the
+second loss, the targets and the shares of a net are those of its own groups. No run has the weights
+of one layout with the groups of the other.
 
 - **The first loss was the weaker training.** With the same layout, the control has +29.5% against
   the learned score as a mean (67,550 and 52,173).
 - **The second loss.** With the second loss the control has a mean of 51,330: -1.6% against the
   learned score, where the first loss has +29.5%. It takes back fewer guesses than the learned score
   in 4 of the 6 trainings.
-- **With the same training, the layout from the graph is ahead.** The net that reads only takes back
-  13.1% fewer guesses than the control with the first loss, and 6.6% fewer with the second. It is
-  ahead in 6 of the 6 trainings with the first loss, and in 6 of 6 with the second. The graph gives
-  the boxes weights of their own, and the layout by hand does not.
+- **With the same steps of the training, the layout from the graph is ahead.** The net that reads
+  only takes back 13.1% fewer guesses than the control with the first loss, and 6.6% fewer with the
+  second. It is ahead in 6 of the 6 trainings with the first loss, and in 6 of 6 with the second.
+  The graph gives the boxes weights and groups of their own, and the layout by hand does not. The
+  runs do not say how much of the difference each of the two gives.
 
 The training of `guess_learned` and the training here with the second loss still differ: that one
 fits a net to a table of the values of the patterns, and this one fits a net to the costs
@@ -318,11 +338,15 @@ themselves. No run here has the net that reads the kinds of the graph with the t
 
 `logs/fresh.log` has searches with the score of the last turn of each training on another draw of
 puzzles of the second half of the file: 20,000 puzzles, chosen at random with another seed, less the
-550 that are in one of the two draws of `experiments/guess_learned` or are puzzles of a check of one
-of the six seeds. That leaves 19,450 puzzles. No training and no check of this experiment or of that
-one read them, and no choice of either was made with them: the run was made once, after the choices.
-The rule of the present model takes back 1,048,234 guesses, and the four classes 554,016. The table
-has the guesses taken back, and in brackets the difference to the four classes.
+550 that are in one of the two draws of the searches of `experiments/guess_learned` or are puzzles
+of a check of one of the six seeds. That leaves 19,450 puzzles. No training and no search of a check
+or of a choice of this experiment or of that one read them, and no choice of either was made with
+them: the run was made once, after the choices. One run of that experiment did read 2,021 of them,
+and they are not left out: its last model run (`experiments/guess_learned/logs/model_full.log`),
+which has 199,391 puzzles of the second half. That run compared the model with the plain search of
+its score, and no choice of this experiment was made with it. The rule of the present model takes
+back 1,048,234 guesses, and the four classes 554,016. The table has the guesses taken back, and in
+brackets the difference to the four classes.
 
 | Score | Seed 0 | Seed 1 | Seed 2 | Seed 3 | Seed 4 | Seed 5 |
 |---|---|---|---|---|---|---|

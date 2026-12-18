@@ -16,7 +16,8 @@ has each candidate and each cause, and joins a cause with its candidates.
   a digit in a box. Rows and columns are one kind, because the graph is the same with rows
   and columns exchanged.
 - A **counter** of a cause, for each k from 2: the number of the candidates of the cause
-  less k - 1, or 0. The counters of a cause say its number exactly.
+  less k - 1, or 0. The counters of a cause with one candidate or more say its number
+  exactly. A cause with no candidate has the counters of a cause with one: each is 0.
 - A candidate is **open** if it is alive and each of its causes has 2 or more candidates:
   it can be a guess. At a rest of the search of Sudoku these are the candidates of the cells
   with 2 or more candidates.
@@ -37,8 +38,10 @@ has each candidate and each cause, and joins a cause with its candidates.
 The guess is the first open candidate of the best class that an open candidate has, in the
 order of the candidates. A `Score` has the weights: whole numbers. No sum of the rule is
 above 2**52 in size, so the model and a normal program get the same guess, also with a kernel
-that counts with floats. A score with no number to send is a net of one round: its marks read
-only.
+that counts with floats. Two sums of `wire` are not in this bound: those of `no_open` and of
+`absent`, which are 1 less a sum of numbers that are 0 or more. Such a sum is 1 if each
+number is 0, and 0 or less if not, also with floats that are not exact. A score with no
+number to send is a net of one round: its marks read only.
 
 `Rule` is the rule as a normal program. `wire` gives a circuit the neurons of the rule. The
 neurons, in the order of the rounds after the candidates (`ROLES` has each group):
@@ -349,7 +352,10 @@ class Rule:
     `bounds` has the levels, and one more number that no cost is above. `send_gates` and
     `mark_gates` have a number for each sent number and for each mark that is above each of
     its sums. A score whose tables do not fit the graph is a `ValueError`, and so is one
-    with a sum above `LARGEST`, or with a weight of an edge above `EDGE`.
+    with a sum above `LARGEST`, or with a weight of an edge above `EDGE`. The sums are
+    those of the rule and of the neurons of `wire`: a cell of the model has `Graph.most`
+    candidates at most, and the neurons of a cell add what `pick` and `pick_over` have for
+    each of them.
     """
 
     def __init__(self, graph, score):
@@ -376,7 +382,11 @@ class Rule:
             sizes.append(size + (high + 1) * wait)
             cost += abs(weight) * high
         level = max((abs(one) for one in score.levels.tolist()), default=0)
-        self.largest = max([8 * (cost + level + 1), BIG, *sizes])
+        last = max([cost, *score.levels.tolist()[-1:]])
+        # `pick` and `pick_over` of a candidate are not above the last bound plus 1 plus the
+        # size of a cost, and `cell_pick` and `branch` add those of the candidates of a cell.
+        picks = 2 * most * (last + 1 + cost) + 2
+        self.largest = max([8 * (cost + level + 1), picks, BIG, *sizes])
         if self.largest > LARGEST:
             raise ValueError("The numbers of a score are too large: a sum of its rule is.")
         self.send_gates = [high + 1 for high in sent_high]
@@ -384,10 +394,15 @@ class Rule:
         edges = [abs(one) for one in out]
         for gate, weights in [*zip(self.send_gates, send), *zip(self.mark_gates, marks)]:
             edges.append(gate + max((abs(one) for one in weights), default=0))
-        if max(edges, default=0) > EDGE:
+        # A weight of `_heavy` is two edges, and the second one has the weight divided by
+        # `BIG`: the bias of a gated neuron with its gate. A threshold of a cost is such a
+        # weight too. It is below 2**51 in size, because the sums are not above `LARGEST`.
+        causes = int(graph.causes_of.max())
+        pairs = [*zip(send_bias, self.send_gates), *zip(bias, self.mark_gates)]
+        heavy = [abs(one) + gate * (1 + causes) for one, gate in pairs]
+        if max(edges, default=0) > EDGE or max(heavy, default=0) // BIG > EDGE:
             raise ValueError("The numbers of a score are too large: a weight of an edge is.")
-        last = [max(cost, int(score.levels[-1]))] if len(score.levels) else [cost]
-        self.bounds = np.concatenate([score.levels, np.array(last, dtype=np.int64)])
+        self.bounds = np.concatenate([score.levels, np.array([last], dtype=np.int64)])
         # The tables as floats: each sum is a whole number below 2**53, so a float has it
         # exactly, and a product of matrices with floats is fast.
         self._send, self._send_bias = score.send.T.astype(float), score.send_bias.astype(float)
@@ -494,6 +509,9 @@ def wire(c, cand, rule):
     cand = np.asarray(cand)
     if cand.ndim != 2 or cand.size != graph.size:
         raise ValueError(f"The rule is for a task with {graph.size} candidates.")
+    if cand.shape[1] > graph.most:
+        # The bound of the sums of a cell is for `most` candidates (`Rule`).
+        raise ValueError(f"The rule is for cells with {graph.most} candidates at most.")
     cells, width = cand.shape
     flat = cand.reshape(-1)
     size, steps, kinds = graph.size, graph.steps, graph.kinds

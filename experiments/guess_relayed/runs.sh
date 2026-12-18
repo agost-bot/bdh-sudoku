@@ -22,9 +22,11 @@ cd "$(dirname "$0")"
 ./run.sh group_cell train.py size=full seeds=0,1,2,3,4,5 sends=0 kinds=cell loss=group \
     workers=20 device=cuda
 ./run.sh group_small train.py size=small seeds=0,1,2 loss=group workers=8 device=cuda
-# Another draw of puzzles, less the two draws of `experiments/guess_learned` (`1000:20000`
-# and `1001:20000`) and the checks of the six seeds: no choice of this experiment or of
-# that one was made with these puzzles. The scores of that experiment search them too.
+# Another draw of puzzles, less the two draws of the searches of
+# `experiments/guess_learned` (`1000:20000` and `1001:20000`) and the checks of the six
+# seeds: no choice of this experiment or of that one was made with these puzzles. The 200,000
+# puzzles of the last model run of that experiment are not left out: 2,021 of them are
+# puzzles of this draw. The scores of that experiment search the puzzles of this draw too.
 ./run.sh fresh searches.py \
     logs=group_hear,group_read,group_cell,train_hear,train_read,train_cell \
     learned=train_full,train_more seed=2 skip=1000:20000,1001:20000 workers=40
