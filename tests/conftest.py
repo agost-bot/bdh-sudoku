@@ -51,34 +51,34 @@ def seconds_of(functions, table):
         if file in table or own:
             others = len(some) - len(own)
             share = table.get(file, 0.0) / others if others else 0.0
-            seconds[file] = {name: own.get(name, share) for name in some}
+            # No function has less than this little time: with no time at all, the mean of
+            # a part were 0.
+            seconds[file] = {name: max(0.001, own.get(name, share)) for name in some}
     sums = [sum(some.values()) for some in seconds.values()]
     usual = sum(sums) / len(sums) if sums else 1.0
     for file, some in functions.items():
         if file not in seconds:
-            seconds[file] = dict.fromkeys(some, usual / len(some))
-    # No function has the time 0: with no time at all, the mean of a part were 0.
-    return {
-        file: {name: max(0.001, one) for name, one in seconds[file].items()} for file in functions
-    }
+            seconds[file] = dict.fromkeys(some, max(0.001, usual / len(some)))
+    return {file: seconds[file] for file in functions}
 
 
 def parts_of(names, table, count):
     """Return the part of each test function, a number from 1 to `count`, by the file and
     the name of the function.
 
-    `names` has the names of the tests for pytest, in their order, and `table` the table
-    of the times.
+    `names` has the names of the tests for pytest, and `table` the table of the times. The
+    order of the functions of a file in `names` says which functions are next to each other.
 
     The tests of a file stay in one part. They share fixtures and results that the first of
     them makes: each part with a test of the file makes these again. Only a file with more
     time than the mean of a part is cut, into pieces of functions that are next to each
     other and take about the same time. The pieces go to the parts from the longest to
-    the shortest, each to the part with the least time until then.
+    the shortest, each to the part with the least time until then. With fewer pieces than
+    parts, a part has no test.
 
     The forms of a function with other parameters are in one part: the split does not
     depend on how pytest writes the values of the parameters. The result comes from the
-    arguments alone, so each job of the test workflow on GitHub makes the same split.
+    arguments alone.
     """
     functions = {}
     for name in names:
@@ -89,15 +89,19 @@ def parts_of(names, table, count):
     pieces = []
     for file, some in seconds.items():
         whole = sum(some.values())
-        # A piece is full at its share of the time of the file. The small number is for the
-        # rounding of the sums: equal functions make equal pieces.
-        cuts = math.ceil(whole / limit)
-        cut, until = [[]], 0.0
+        # The small number is for the rounding of the sums: a file at the mean is whole.
+        cuts = math.ceil(whole / limit * (1 - 1e-9))
+        # `inside` is the time of the piece that grows, `rest` that of it and of all after.
+        cut, inside, rest = [[]], 0.0, whole
         for name, one in some.items():
-            if cut[-1] and until >= whole * len(cut) / cuts - 1e-9:
+            # The share of a piece is the same share of the rest for each piece to come. A
+            # piece ends before a function if its share ends in the first half of it.
+            share = rest / (cuts - len(cut) + 1)
+            if cut[-1] and len(cut) < cuts and inside + one / 2 >= share:
                 cut.append([])
+                inside, rest = 0.0, rest - inside
             cut[-1].append(name)
-            until += one
+            inside += one
         for number, piece in enumerate(cut):
             pieces.append((sum(some[name] for name in piece), file, number, piece))
     sums, part = [0.0] * count, {}
@@ -122,14 +126,26 @@ def numbers_of(text):
 @pytest.hookimpl(trylast=True)
 def pytest_collection_modifyitems(config, items):
     """With `--part=K/N`, keep the tests of part K of N. Pytest counts the other tests as
-    deselected. The hook is the last of its kind: the split is of the tests that the other
-    options keep (the normal test command keeps no test of the GPU)."""
+    deselected.
+
+    The hook is after the plain hooks of its kind: the split is of the tests that `-m`,
+    `-k` and `--deselect` keep (the normal test command keeps no test of the GPU). An
+    option that drops tests after this hook, like `--lf`, drops them from each part.
+
+    The functions of a file are in the order of their lines in the file, and not in the
+    order of the collection: each job of the test workflow on GitHub makes the same split,
+    also if a file collects its tests in another order in each run.
+    """
     text = config.getoption("--part")
     if text is None:
         return
     number, count = numbers_of(text)
     table = json.loads(TIMES.read_text()) if TIMES.exists() else {}
-    part = parts_of([item.nodeid for item in items], table, count)
+    lines = {}
+    for item in items:
+        lines.setdefault(function_of(item.nodeid), item.location[1] or 0)
+    order = sorted(lines, key=lambda key: (key[0], lines[key], key[1]))
+    part = parts_of([f"{file}::{function}" for file, function in order], table, count)
     kept, left = [], []
     for item in items:
         (kept if part[function_of(item.nodeid)] == number else left).append(item)
@@ -142,7 +158,16 @@ class Times:
     """The seconds of the test functions of a run, for `--write-part-times`."""
 
     def __init__(self, path):
+        """Read the table that the file has now. An empty file has no line. A file with
+        another content stops pytest before the tests, and not after them."""
         self.path = Path(path)
+        text = self.path.read_text() if self.path.exists() else ""
+        try:
+            self.before = json.loads(text) if text.strip() else {}
+        except ValueError:
+            self.before = None
+        if not isinstance(self.before, dict):
+            raise pytest.UsageError(f"--write-part-times: {self.path} has no table of times.")
         self.seconds = {}
 
     def pytest_runtest_logreport(self, report):
@@ -154,9 +179,10 @@ class Times:
     def pytest_sessionfinish(self):
         """Write the table. The lines of a file with a test in this run are new. The lines
         of the other files stay: a run of some tests changes only their files."""
-        before = json.loads(self.path.read_text()) if self.path.exists() else {}
         table = {
-            key: one for key, one in before.items() if key.partition("::")[0] not in self.seconds
+            key: one
+            for key, one in self.before.items()
+            if key.partition("::")[0] not in self.seconds
         }
         for file, some in self.seconds.items():
             table[file] = round(sum(one for one in some.values() if one < LONG), 1)

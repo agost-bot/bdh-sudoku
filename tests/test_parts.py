@@ -2,8 +2,10 @@
 workflow that runs the tests in parts, side by side."""
 
 import json
+import os
 import random
 import re
+import shutil
 import subprocess
 import sys
 from types import SimpleNamespace
@@ -41,10 +43,19 @@ def of_files(part, files):
     return {file: part[file, "test_0"] for file in files}
 
 
+def items_of(names):
+    """Return made-up tests for the hook of the collection. The line of a function in its
+    file is the place of its first test in `NAMES`."""
+    return [
+        SimpleNamespace(nodeid=name, location=(name.split("::")[0], NAMES.index(name), name))
+        for name in names
+    ]
+
+
 def split(names, text):
     """Return the names that the option keeps, and those that it gives to pytest as
     deselected."""
-    items = [SimpleNamespace(nodeid=name) for name in names]
+    items = items_of(names)
     left = []
     hook = SimpleNamespace(pytest_deselected=lambda items: left.extend(items))
     config = SimpleNamespace(getoption=lambda name: {"--part": text}[name], hook=hook)
@@ -95,6 +106,41 @@ def test_each_test_is_in_one_part(table):
     ]
 
 
+def test_the_order_of_the_collection_changes_no_part(table):
+    """Two jobs that collect the tests in another order make the same split: the functions of
+    a file that is cut are in the order of their lines, and not of the collection."""
+    parts = [set(split(NAMES, f"{number}/4")[0]) for number in (1, 2, 3, 4)]
+    # The first piece of the file that is cut has the first functions of the file.
+    assert {name for name in parts[1] if "test_a" in name} == {
+        name for name in NAMES[:120] if int(re.findall(r"test_(\d+)", name)[0]) < 13
+    }
+    for seed in range(4):
+        other = random.Random(seed).sample(NAMES, len(NAMES))
+        for number in (1, 2, 3, 4):
+            kept, left = split(other, f"{number}/4")
+            assert set(kept) == parts[number - 1]
+            # The tests that stay keep the order of this collection.
+            assert kept == [name for name in other if name in parts[number - 1]]
+            assert left == [name for name in other if name not in parts[number - 1]]
+    # Two functions of one line go in the order of their names, and a test with no line is
+    # the first of its file.
+    items = [
+        SimpleNamespace(nodeid=f"f.py::test_{name}", location=("f.py", line, name))
+        for name, line in (("d", 7), ("b", 7), ("a", 9), ("c", None))
+    ]
+    table.write_text(json.dumps({"f.py": 4.0}))
+    kept = []
+    for number in (1, 2, 3, 4):
+        some = list(items)
+        config = SimpleNamespace(
+            getoption=lambda name, number=number: f"{number}/4",
+            hook=SimpleNamespace(pytest_deselected=lambda items: None),
+        )
+        conftest.pytest_collection_modifyitems(config, some)
+        kept.append([item.nodeid for item in some])
+    assert kept == [["f.py::test_c"], ["f.py::test_b"], ["f.py::test_d"], ["f.py::test_a"]]
+
+
 def test_no_option_keeps_each_test(table):
     kept, left = split(NAMES, None)
     assert kept == NAMES and left == []
@@ -124,6 +170,17 @@ def test_the_seconds_of_the_functions_of_a_file():
             "g": {"x": 1.0},
         }
     assert conftest.seconds_of({"f": ["x"]}, {"f": 0.0}) == {"f": {"x": 0.001}}
+    # The mean is of the times that the split uses: a time below 0 counts as the little
+    # time, also in the mean of the files.
+    functions = {"f": ["x"], "g": ["x"], "h": ["x", "y"]}
+    assert conftest.seconds_of(functions, {"f": -20.0, "g": 20.0}) == {
+        "f": {"x": 0.001},
+        "g": {"x": 20.0},
+        "h": {"x": pytest.approx(5.00025), "y": pytest.approx(5.00025)},
+    }
+    # A file with no line and many functions: no function has less than the little time.
+    functions = {"f": ["x"], "h": ["x", "y", "z", "w"]}
+    assert conftest.seconds_of(functions, {"f": 0.002})["h"] == dict.fromkeys("xyzw", 0.001)
 
 
 def test_the_tests_of_a_file_stay_in_one_part():
@@ -156,8 +213,18 @@ def test_the_tests_of_a_file_stay_in_one_part():
         1: [f"a::test_{number}" for number in range(4)],
         2: [f"b::test_{number}" for number in range(4)],
     }
-    part = conftest.parts_of(names_of({"a": 3, "b": 3, "c": 3}), {}, 3)
-    assert of_files(part, "abc") == {"a": 1, "b": 2, "c": 3} and len(set(part.values())) == 3
+    # Also when the mean is a little below the time of each file, by the rounding of a sum:
+    # this sum of three times 0.7 is a little less than 2.1.
+    assert (0.7 + 0.7 + 0.7) / 3 < 0.7
+    part = conftest.parts_of(names_of({"a": 2, "b": 2, "c": 2}), dict.fromkeys("abc", 0.7), 3)
+    assert by_part(part) == {
+        1: ["a::test_0", "a::test_1"],
+        2: ["b::test_0", "b::test_1"],
+        3: ["c::test_0", "c::test_1"],
+    }
+    # A file with almost no time next to a very long one is one piece.
+    part = conftest.parts_of(names_of({"a": 2, "b": 1}), {"a": 0.0, "b": 1e8}, 2)
+    assert by_part(part) == {1: ["b::test_0"], 2: ["a::test_0", "a::test_1"]}
 
 
 def test_a_long_file_is_cut_into_pieces():
@@ -172,33 +239,46 @@ def test_a_long_file_is_cut_into_pieces():
         3: ["long::test_6", "long::test_7", "long::test_8"],
     }
     # The cut is by the time and not by the number of the functions: the first function
-    # has 60 of the 90 seconds. It is a piece, and the eight others are a piece of 30.
+    # has 60 of the 90 seconds, and it is a piece. The rest is cut into two pieces of 15.
     table = {"long": 30.0, "long::test_0": 60.0, "s": 20.0, "t": 10.0}
-    part = conftest.parts_of(names, table, 3)
+    part = conftest.parts_of(names, table, 4)
     assert by_part(part) == {
         1: ["long::test_0"],
-        2: [f"long::test_{number}" for number in range(1, 9)],
-        3: ["s::test_0", "t::test_0"],
+        2: ["s::test_0"],
+        3: ["long::test_1", "long::test_2", "long::test_3", "long::test_4", "t::test_0"],
+        4: ["long::test_5", "long::test_6", "long::test_7", "long::test_8"],
     }
-    # A long function in the middle: the first piece is full with it, at 70 seconds. This is
-    # more than the share of two pieces, so the second piece has one function.
+    # A long function in the middle is a piece of its own: the piece before it ends at 20
+    # seconds, because its share of 30 ends in the first half of the long function.
     table = {"long": 40.0, "long::test_4": 50.0, "s": 20.0, "t": 10.0}
     part = conftest.parts_of(names, table, 3)
     assert by_part(part) == {
-        1: [f"long::test_{number}" for number in range(5)],
-        2: ["long::test_5", "s::test_0"],
-        3: ["long::test_6", "long::test_7", "long::test_8", "t::test_0"],
+        1: ["long::test_4"],
+        2: ["long::test_0", "long::test_1", "long::test_2", "long::test_3", "s::test_0"],
+        3: ["long::test_5", "long::test_6", "long::test_7", "long::test_8", "t::test_0"],
     }
-    # Functions with the same time make pieces with the same number of functions, also
-    # when the sum of their times is not exact.
-    part = conftest.parts_of(names_of({"long": 9, "s": 1}), {"long": 3.0, "s": 0.6}, 3)
+    # The long function is the last: the piece before it ends, and no part is empty.
+    table = {"long::test_0": 19.4, "long::test_1": 34.7}
+    part = conftest.parts_of(names_of({"long": 2}), table, 2)
+    assert by_part(part) == {1: ["long::test_1"], 2: ["long::test_0"]}
+    # A share that ends in the second half of a function: the function is in the piece.
+    # The share is 25 seconds, and the second function is from 8 to 38.
+    table = {"long::test_0": 8.0, "long::test_1": 30.0, "long::test_2": 12.0}
+    part = conftest.parts_of(names_of({"long": 3}), table, 2)
+    assert by_part(part) == {1: ["long::test_0", "long::test_1"], 2: ["long::test_2"]}
+    # In the first half (the function is from 12 to 42, the share is 26): the piece ends.
+    table = {"long::test_0": 12.0, "long::test_1": 30.0, "long::test_2": 10.0}
+    part = conftest.parts_of(names_of({"long": 3}), table, 2)
+    assert by_part(part) == {1: ["long::test_1", "long::test_2"], 2: ["long::test_0"]}
+    # A time so long that the short ones are lost in the sums: the file still has its two
+    # pieces and no more.
+    table = {"long::test_0": 1e17, "long::test_1": 1.0, "long::test_2": 1.0, "m": 1e17}
+    part = conftest.parts_of([*names_of({"long": 3}), "m::test_0"], table, 4)
     assert by_part(part) == {
-        1: ["long::test_0", "long::test_1", "long::test_2", "s::test_0"],
-        2: ["long::test_3", "long::test_4", "long::test_5"],
-        3: ["long::test_6", "long::test_7", "long::test_8"],
+        1: ["long::test_0"],
+        2: ["m::test_0"],
+        3: ["long::test_1", "long::test_2"],
     }
-    part = conftest.parts_of(names_of({"long": 12, "s": 1}), {"long": 1.0, "s": 0.2}, 4)
-    assert [len(some) for some in by_part(part).values()] == [4, 3, 3, 3]
     # A file of two functions has at most two pieces, and a file of one function is whole.
     table = {"long": 90.0, "s": 20.0, "t": 10.0}
     part = conftest.parts_of(names_of({"long": 2, "s": 1, "t": 1}), table, 3)
@@ -221,6 +301,12 @@ def test_a_long_file_is_cut_into_pieces():
         1: ["long::K::test_0", "long::test_0"],
         2: ["long::K::test_1", "long::test_1"],
     }
+    # The order of the functions in the names says which are next to each other.
+    part = conftest.parts_of(names[::-1], {"long": 8.0}, 2)
+    assert by_part(part) == {
+        1: ["long::K::test_1", "long::test_1"],
+        2: ["long::K::test_0", "long::test_0"],
+    }
     # More parts than files: the files are cut, and no part is empty.
     part = conftest.parts_of(names_of({"a": 4, "b": 4}), {}, 4)
     assert by_part(part) == {
@@ -229,6 +315,9 @@ def test_a_long_file_is_cut_into_pieces():
         3: ["b::test_0", "b::test_1"],
         4: ["b::test_2", "b::test_3"],
     }
+    # More parts than functions: a part has no test.
+    part = conftest.parts_of(names_of({"a": 2}), {}, 3)
+    assert by_part(part) == {1: ["a::test_0"], 2: ["a::test_1"]}
 
 
 def test_a_file_with_no_time_gets_the_mean():
@@ -284,14 +373,18 @@ def test_the_times_of_a_run(tmp_path):
         ("tests/test_a.py::test_x[2]", 0.3),
         ("tests/test_b.py::test_w[0]", 0.3),
         ("tests/test_b.py::test_w[1]", 0.69),
+        ("tests/test_c.py::test_one", 1.0),
     ):
         times.pytest_runtest_logreport(SimpleNamespace(nodeid=name, duration=seconds))
+    assert not path.exists()
     times.pytest_sessionfinish()
+    # A function of exactly one second has a line: test_one of the file c.
+    assert conftest.LONG == 1.0
     assert path.read_text() == (
         '{\n  "tests/test_a.py": 0.0,\n  "tests/test_a.py::test_x": 1.3,\n'
-        '  "tests/test_b.py": 1.4,\n  "tests/test_b.py::test_x": 2.3\n}\n'
+        '  "tests/test_b.py": 1.4,\n  "tests/test_b.py::test_x": 2.3,\n'
+        '  "tests/test_c.py": 0,\n  "tests/test_c.py::test_one": 1.0\n}\n'
     )
-    assert conftest.LONG == 1.0
     again = conftest.Times(path)
     again.pytest_runtest_logreport(SimpleNamespace(nodeid="tests/test_0.py::test_x", duration=7))
     again.pytest_runtest_logreport(SimpleNamespace(nodeid="tests/test_b.py::test_z", duration=0.3))
@@ -303,6 +396,8 @@ def test_the_times_of_a_run(tmp_path):
         ("tests/test_a.py", 0.0),
         ("tests/test_a.py::test_x", 1.3),
         ("tests/test_b.py", 0.3),
+        ("tests/test_c.py", 0),
+        ("tests/test_c.py::test_one", 1.0),
     ]
     # The split reads what the option writes.
     functions = {"tests/test_a.py": ["test_x", "test_y"], "tests/test_b.py": ["test_z"]}
@@ -310,40 +405,84 @@ def test_the_times_of_a_run(tmp_path):
         "tests/test_a.py": {"test_x": 1.3, "test_y": 0.001},
         "tests/test_b.py": {"test_z": 0.3},
     }
+    # An empty file is a table with no line. A file with another content stops pytest at
+    # the start, before a test runs.
+    path.write_text("\n")
+    empty = conftest.Times(path)
+    empty.pytest_runtest_logreport(SimpleNamespace(nodeid="tests/test_a.py::test_x", duration=0.2))
+    empty.pytest_sessionfinish()
+    assert json.loads(path.read_text()) == {"tests/test_a.py": 0.2}
+    for text in ("{", "[1, 2]", "text", "3"):
+        path.write_text(text)
+        with pytest.raises(pytest.UsageError, match="has no table of times"):
+            conftest.Times(path)
+        assert path.read_text() == text
 
 
 def test_pytest_takes_the_options(tmp_path):
-    """Pytest itself with the options, on this file: the two parts of 2 have each test of the
-    file once, a wrong value is an error of the command line, and a run writes its time."""
+    """Pytest itself with the options, in a folder with a copy of `conftest.py` and six
+    made-up tests of one file."""
+    shutil.copy(conftest.__file__, tmp_path / "conftest.py")
+    tests = [f"test_some.py::test_{name}" for name in ("a0", "a1", "b0", "b1", "b2", "c0")]
+    text = "".join(f"def {name.split('::')[1]}():\n    pass\n\n\n" for name in tests)
+    (tmp_path / "test_some.py").write_text(text)
+    # The runs do not get the options of the run of this test, and no settings of a folder
+    # above this one.
+    (tmp_path / "pytest.ini").write_text("[pytest]\n")
+    environment = {key: one for key, one in os.environ.items() if key != "PYTEST_ADDOPTS"}
 
-    def run(*options):
-        # With no cache, the run of pytest in this test writes no file in the folder of the repo.
-        command = [sys.executable, "-m", "pytest", "-p", "no:cacheprovider", "-q", *options]
+    def run(*options, cache=("-p", "no:cacheprovider")):
+        # With no cache, a run writes no file but the one that this test asks for.
+        command = [sys.executable, "-m", "pytest", *cache, "-q", *options]
         done = subprocess.run(
-            [*command, __file__], capture_output=True, text=True, cwd=REPO_DIR, check=False
+            command, capture_output=True, text=True, cwd=tmp_path, env=environment, check=False
         )
         return done.returncode, [line for line in done.stdout.splitlines() if "::" in line]
 
-    code, every = run("--collect-only")
-    assert code == 0 and len(every) == len(set(every)) > 10
-    parts = [run("--collect-only", f"--part={number}/2") for number in (1, 2)]
-    assert [code for code, _ in parts] == [0, 0] and all(part for _, part in parts)
-    assert sorted(parts[0][1] + parts[1][1]) == sorted(every)
-    assert all(part == [name for name in every if name in part] for _, part in parts)
+    assert run("--collect-only") == (0, tests)
+    # With no table, the file is cut into two pieces of three functions.
+    assert run("--collect-only", "--part=1/2") == (0, tests[:3])
+    assert run("--collect-only", "--part=2/2") == (0, tests[3:])
     code, _ = run("--collect-only", "--part=3/2")
     assert code == pytest.ExitCode.USAGE_ERROR
-    # The split is of the tests that the other options keep: the last two tests of this file
+    # A part with no test: pytest ends with the code for no test.
+    assert run("--collect-only", "--part=7/7") == (pytest.ExitCode.NO_TESTS_COLLECTED, [])
+    # The split is of the tests that the other options keep: two tests of the second piece
     # are one in each part of 2.
-    chosen = ("-k", "test_the_workflow_runs_each_part or test_the_readme_and_the_makefile")
-    parts = [run("--collect-only", *chosen, f"--part={number}/2") for number in (1, 2)]
-    assert [(code, len(part)) for code, part in parts] == [(0, 1), (0, 1)]
-    assert parts[0][1] != parts[1][1]
-    # A run of one test of this file, not of this test: it writes the time of the file.
+    chosen = ("-k", "test_b1 or test_b2")
+    assert run("--collect-only", *chosen, "--part=1/2") == (0, tests[3:4])
+    assert run("--collect-only", *chosen, "--part=2/2") == (0, tests[4:5])
+    # A run of one test writes the time of its file.
     path = tmp_path / "times.json"
-    code, _ = run("-k", "test_the_numbers_of_a_part", f"--write-part-times={path}")
+    code, _ = run("-k", "test_a0", f"--write-part-times={path}")
     assert code == 0 and path.exists()
-    ((file, seconds),) = json.loads(path.read_text()).items()
-    assert file == "tests/test_parts.py" and 0 <= seconds < 60
+    written = json.loads(path.read_text())
+    # The test has a line of its own only if the machine took a second for it.
+    assert "test_some.py" in written and set(written) <= {"test_some.py", tests[0]}
+    assert all(0 <= seconds < 60 for seconds in written.values())
+    # An empty file is a table with no line.
+    path.write_text("")
+    code, _ = run("-k", "test_a0", f"--write-part-times={path}")
+    assert code == 0 and set(json.loads(path.read_text())) == set(written)
+    # A file that is no table stops the run, and the file stays as it is.
+    path.write_text("{")
+    code, _ = run("-k", "test_a0", f"--write-part-times={path}")
+    assert code == pytest.ExitCode.USAGE_ERROR and path.read_text() == "{"
+    # The table next to `conftest.py` is read: the first test has 5 of 6 seconds.
+    table = {"test_some.py": 1.0, tests[0]: 5.0}
+    (tmp_path / "part_times.json").write_text(json.dumps(table))
+    assert run("--collect-only", "--part=1/2") == (0, tests[:1])
+    assert run("--collect-only", "--part=2/2") == (0, tests[1:])
+    # `--lf` keeps the tests that failed in the run before, and it drops the others after
+    # the split: a test that failed is still in exactly one part.
+    more = "def test_d0():\n    assert False\n\n\ndef test_d1():\n    assert False\n"
+    (tmp_path / "test_some.py").write_text(text + more)
+    failed = ["test_some.py::test_d0", "test_some.py::test_d1"]
+    code, _ = run(cache=())
+    assert code == pytest.ExitCode.TESTS_FAILED
+    assert run("--collect-only", "--lf", cache=()) == (0, failed)
+    kept = [run("--collect-only", "--lf", f"--part={number}/2", cache=())[1] for number in (1, 2)]
+    assert sorted(kept[0] + kept[1]) == failed
 
 
 def test_the_table_of_the_times():
@@ -352,13 +491,19 @@ def test_the_table_of_the_times():
     assert conftest.TIMES == REPO_DIR / "tests" / "part_times.json"
     table = json.loads(conftest.TIMES.read_text())
     assert list(table) == sorted(table) and len(table) > 10
-    assert all(re.fullmatch(r"tests/test_\w+\.py(::\w+)*", key) for key in table)
+    assert all(re.fullmatch(r"tests/[\w/]+\.py(::\w+)*", key) for key in table)
     assert all(isinstance(seconds, (int, float)) and seconds >= 0 for seconds in table.values())
     assert conftest.TIMES.read_text() == json.dumps(table, indent=2) + "\n"
     # A function with a line is long, and its file has a line too.
     functions = {key: seconds for key, seconds in table.items() if "::" in key}
     assert functions and all(seconds >= conftest.LONG for seconds in functions.values())
     assert all(key.partition("::")[0] in table for key in functions)
+
+
+def lines_of(text):
+    """Return the lines of a part of the workflow with no comment and no empty line."""
+    lines = [line.strip() for line in text.splitlines()]
+    return [line for line in lines if line and not line.startswith("#")]
 
 
 def test_the_workflow_runs_each_part():
@@ -368,17 +513,42 @@ def test_the_workflow_runs_each_part():
     (numbers,) = re.findall(r"^        part: \[([\d, ]+)\]$", WORKFLOW, flags=re.MULTILINE)
     assert [int(number) for number in numbers.split(",")] == list(range(1, int(count) + 1))
     assert int(count) > 1
-    assert WORKFLOW.count('run: python -m pytest --part="$PART/$PARTS"') == 1
-    assert WORKFLOW.count("PART: ${{ matrix.part }}") == 1
-    assert "python -m pytest\n" not in WORKFLOW
-    # A part that fails does not stop the others, and the check of all tests waits for each.
-    assert "fail-fast: false" in WORKFLOW
-    after = WORKFLOW.split("\n  tests:\n")[1]
-    assert "needs: parts" in after and "if: always()" in after
-    assert 'run: test "$RESULT" = "success"' in after
-    assert "RESULT: ${{ needs.parts.result }}" in after
+    head, jobs = WORKFLOW.split("\njobs:\n")
+    assert lines_of(head)[-2:] == ["env:", f"PARTS: {count}"]
+    parts, last = jobs.split("\n  tests:\n")
+    # Each line of the two jobs that is no comment: a line with a mark of a comment before
+    # it, or with more text after it, is another line.
+    assert lines_of(parts)[:8] == [
+        "parts:",
+        "name: part ${{ matrix.part }}",
+        "runs-on: ubuntu-24.04",
+        "timeout-minutes: 15",
+        "strategy:",
+        "fail-fast: false",
+        "matrix:",
+        f"part: [{numbers}]",
+    ]
+    assert lines_of(parts)[-4:] == [
+        "- run: bash .devcontainer/install.sh",
+        '- run: python -m pytest --part="$PART/$PARTS"',
+        "env:",
+        "PART: ${{ matrix.part }}",
+    ]
+    assert sum("pytest" in line for line in lines_of(WORKFLOW)) == 1
+    # A part that fails does not stop the others, and the check of all tests runs after
+    # each of them, also after a part that failed.
+    assert lines_of(last) == [
+        "needs: parts",
+        "if: always()",
+        "runs-on: ubuntu-24.04",
+        "timeout-minutes: 5",
+        "steps:",
+        '- run: test "$RESULT" = "success"',
+        "env:",
+        "RESULT: ${{ needs.parts.result }}",
+    ]
     # No value of an expression is in the text of a command: each comes as a variable.
-    assert [line.strip() for line in WORKFLOW.splitlines() if "${{" in line] == [
+    assert [line for line in lines_of(WORKFLOW) if "${{" in line] == [
         "name: part ${{ matrix.part }}",
         "PART: ${{ matrix.part }}",
         "RESULT: ${{ needs.parts.result }}",
@@ -394,6 +564,9 @@ def test_the_readme_and_the_makefile():
     assert f"`--part=3/{count}` is the third of {count} parts" in text
     assert "long test functions in `tests/part_times.json`." in text
     assert "This command measures the seconds again: ```bash make part-times ```" in text
+    # The rule of the target: its own command writes the table, and no other command does.
     makefile = (REPO_DIR / "Makefile").read_text()
-    assert "\n\t$(DC) python -m pytest --write-part-times=tests/part_times.json\n" in makefile
+    (rule,) = re.findall(r"^part-times:[^\n]*\n((?:\t[^\n]*\n)+)", makefile, flags=re.MULTILINE)
+    assert rule == "\t$(DC) python -m pytest --write-part-times=tests/part_times.json\n"
+    assert makefile.count("--write-part-times") == 1
     assert makefile.count("\n.PHONY: part-times\npart-times: ## ") == 1
