@@ -490,8 +490,9 @@ in five things:
 5. A lesson of the maze refuses a grid with one row or one column.
 
 Of these five, the first, the second and the fifth are for the maze and the formulas only. So none
-of the five is taken to change a training of this folder. A run shows it for the small size: with
-the code of this folder, the three trainings of the small size ran again on the same graphics card,
-and each of the 126 lines of their logs came out the same but for its seconds. The logs of this
-folder are those of the first runs. The two trainings of the full size did not run again: they take
-about 6 hours.
+of the five is taken to change a training of this folder. Runs show it for four of the five
+trainings: with the code of this folder, the three trainings of the small size and the first
+training of the full size (the seeds 0 to 5) ran again on the same graphics card, and each of the
+168 lines of their logs came out the same but for its seconds. The logs of this folder are those of
+the first runs. The second training of the full size (the seeds 100 to 105) did not run again: it
+takes about 3 hours.

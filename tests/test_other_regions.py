@@ -1788,12 +1788,14 @@ def test_what_the_text_says_about_the_code(scripts, regions):
     made = scripts["train"].problems_of(regions.SMALL)
     assert made.known is not inner.PROBLEMS["sudoku"].known
     assert "The record of this folder has a `known` of its own." in flat
-    # A second run of the three small trainings with the code of the text: a report.
-    small = [name for name in TRAININGS if name.endswith("_small")]
-    lines = sum(7 * len(read_training(name)["repeats"]) for name in small)
-    text_of = "the three trainings of the small size ran again on the same graphics card, and"
+    # A second run of four of the five trainings with the code of the text: a report.
+    again = [name for name in TRAININGS if name.endswith("_small")] + ["train_full"]
+    lines = sum(7 * len(read_training(name)["repeats"]) for name in again)
+    text_of = "the three trainings of the small size and the first training of the full size"
+    text_of = f"{text_of} (the seeds 0 to 5) ran again on the same graphics card, and"
     assert f"{text_of} each of the {lines} lines of their logs came out the same" in flat
-    assert lines == 126 and "The two trainings of the full size did not run again" in flat
+    assert lines == 168 and sorted(set(TRAININGS) - set(again)) == ["fresh_full"]
+    assert "The second training of the full size (the seeds 100 to 105) did not run again" in flat
     # The three things in which the two scripts differ from the copy of the logs.
     text_of = "`train.py` and `regions.py` differ from the copy in three things, and no logged run"
     assert f"{text_of} reaches one of them:" in flat
