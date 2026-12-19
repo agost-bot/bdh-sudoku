@@ -1459,6 +1459,31 @@ fit then, and trains four of them.
 
 `experiments/spare_places/README.md` has the runs.
 
+### A guess for formulas from the cost of a first guess
+
+The model for formulas (SAT) guesses that the first variable with no value is true.
+`experiments/formula_guess` learns another guess with the method of the learned guess of Sudoku:
+searches measure what a first guess costs, and a small net learns this cost. No model has the
+learned guess: each search of the experiment is a plain program, the search program of the model
+with another rule for its guess.
+
+- **The score.** A literal (a variable or its opposite) reads six counts: how many clauses with 2,
+  with 3, and with 4 or more literals that are not false have it, and the same for its opposite. A
+  net with two layers of 16 hidden neurons gives it a number, and the search guesses the literal
+  with the lowest number.
+- **The training.** It reads formulas only: no answer of a formula, no teacher and no model. A
+  lesson has formulas with 20 and with 12 variables, and a training takes about 10 seconds with 20
+  processes.
+- **The result.** In searches of 2,000 formulas with 50 variables that no training read, the six
+  learned scores make 22.55 to 24.91 guesses for a formula, the present rule 240.20, and a rule that
+  a person wrote 36.58. The six scores that read the counts of the literal only make 36.27 to 44.69,
+  and those that read the counts of its opposite only 38.51 to 42.14: a score needs both.
+- **The limits.** The runs remove no step that a person designs: a person chose what a literal
+  reads, the net and the cost. The model has no neurons for the six counts, so the guess of the
+  model is as before.
+
+`experiments/formula_guess/README.md` has the runs.
+
 ## Tests
 
 Most tests use made-up data. Some tests read real files. One test reads the real results in
@@ -1477,6 +1502,8 @@ One test reads the logs in `experiments/formula_answers/logs/`.
 Two tests read the logs in `experiments/maze_ways/logs/` or the text of its folder.
 Four tests read the logs in `experiments/other_regions/logs/` or the text of its folder.
 Six tests read the logs, the notes or the text of `experiments/spare_places/`.
+Two tests read the logs in `experiments/formula_guess/logs/`, and one of them reads the text of
+its folder.
 A last test reads two
 files of `results/inner/` with the saved outputs of the notebook of the inner neurons. This
 command does the tests that use only the CPU:
