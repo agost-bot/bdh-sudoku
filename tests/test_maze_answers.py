@@ -416,6 +416,76 @@ def test_a_grid_of_one_row_has_a_rule_that_is_too_narrow():
     assert (random["here"] & random["free"]).any()
 
 
+@pytest.mark.parametrize(
+    "rows, columns", [(3, 4), (16, 16), (4, 5), (5, 4), (2, 2), (2, 7), (1, 6), (1, 2), (1, 1)]
+)
+def test_the_links_give_the_rows_and_the_columns(rows, columns, monkeypatch):
+    """`grid_of` reads the links only. For cells that are numbered row by row, it gives
+    the row and the column of each cell."""
+    cells = rows * columns
+    found = maze_answers.known_links(rows, columns)
+    monkeypatch.setattr(maze, "neighbors", no_teacher)
+    spots = maze_answers.grid_of(found)
+    assert spots.dtype == np.int64 and spots.shape == (cells, 2)
+    assert spots.tolist() == [[cell // columns, cell % columns] for cell in range(cells)]
+    # The cells with other numbers: the positions are still those of a grid. Two cells
+    # with a link are one step apart, and no other two cells are.
+    rng = np.random.default_rng(rows * 100 + columns)
+    for _ in range(5):
+        order = rng.permutation(cells)
+        mixed = found[np.ix_(order, order)]
+        spots = maze_answers.grid_of(mixed)
+        apart = np.abs(spots[:, None, :] - spots[None, :, :]).sum(axis=2)
+        assert ((apart == 1) == mixed).all() and spots.min() == 0
+        assert sorted(spots.max(axis=0) + 1) == sorted([rows, columns]) or 1 in (rows, columns)
+        assert len({tuple(spot) for spot in spots.tolist()}) == cells
+
+
+def test_a_grid_of_one_column_gets_the_positions_of_one_row():
+    """The links of a line do not say if the line is a row or a column."""
+    spots = maze_answers.grid_of(maze_answers.known_links(4, 1))
+    assert spots.tolist() == [[0, 0], [0, 1], [0, 2], [0, 3]]
+
+
+def test_links_that_are_no_grid():
+    grid = maze_answers.known_links(3, 4)
+    text = "The links are no grid: they are not the pairs of two neighbors of one"
+    # A missing link, one link more, two grids with no link between them, and a ring.
+    for cell, other, there in ((0, 1, False), (5, 6, False), (0, 5, True), (0, 11, True)):
+        links = grid.copy()
+        links[cell, other] = links[other, cell] = there
+        with pytest.raises(maze_answers.NoGrid, match=text):
+            maze_answers.grid_of(links)
+    apart = np.zeros((8, 8), dtype=bool)
+    apart[:4, :4] = apart[4:, 4:] = maze_answers.known_links(2, 2)
+    with pytest.raises(maze_answers.NoGrid, match="The links are no grid"):
+        maze_answers.grid_of(apart)
+    ring = np.zeros((6, 6), dtype=bool)
+    for cell in range(6):
+        ring[cell, (cell + 1) % 6] = ring[(cell + 1) % 6, cell] = True
+    with pytest.raises(maze_answers.NoGrid, match=text):
+        maze_answers.grid_of(ring)
+    # A link in one direction only, and a link of a cell to itself.
+    for cell, other, there in ((0, 1, False), (3, 3, True)):
+        links = grid.copy()
+        links[cell, other] = there
+        with pytest.raises(maze_answers.NoGrid, match="a link has no link back, or a cell has"):
+            maze_answers.grid_of(links)
+    # No link at all, for more than one cell: no cell is a corner or an end.
+    with pytest.raises(maze_answers.NoGrid, match="no cell is a corner or an end"):
+        maze_answers.grid_of(np.zeros((3, 3), dtype=bool))
+    # A table of another form is no table of links.
+    for links in (grid[:5], np.zeros((0, 0), dtype=bool)):
+        with pytest.raises(ValueError, match="a line and a column for each cell") as error:
+            maze_answers.grid_of(links)
+        assert not isinstance(error.value, maze_answers.NoGrid)
+    assert issubclass(maze_answers.NoGrid, ValueError)
+    # Too few ways give too few links, which are no grid.
+    _, ways = maze_answers.planted(100, FULL, 2)
+    with pytest.raises(maze_answers.NoGrid):
+        maze_answers.grid_of(maze_answers.links(ways, 256))
+
+
 def test_the_states_of_the_ways():
     mazes, ways = maze_answers.planted(400, FULL, 3)
     states = maze_answers.states(mazes, ways, 5)

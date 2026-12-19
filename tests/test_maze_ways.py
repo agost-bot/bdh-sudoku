@@ -891,8 +891,10 @@ def test_the_texts_of_the_experiment_and_the_logs(scripts):
     # The settings of the chains: those of the chain with the teacher, and the source.
     moves, arrived = inner.ANSWER_MAZE
     (known,) = inner.SHARED_CHAINS["maze"]
-    assert moves == dataclasses.replace(known, source="answers")
-    assert (moves.steps, moves.small, moves.sites) == (20_000, SIZE, None)
+    # The sites of `moves` come from the links since a later step: with the links of a
+    # grid they are its cells, with the classes of the rows and the columns.
+    assert moves == dataclasses.replace(known, source="answers", sites="links")
+    assert (moves.steps, moves.small, known.sites) == (20_000, SIZE, None)
     assert (arrived.name, arrived.sites, arrived.inner) == ("arrived", "one", ())
     assert "20,000 steps, shared weights with the cells as the sites, and a training" in flat
     # The chain `arrived` has the numbers of a chain that names none. Its block had a

@@ -132,6 +132,82 @@ def known_links(rows, columns):
     return found
 
 
+class NoGrid(ValueError):
+    """The links are not those of a grid of rows and columns (`grid_of`)."""
+
+
+def _far(found, start):
+    """Return the number of links of the shortest way from the cell `start` to each cell
+    along the links, and -1 for a cell with no such way."""
+    far = np.full(len(found), -1, dtype=np.int64)
+    far[start] = 0
+    edge = [start]
+    while edge:
+        after = []
+        for cell in edge:
+            for other in np.flatnonzero(found[cell]):
+                if far[other] < 0:
+                    far[other] = far[cell] + 1
+                    after.append(int(other))
+        edge = after
+    return far
+
+
+def grid_of(found):
+    """Return a row and a column for each cell (cells, 2), from the links alone: two cells
+    with a link are then one step apart in a row or in a column, and no other two cells
+    are. The function is not told the rows and the columns of the grid: it reads which
+    cells have a link, and the numbers of the cells for the choice of a corner.
+
+    A corner of a grid is a cell with two links. The first corner is the one with the
+    smallest number, and the second one is another corner: the one with the smallest
+    number for which the check below holds. The column of a cell is how far it is from
+    the first corner towards the second one, and its row is how far it is from the line
+    of these two: both follow from the numbers of links of the shortest ways from the two
+    corners to the cell. For the cells of a model, which are numbered row by row, these
+    are the row and the column of the model.
+
+    A grid of one row or of one column is a line: its end with the smallest number is the
+    column 0, and each cell is in the row 0. One cell alone is in the row 0 and the
+    column 0.
+
+    The check: the positions fill a grid, and the links are its pairs of two neighbors.
+    Links that are not those of such a grid are a `NoGrid`: a link in one direction only,
+    a missing link, or a link between two cells that are not one step apart.
+    """
+    found = np.asarray(found, dtype=bool)
+    cells = len(found)
+    if found.shape != (cells, cells) or not cells:
+        raise ValueError("The links have a line and a column for each cell.")
+    if (found != found.T).any() or found.diagonal().any():
+        text = "The links are no grid: a link has no link back, or a cell has one"
+        raise NoGrid(f"{text} to itself.")
+    if cells == 1:
+        return np.zeros((1, 2), dtype=np.int64)
+    count = found.sum(axis=1)
+    least = int(count.min())
+    if least not in (1, 2):
+        raise NoGrid("The links are no grid: no cell is a corner or an end.")
+    corners = np.flatnonzero(count == least)
+    first = _far(found, int(corners[0]))
+    for other in corners[1:] if least == 2 else corners[:1]:
+        if least == 1:
+            spots = np.stack([np.zeros(cells, dtype=np.int64), first], axis=1)
+        else:
+            second = _far(found, int(other))
+            width = int(first[other])
+            spots = np.stack([first + second - width, first - second + width], axis=1)
+            if (first < 0).any() or (second < 0).any() or (spots % 2).any():
+                continue
+            spots //= 2
+        rows, columns = (int(spots[:, axis].max()) + 1 for axis in (0, 1))
+        apart = np.abs(spots[:, None, :] - spots[None, :, :]).sum(axis=2)
+        whole = len({tuple(spot) for spot in spots.tolist()}) == cells == rows * columns
+        if spots.min() >= 0 and whole and (found == (apart == 1)).all():
+            return spots
+    raise NoGrid("The links are no grid: they are not the pairs of two neighbors of one.")
+
+
 def misfits(ways, found):
     """Return the number of the steps of some ways that are no links of `found`: a step is
     two cells of a way, one after the other."""

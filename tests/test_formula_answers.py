@@ -913,7 +913,10 @@ def test_the_texts_of_the_experiment_and_the_logs():
     for name in ("writes", "can_branch"):
         chain = by_name[name]
         assert (chain.steps, chain.cost, chain.tries, chain.options) == (10_000, 0.001, None, ())
-    assert by_name["writes"].sites == "variables" and by_name["can_branch"].sites == "one"
+    # The sites of `values` and of `writes` come from the causes since a later step: with
+    # the causes of the rules they are the variables.
+    assert by_name["writes"].sites == by_name["values"].sites == "causes"
+    assert by_name["can_branch"].sites == "one"
     learn = inspect.signature(trained.learn).parameters
     assert (learn["steps"].default, learn["cost"].default) == (3000, 0.0001)
     assert inner.SHARED["stages"] is True
@@ -924,7 +927,10 @@ def test_the_texts_of_the_experiment_and_the_logs():
     assert "No setting was changed" not in flat
     for name in ("values", "conflict"):
         known = {chain.name: chain for chain in inner.SHARED_CHAINS["sat"]}[name]
-        assert by_name[name] == dataclasses.replace(known, source="answers")
+        sites = "causes" if name == "values" else known.sites
+        assert by_name[name] == dataclasses.replace(known, source="answers", sites=sites)
+    teachers = {chain.name: chain.sites for chain in inner.SHARED_CHAINS["sat"]}
+    assert teachers == {"values": "variables", "conflict": "clauses"}
     # The comparison.
     for name, variables in (("train_full", (10, 20, 30, 50, 12)), ("train_small", (5,))):
         hand = logs[name][2]
