@@ -222,10 +222,10 @@ tests show that the first half of a lesson draws the problems of before. The tea
 chain after its training and decides nothing, finds no wrong example in a line.
 
 **Which code made the logs.** This is a report, which the logs cannot show. The two logs of the
-counts are of the code of this text. The four logs of the trainings are from an earlier copy of it,
-and no training ran again after. The log of the formulas at the full size is of a second run: a stop
-of the machine cut the first one after 5 of its 6 seeds. In what a training computes, the code of
-this text differs from the copy in these things:
+counts are of the code of this text. The four logs of the trainings are from an earlier copy of it.
+The log of the formulas at the full size is of a second run: a stop of the machine cut the first one
+after 5 of its 6 seeds. In what a training computes, the code of this text differs from the copy in
+these things:
 
 - a lesson of the maze refuses a grid of one row or one column,
 - the two scripts of the trainings refuse an argument that is there twice, and the one of the maze a
@@ -244,8 +244,10 @@ This text takes none of them to change a training of these two sizes, for these 
 of a chain has `known`, from the comparison in the order of the search: so the links of each lesson
 are the grid of the model, which passes the new check, and the causes are equal in any order too. A
 test compares the sites that the names of the groups give with those that the numbers of neurons
-gave, for both chains. And no training here has other problems than those of the module. The
-trainings did not run again to show it.
+gave, for both chains. And no training here has other problems than those of the module. A run shows
+it too. After the last change the four trainings ran again with the code of this text, on the same
+graphics card, and each of the 100 lines of the four logs came out the same but for its seconds. The
+logs of this folder are those of the first runs.
 
 ## 6. One first half of a lesson
 

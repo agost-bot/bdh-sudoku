@@ -233,7 +233,10 @@ def test_the_logs_of_the_trainings_are_those_of_the_experiments_before():
     assert f"with the seeds 0 to 5, are the draws {offset} to {offset + 5} of these 40." in text
     # The list of what differs from the copy that made the logs, and that no run shows it.
     assert "the code of this text differs from the copy in these things:" in text
-    assert "The trainings did not run again to show it." in text
+    # A second run of the four trainings with the code of the text: a report, as the first.
+    text_of = "After the last change the four trainings ran again with the code of this text"
+    assert f"{text_of}, on the same graphics card, and each of the {whole} lines of the" in text
+    assert "The logs of this folder are those of the first runs." in text
     # The lesson of the small sizes of a training at the full size.
     by_maze = {chain.name: chain for chain in inner.ANSWER_MAZE}
     assert by_maze["moves"].small == inner.SMALL_SIZES and by_maze["moves"].sites == "links"
