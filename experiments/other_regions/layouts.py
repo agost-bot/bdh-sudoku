@@ -1,5 +1,5 @@
 """Count, for layouts of regions, the sets that the search for the causes finds in their
-answers: how many layouts the model has places for.
+answers: how many layouts give the sets of their rules and no more.
 
     python layouts.py size=small
     python layouts.py size=full seeds=150 trades=4,6,8,10,14,20,30 answers=120
@@ -11,16 +11,24 @@ row, a column or a region (`regions.rules`). The model has one place for each of
 no more: 64 for 16 cells, and 324 for 81 cells. The answers of a layout can have more such
 sets than its rules give. Two regions and some rows can leave two cells that always have
 the same digit, or a set of cells with each digit once that is no row, no column and no
-region. The search finds these sets too, and a lesson with more sets than places fails
-(`inner._answer_lesson`). So the task of this folder needs a layout whose answers give the
-sets of the rules and no more. This script counts how many layouts do.
+region. The search finds these sets too. The chain `conflict` has no training with more
+sets than places, or with a number of sets for which an inner group has no whole number
+of neurons (`inner._answer_sites`).
+
+The task of this folder asks for more than places: a layout whose answers give the sets
+of its rules and no more, with another set for each rule. The causes of a lesson are then
+the rules of the hand-written model of the regions, which is the check of a training.
+This script counts how many layouts are so. A layout under `other` with as many sets as
+places is not so, and the model still has the places for it.
 
 - `size=small`: each way to cut the grid of 4 by 4 cells into 4 regions of 4 cells, each of
   one piece, with each of its answers. The layout of the task at this size is not among
   them: two of its regions are not one piece (`regions.SMALL`).
 - `size=full`: layouts of `regions.layout(9, seed, trades)` for the seeds 0 to `seeds` - 1
   and each number of `trades`, with `answers` random answers each (`regions.grids`, the
-  seed 0). A search that finds more than `limit` sets stops (2000).
+  seed 0). A search that finds more than `limit` sets stops (2000). The layouts of a seed
+  are steps of one random walk: the layout of 4 trades is on the way to that of 6. The
+  size small has only the arguments `size` and `limit`.
 
 A line has a layout whose answers give the sets of its rules and no more: `regions`, and
 `boxes`, the number of its regions that are boxes of Sudoku. With `size=full` also `seed`
@@ -153,6 +161,10 @@ def main():
     size = options.pop("size", "small")
     if size not in ("small", "full"):
         raise SystemExit("The argument `size` is small or full.")
+    if size == "small" and set(options) - {"limit"}:
+        # The small size takes each layout with each answer: these would have no effect.
+        name = sorted(set(options) - {"limit"})[0]
+        raise SystemExit(f"The size small has no argument `{name}`.")
     seeds, count = int(options.pop("seeds", "150")), int(options.pop("answers", "120"))
     trades = [int(number) for number in options.pop("trades", "4,6,8,10,14,20,30").split(",")]
     limit, workers = int(options.pop("limit", "2000")), int(options.pop("workers", os.cpu_count()))
@@ -162,6 +174,8 @@ def main():
     for name, number in (numbers | {"trades": min(trades)}).items():
         if number < 1:
             raise SystemExit(f"The argument `{name}` is 1 or more.")
+    if len(set(trades)) < len(trades):
+        raise SystemExit("A number of trades is there twice.")
     totals = {"layouts": 0, "no_answer": 0, "rules": 0, "sudoku": 0, "again": 0, "never": 0}
     other = collections.Counter()
     if size == "small":

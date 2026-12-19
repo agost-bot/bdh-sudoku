@@ -1409,18 +1409,20 @@ fourth task, and lists what a person had to add.
 - **The result.** The three rule chains train for 12 seeds at each of two sizes: 72 of 72 chains are
   solved, with 75 trainings. Each learned rule is the rule of a hand-written model of the regions,
   which no training read. At the full size, the 12 learned models end 24,000 of 24,000 runs on other
-  puzzles with one answer with the answer, and each run has the guesses and the rounds of the run of
-  the hand-written model of the regions. The small grid has 288 answers, so its tests are a weak
-  check: the full size is the measure.
-- **What a person had to add.** A program that makes puzzles and answers of the task; the record of
-  the task, with 3 fields other than those of Sudoku; one switch of the module, which is not about
-  this task; and the choice of the regions.
+  puzzles with one answer with the answer, and each run ends with the grid of the run of the
+  hand-written model of the regions, after as many guesses and rounds. The small grid has 288
+  answers, so its tests are a weak check: the full size is the measure.
+- **What a person had to add.** A program that makes puzzles and answers of the task, with the
+  settings of its puzzles; the record of the task, with 4 fields other than those of Sudoku; one
+  switch of the module, which is not about this task; and the choice of the regions.
 - **The limit that this found.** The model has as many places for the rule neurons of a conflict as
-  Sudoku has rules: 324. The answers of most other regions have more in common than their rules
-  name, and then the chain `conflict` has no training: of 1,050 random layouts of regions, 2 other
-  than Sudoku fit. So the regions of the task were chosen to fit the model. The text of a puzzle,
-  the search, the blocks, the states, the sums that make a target, and the guess are those of
-  Sudoku, written by hand: none was learned again.
+  Sudoku has rules: 324. The search finds each set of candidates of which each answer has exactly
+  one, also a set that no rule names, and with more sets than places the chain `conflict` has no
+  training. Of 1,050 random layouts of regions (7 steps of each of 150 random walks, with 120
+  answers each), 2 other than Sudoku gave exactly the sets of their rules. So the regions of the
+  task were chosen to fit the model. The text of a puzzle, the search, the blocks, the states, the
+  sums that make a target, and the guess are those of Sudoku, written by hand: none was learned
+  again.
 
 `experiments/other_regions/README.md` has the runs.
 

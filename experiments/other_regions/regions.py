@@ -31,7 +31,10 @@ FULL = (
 )
 # The kinds of puzzles: those of a training, of its test, and of a comparison of models.
 # Each kind has random numbers of its own, so no kind gets the puzzles of another seed of
-# another kind.
+# another kind. A puzzle has the generator of its seed, the side, its kind and its number
+# (`_puzzle`). NumPy fills a short key of a generator with zeros: the generator of the
+# trades of `layout`, with the key of a seed and the side, is that of the first puzzle of
+# a training of this seed.
 KINDS = ("training", "test", "comparison")
 
 
@@ -71,7 +74,11 @@ def layout(side, seed, swaps=200):
     """Return regions for a grid: the boxes of Sudoku after `swaps` random trades. A trade
     gives a cell of one region to a region next to it, for a cell of that region, if both
     regions are still one piece each. A layout with no answer is not returned: the function
-    then makes the next one."""
+    then makes the next one.
+
+    The trades are one random walk of a seed: the layout of fewer trades is a step on the
+    way to the layout of more trades. The walk has the random numbers of the first puzzle
+    of a training of the seed (see `KINDS`): it makes no puzzle and no answer with them."""
     rng = np.random.default_rng([seed, side])
     while True:
         region = np.empty(side * side, dtype=np.int64)
@@ -188,8 +195,11 @@ def _search(fill, rules_of, chosen, limit, rng=None, steps=None):
 
 def _given(puzzle, regions):
     """Return the exact cover of a puzzle after its clues, or None if two clues break a
-    rule."""
+    rule. A clue that is no digit of the grid is a `ValueError`: its number would be the
+    number of a digit of another cell."""
     side = len(regions)
+    if any(not 0 <= int(value) <= side or int(value) != value for value in puzzle):
+        raise ValueError(f"A clue is a digit from 1 to {side}, or 0 for no clue.")
     fill, rules_of = _cover(regions)
     for cell, value in enumerate(puzzle):
         if value:
@@ -202,7 +212,10 @@ def _given(puzzle, regions):
 
 def solutions(puzzle, regions, limit=2):
     """Return the number of grids that fit a puzzle, and `limit` at most: a plain search
-    with the rows, the columns and the regions. It says if a puzzle has one answer."""
+    with the rows, the columns and the regions. It says if a puzzle has one answer. The
+    limit is 1 or more."""
+    if limit < 1:
+        raise ValueError("The limit of a count of answers is 1 or more.")
     given = _given(puzzle, regions)
     return 0 if given is None else _search(*given, [], limit)
 
@@ -210,8 +223,8 @@ def solutions(puzzle, regions, limit=2):
 def _grid(regions, rng, tries=None):
     """Return a random answer (cells,): the search of `solutions` with the candidates of
     a rule in a random order. A search that takes more than 2,000 steps starts again,
-    with other random numbers. None if the regions have no answer, or with `tries` if the
-    answer takes more starts than that."""
+    with other random numbers. None if the regions have no answer, or with `tries` after
+    `tries` + 1 searches that took too long."""
     side, starts = len(regions), 0
     while True:
         chosen = []
@@ -274,7 +287,7 @@ def puzzles(regions, count, seed, kind="training", least=0.3, most=0.6, workers=
     is one of `KINDS`, and `workers` the number of processes.
 
     Without `one`, a puzzle has the digits of this share of the cells of the answer, at
-    random, and it can have more answers than this one: a search then makes guesses."""
+    random, and it can have more answers than this one: no search counts them."""
     jobs = [
         (regions, seed, KINDS.index(kind), number, least, most, one) for number in range(count)
     ]

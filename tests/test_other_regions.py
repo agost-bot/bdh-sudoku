@@ -5,6 +5,7 @@ import dataclasses
 import importlib
 import json
 import math
+import re
 import sys
 
 import numpy as np
@@ -99,6 +100,20 @@ def test_a_layout_of_random_trades(regions, monkeypatch):
         assert regions.fits(grid[None], layout).all()
         seen.add(layout)
     assert len(seen) == 4
+    # The layouts of a seed are steps of one walk: two trades more move 4 cells at most.
+    for seed in (0, 1, 2, 3, 11):
+        fewer, more = (regions.layout(9, seed, trades) for trades in (4, 6))
+        where = [{cell: number for number, own in enumerate(one) for cell in own}
+                 for one in (fewer, more)]
+        assert 0 < sum(where[0][cell] != where[1][cell] for cell in range(81)) <= 4
+    # The walk of a seed has the random numbers of the first puzzle of a training of this
+    # seed at the same size: NumPy fills a short key with zeros, and they are the kind
+    # "training" and the number 0 of a puzzle. Another puzzle has other numbers.
+    assert regions.KINDS.index("training") == 0
+    keys = ([3, 9], [3, 9, 0, 0], [3, 9, 0, 1])
+    walk, first, second = (np.random.default_rng(key) for key in keys)
+    drawn = walk.random(8)
+    assert np.array_equal(drawn, first.random(8)) and not np.array_equal(drawn, second.random(8))
     assert not regions._joined((0, 1, 2, 12), 4) and regions._joined((0, 1, 5, 9), 4)
     assert sorted(regions._near(5, 4)) == [1, 4, 6, 9] and sorted(regions._near(0, 4)) == [1, 4]
     # A layout with no answer is not returned: the function makes the next one.
@@ -156,6 +171,20 @@ def test_the_search_counts_the_grids_that_fit_a_puzzle(regions):
         wrong[cells] = wrong[cells[::-1]]
         assert not regions.fits(wrong[None], regions.SMALL).any()
     assert regions.fits(np.stack([down, grid, down]), regions.SMALL).tolist() == [True, False, True]
+    # A clue that is no digit of the grid is an error: the number of the candidate of a 5
+    # would be that of a 1 in the next cell. The limit of a count is 1 or more.
+    for cell, value in ((0, 5), (15, 5), (3, -1)):
+        puzzle = empty.copy()
+        puzzle[cell] = value
+        with pytest.raises(ValueError, match="A clue is a digit from 1 to 4, or 0 for no clue."):
+            regions.solutions(puzzle, regions.SMALL)
+    puzzle = empty.copy()
+    puzzle[0] = 4
+    assert regions.solutions(puzzle, regions.SMALL, 1000) == 288 // 4
+    for limit in (0, -1):
+        with pytest.raises(ValueError, match="The limit of a count of answers is 1 or more."):
+            regions.solutions(down, regions.SMALL, limit=limit)
+    assert regions.solutions(down, regions.SMALL, limit=1) == 1
 
 
 @pytest.mark.parametrize("size", ["small", "full"])
@@ -344,12 +373,13 @@ def test_the_hand_written_model_of_the_regions(scripts, regions, model, monkeypa
     monkeypatch.setattr(shared, "ROUNDS", 5)
     line, cut = train.runs(other, clues[:12], regions.SMALL, 2)
     assert (cut.rounds < 0).all() and line["stopped"] == line["right"] == 0
+    assert line["rounds"] == 5.0
 
 
 def test_the_sets_of_puzzles_of_the_comparison(scripts, regions):
     """The two sets: puzzles with one answer of which each clue is needed, and puzzles
-    with few clues at random, most of which have more answers. Each set has other random
-    numbers, and so has each seed."""
+    with few clues at random, which can have more answers: here, at the small size, most
+    of 40 have. Each set has other random numbers, and so has each seed."""
     train = scripts["train"]
     layout = regions.SMALL
     quiz = train.sets_of(layout, 40, 3)
@@ -456,6 +486,10 @@ def test_the_rule_of_a_chain_does_not_depend_on_the_places(scripts, regions, mod
     assert train.rule_of(both, writes) == train.rule_of(reference, writes)
     old = trained.hand(reference, "sudoku", block)
     assert not np.array_equal(trained.hand(both, "sudoku", block), old)
+    # A chain whose inner neurons read inner neurons has no rule of this form: the guess.
+    guess = next(chain for chain in inner.ANSWER_CHAINS["sudoku"] if chain.name == "guess")
+    with pytest.raises(ValueError, match="An inner neuron of the chain guess reads an inner"):
+        train.rule_of(model, guess)
 
 
 def test_a_chain_of_the_task_learns_with_no_teacher(scripts, regions, model, monkeypatch):
@@ -469,7 +503,17 @@ def test_a_chain_of_the_task_learns_with_no_teacher(scripts, regions, model, mon
     few |= {"harden": 1500, "batch": 1024, "device": "cpu", "seed": 2}
     for name in ("teacher", "_cause_sites", "states_of"):
         monkeypatch.setattr(inner, name, no_teacher)
+    # The rule function of the teacher and its search, which those three call.
+    for name in ("sudoku_roles", "sudoku_steps", "search_states", "roles_of"):
+        monkeypatch.setattr(trained, name, no_teacher)
     seen, asked, real = [], [], inner.learn
+    drawn, real_few = [], inner.sudoku_few
+
+    def few_states(count, order, seed, **more):
+        drawn.append((count, seed))
+        return real_few(count, order, seed, **more)
+
+    monkeypatch.setattr(inner, "sudoku_few", few_states)
 
     def learn(layout, given, targets, **named):
         asked.append((given, targets, named["sites"]))
@@ -490,6 +534,11 @@ def test_a_chain_of_the_task_learns_with_no_teacher(scripts, regions, model, mon
     )
     assert (fact["chain"], fact["method"], fact["source"]) == ("conflict", "shared", "answers")
     assert fact["exact"] and fact["wrong_examples"] == fact["test_wrong_examples"] == 0
+    # The states with few candidates: those of the lesson, and a fifth as many for its
+    # test with a seed that is 5 higher. So the test of a seed has the random numbers of
+    # the lesson of the seed that is 5 higher.
+    start = few["seed"] + 10 * trained.TASKS.index("sudoku")
+    assert drawn == [(20_000, start + 3), (4_000, start + 5 + 3)]
     assert fact["examples"] == 40_000 and fact["test_examples"] == 8_000
     assert not [name for name in fact if name.startswith("teacher")]
     # Some examples of the test are no new state: the training has the same candidates.
@@ -501,6 +550,17 @@ def test_a_chain_of_the_task_learns_with_no_teacher(scripts, regions, model, mon
     states = {row.tobytes() for row in np.ascontiguousarray(own.reshape(len(own), -1))}
     count = sum(row.tobytes() in states for row in np.ascontiguousarray(test.reshape(8_000, -1)))
     assert 0 < fact["test_seen"] == count < 8_000
+    # The sites add the states with one cause alone to the examples of a training: 5 for
+    # each of the 64 causes. The count of the seen examples is of the lesson, and not of
+    # these: here no example of the test is one of them that the lesson does not have.
+    taught = np.asarray(asked[0][0]["cand"])
+    taught = np.ascontiguousarray(taught.reshape(len(taught), -1))
+    assert len(taught) == 40_000 + 5 * 64
+    assert np.array_equal(taught[:40_000], own.reshape(40_000, -1))
+    added = {row.tobytes() for row in taught[40_000:]}
+    assert len(added) == 320 and len(added - states) > 300
+    rows_of_test = [row.tobytes() for row in np.ascontiguousarray(test.reshape(8_000, -1))]
+    assert not any(row in added - states for row in rows_of_test)
     told = fact["answers"]
     assert (told["answers"], told["causes"], told["known"]) == (300, 64, True)
     assert told["check"] == {"answers": 60, "misfits": 0, "states": 8_000}
@@ -554,6 +614,17 @@ def test_a_chain_of_the_task_learns_with_no_teacher(scripts, regions, model, mon
         SIZE, empty, ("sudoku",), {"sudoku": (chain,)}, problems=given, **few
     )
     assert len(checked) == len(seen) and other["exact"]
+    assert all(np.array_equal(again[key], learned[key]) for key in learned)
+    # The check `known` of the record is a fact of the log, and nothing more: with a
+    # record that says False, each training gets the same examples and the same sites.
+    results = iter(list(seen))
+    checked.clear()
+    unknown = {"sudoku": dataclasses.replace(given["sudoku"], known=lambda found, size: False)}
+    again, (other,) = inner.train(
+        SIZE, model, ("sudoku",), {"sudoku": (chain,)}, problems=unknown, **few
+    )
+    assert len(checked) == len(seen) and other["exact"]
+    assert other["answers"]["known"] is False and fact["answers"]["known"] is True
     assert all(np.array_equal(again[key], learned[key]) for key in learned)
 
 
@@ -774,6 +845,7 @@ def test_the_lines_of_the_script_of_the_training(scripts, regions, model, monkey
         "workers=0": "The argument `workers` is 1 or more.",
         "threads=0": "The argument `threads` is 1 or more.",
         "seeds=1,1": "A seed or a chain is there twice.",
+        "seeds=0,1000": "The argument `seeds` has numbers under 1000.",
         "chains=naked,naked": "A seed or a chain is there twice.",
         "chains=guess": "There is no chain `guess`.",
         "device=": "The argument `device` is cpu or cuda.",
@@ -884,6 +956,10 @@ def test_the_script_of_the_layouts(scripts, regions, monkeypatch, capsys):
     assert rows in cut and layouts.different(rows) == 56
     assert layouts.count_of(rows, grids[regions.fits(grids, rows)], 2000) == (64, False)
     assert layouts.count_of(rows, grids[regions.fits(grids, rows)], 63) == (None, False)
+    # Its answers are the answers of the layout of the task: the two regions of the task
+    # that are not one piece follow from the columns and the two other regions. So the two
+    # layouts have the same causes, and the rules of the task name each of them.
+    assert np.array_equal(regions.fits(grids, rows), fine)
     # With 3 answers a cell has 3 of its 4 digits at most: a candidate is in none of them,
     # and the count says so with a 0. With each answer but those with one candidate too.
     assert layouts.count_of(regions.SMALL, grids[fine][:3], 2000) == (0, False)
@@ -954,11 +1030,21 @@ def test_the_script_of_the_layouts(scripts, regions, monkeypatch, capsys):
         "limit=0": "The argument `limit` is 1 or more.",
         "workers=0": "The argument `workers` is 1 or more.",
         "trades=4,0": "The argument `trades` is 1 or more.",
+        "trades=4,6,4": "A number of trades is there twice.",
     }
     for argument, text in wrong.items():
-        monkeypatch.setattr(sys, "argv", ["layouts.py", argument])
+        monkeypatch.setattr(sys, "argv", ["layouts.py", "size=full", argument])
+        if argument.startswith("size="):
+            monkeypatch.setattr(sys, "argv", ["layouts.py", argument])
         with pytest.raises(SystemExit, match=text):
             layouts.main()
+    # The small size takes each layout with each answer: an argument of the draws of the
+    # full size would have no effect there, so it is an error.
+    for name in ("seeds", "answers", "trades", "workers", "steps"):
+        for arguments in ([f"{name}=4"], ["size=small", f"{name}=4"]):
+            monkeypatch.setattr(sys, "argv", ["layouts.py", *arguments])
+            with pytest.raises(SystemExit, match=f"The size small has no argument `{name}`."):
+                layouts.main()
     monkeypatch.setattr(sys, "argv", ["layouts.py", "seeds=1", "size=full", "seeds=2"])
     with pytest.raises(SystemExit, match="The argument `seeds` is there twice."):
         layouts.main()
@@ -1000,6 +1086,8 @@ def test_a_lesson_reads_no_table_of_its_blocks(name, scripts, regions, model, mo
     few = {"searches": 300, "random": 4_000, "few": 4_000, "device": "cpu", "seed": 2}
     for teacher in ("teacher", "_cause_sites", "states_of"):
         monkeypatch.setattr(inner, teacher, no_teacher)
+    for teacher in ("sudoku_roles", "sudoku_steps", "search_states", "roles_of"):
+        monkeypatch.setattr(trained, teacher, no_teacher)
     names = (*chain.inner, *chain.taught)
     assert any(table.any() for table in tables_of(model, names).values())
     blank = {key: np.zeros_like(table) for key, table in tables_of(model, names).items()}
@@ -1050,8 +1138,13 @@ def read_training(name):
         f"{START}train.py size={size}{more} seeds={SEEDS[kind]} device=cuda compare=2000 "
         "workers=16 threads=16"
     )
-    assert head.startswith(f"{size} size, regions {'boxes' if more else 'other'}, ")
-    assert head.endswith(", device cuda, lesson 2000, compare 2000, chains writes,conflict,naked")
+    # The numbers of the states of a lesson are those of the module for the size.
+    numbers = inner.SMALL_TRAINING if size == "small" else inner.TRAINING
+    states = {name: numbers[name] for name in ("random", "few")}
+    assert head == (
+        f"{size} size, regions {'boxes' if more else 'other'}, {states}, device cuda, "
+        "lesson 2000, compare 2000, chains writes,conflict,naked"
+    )
     lines = [json.loads(line) for line in lines]
     seeds = [int(seed) for seed in SEEDS[kind].split(",")]
     # The lines of a seed: its three chains, its repeated puzzles, and three models.
@@ -1063,6 +1156,7 @@ def read_training(name):
         assert own[3]["lesson"]["seeds"] == [seed] and len(own[3]["quiz"]) == 2
         assert [line.get("model") for line in own[4:]] == list(MODELS)
     return {
+        "states": states,
         "regions": json.loads(where)["regions"],
         "chains": {name: [line for line in lines if line.get("chain") == name]
                    for name in CHAIN_NAMES},
@@ -1152,10 +1246,23 @@ def test_the_chain_of_the_conflict_needs_as_many_causes_as_places(
         learned, (fact,) = inner.train(SIZE, model, ("sudoku",), chains, problems=given, **numbers)
         assert not learned and fact["exact"] is False and fact["failed"] == text
     flat = " ".join((FOLDER / "README.md").read_text().split())
-    text_of = "If the answers give more causes than the model has places, the chain `conflict`"
-    assert f"{text_of} fails before a training: a test runs such a lesson." in flat
-    text_of = "The chain `conflict` fails before a training with the four rows too, since it"
-    assert f"{text_of} needs a whole number of inner neurons for each cause: a test runs" in flat
+    text_of = "The chain `conflict` fails before a training if the answers give more causes than"
+    text_of = f"{text_of} the model has places, or if the number of its inner neurons is no whole"
+    assert f"{text_of} number for each cause. A test runs a lesson of each kind." in flat
+    text_of = "The chain `conflict` fails before a training with the four rows, since 64 inner"
+    assert f"{text_of} neurons are no whole number for each of 48 causes: a test runs" in flat
+    # The example of the text, with two rows as regions: 64 causes, as many as the places,
+    # of which the rules name 56. Its lesson fits the model, and a training starts.
+    two_rows = ((0, 1, 2, 3), (4, 5, 8, 9), (6, 7, 10, 11), (12, 13, 14, 15))
+    found = layouts.count_of(two_rows, grids[regions.fits(grids, two_rows)], 2000)
+    assert found == (64, False) and layouts.different(two_rows) == 56
+    with pytest.raises(AssertionError, match="A training started."):
+        inner.train(
+            SIZE, model, ("sudoku",), chains, problems={"sudoku": train.problems_of(two_rows)},
+            **numbers,
+        )
+    text_of = "it has 64 causes, as many as the places, and its trainings start."
+    assert text_of in flat
     rows = list(texts)[1]
     found, _ = answers.causes(grids[regions.fits(grids, rows)], 2, limit=2000)
     assert {tuple(sorted(cause)) for cause in found} == {tuple(r) for r in regions.rules(rows)}
@@ -1183,7 +1290,10 @@ def test_the_logs_of_the_trainings(scripts, regions):
                 assert line["exact"] is True and line["known"] is True
                 assert line["causes"] == causes
                 assert line["wrong_examples"] == line["test_wrong_examples"] == 0
-                assert line["check"]["answers"] == 400 and line["check"]["misfits"] == 0
+                # The examples of a lesson are its states, and its test has a fifth of them.
+                count = sum(log["states"].values())
+                assert line["examples"] == count and line["test_examples"] == count // 5
+                assert line["check"] == {"answers": 400, "misfits": 0, "states": count // 5}
                 assert not [key for key in line if key.startswith("teacher")]
                 assert line["trainings"] == len(line["tried"]) >= 1
                 assert line["tried"][-1] == {"fits": True, "wrong": 0}
@@ -1196,6 +1306,16 @@ def test_the_logs_of_the_trainings(scripts, regions):
             assert line["solved"] == 3 and line["blocks"] == 6
             for one in line["sets"]:
                 assert one["puzzles"] == one["same_run"] == 2000
+        # The line of a learned model has the numbers of the line of the hand-written model
+        # of its regions for the same seed: its runs are the runs of that model.
+        pairs = zip(log["models"]["learned"], log["models"]["reference"], strict=True)
+        for mine, hand in pairs:
+            assert mine["seed"] == hand["seed"]
+            for one, other in zip(mine["sets"], hand["sets"], strict=True):
+                assert one == other | {"same_run": 2000}
+        # No run of a log reached the limit of the rounds.
+        for lines in log["models"].values():
+            assert all(one["stopped"] == one["puzzles"] for line in lines for one in line["sets"])
         for model in ("reference", "learned"):
             for line in log["models"][model]:
                 assert [one["kind"] for one in line["sets"]] == list(SET_NAMES)
@@ -1285,6 +1405,12 @@ def test_the_texts_of_the_experiment_and_the_logs(scripts, regions):
     assert f"no chain needed more than {most}." in flat
     assert f"{len(every)} of {len(every)} chains are solved, with {trainings} trainings." in flat
     assert f"72 of 72 chains are solved, with {trainings} trainings." in main
+    # Each second training is of the chain with no inner neuron: its weights start at 0.
+    again = [line["chain"] for line in every if line["trainings"] > 1]
+    assert set(again) == {"naked"} and len(again) == trainings - len(every) and most == 2
+    assert f"The {len(again)} second trainings of the logs are all of `naked`." in flat
+    assert scripts["train"].CHAINS["naked"].inner == ()
+    assert "The chain `naked` has no inner neuron, and its weights start at 0 each time" in flat
 
     # The table of the repeated puzzles.
     def lesson(some, key):
@@ -1355,8 +1481,14 @@ def test_the_texts_of_the_experiment_and_the_logs(scripts, regions):
     assert f"{text_of} right grid at the full size, and {box_small['right']:,} of" in flat
     text_of = f"makes {hand_one['guesses']:.2f} guesses on average at the full size, and takes"
     assert f"{text_of} {hand_one['backs']:.2f} of them back" in flat
-    assert all(sums_of(small, "reference", kind)["backs"] == 0 for kind in SET_NAMES)
-    assert "At the small size no run takes a guess back" in flat
+    # The small size: each mean of the guesses taken back is 0.00, of 2,000 runs. So fewer
+    # than 10 guesses of a line are taken back: the logs do not say that there is none.
+    for log in (*small, logs["boxes_small"]):
+        for lines in log["models"].values():
+            found = [one for line in lines for one in line["sets"]]
+            assert all(one["backs"] == 0 and one["puzzles"] == 2000 for one in found)
+    text_of = "At the small size the mean of the guesses taken back is 0.00 for each line of"
+    assert f"{text_of} 2,000 runs: fewer than 10 guesses of a line are taken back." in flat
     left = few["puzzles"] - few["stopped"]
     assert left == hand_few["puzzles"] - hand_few["stopped"]
     assert f"{left:,} of {few['puzzles']:,} runs on puzzles with few clues reach it" in flat
@@ -1380,10 +1512,12 @@ def test_the_texts_of_the_experiment_and_the_logs(scripts, regions):
     more = over + sum(count for sets, count in by_sets.items() if sets > 64)
     fewer = sum(count for sets, count in by_sets.items() if sets < 64)
     assert more + by_sets[64] + fewer == others and fewer == by_sets[48]
-    assert f"{totals['rules']} layout is one of these: the boxes of Sudoku." in flat
-    text_of = f"Of the other {others}, {more} give more than 64 sets ({over} more than 2,000),"
-    assert f"{text_of} so the model has no places for them." in flat
-    text_of = f"{by_sets[64]} give 64 sets, 8 more than their rules name, as the example above."
+    text_of = f"{totals['rules']} layout gives the sets of its rules and nothing more: the boxes"
+    assert f"{text_of} of Sudoku." in flat
+    text_of = f"Of the other {others}, {more} give more than 64 sets ({over} more than 2,000):"
+    assert f"{text_of} the model has no places for them." in flat
+    text_of = f"{by_sets[64]} give 64 sets, 8 more than their rules name, as the example above:"
+    text_of = f"{text_of} the model has the places, and the rules do not name each set."
     assert f"{text_of} {fewer} give the 48 sets of their rules: the four rows" in flat
     # The layouts with 48 sets and with 64: the rows or the columns as the regions, and
     # the layouts whose rules name 56 sets.
@@ -1420,9 +1554,15 @@ def test_the_texts_of_the_experiment_and_the_logs(scripts, regions):
     assert f"{text_of} layouts with 5 boxes of Sudoku each." in flat
     assert f"Each other layout gave {least:,} sets or more" in flat
     assert f"and {big['other']['over']} gave more than 2,000" in flat
-    assert f"Of {big['layouts']:,} random layouts of regions, {big['rules'] - 1} other than" in flat
-    text_of = f"of {big['layouts']:,} random layouts of regions, {big['rules'] - 1} other than"
-    assert f"{text_of} Sudoku fit." in main
+    assert f"and {big['other']['over']} gave more than 2,000: more than the places." in flat
+    assert least > 324
+    text_of = f"`layouts.py` draws {big['layouts']:,} random layouts of regions, 7 steps of each"
+    text_of = f"{text_of} of 150 random walks from the boxes, with 120 answers each:"
+    text_of = f"{text_of} {big['rules'] - 1} other than Sudoku gave exactly the sets of their"
+    assert f"{text_of} rules, and each other gave {least:,} sets or more." in flat
+    text_of = f"Of {big['layouts']:,} random layouts of regions (7 steps of each of 150 random"
+    text_of = f"{text_of} walks, with 120 answers each), {big['rules'] - 1} other than Sudoku"
+    assert f"{text_of} gave exactly the sets of their rules." in main
     # The same layouts with more answers give the same numbers.
     few_head, few_lines, few_totals = read_count("layouts_few")
     more_head, more_lines, more_totals = read_count("layouts_more")
@@ -1433,13 +1573,26 @@ def test_the_texts_of_the_experiment_and_the_logs(scripts, regions):
     assert not few_lines and not more_lines
     text_of = f"and {few_totals['other']['over']} give more than 2,000 sets, with 120 answers"
     assert text_of in flat
+    # The layouts that the second count did not take have one count. Those that got more
+    # answers are among them: none of the first 70 did.
+    text_of = f"The other {big['layouts'] - few_totals['layouts']:,} layouts have one count only,"
+    text_of = f"{text_of} with 120 answers, and the {big['again']} of the paragraph before with"
+    assert f"{text_of} 480." in flat
 
     # The two figures of the regions, and the example of a layout with two rows.
+    # The lines of the text that are a row of letters are the 9 rows of the full grid and
+    # then the 4 rows of the small grid, in their order, and each figure is one block.
+    figures = []
     for layout, side in ((regions.FULL, 9), (regions.SMALL, 4)):
         letter = {cell: "ABCDEFGHI"[number] for number, own in enumerate(layout) for cell in own}
-        for row in range(side):
-            line = " ".join(letter[row * side + column] for column in range(side))
-            assert rows.count("    " + line) >= 1
+        figures.append(
+            ["    " + " ".join(letter[row * side + column] for column in range(side))
+             for row in range(side)]
+        )
+    drawn = [number for number, row in enumerate(rows) if re.fullmatch("    [A-I]( [A-I])+", row)]
+    assert [rows[number] for number in drawn] == figures[0] + figures[1]
+    assert drawn[:9] == list(range(drawn[0], drawn[0] + 9))
+    assert drawn[9:] == list(range(drawn[9], drawn[9] + 4)) and drawn[9] > drawn[8] + 1
     boxes = set(regions.boxes(9))
     names = ", ".join(
         "ABCDEFGHI"[number] for number, own in enumerate(regions.FULL) if own in boxes
@@ -1469,15 +1622,31 @@ def test_the_texts_of_the_experiment_and_the_logs(scripts, regions):
         and getattr(made, field.name) != getattr(old, field.name)
     ]
     assert sorted(changed) == ["draw", "fresh", "known", "teacher"]
-    assert "the record of Sudoku with 3 other fields" in flat
-    assert "The fourth field, `teacher`, says that the teacher does not know the task." in flat
+    text_of = "the record of Sudoku with four other fields (`problems_of`). Three are functions"
+    assert text_of in flat
+    assert "the record of Sudoku with 4 other fields. Three are functions" in flat
+    text_of = "The fourth, `teacher`, is the switch: it says that the teacher does not know the"
+    assert f"{text_of} task." in flat
+    assert all(callable(getattr(made, name)) for name in ("draw", "fresh", "known"))
+    assert made.teacher is False
     # The numbers of a lesson and of the runs. `read_training` checks the head of each log:
     # 2,000 puzzles of a lesson and 2,000 puzzles of each of the two sets of the runs.
     train = scripts["train"]
     assert "1. Draw 2,000 puzzles of the task with their answers." in flat
     assert "3. Check the causes with 400 other puzzles: each of their answers must fit." in flat
     assert "each of the 12 learned models runs 4,000 other puzzles" in flat
-    assert "Each of the 48,000 runs of a size has the grid" in flat
+    text_of = "Each of the 48,000 runs of a size ends as the run of the hand-written model of the"
+    assert f"{text_of} regions does" in flat
+    # The numbers of the states of a lesson, and the states that a training of the chain
+    # `conflict` gets on top: for each cause, one state and one more for each candidate.
+    big_ones, small_ones = inner.TRAINING, inner.SMALL_TRAINING
+    text_of = f"{big_ones['random']:,} at the full size and {small_ones['random']:,} at the small"
+    assert f"{text_of} size." in flat
+    assert f"{big_ones['few']:,} and {small_ones['few']:,}. A target is a sum" in flat
+    text_of = "5 at the small size and 10 at the full size, which is"
+    assert f"{text_of} {(1 + 4) * 64} and {(1 + 9) * 324:,} states." in flat
+    assert logs["train_small"]["states"] == {name: small_ones[name] for name in ("random", "few")}
+    assert logs["train_full"]["states"] == {name: big_ones[name] for name in ("random", "few")}
     text_of = "The three rule chains train for 6 seeds, and for 6 more seeds that no trial ran"
     assert text_of in flat
     assert SEEDS["train"] == "0,1,2,3,4,5" and "Each chain trains for the seeds 0 to 5" in flat
@@ -1501,18 +1670,23 @@ def test_the_texts_of_the_experiment_and_the_logs(scripts, regions):
         assert "tries" not in dict(chain.options)
     assert most <= tries and f"a chain has up to {tries} trainings." in flat
     # The share of the examples of the tests that are a state of the training of the seed.
-    shares = {}
+    # The text has the least and the most for one chain of one seed: the least is rounded
+    # down and the most is rounded up.
+    of_seed = {}
     for size, some in (("small", small), ("full", full)):
-        for name in CHAIN_NAMES:
-            lines = [line for log in some for line in log["chains"][name]]
-            seen = sum(line["test_seen"] for line in lines)
-            shares[size, name] = 100 * seen / sum(line["test_examples"] for line in lines)
-    low = min(shares["small", name] for name in CHAIN_NAMES)
-    high = max(shares["small", name] for name in CHAIN_NAMES)
-    bound = math.ceil(max(shares["full", name] for name in CHAIN_NAMES) * 10) / 10
-    text_of = f"and {low:.0f}% to {high:.0f}% of the examples of a test are a state of the"
-    assert f"{text_of} training" in flat
-    assert f"The full size is the measure: there it is {bound:.1f}% or less." in flat
+        found = [
+            100 * line["test_seen"] / line["test_examples"]
+            for log in some
+            for name in CHAIN_NAMES
+            for line in log["chains"][name]
+        ]
+        assert len(found) == 36
+        of_seed[size] = (math.floor(min(found) * 10) / 10, math.ceil(max(found) * 10) / 10)
+    low, high = of_seed["small"]
+    text_of = f"and {low:.1f}% to {high:.1f}% of the examples of the test of a chain of a seed"
+    assert f"{text_of} are a state of its training" in flat
+    low, high = of_seed["full"]
+    assert f"The full size is the measure: there it is {low:.1f}% to {high:.1f}%." in flat
     # The places of the model for the causes of a conflict: as many as each size has rules.
     assert train.CHAINS["conflict"].inner == ("empty_cell", "no_place")
     places = []
@@ -1522,13 +1696,16 @@ def test_the_texts_of_the_experiment_and_the_logs(scripts, regions):
         places.append(sizes["empty_cell"] + sizes["no_place"])
         side = round(len(regions.rules(layout)) ** 0.5 / 2)
         assert places[-1] == len(regions.rules(layout)) == len(regions.rules(regions.boxes(side)))
-    text_of = f"The model of Sudoku has {places[1]} inner neurons for the causes of a conflict at"
-    assert f"{text_of} the full size, and {places[0]} at the small size" in flat
+    text_of = f"The chain `conflict` of the model of Sudoku has {places[1]} inner neurons for the"
+    text_of = f"{text_of} causes of a conflict at the full size, and {places[0]} at the small"
+    assert f"{text_of} size" in flat
     assert f"as Sudoku has rules: {places[1]}." in flat
     assert f"as Sudoku has rules: {places[1]}." in main
     # The counts of the layouts that the text names, from the heads of the logs.
-    text_of = "two regions trade a cell 4 to 30 times, for 150 seeds, and 120 answers of each"
-    assert f"{text_of} layout are searched" in flat
+    text_of = "For each of 150 seeds, one random walk starts from the boxes of Sudoku, and two"
+    assert f"{text_of} regions trade a cell in each step." in flat
+    text_of = "The layouts of a seed are this walk after 4, 6, 8, 10, 14, 20 and 30 trades:"
+    assert text_of in flat and "120 answers of each layout are searched" in flat
     text_of = f"It takes the first {few_totals['layouts']} layouts, those of the seeds 0 to 9,"
     assert f"{text_of} with 120 answers and with 1,000" in flat
     # The control with the boxes.
@@ -1537,7 +1714,7 @@ def test_the_texts_of_the_experiment_and_the_logs(scripts, regions):
     assert "Each of the 18 chains is solved, and each learned rule is the rule of Sudoku." in flat
     assert "Each learned model ends each of its 4,000 runs with a right grid" in flat
     assert "The small grid has 288 answers, so its tests are a weak check" in main
-    assert "the task, with 3 fields other than those of Sudoku" in main
+    assert "the task, with 4 fields other than those of Sudoku" in main
     # No line of the text is longer than 100 characters, but a line of a table.
     assert not [row for row in rows if len(row) > 100 and not row.startswith("|")]
 
@@ -1556,13 +1733,41 @@ def test_what_the_text_says_about_the_code(scripts, regions):
     assert not np.array_equal(drawn, regions.puzzles(regions.FULL, 3, 100)[1])
     text_of = "its 120 answers are the answers of the first 120 puzzles of the training of the"
     assert f"{text_of} seed 0 at the full size." in flat
-    assert "The seeds 100 to 105 are the measure that no choice read." in flat
+    # The walks of the count: those of the seeds of the trainings too, and none of them is
+    # the layout of the task.
+    text_of = "42 layouts of the seeds 100 to 105, of which none is the layout of the task, which"
+    assert f"{text_of} has the seed 11." in flat
+    head, lines, _ = read_count("layouts_full")
+    assert head.startswith("full size: 150 seeds, trades 4,6,8,10,14,20,30,")
+    assert regions.FULL == regions.layout(9, 11, 6) and 7 * 6 == 42
+    # The log has a line for each layout with the sets of its rules, as the task has: a
+    # layout of another seed that is the layout of the task would have a line.
+    task = [list(region) for region in regions.FULL]
+    assert [line["seed"] for line in lines if line["regions"] == task] == [11]
+    assert not [line for line in lines if line["seed"] in (*range(6), *range(100, 106))]
+    text_of = "So the seeds 100 to 105 are the measure of which no choice read a puzzle, an"
+    assert f"{text_of} answer or a result." in flat
+    # The first choice of the small regions has the answers of the regions of the task.
+    two_rows = ((0, 1, 2, 3), (4, 5, 8, 9), (6, 7, 10, 11), (12, 13, 14, 15))
+    grids = scripts["layouts"].latin(4)
+    assert np.array_equal(regions.fits(grids, two_rows), regions.fits(grids, regions.SMALL))
+    assert "the 288 grids are the same, and a test compares them." in flat
+    # The states with few candidates of a test: made in parts of 50,000, each with the
+    # random numbers of its seed and its place. So the first whole parts of a test are the
+    # first parts of a lesson with the same seed, and a part of another size is not.
+    first, whole = (inner.sudoku_few(count, 2, 8, part=50) for count in (120, 600))
+    for name in ("alive", "recall", "decide"):
+        assert np.array_equal(first[name][:100], whole[name][:100])
+    assert not np.array_equal(first["alive"][100:], whole["alive"][100:120])
+    assert not np.array_equal(whole["alive"][:50], whole["alive"][50:100])
+    text_of = "the first 100,000 of the 120,000 such states of a test are states of that lesson"
+    assert text_of in flat and inner.TRAINING["few"] // 5 == 120_000
     assert "a stop of the machine cut a first run of the same command" in flat
     # One switch of the module: the field `teacher` of the record of a task.
     assert [field.name for field in dataclasses.fields(inner.Problems)][-1] == "teacher"
     assert inner.PROBLEMS["sudoku"].teacher is True
     assert "**One switch in the module** (`inner.py`), which is not about this task" in flat
-    assert "one switch in the module, which is not about this task" in flat
+    assert "that switch in the module, which is not about this task" in flat
     assert "one switch of the module, which is not about this task" in main
     assert "`runs.sh` has the runs of the nine logs in their order." in flat
     assert "The four counts of the layouts need no graphics card." in flat
@@ -1583,4 +1788,18 @@ def test_what_the_text_says_about_the_code(scripts, regions):
     made = scripts["train"].problems_of(regions.SMALL)
     assert made.known is not inner.PROBLEMS["sudoku"].known
     assert "The record of this folder has a `known` of its own." in flat
-    assert "The trainings did not run again to show it" in flat
+    # A second run of the three small trainings with the code of the text: a report.
+    small = [name for name in TRAININGS if name.endswith("_small")]
+    lines = sum(7 * len(read_training(name)["repeats"]) for name in small)
+    text_of = "the three trainings of the small size ran again on the same graphics card, and"
+    assert f"{text_of} each of the {lines} lines of their logs came out the same" in flat
+    assert lines == 126 and "The two trainings of the full size did not run again" in flat
+    # The three things in which the two scripts differ from the copy of the logs.
+    text_of = "`train.py` and `regions.py` differ from the copy in three things, and no logged run"
+    assert f"{text_of} reaches one of them:" in flat
+    assert "a seed of 1,000 or more as an argument of `train.py`" in flat
+    assert "`rule_of` refuses a chain whose inner neurons read inner neurons." in flat
+    assert all(not chain.late for chain in scripts["train"].CHAINS.values())
+    assert "Each logged run stopped before the limit." in flat
+    assert "the limit of 4,000,000 rounds of a run" in flat and shared.ROUNDS == 4_000_000
+    assert "With the code of this folder the four counts ran again" in flat

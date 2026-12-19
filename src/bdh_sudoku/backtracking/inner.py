@@ -5984,7 +5984,8 @@ def train(
     has (`Problems.teacher`) have no check with the teacher: the facts of such a chain
     have no `teacher_examples`, and a chain with `late` no `teacher_two_states`. A chain
     of Sudoku then has the fact `test_seen`: the number of the examples of the test whose
-    given values an example of the lesson has too.
+    given values an example of the lesson has too. The count is of the lesson: the examples
+    that the sites of a chain add to its trainings (`_answer_sites`) are not among them.
 
     A chain that learns the guess gets its targets from the cost of a first guess in a
     plain search (`_answer_lesson` with `guess`, `answers.guess_costs`): the facts of this

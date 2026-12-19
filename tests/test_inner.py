@@ -2008,6 +2008,13 @@ def test_the_states_of_a_training_with_no_teacher(lesson_of_answers, monkeypatch
     function does not call it."""
     mine = lesson_of_answers
     assert mine.causes == causes_of(2) == answers.known_causes(2)
+    # The seeds of the states of a check are 5 higher: its states with few candidates, the
+    # last ones, are those of `sudoku_few` with the seed 3 + 5 + 3, and not 3 + 3.
+    for roles, count, seed in ((mine.roles, 1000, 3 + 3), (mine.fresh, 200, 3 + 5 + 3)):
+        few = inner.sudoku_few(count, 2, seed)["alive"].reshape(count, -1)
+        assert np.array_equal(np.asarray(roles["cand"])[-count:] > 0, few)
+    few = inner.sudoku_few(200, 2, 3 + 3)["alive"].reshape(200, -1)
+    assert not np.array_equal(np.asarray(mine.fresh["cand"])[-200:] > 0, few)
     assert mine.facts == {
         "answers": 200,
         "distinct": mine.facts["distinct"],
@@ -4609,6 +4616,56 @@ def test_a_training_takes_other_problems_of_a_task(written, monkeypatch):
         SIZE, written, ("maze",), chains, problems={"sat": no_teacher}, **numbers
     )
     assert fact["exact"]
+
+
+@pytest.mark.parametrize("task", ["maze", "sat", "sudoku"])
+def test_a_record_whose_problems_the_teacher_does_not_know(task, written, monkeypatch):
+    """`Problems.teacher` is False: a chain of each task has no check with the teacher after
+    its training. The teacher makes no state, the chain has no fact of the teacher, and it
+    keeps the facts of its own test. The chain of Sudoku is the guess, which also has
+    examples of two states (`late`). With True, the same training asks the teacher. The
+    trainings are made up: they give the hand-written tables."""
+    chain = {"maze": maze_chain("arrived"), "sat": formula_chain("values")}.get(task)
+    chain = answer_chain("guess") if chain is None else chain
+    assert bool(chain.late) == (task == "sudoku")
+    numbers = {"maze": MAZE_NUMBERS, "sat": FORMULA_NUMBERS}.get(task)
+    if numbers is None:
+        numbers = {"searches": 300, "random": 6000, "few": 2000, "spare": 2, "device": "cpu"}
+    hand = by_hand(written, task, dataclasses.replace(chain, loose=()))
+    in_use = {"pair": 16} if task == "sudoku" else {}
+
+    def learn(layout, given, targets, **named):
+        return hand, {"joined": 0, "rounds": [0], "loss": 0.0, "in_use": in_use}
+
+    monkeypatch.setattr(inner, "learn", learn)
+    monkeypatch.setattr(answers, "guess_costs", lambda *more: ("pair", {"first": "pair"}))
+    asked, real = [], inner.states_of
+
+    def states_of(*given, **named):
+        asked.append(given[0])
+        return real(*given, **named)
+
+    monkeypatch.setattr(inner, "states_of", states_of)
+    for known in (False, True):
+        asked.clear()
+        record = dataclasses.replace(inner.PROBLEMS[task], teacher=known)
+        learned, (fact,) = inner.train(
+            SIZE, written, (task,), {task: (chain,)}, problems={task: record}, seed=2, **numbers
+        )
+        assert "failed" not in fact and set(learned) == {(task, name) for name in hand}
+        assert fact["test_examples"] > 0 and "test_wrong_examples" in fact
+        told = {name for name in fact if name.startswith("teacher")}
+        assert bool(asked) == known and bool(told) == known
+        # A chain of Sudoku counts the seen examples of its test if the test is its only
+        # check. A chain of the other tasks counts them each time.
+        assert ("test_seen" in fact) == (task != "sudoku" or not known)
+        if chain.late:
+            assert fact["test_two_states"] > 0
+            assert ("teacher_two_states" in told) == known
+        if known:
+            names = ("examples", "wrong_examples", "test_examples", "test_wrong_examples")
+            assert {f"teacher_{name}" for name in names} <= told
+            assert ("teacher_seen" in told) == (task != "sudoku")
 
 
 def test_a_training_gives_each_lesson_the_problems_of_its_task(written, monkeypatch):
