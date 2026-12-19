@@ -111,6 +111,24 @@ def test_the_count_of_the_grids(grids, monkeypatch, capsys):
         "mazes": 3, "draws": 2, "grid": 0, "failed": 2, "no_grid": 0, "other": 0, "rule": 0,
         "seconds": 0,
     }
+    # Lessons of the full size that pass: the script compares the positions that the links
+    # give with those of 16 rows and 16 columns. The lesson of the seed 1 has a rule that
+    # is too narrow, and that of the seed 2 the links of the small size.
+    asked = []
+
+    def passing(size, mazes, seed):
+        asked.append((size, mazes, seed))
+        rows, columns = (3, 4) if seed == 2 else (size.rows, size.columns)
+        return {"links": maze_answers.known_links(rows, columns), "facts": {"rule": seed != 1}}
+
+    monkeypatch.setattr(inner, "maze_moves", passing)
+    head, line = run(grids, monkeypatch, capsys, "size=full", "counts=7", "draws=4")
+    assert json.loads(line) | {"seconds": 0} == {
+        "mazes": 7, "draws": 4, "grid": 3, "failed": 0, "no_grid": 0, "other": 1, "rule": 2,
+        "seconds": 0,
+    }
+    assert asked == [(FULL, 7, seed) for seed in range(4)] and (FULL.rows, FULL.columns) == (16, 16)
+    monkeypatch.setattr(inner, "maze_moves", real)
     with pytest.raises(SystemExit, match="The argument `size` is small or full"):
         run(grids, monkeypatch, capsys, "size=large")
     with pytest.raises(SystemExit, match="The script has no argument `seeds`"):
@@ -203,7 +221,25 @@ def test_the_logs_of_the_trainings_are_those_of_the_experiments_before():
     assert "The two logs of the counts are of the code of this text." in text
     assert "The four logs of the trainings are from an earlier copy of it" in text
     assert "finds no wrong example in a line." in text
-    assert "lessons of the trainings of section 5, with the seeds 0 to 5, are 6 of these" in text
+    # The seed of a lesson: 10 times the number of the task more than that of its training.
+    # So the lessons of the trainings of the maze are 6 of the 40 draws of the count.
+    offset = 10 * trained.TASKS.index("maze")
+    assert offset == 10
+    text_of = "A training of the maze with the seed s has the lesson of the seed"
+    assert f"{text_of} s + {offset}:" in text
+    number = trained.TASKS.index("maze")
+    assert "`inner.train` adds 10 times the number of the task, and the maze is" in text
+    assert f"and the maze is the task number {number}." in text
+    assert f"with the seeds 0 to 5, are the draws {offset} to {offset + 5} of these 40." in text
+    # The list of what differs from the copy that made the logs, and that no run shows it.
+    assert "the code of this text differs from the copy in these things:" in text
+    assert "The trainings did not run again to show it." in text
+    # The lesson of the small sizes of a training at the full size.
+    by_maze = {chain.name: chain for chain in inner.ANSWER_MAZE}
+    assert by_maze["moves"].small == inner.SMALL_SIZES and by_maze["moves"].sites == "links"
+    assert "It is the lesson of the training at the small size with the same seed" in text
+    assert not [chain for chain in inner.ANSWER_FORMULAS if chain.sites == "causes" and chain.small]
+    assert "The two chains of the formulas with these sites have one lesson each." in text
     assert f"each of the {whole} lines is the line there but for its seconds. A line has" in main
     # The minutes that the lines of the four logs report, and those of the whole runs.
     minutes = sum(
@@ -268,17 +304,31 @@ def test_the_texts_of_the_experiment_and_the_logs():
         assert rows.count(heads[size]) == 1 and table_after(rows, heads[size]) == expected
     assert (before, no_grid, still, lessons) == (15, 11, 4, 520) and narrow == [("small", 50)]
     assert f"{before} lessons of {lessons} passed with a wrong rule. With {no_grid} of them" in flat
-    narrow_text = f"The other {still} have each link and a rule that is too narrow: they still pass"
-    assert narrow_text in flat
+    narrow_text = f"The other {still} pass with the grid of the model, and their steps have more"
+    assert f"{narrow_text} in common than the rule: they still pass." in flat
     (half,) = [line for line in read(FOLDER, "grids_full")[2] if line["mazes"] == 500]
     text_of = f"With 500 mazes at the full size, {half['no_grid']} of 40 lessons passed both checks"
     assert f"{text_of} with a link missing." in flat
-    assert f"With 50 mazes at the small size, {still} of 40 lessons have each link of the" in flat
+    (fifty,) = [line for line in read(FOLDER, "grids_small")[2] if line["mazes"] == 50]
+    assert fifty["grid"] - fifty["rule"] == still
+    text_of = f"With 50 mazes at the small size, {fifty['grid']} of 40 lessons pass both checks"
+    assert f"{text_of} with the grid of the model. In {still} of these {fifty['grid']}, the" in flat
+    assert "The log does not say what." in flat
+    # A count is of the lessons of one size, and of those that pass their checks.
+    # Each of the two tables has this head for its last column.
+    assert text.count("| Passes with a wrong lesson, before and now |\n|---|") == 2
+    assert "A count is of the lessons of one size." in flat
+    assert "**No lesson that passed its checks gave another grid.**" in flat
+    assert "A lesson that fails a check is counted as failed, and the script does not look" in flat
+    script = " ".join((FOLDER / "grids.py").read_text().split())
+    assert "A count is of the lessons of one size." in script
+    assert "The script does not look at its links." in script
     assert "With 2,000 mazes, each of 40 draws at each size gives the grid of the model" in flat
     assert "The script has a count for it (`other`), and it is 0 in each line." in flat
     text_of = f"{before} lessons of {lessons} passed with a wrong rule. With {no_grid} of them"
     assert f"{text_of} the links are no grid" in main
-    assert f"{narrow_text}." in main
+    text_of = f"The other {still} pass with the grid of the model and with more in common than"
+    assert f"{text_of} the rule: they still pass." in main
 
     # The example of the text: the cell 6 of a grid of 3 rows and 4 columns.
     links = maze_answers.known_links(3, 4)
@@ -317,6 +367,25 @@ def test_the_texts_of_the_experiment_and_the_logs():
     assert (sites["sat", "conflict"], sites["sudoku", "writes"]) == ("clauses", "digits")
     by_name = {chain.name: chain for chain in inner.ANSWER_CHAINS["sudoku"]}
     assert by_name["guess"].sites == "cells"
+    # The sites that the order of the neurons gives: the digits repeat in a group (the rest
+    # of a division), and the cells and the clauses do not.
+    repeats = {key: repeat for key, (_, repeat) in inner.COUNTED.items()}
+    assert repeats["sudoku", "digits"] and not repeats["sudoku", "cells"]
+    assert not repeats["sat", "clauses"]
+    assert "the neuron number i is of the cell number i divided by the number of the digits" in flat
+    assert "and its digit is the rest of this division." in flat
+    # What the sites still read of the model, and what a person still gives.
+    assert "Two checks read them (`inner._link_sites`):" in flat
+    assert "a person still gives the rows and the columns, for a refusal." in flat
+    assert "Links that are no grid, or a grid of another form, give the chain no training" in main
+    assert "A person wrote this form, and in it the two literals of a variable are a cause" in flat
+    assert "(`inner.LITERAL_GROUPS`, `inner.CAUSE_GROUPS`)" in flat
+    assert inner.LITERAL_GROUPS == ("alive", "force", "false", "trail")
+    assert inner.CAUSE_GROUPS == ("pick", "decide", "undecide")
+    # `problems` of a training is a table from a task to a record, and one chain has none.
+    assert '(`problems`, as in `{"sat": record}`)' in flat
+    assert "(`inner._cost_chain`), and `problems` does not reach it." in flat
+    assert "`inner.train` takes a table from a task to such a record (`problems`)" in main
     # The texts of the three experiments before say that this one moves what they left.
     notes = {
         "maze_ways": (

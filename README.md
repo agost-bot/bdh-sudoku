@@ -1360,13 +1360,18 @@ of the problems of a lesson.
 
 - **The rows and the columns of the maze.** `maze_answers.grid_of` reads a row and a column for
   each cell from the links of the ways alone: from the numbers of the links between the cell and two
-  corners. The chain `moves` has these positions for its sites (the sites "links"). A lesson of the
-  maze then reads the sizes of the model in two places only: the program that makes up its mazes,
-  and a check of the number of the cells. Links that are no grid are an error with a reason, and the
-  chain has no training.
+  corners. The chain `moves` has these positions for its sites (the sites "links"). The rows and
+  the columns of the model give no position. Two checks of the sites read them, and a check can
+  only refuse a lesson: the links are for as many cells as the model has, and their grid has as
+  many rows and columns. Links that are no grid, or a grid of another form, give the chain no
+  training, with a reason. A lesson of the maze also reads the sizes of the model in the program
+  that makes up its mazes, as the number of the cells, and in two facts of the log that nothing
+  reads.
 - **The variables of a formula.** The chains `values` and `writes` took the two literals of a
   variable from the order of the neurons. They now take them from the causes that the search finds
-  in the answers of the lesson (the sites "causes").
+  in the answers of the lesson (the sites "causes"). The step is narrow: a lesson writes an answer
+  as literals, two for each variable with one of them true, so the pairs are there for the search
+  to find.
 
 The logs of the trainings came out the same. Four logs of `experiments/maze_ways` and of
 `experiments/formula_answers` ran again, 6 seeds each at the small and at the full size: each of the
@@ -1374,16 +1379,18 @@ The logs of the trainings came out the same. Four logs of `experiments/maze_ways
 are the same follows from the links and the causes of each lesson, which a line calls `known`, and
 from tests. One thing is better. A lesson of the maze with too few mazes can miss a link and pass
 its checks. In the count of `experiments/fewer_targets`, 15 lessons of 520 passed with a wrong
-rule. With 11 of them the links are no grid, and the chain now has no training. The other 4 have
-each link and a rule that is too narrow: they still pass. None of this happened with the 2,000
-mazes of a lesson, in 40 draws at each size.
+rule. With 11 of them the links are no grid, and the chain now has no training with such a
+lesson. The other 4 pass with the grid of the model and with more in common than the rule: they
+still pass. None of this happened with the 2,000 mazes of a lesson, in 40 draws at each size.
 
 The first half of a lesson with no teacher is now one function for the three tasks
 (`inner.found_of`): draw problems with their answers, find what the answers have in common, and
 check it with other problems. A task gives it a record of 8 fields (`inner.Problems`), and
-`inner.train` takes such a record, so a training can have other problems than those of the module.
-The second half, the states and their targets, is still a function of its own for each task. Still
-from the order of the neurons: the digits and the cells of Sudoku, and the clauses of a formula.
+`inner.train` takes a table from a task to such a record (`problems`), so the lessons of a task can
+have other problems than those of the module. The guess of Sudoku that learns from the cost of a
+search is not part of this: it draws its puzzles itself. The second half, the states and their
+targets, is still a function of its own for each task. Still from the order of the neurons: the
+digits and the cells of Sudoku, and the clauses of a formula.
 `experiments/sites_from_data/README.md` has the runs.
 
 ## Tests

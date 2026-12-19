@@ -8,33 +8,42 @@ mazes of a lesson: 250,500,1000,2000), and `draws` (the number of the lessons of
 count, with the seeds 0, 1, and so on: 40). A count and `draws` are 1 or more. An
 argument that is there twice is an error.
 
-The chain `moves` of the maze shares its weights between the cells: a cell is a site, and
-the weights of two sites are the same if the cells are as far apart in the rows and in the
-columns. So the training needs a row and a column for each cell. They came from the sizes
-of the model. They now come from the links of the ways of the lesson
-(`maze_answers.grid_of`, the sites "links"): two cells with a link are one step apart. The
-function is not told the rows and the columns. Links that are not those of a grid are an
-error with a reason, and the chain then has no training (`inner._link_sites`).
+The chain `moves` of the maze shares its weights between the cells: a cell is a site. A
+weight has a class: the groups and the kinds of its two neurons, and how many rows and how
+many columns the site of the one is from the site of the other, with the direction. Each
+weight of a class has the same value. So the training needs a row and a column for each
+cell. They came from the sizes of the model. They now come from the links of the ways of
+the lesson (`maze_answers.grid_of`, the sites "links"): two cells with a link are one step
+apart. The function is not told the rows and the columns. Links that are not those of a
+grid are an error with a reason, and so are links that are a grid with other rows and
+columns than the model: the chain then has no training (`inner._link_sites`).
 
 A lesson is the lesson of a training (`inner.maze_moves`): mazes with a way each, their
 links, what the steps into a cell have in common, and the two checks with a fifth as many
 other mazes. No training runs here.
 
+A count is of the lessons of one size. A training of `moves` of a model with the small
+sizes has one such lesson. A training of a larger model has two, with the same number of
+mazes and the same seed (`Chain.small`): the lesson of the small sizes for the descent,
+and the lesson of the model for the check of the weights. The script does not count the
+two lessons of one training together.
+
 A line has the counts for one number of mazes, over the draws:
 
-- `grid`: the lessons whose links give each cell the row and the column that it has in
-  the model.
 - `failed`: the lessons that fail a check of the lesson: a step of a way of the test is
-  no link, or does not have what the steps of the training have in common. No training
-  would start.
+  no link, or does not have what the steps of the training have in common. No chain would
+  train with such a lesson. The script does not look at its links.
+- `grid`: the lessons that pass these checks and whose links give each cell the row and
+  the column that it has in the model.
 - `no_grid`: the lessons that pass these checks with links that are no grid: a link is
-  missing. No training of `moves` would start. Before the sites came from the links, a
-  training started with such a lesson.
-- `other`: the lessons with links that are a grid with other rows or columns than those
-  of the model.
+  missing. The chain `moves` would have no training with such a lesson. Before the sites
+  came from the links, a training went on with it.
+- `other`: the lessons that pass these checks with links that are a grid, and not the one
+  of the model. With other rows or columns than the model, the chain `moves` would have no
+  training with such a lesson.
 - `rule` of the lessons under `grid`: those in which the steps have the rule of the grid
-  in common and nothing more. A lesson under `grid` that is not one of these would start
-  a training with a rule that is too narrow.
+  in common and nothing more. A lesson under `grid` that is not one of these has the
+  targets of a rule that is too narrow, and a training would go on with it.
 """
 
 import json
