@@ -1393,6 +1393,37 @@ targets, is still a function of its own for each task. Still from the order of t
 digits and the cells of Sudoku, and the clauses of a formula.
 `experiments/sites_from_data/README.md` has the runs.
 
+### A fourth task: a Sudoku with other regions
+
+The lessons with no teacher were written for three tasks. `experiments/other_regions` measures how
+far they are from a method for a task that nobody prepared the code for. It gives the training a
+fourth task, and lists what a person had to add.
+
+- **The task.** A Sudoku whose regions are not the boxes: an answer has each digit once in each row,
+  each column and each region. No file of `src/` knows the regions. The model is the model of
+  Sudoku, with the hand-written rules of the boxes: before a training it gives a right grid for 133
+  of 24,000 puzzles of the task with one answer, at the full size.
+- **The training.** `inner.train` gets a record of the task (`inner.Problems`) with puzzles of the
+  task and their answers, and runs the steps of a lesson of Sudoku with no change. No teacher runs,
+  also not as a check after a training: the teacher of the module knows the boxes only.
+- **The result.** The three rule chains train for 12 seeds at each of two sizes: 72 of 72 chains are
+  solved, with 75 trainings. Each learned rule is the rule of a hand-written model of the regions,
+  which no training read. At the full size, the 12 learned models end 24,000 of 24,000 runs on other
+  puzzles with one answer with the answer, and each run has the guesses and the rounds of the run of
+  the hand-written model of the regions. The small grid has 288 answers, so its tests are a weak
+  check: the full size is the measure.
+- **What a person had to add.** A program that makes puzzles and answers of the task; the record of
+  the task, with 3 fields other than those of Sudoku; one switch of the module, which is not about
+  this task; and the choice of the regions.
+- **The limit that this found.** The model has as many places for the rule neurons of a conflict as
+  Sudoku has rules: 324. The answers of most other regions have more in common than their rules
+  name, and then the chain `conflict` has no training: of 1,050 random layouts of regions, 2 other
+  than Sudoku fit. So the regions of the task were chosen to fit the model. The text of a puzzle,
+  the search, the blocks, the states, the sums that make a target, and the guess are those of
+  Sudoku, written by hand: none was learned again.
+
+`experiments/other_regions/README.md` has the runs.
+
 ## Tests
 
 Most tests use made-up data. Some tests read real files. One test reads the real results in
@@ -1409,6 +1440,7 @@ One test reads the logs in `experiments/guess_inside/logs/`, with two logs of
 `experiments/guess_relayed/logs/` and a file of `results/inner/`.
 One test reads the logs in `experiments/formula_answers/logs/`.
 Two tests read the logs in `experiments/maze_ways/logs/` or the text of its folder.
+Four tests read the logs in `experiments/other_regions/logs/` or the text of its folder.
 A last test reads two
 files of `results/inner/` with the saved outputs of the notebook of the inner neurons. This
 command does the tests that use only the CPU:
