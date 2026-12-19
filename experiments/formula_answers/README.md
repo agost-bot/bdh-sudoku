@@ -537,7 +537,8 @@ stands for the formulas after this experiment.
   number of the places for them are those of the hand-written model.
 - The sites are chosen by hand: the variables, the clauses, or one site. The order of the neurons of
   the model gives them. For the Sudoku of the model the causes of the answers give the sites of one
-  chain: here they do not.
+  chain: here they do not. A later experiment, `experiments/sites_from_data`, takes the variables
+  from the causes of the answers.
 - The lesson is designed with knowledge of the task: the two kinds of states of `conflict`, the
   share of the states near an answer, the numbers of the changed variables, the states with few
   causes, and the numbers of the formulas and of the states.

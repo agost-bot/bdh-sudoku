@@ -64,7 +64,8 @@ What this does not do:
 - **The layout is by hand, and it knows the grid.** Which blocks there are, what each reads, which
   neurons are inner, the states and the settings are chosen by a person. The larger chain shares its
   weights between the cells of the grid, and the classes of the shared weights come from the rows
-  and the columns of the cells: this part still gets the grid by hand (section 7).
+  and the columns of the cells: this part still gets the grid by hand (section 7). A later
+  experiment, `experiments/sites_from_data`, reads the rows and the columns from the links.
 - **A program that knows the grid makes the mazes.** It draws a way as a walk from a cell to a
   neighbor. This is the source of the examples, as a book of solved mazes would be. No maze of
   another source is in a lesson.
@@ -463,6 +464,7 @@ measure the distance.
 - **Not moved:** the sites of the chain `moves` are the cells of the grid, and the classes of its
   shared weights come from the rows and the columns of the cells (`inner._grid_sites`). So the
   layout of the training gets the grid. The links could give the sites: this is not done here.
+  A later experiment, `experiments/sites_from_data`, does it.
 - **The lesson is not free of the grid either.** What reads the ways (`maze_answers.links`) and what
   makes the targets (`maze_answers.link_roles`) get no row, no column and no table of neighbors, and
   neither the rule function of the teacher nor the normal program gives an example. But the function

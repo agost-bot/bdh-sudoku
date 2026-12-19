@@ -324,7 +324,8 @@ no step that a person designs for the task. Two limits stand in the way.
   chain cannot read that.
 - **The grid still gives the shared weights of the chain `moves`.** A weight between two cells
   depends on their offset only, in rows and in columns, and it is 0 for an offset above 1
-  (`inner._grid_sites`, `Chain.reach`). A person gives the rows and the columns for that.
+  (`inner._grid_sites`, `Chain.reach`). A person gives the rows and the columns for that. A
+  later experiment, `experiments/sites_from_data`, reads them from the links.
 - The states of the count are made by hand from a way: the search goes along the way with no step
   back. And the mazes are made up with knowledge of the grid.
 
