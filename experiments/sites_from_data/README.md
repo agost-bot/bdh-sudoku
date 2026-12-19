@@ -31,7 +31,7 @@ the first half of a lesson.
   proof for other mazes (section 3).
 - **One first half of a lesson for the three tasks.** A lesson with no teacher starts the same way
   in each task: draw problems with their answers, find what the answers have in common, and check it
-  with other problems. This is now one function, and a task gives it a record of 8 fields. The
+  with other problems. This is now one function, and a task gives it a record of 9 fields. The
   second half, the states and their targets, is still a function of its own for each task. One chain
   is not part of this: the guess of Sudoku that learns from the cost of a search draws its puzzles
   itself (section 6).
@@ -263,12 +263,14 @@ written three times. It is now one function, `inner.found_of`:
 - fail with a reason, before any training, if the answers are too few for the search, if an answer
   of the test does not fit, or if the found things do not fit the model.
 
-A task gives this function a record (`inner.Problems`, `inner.PROBLEMS`) with 8 fields: how to draw
+A task gives this function a record (`inner.Problems`, `inner.PROBLEMS`) with 9 fields: how to draw
 problems for the training and for the test, the search, the count of the misfits and the text of its
-reason, two more facts for the log, and a check of the form of the found things. No field is the
-teacher: none says what a neuron must give in a state. `inner.train` takes a table from the name of
-a task to such a record (`problems`, as in `{"sat": record}`), so the lessons of a task can have
-other problems than those of the module.
+reason, two more facts for the log, and a check of the form of the found things. A later experiment,
+`experiments/other_regions`, added the ninth: if the teacher of the task knows the problems, which
+says if it can check a chain after its training. No field is the teacher: none says what a neuron
+must give in a state. `inner.train` takes a table from the name of a task to such a record
+(`problems`, as in `{"sat": record}`), so the lessons of a task can have other problems than those
+of the module.
 
 One chain with no teacher does not use this function: the chain of the guess of Sudoku with the
 method "cost". It has no lesson of states. It draws its puzzles from the data itself
@@ -322,8 +324,8 @@ no step that a person designs for the task. Two limits stand in the way.
   cell, or a digit in a row, a column or a box. The cells and the digits could be read from the
   causes, as the variables are here.
 - **A task that the module does not know.** With the record of a task, a training can have other
-  problems than those of the module. A next experiment can measure what a person must add for such a
-  task.
+  problems than those of the module. `experiments/other_regions` does this for a Sudoku with other
+  regions.
 
 ## 8. How to run
 

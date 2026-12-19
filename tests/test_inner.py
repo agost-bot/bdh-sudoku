@@ -4637,7 +4637,8 @@ def test_a_training_gives_each_lesson_the_problems_of_its_task(written, monkeypa
         monkeypatch.setattr(inner, name, spy(name, lambda size: True))
     chains = {"sudoku": (answer_chain("conflict"),), "sat": (formula_chain("values"),)}
     chains |= {"maze": (maze_chain("arrived"),)}
-    some = {"sat": records["sat"], "maze": no_teacher}
+    # A second copy for the maze: `train` reads from each record if the teacher knows it.
+    some = {"sat": records["sat"], "maze": dataclasses.replace(records["maze"])}
     for given in (records, None, {}, some, {"sudoku": records["sudoku"]}):
         calls.clear()
         learned, facts = inner.train(

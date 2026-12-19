@@ -5273,6 +5273,9 @@ class Problems:
     - `unfit`: the text after this number, in the reason of a lesson that fails.
     - `counts(answers)`: more facts of the answers of the test.
     - `form(found, size)`: None, or the reason why the found things do not fit the model.
+    - `teacher`: False if the teacher of the task of the model does not know these problems,
+      because they have other rules. A training then has no check with the teacher, and
+      no fact of it: the teacher would give targets of other rules.
 
     No function of these is the teacher: none says what a neuron must give in a state.
     """
@@ -5285,6 +5288,7 @@ class Problems:
     unfit: str
     counts: object = lambda solved: {}
     form: object = lambda found, size: None
+    teacher: bool = True
 
 
 def _pairs_form(causes, size):
@@ -5976,7 +5980,11 @@ def train(
     problems with their answers, what the answers have in common, and a check with other
     answers. `PROBLEMS` has the problems of each task. `problems` can give other ones: a
     dictionary from a task to a `Problems`, for the chains of the task with this source
-    and a method other than "cost".
+    and a method other than "cost". Problems with other rules than the teacher of the task
+    has (`Problems.teacher`) have no check with the teacher: the facts of such a chain
+    have no `teacher_examples`, and a chain with `late` no `teacher_two_states`. A chain
+    of Sudoku then has the fact `test_seen`: the number of the examples of the test whose
+    given values an example of the lesson has too.
 
     A chain that learns the guess gets its targets from the cost of a first guess in a
     plain search (`_answer_lesson` with `guess`, `answers.guess_costs`): the facts of this
@@ -6135,6 +6143,10 @@ def train(
             for chain in chains.get(task, ())
             if chain.source == "answers" and chain.method != "cost"
         ]
+        # Other problems than those of the task, and if the teacher knows them: it is
+        # then the check of a chain after its training.
+        given_by = (problems or {}).get(task)
+        checked = given_by is None or given_by.teacher
         if own:
             # If each of these chains has the causes as its sites, more causes than places
             # for inner neurons end the lesson before its roles are made.
@@ -6147,7 +6159,6 @@ def train(
                 )
             guess = any(_needs_guess(task, chain, sizes, spare) for chain in own)
             places = (size, searches, random, few, seed + 10 * number)
-            given_by = (problems or {}).get(task)
             if task == "sat":
                 mine = _formula_lesson(*places, given_by)
             elif task == "maze":
@@ -6407,32 +6418,41 @@ def train(
             if tables is not None:
                 narrow, device = layout.narrow(), options.get("device")
                 fact["wrong_examples"] = wrong(narrow, tables, *lesson, device)
+                # The teacher checks a chain with the source "answers" after its training,
+                # if it knows the problems of the lesson (`Problems.teacher`).
+                told = from_answers and checked
                 if from_answers:
                     # A chain of SAT or of the maze counts the examples of a check that
-                    # the lesson has too.
-                    known = set(_keys(lesson[0])) if task != "sudoku" else None
-                    # The training of the chain is over: its last examples leave, and the
-                    # teacher makes its states now.
+                    # the lesson has too. So does a chain of Sudoku with problems that
+                    # the teacher does not know: the test is then its only check.
+                    counted = task != "sudoku" or not checked
+                    known = set(_keys(lesson[0])) if counted else None
+                    # The training of the chain is over: its last examples leave.
                     lesson = few_given = few_targets = checks = None
+                if told:
+                    # The teacher makes its states now.
                     roles, fresh = teacher_states()
                     given, targets = examples(layout, roles)
-                other = examples(layout, fresh)
-                test = other if test is None else test
+                if told or not from_answers:
+                    other = examples(layout, fresh)
+                    test = other if test is None else test
                 fact["test_examples"] = len(next(iter(test[0].values())))
                 fact["test_wrong_examples"] = wrong(narrow, tables, *test, device)
-                if from_answers:
+                if told:
                     # The check with the teacher. `exact` below does not read it.
                     fact["teacher_examples"] = len(next(iter(given.values())))
                     fact["teacher_wrong_examples"] = wrong(narrow, tables, given, targets, device)
                     fact["teacher_test_examples"] = len(next(iter(other[0].values())))
                     fact["teacher_test_wrong_examples"] = wrong(narrow, tables, *other, device)
-                if from_answers and task != "sudoku":
+                if from_answers and known is not None:
                     # The examples of each check whose given values an example of the
                     # lesson has too: such an example is no new state for the chain.
-                    names = ("test_seen", "teacher_seen", "teacher_test_seen")
-                    for name, some in zip(names, (test[0], given, other[0]), strict=True):
+                    seen = {"test_seen": test[0]}
+                    if told:
+                        seen |= {"teacher_seen": given, "teacher_test_seen": other[0]}
+                    for name, some in seen.items():
                         fact[name] = sum(key in known for key in _keys(some))
-                if chain.late and from_answers:
+                if chain.late and told:
                     # The check with the teacher: its states, and its rule for two states.
                     pair = two_states(task, narrow, fresh, size, seed + 1, source="teacher")
                     fact["teacher_two_states"] = len(next(iter(pair[0].values())))
