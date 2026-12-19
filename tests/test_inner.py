@@ -2291,6 +2291,43 @@ def test_a_chain_that_cannot_learn_from_answers(written, monkeypatch):
         with pytest.raises(ValueError, match=text):
             call()
         monkeypatch.undo()
+    # The limit is for the puzzles of the file. Other problems (`problems`) have none: their
+    # record draws them, and the file is not read. Here the search of the record stops.
+    drawn = []
+
+    def stop(grids, size):
+        raise answers.TooFew("A made-up reason.")
+
+    other = dataclasses.replace(
+        inner.PROBLEMS["sudoku"],
+        draw=lambda count, size, seed: (drawn.append(count), ([], []))[1],
+        find=stop,
+    )
+    def no_limit(call):
+        try:
+            return call()
+        except ValueError as error:
+            raise AssertionError(f"Other problems have the limit of the file: {error}") from None
+
+    monkeypatch.setattr(answers, "puzzles_of", no_teacher)
+    lesson = no_limit(lambda: inner._answer_lesson(full, most + 1, 5, 5, 0, problems=other))
+    assert lesson == {"failed": "A made-up reason."} and drawn == [most + 1]
+    # In a training too: with a limit of 100 puzzles for the small model.
+    monkeypatch.setattr(inner, "states_of", no_teacher)
+    monkeypatch.setattr(answers, "most_puzzles", lambda order: 100)
+    chains = {"sudoku": (answer_chain("conflict"),)}
+    numbers = {"searches": 101, "random": 5, "few": 5, "device": "cpu"}
+    text = "A training from answers has 100 puzzles at most for this size"
+    for problems in (None, {}, {"sat": other}):
+        with pytest.raises(ValueError, match=text):
+            inner.train(SIZE, written, ("sudoku",), chains, problems=problems, **numbers)
+    learned, (fact,) = no_limit(
+        lambda: inner.train(
+            SIZE, written, ("sudoku",), chains, problems={"sudoku": other}, **numbers
+        )
+    )
+    assert not learned and fact["failed"] == "A made-up reason." and drawn == [most + 1, 101]
+    monkeypatch.undo()
     # Numbers with no state for such a chain, before any state is made.
     monkeypatch.setattr(inner, "states_of", no_teacher)
     monkeypatch.setattr(answers, "puzzles_of", no_teacher)
@@ -4037,6 +4074,20 @@ def same_sites(sites, other):
     )
 
 
+def line_links(size):
+    """Return the links of one way through each cell of the grid of some sizes, row by row
+    and back, and the way: links that are a grid of one row, and not the grid of the
+    sizes."""
+    path = [
+        row * size.columns + (column if row % 2 == 0 else size.columns - 1 - column)
+        for row in range(size.rows)
+        for column in range(size.columns)
+    ]
+    line = np.zeros((len(path), len(path)), dtype=bool)
+    line[path[:-1], path[1:]] = line[path[1:], path[:-1]] = True
+    return line, path
+
+
 @pytest.mark.parametrize("size", [SIZE, shared.Sizes(2, 4, 5, 5, 8), shared.Sizes(2, 5, 4, 5, 8)])
 def test_the_sites_of_the_maze_from_the_links(size, monkeypatch):
     """The sites "links": a cell gets its row and its column from the links of the ways of
@@ -4079,6 +4130,15 @@ def test_the_sites_of_the_maze_from_the_links(size, monkeypatch):
         assert fact == {
             "failed": "The links are no grid: they are not the pairs of two neighbors of one."
         }
+    # Links that are a grid of another form than the model give no sites either: here
+    # each cell in one line. `grid_of` reads them as a grid of one row. The weights of
+    # such sites would be shared between the wrong cells.
+    line, path = line_links(size)
+    assert maze_answers.grid_of(line).tolist() == [[0, path.index(cell)] for cell in range(cells)]
+    sites, _, _, fact = inner.sites_of("maze", size, layout, given, targets, links=line)
+    assert sites is None
+    text = f"The links are a grid of 1 by {cells} cells, and not of"
+    assert fact == {"failed": f"{text} {size.rows} by {size.columns}."}
 
 
 def test_links_that_are_no_grid_fail_the_chain_of_the_maze(written, monkeypatch):
@@ -4112,25 +4172,132 @@ def test_links_that_are_no_grid_fail_the_chain_of_the_maze(written, monkeypatch)
         "The links are no grid: they are not the pairs of two neighbors of one."
     )
     assert arrived["exact"] and "failed" not in arrived
+    # Links that are a grid of another form than the model: one line through each cell.
+    # No training of `moves` starts with them either.
+    monkeypatch.setattr(
+        inner, "_maze_lesson", lambda *numbers: real(*numbers) | {"links": line_links(SIZE)[0]}
+    )
+    asked.clear()
+    learned, (moves, arrived) = inner.train(
+        SIZE, written, ("maze",), chains, **MAZE_NUMBERS, seed=1
+    )
+    assert asked == ["arrived"] and set(learned) == {("maze", "arrived")}
+    assert not moves["exact"] and "tried" not in moves
+    assert moves["failed"] == "The links are a grid of 1 by 12 cells, and not of 3 by 4."
     # With `small`, the links of the lesson of the model give the sites of the model, and
-    # those of the lesson of the small sizes the sites of the training.
+    # those of the lesson of the small sizes the sites of the training. Wrong links in
+    # either lesson stop the training: one link too many, or the links of a line.
     size = shared.Sizes(2, 4, 5, 5, 8)
     asked.clear()
 
+    def one_more(links, sizes):
+        links = links.copy()
+        links[0, len(links) - 1] = links[len(links) - 1, 0] = True
+        return links
+
     def of_one_size(sizes, *numbers):
         whole = real(sizes, *numbers)
-        if sizes != bad:
-            return whole
-        links = whole["links"].copy()
-        links[0, len(links) - 1] = links[len(links) - 1, 0] = True
-        return whole | {"links": links}
+        return whole | {"links": spoil(whole["links"], sizes)} if sizes == bad else whole
 
     monkeypatch.setattr(inner, "_maze_lesson", of_one_size)
-    for bad in (size, SIZE):
-        chains = {"maze": (maze_chain("moves"),)}
-        learned, (fact,) = inner.train(size, build(size), ("maze",), chains, **MAZE_NUMBERS)
-        assert not learned and not asked and not fact["exact"], bad
-        assert fact["failed"].startswith("The links are no grid"), bad
+    for spoil, text in (
+        (one_more, "The links are no grid"),
+        (lambda links, sizes: line_links(sizes)[0], "The links are a grid of 1 by"),
+    ):
+        for bad in (size, SIZE):
+            chains = {"maze": (maze_chain("moves"),)}
+            learned, (fact,) = inner.train(size, build(size), ("maze",), chains, **MAZE_NUMBERS)
+            assert not learned and not asked and not fact["exact"], bad
+            assert fact["failed"].startswith(text), bad
+            if spoil is not one_more:
+                end = f"{bad.rows * bad.columns} cells, and not of {bad.rows} by {bad.columns}."
+                assert fact["failed"].endswith(end), bad
+
+
+def test_a_training_has_the_sites_of_the_links_of_its_lesson(written, monkeypatch):
+    """`train` gives the search for the sites the links of the lesson of the chain, and not
+    the grid of the model: with other links in a lesson, `learn` gets the sites of these
+    links. Here the links are those of a grid of 3 rows and 4 columns in which the cells 0
+    and 5 have swapped their places."""
+    real = inner._maze_lesson
+    swapped = np.arange(12)
+    swapped[[0, 5]] = 5, 0
+    links = maze_answers.known_links(3, 4)[np.ix_(swapped, swapped)]
+
+    monkeypatch.setattr(inner, "_maze_lesson", lambda *numbers: real(*numbers) | {"links": links})
+    monkeypatch.setattr(inner, "_grid_sites", no_teacher)
+    seen = []
+
+    def learn(layout, given, targets, sites=None, **named):
+        seen.append(sites)
+        return None, {"rounds": [], "in_use": {}, "stopped": "the search"}
+
+    monkeypatch.setattr(inner, "learn", learn)
+    chain = dataclasses.replace(maze_chain("moves"), small=None)
+    numbers = MAZE_NUMBERS | {"tries": 2}
+    learned, (fact,) = inner.train(SIZE, written, ("maze",), {"maze": (chain,)}, **numbers)
+    assert not learned and len(seen) == 2 and seen[0] is seen[1]
+    # The first corner is the corner with the smallest number: the cell 3. The cell 5 is
+    # the corner at the other end of its row, so the columns count from the cell 3.
+    where = {cell: [cell // 4, 3 - cell % 4] for cell in range(12)}
+    where[0], where[5] = where[5], where[0]
+    assert seen[0].spots.tolist() == [where[cell] for cell in range(12)]
+    assert where[0] == [1, 2] and where[5] == [0, 3]
+    assert set(seen[0].site) == {"here", "free", "visit", "step"}
+
+
+def test_a_training_has_the_sites_of_the_causes_of_its_lesson(written, monkeypatch):
+    """`train` gives the search for the sites the causes of the lesson of the chain, and
+    not the pairs of the rule: with other pairs in a lesson, `learn` gets the sites of
+    these pairs, for each group of the chains `values` and `writes`."""
+    real = inner._formula_lesson
+    pairs = [[0, 9], [1, 2], [3, 4], [5, 6], [7, 8]]
+    monkeypatch.setattr(
+        inner, "_formula_lesson", lambda *numbers: real(*numbers) | {"causes": pairs}
+    )
+    monkeypatch.setattr(inner, "_counted_sites", no_teacher)
+    seen = {}
+
+    def learn(layout, given, targets, sites=None, **named):
+        seen[layout.chain.name] = sites
+        return None, {"rounds": [], "in_use": {}, "stopped": "the search"}
+
+    monkeypatch.setattr(inner, "learn", learn)
+    chains = {"sat": (formula_chain("values"), formula_chain("writes"))}
+    numbers = FORMULA_NUMBERS | {"tries": 1}
+    learned, facts = inner.train(SIZE, written, ("sat",), chains, **numbers)
+    assert not learned and len(facts) == 2
+    groups = {
+        "values": (("alive", "force"), ("pick",)),
+        "writes": (("force", "false", "trail"), ("decide", "undecide")),
+    }
+    assert set(seen) == set(groups)
+    for name, (of_literals, of_causes) in groups.items():
+        sites = seen[name]
+        assert set(sites.site) == {*of_literals, *of_causes}, name
+        assert sites.spots.tolist() == [[0], [1], [2], [3], [4]]
+        for group in of_literals:
+            assert sites.site[group].tolist() == [0, 1, 1, 2, 2, 3, 3, 4, 4, 0], group
+            assert sites.kind[group].tolist() == [0, 0, 1, 0, 1, 0, 1, 0, 1, 1], group
+        for group in of_causes:
+            assert sites.site[group].tolist() == [0, 1, 2, 3, 4], group
+            assert sites.kind[group].tolist() == [0] * 5, group
+    # A chain with `small`: the sites of the descent are from the causes of the lesson of
+    # the small sizes, and not from those of the lesson of the model.
+    size = shared.Sizes(2, 3, 4, 6, 12)
+    chain = dataclasses.replace(formula_chain("values"), small=SIZE)
+
+    def of_one_size(sizes, *numbers):
+        whole = real(sizes, *numbers)
+        return whole | {"causes": pairs} if sizes == SIZE else whole
+
+    monkeypatch.setattr(inner, "_formula_lesson", of_one_size)
+    seen.clear()
+    learned, (fact,) = inner.train(size, build(size), ("sat",), {"sat": (chain,)}, **numbers)
+    assert not learned and fact["small"] == dataclasses.asdict(SIZE)
+    assert seen["values"].spots.tolist() == [[0], [1], [2], [3], [4]]
+    assert seen["values"].site["alive"].tolist() == [0, 1, 1, 2, 2, 3, 3, 4, 4, 0]
+    assert seen["values"].kind["alive"].tolist() == [0, 0, 1, 0, 1, 0, 1, 0, 1, 1]
 
 
 def test_the_sites_of_sat_from_the_causes(written, monkeypatch):
@@ -4173,14 +4340,53 @@ def test_the_sites_of_sat_from_the_causes(written, monkeypatch):
             "A cause has one literal": [[0], [1, 2], [3, 4], [5, 6], [7, 8], [9]],
             "A cause is a pair of literals, one for each variable": [[0, 1, 2, 3], *known[2:]],
         }
+        # A literal that is no whole number from 0 to 9. A table would read -1 as the
+        # literal 9, and 9.0 or 8.5 would become a whole number with no error.
+        text = "A literal of a cause is no whole number of a literal of the model"
+        for literal in (-1, 10, 9.0, 8.5, True, "9", None):
+            wrong[f"{text}{' ' * len(wrong)}"] = [*known[:4], [8, literal]]
         for reason, causes in wrong.items():
-            with pytest.raises(ValueError, match=f"The causes give no sites: {reason}"):
+            with pytest.raises(ValueError, match=f"The causes give no sites: {reason.strip()}"):
                 inner.sites_of("sat", SIZE, layout, {}, {}, causes=causes)
+        # A whole number of numpy is a literal.
+        whole = [[np.int64(literal) for literal in cause] for cause in known]
+        assert same_sites(inner.sites_of("sat", SIZE, layout, {}, {}, causes=whole)[0], counted)
+        # The groups with sites are the groups of the literals and of the causes, by their
+        # names: each group of the chain is one of them.
+        assert set(counted.site) <= {*inner.LITERAL_GROUPS, *inner.CAUSE_GROUPS}
+        # Causes for another number of variables than the groups of the layout have.
+        with pytest.raises(ValueError, match="neurons, and the causes give sites for"):
+            inner._formula_sites(layout, sat_answers.known_causes(4), 4)
+    # A group with as many neurons as the model has literals is no group of the literals by
+    # this number alone: `tight` has a neuron for each clause, 12 of them here, and the
+    # model has 12 literals. It gets no site.
+    wide = shared.Sizes(2, 3, 4, 6, 12)
+    conflict = dataclasses.replace(formula_chain("conflict"), sites="causes", small=None)
+    layout = inner.Layout("sat", conflict, inner.sizes_of(build(wide), "sat"), 4)
+    assert layout.width["tight"] == 12 == 2 * wide.variables
+    sites = inner._formula_sites(layout, sat_answers.known_causes(6), 6)
+    assert sites.site == {} and sites.kind == {}
     # A chain with the teacher as its source has no causes of answers for its sites.
     by_teacher = dataclasses.replace(formula_chain("values"), source="teacher")
     layout = inner.Layout("sat", by_teacher, sizes, 4)
     with pytest.raises(ValueError, match="The task sat has no sites `causes`"):
         inner.sites_of("sat", SIZE, layout, {}, {})
+
+
+def test_the_fact_known_reads_no_order_of_the_causes():
+    """`known` of the problems of Sudoku and of SAT: the found causes are those of the
+    rules, in any order of the causes and of the members of a cause."""
+    rules = {"sudoku": answers.known_causes(SIZE.order)}
+    rules["sat"] = sat_answers.known_causes(SIZE.variables)
+    for task, known in rules.items():
+        record = inner.PROBLEMS[task]
+        assert record.known(known, SIZE) is True
+        turned = [list(reversed(cause)) for cause in reversed(known)]
+        assert turned != known and record.known(turned, SIZE) is True
+        assert record.known([set(cause) for cause in turned], SIZE) is True
+        assert record.known(known[1:], SIZE) is False
+        other = [[*known[0][:-1], known[1][-1]], [*known[1][:-1], known[0][-1]], *known[2:]]
+        assert record.known(other, SIZE) is False
 
 
 def test_the_first_half_of_a_lesson_is_one_function():
@@ -4411,12 +4617,13 @@ def test_a_training_gives_each_lesson_the_problems_of_its_task(written, monkeypa
     lessons are stopped here, so no chain trains."""
     names = {"sudoku": "_answer_lesson", "sat": "_formula_lesson", "maze": "_maze_lesson"}
     real = {name: getattr(inner, name) for name in names.values()}
-    calls = []
+    calls, given_numbers = [], []
 
     def spy(name, stop):
         def lesson(size, *numbers):
             # The record of the task is the last argument of each of the three lessons.
             calls.append((name, size, numbers[-1]))
+            given_numbers.append(numbers[:-1])
             return {"failed": "A made-up reason."} if stop(size) else real[name](size, *numbers)
 
         return lesson
@@ -4462,6 +4669,12 @@ def test_a_training_gives_each_lesson_the_problems_of_its_task(written, monkeypa
                 (names[task], SIZE),
             ]
             assert all(record is (given or {}).get(task) for _, _, record in calls)
+            # Both lessons have the same numbers: those of a training of a model with the
+            # small sizes, with the same seed. So the lesson of the small sizes is the
+            # lesson of that training.
+            lesson_seed = 2 + 10 * trained.TASKS.index(task)
+            same = (numbers["searches"], numbers["random"], numbers["few"], lesson_seed)
+            assert given_numbers[-2:] == [same, same]
 
 
 def test_too_few_ways_fail_each_chain_of_the_maze_with_answers(monkeypatch):

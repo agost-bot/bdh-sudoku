@@ -234,8 +234,15 @@ def states(formulas, values, size, count, seed, found=None):
 
 def cause_form(found, literals):
     """Return None if the causes have the form that `cause_roles` needs, and else the reason:
-    each literal is in exactly one cause, and a cause has 2 literals or more. With too few
-    answers, the search for the causes can return other sets."""
+    each literal is a whole number from 0 to `literals` - 1, each literal is in exactly one
+    cause, and a cause has 2 literals or more. With too few answers, the search for the
+    causes can return other sets. The first check is for causes of another search than
+    `causes`: a table would read the literal -1 as the last one, with no error."""
+    for cause in found:
+        for literal in cause:
+            whole = isinstance(literal, (int, np.integer)) and not isinstance(literal, bool)
+            if not whole or not 0 <= literal < literals:
+                return "A literal of a cause is no whole number of a literal of the model."
     members = np.zeros(literals, dtype=np.int64)
     for cause in found:
         np.add.at(members, list(cause), 1)

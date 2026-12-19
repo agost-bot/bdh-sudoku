@@ -136,6 +136,23 @@ def test_too_few_answers_give_no_causes_or_other_sets():
     assert sat_answers.cause_form(known[:-1], 10) == text
     assert sat_answers.cause_form(known[:-1] + [[8], [9]], 10) == "A cause has one literal."
     assert sat_answers.cause_form([list(range(10))], 10) is None
+    # A literal that is no whole number from 0 to 9. A table would read -1 as the literal
+    # 9, and each literal would then be in one cause.
+    text = "A literal of a cause is no whole number of a literal of the model."
+
+    def form(found):
+        # The check gives the reason: an error of a table is no reason.
+        try:
+            return sat_answers.cause_form(found, 10)
+        except (IndexError, TypeError, ValueError) as error:
+            raise AssertionError(f"The check of the form has an error: {error!r}") from None
+
+    for literal in (-1, 10, 9.0, 8.5, True, "9", None):
+        assert form(known[:-1] + [[8, literal]]) == text
+    # The whole numbers of numpy and of the search are literals.
+    assert sat_answers.cause_form([[np.int64(a), np.int32(b)] for a, b in known], 10) is None
+    found, _ = sat_answers.causes(sat_answers.planted(300, SIZE, 0)[1])
+    assert found == known and sat_answers.cause_form(found, 10) is None
 
 
 def test_the_counts_of_the_literals_of_a_formula():

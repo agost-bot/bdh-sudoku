@@ -118,9 +118,10 @@ neighbors of the grid, which the teacher finds from the rows and the columns.
   in the order of the cells, which the order of the neurons gives: up, left, right,
   down. The hand-written model and the teacher have the order up, right, down, left. A
   model with these weights thus makes another search than the hand-written model. The
-  chain has `small` and the grid as its sites, as with the teacher: the lesson of the
-  small sizes is made in the same way, and the rows and the columns of the grid stay
-  given for the sites.
+  chain has `small`, as with the teacher: the lesson of the small sizes is made in the
+  same way. Its sites are the cells, with the rows and the columns that the links of a
+  lesson give (the sites "links", `_link_sites`): the rows and the columns of the model
+  give no position, and two checks read them.
 - `arrived` is the other block of the maze that learns: a chain with no inner block.
 
 `COST_CHAINS` has these two chains: no learned weight of the maze of a model then comes
@@ -225,7 +226,11 @@ The training of a chain with the method "shared" (`learn` with `sites`, and `tra
    question (`_answer_sites`). The sites of each other chain are given. For
    the maze a site is a cell of the grid. For the chain `writes` of Sudoku a site is a
    digit, for the chain `values` of SAT a variable, and for the chain `conflict` of SAT a
-   clause: the order of the neurons of the model gives these sites (`COUNTED`).
+   clause: the order of the neurons of the model gives these sites (`COUNTED`). With the
+   source "answers", two of these come from the answers of a lesson and are not given:
+   the rows and the columns of the cells of the maze, from the links of the ways
+   (`_link_sites`), and the variables of SAT, as the causes of the answers
+   (`_formula_sites`).
 2. Each site has the same weights. A weight has a class: the kinds of its two neurons, and the
    offset between their sites. Each weight of a class has the same value (`_ties`). A block
    of `Chain.wide` reads the neurons of other sites, and each other block reads the neurons
@@ -325,8 +330,10 @@ Limits of the methods:
   no training did, with the options or without them: in the trainings that were looked
   into, the search ended with a neuron for a part of the cells and of the rows, columns
   and boxes only (`experiments/shared_weights/README.md` has the runs).
-  The sites of the chains `writes`, `values` and `conflict` of SAT, and of `moves`, do not
-  come from the examples: the order of the neurons of the model, or the grid, is given.
+  With the teacher, the sites of the chains `writes`, `values` and `conflict` of SAT, and
+  of `moves`, do not come from the examples: the order of the neurons of the model, or the
+  grid, is given. With the source "answers", those of `values` and `writes` of SAT and of
+  `moves` come from the answers of a lesson (`ANSWER_FORMULAS`, `ANSWER_MAZE`).
 - The source "answers" is for the chains of Sudoku and of SAT. The search for the causes
   is told the form of a cause: a set of candidates of which each answer has exactly one.
   It is not told what a row or a box is, and it is no search for rules of any form: an
@@ -617,7 +624,11 @@ class Chain:
     `sites` says where the sites of the chain come from, for "shared" (`sites_of`). "found":
     from the examples and from the teacher. "causes": from the examples and from the
     teacher too, for a chain with one neuron with a target: a site is a set of given
-    neurons, and the target is 0 if each of them is 0. "grid": the cells of the grid of the
+    neurons, and the target is 0 if each of them is 0. With the source "answers", the
+    causes of the answers of the lesson are these sites of a chain of Sudoku
+    (`_answer_sites`), and "causes" of a chain of SAT is another thing: a site is a cause
+    of the answers of the lesson, the two literals of a variable (`_formula_sites`). The
+    teacher gets no question for either. "grid": the cells of the grid of the
     maze, with the rows and the columns of the model. "links": the cells of the maze, with
     the rows and the columns that the links of the ways of a lesson give
     (`maze_answers.grid_of`), for a chain with the source "answers".
@@ -649,14 +660,17 @@ class Chain:
 
     A chain of SAT with the method "shared" can have the source "answers" too: formulas
     and their answers (`_formula_lesson`). Its given groups and targets are among
-    `SAT_ANSWER_ROLES`, and the order of the neurons gives its sites ("variables",
-    "clauses" or "one"). It can have `small`: the lesson of the small sizes then comes
-    from formulas and their answers too. It has no `late`.
+    `SAT_ANSWER_ROLES`. Its sites come from the order of the neurons ("variables",
+    "clauses" or "one"), or from the causes of the answers of its lesson ("causes"). It
+    can have `small`: the lesson of the small sizes then comes from formulas and their
+    answers too. It has no `late`.
 
     A chain of the maze with the method "shared" can have the source "answers" too: mazes
     and their ways (`_maze_lesson`). Its given groups and targets are among
-    `MAZE_ANSWER_ROLES`, its sites are the grid or "one", and it can have `small`. It has
-    no `late` and no `loose`. Each chain of the maze of a training has the same source.
+    `MAZE_ANSWER_ROLES`, and it can have `small`. Its sites are the grid of the model
+    ("grid"), the grid that the links of the ways of its lesson give ("links"), or "one".
+    It has no `late` and no `loose`. Each chain of the maze of a training has the same
+    source.
 
     The method "cost" is for the chain of the guess of a model whose Sudoku has the net of
     `relayed.py` (`shared.build` with a form), with the source "answers". Its blocks are
@@ -2425,8 +2439,12 @@ def _link_sites(layout, links, rows, columns):
     """Return the sites of a chain of the maze from the links of the ways of a lesson
     (`maze_answers.links`): a site is a cell, and its position is the row and the column
     that the links give it (`maze_answers.grid_of`). The rows and the columns of the model
-    are read for one check only: the links are for as many cells as the model has. If the
-    links are no grid, the result is None and the reason."""
+    give no position. They are read for two checks: the links are for as many cells as the
+    model has, and the grid of the links has as many rows and as many columns as the model.
+    Links can be a grid of another form: those of a way through each of 12 cells are one
+    line of 12 cells, and not the 3 rows and 4 columns of a model. With such sites the
+    weights would be shared between the wrong cells. If the links are no grid, or a grid
+    of another form than the model, the result is None and the reason."""
     if links is None:
         text = "The sites `links` of the maze come from the links of the ways of a lesson"
         raise ValueError(f"{text}, and none are given.")
@@ -2436,6 +2454,10 @@ def _link_sites(layout, links, rows, columns):
         spots = maze_answers.grid_of(links)
     except maze_answers.NoGrid as error:
         return None, str(error)
+    found = [int(spots[:, axis].max()) + 1 for axis in (0, 1)]
+    if found != [rows, columns]:
+        text = f"The links are a grid of {found[0]} by {found[1]} cells, and not of"
+        return None, f"{text} {rows} by {columns}."
     return _cell_sites(layout, spots), None
 
 
@@ -2481,31 +2503,45 @@ def _counted_sites(layout, count, repeat):
     return Sites(np.arange(count)[:, None], site, kind)
 
 
+# The groups of SAT that have sites with the sites "causes" (`_formula_sites`): those with
+# a neuron for each literal, and those with a neuron for each cause of the answers. A
+# person wrote these two lists, and the order of the neurons gives which neuron of a group
+# is which literal or which cause. What the answers give is which literals are one site.
+LITERAL_GROUPS = ("alive", "force", "false", "trail")
+CAUSE_GROUPS = ("pick", "decide", "undecide")
+
+
 def _formula_sites(layout, causes, variables):
     """Return the sites of a chain of SAT from the causes of the answers of a lesson
     (`sat_answers.causes`). A site is a cause: the literals of one variable. The causes are
     in the order of the smallest literal of each one, and the position of a site is its
     number in this order.
 
-    - A group with a neuron for each literal: the neuron of a literal is of the site of
-      its cause, and its kind is the place of the literal in the cause, the smaller
-      literal first.
-    - A group with a neuron for each cause: the neuron number n is of the cause number n,
-      as the targets of the causes have it (`sat_answers.cause_roles`).
-    - Each other group has no sites.
+    - A group with a neuron for each literal (`LITERAL_GROUPS`): the neuron number i is the
+      literal number i. It is of the site of the cause of this literal, and its kind is
+      the place of the literal in the cause, the smaller literal first.
+    - A group with a neuron for each cause (`CAUSE_GROUPS`): the neuron number n is of the
+      cause number n, as the targets of the causes have it (`sat_answers.cause_roles`).
+    - Each other group has no sites, whatever its number of neurons: a group with a neuron
+      for each clause of a model with twice as many clauses as variables is no group of
+      the literals.
 
     With the two literals of each variable as the causes, these are the sites "variables"
-    of `_counted_sites`. Causes of another form are a `ValueError`: each literal of the
-    model is in one cause, each cause has two literals, and there are as many causes as
-    the model has variables. A lesson with other causes fails before (`formula_causes`).
+    of `_counted_sites` for these groups. Causes of another form are a `ValueError`: a
+    literal is a whole number of a literal of the model, each literal of the model is in
+    one cause, each cause has two literals, and there are as many causes as the model has
+    variables. The form is checked before a literal is read as a number. A lesson with
+    other causes fails before (`formula_causes`). A group of the two lists with another
+    number of neurons than the literals or the causes is a `ValueError` too.
     """
     literals = 2 * variables
-    found = sorted(sorted(int(literal) for literal in cause) for cause in causes)
-    reason = sat_answers.cause_form(found, literals)
-    if reason is None and (len(found) != variables or {len(cause) for cause in found} != {2}):
+    causes = [list(cause) for cause in causes]
+    reason = sat_answers.cause_form(causes, literals)
+    if reason is None and (len(causes) != variables or {len(cause) for cause in causes} != {2}):
         reason = "A cause is a pair of literals, one for each variable of the model."
     if reason is not None:
         raise ValueError(f"The causes give no sites: {reason}")
+    found = sorted(sorted(int(literal) for literal in cause) for cause in causes)
     of_site, of_kind = np.zeros(literals, dtype=np.int64), np.zeros(literals, dtype=np.int64)
     for number, cause in enumerate(found):
         of_site[cause] = number
@@ -2513,10 +2549,15 @@ def _formula_sites(layout, causes, variables):
     taught = [n for b in layout.blocks if b.name not in layout.inner for n in b.targets]
     site, kind = {}, {}
     for name in (*layout.given, *taught):
-        width = layout.width[name]
-        if width == literals:
+        if name not in LITERAL_GROUPS and name not in CAUSE_GROUPS:
+            continue
+        count = literals if name in LITERAL_GROUPS else variables
+        if layout.width[name] != count:
+            text = f"The group {name} has {layout.width[name]} neurons, and the causes give"
+            raise ValueError(f"{text} sites for {count}.")
+        if name in LITERAL_GROUPS:
             site[name], kind[name] = of_site, of_kind
-        elif width == variables:
+        else:
             site[name] = np.arange(variables)
             kind[name] = np.zeros(variables, dtype=np.int64)
     return Sites(np.arange(variables)[:, None], site, kind)
@@ -5226,7 +5267,7 @@ class Problems:
     - `find(answers, size)`: what the answers have in common, and the facts of the
       search. Too few answers can be an `answers.TooFew`.
     - `known(found, size)`: if the found things are those that the rules of the task
-      give. This is a fact of the lesson: nothing reads it.
+      give, in any order of the causes. This is a fact of the lesson: nothing reads it.
     - `misfits(answers, found, size)`: how often an answer of the test does not fit the
       found things.
     - `unfit`: the text after this number, in the reason of a lesson that fails.
@@ -5256,6 +5297,12 @@ def _pairs_form(causes, size):
     return None if reason is None else f"{reason} The search for the causes needs more answers."
 
 
+def _same_causes(found, known):
+    """Return if two lists of causes are the same sets, in any order of the causes and of
+    the members of a cause."""
+    return sorted(sorted(cause) for cause in found) == sorted(sorted(cause) for cause in known)
+
+
 def _way_links(ways, size):
     """Return the links of some ways, and their facts: the numbers of the ways and of the
     links."""
@@ -5273,7 +5320,7 @@ PROBLEMS = {
         draw=lambda count, size, seed: answers.puzzles_of(size.order, count, seed),
         fresh=lambda count, size, seed: answers.puzzles_of(size.order, count, seed, fresh=True),
         find=lambda grids, size: answers.causes(grids, size.order),
-        known=lambda found, size: found == answers.known_causes(size.order),
+        known=lambda found, size: _same_causes(found, answers.known_causes(size.order)),
         misfits=lambda grids, found, size: answers.misfits(grids, found, size.order),
         unfit=f"pairs of an answer of the puzzles of the test and a cause {_NEEDS}",
     ),
@@ -5281,7 +5328,9 @@ PROBLEMS = {
         draw=lambda count, size, seed: sat_answers.planted(count, size, seed),
         fresh=lambda count, size, seed: sat_answers.planted(count, size, seed + 5),
         find=lambda values, size: sat_answers.causes(values),
-        known=lambda found, size: found == sat_answers.known_causes(size.variables),
+        known=lambda found, size: _same_causes(
+            found, sat_answers.known_causes(size.variables)
+        ),
         misfits=lambda values, found, size: sat_answers.misfits(values, found),
         unfit=f"pairs of an answer of the formulas of the test and a cause {_NEEDS}",
         form=_pairs_form,
@@ -5386,7 +5435,8 @@ def _answer_lesson(size, puzzles, random, few, seed, most=None, guess=False, pro
     `found_of`, with the problems of Sudoku (`PROBLEMS`) or with `problems`.
     """
     order = size.order
-    _answer_numbers(random, few, order, puzzles)
+    # The data has a number of puzzles: other problems do not have this limit.
+    _answer_numbers(random, few, order if problems is None else None, puzzles)
     found = found_of(problems or PROBLEMS["sudoku"], size, puzzles, seed)
     if "failed" in found:
         return found
@@ -6043,7 +6093,9 @@ def train(
             elif chain.source == "answers":
                 _answer_form(task, chain, sizes_of(model, task), spare)
                 if task == "sudoku":
-                    _answer_numbers(random, few, size.order, searches)
+                    # The data has a number of puzzles: other problems do not.
+                    limit = size.order if "sudoku" not in (problems or {}) else None
+                    _answer_numbers(random, few, limit, searches)
                     continue
                 if task == "maze":
                     # The ways give states: such a chain needs no random state.
@@ -6253,7 +6305,8 @@ def train(
                     sites, extra, goals, found = None, {}, {}, {"failed": mine["failed"]}
                 else:
                     # The causes of the answers are the sites of a chain of Sudoku with
-                    # the sites "causes". The order of the neurons gives those of SAT.
+                    # the sites "causes", and those of a chain of SAT with these sites:
+                    # for a chain with `small`, the causes of the lesson of the small sizes.
                     causes = mine["causes"] if from_answers and task == "sudoku" else few_pairs
                     sites, extra, goals, found = sites_of(
                         task, first, low, few_given, few_targets, seed, device, causes, few_links

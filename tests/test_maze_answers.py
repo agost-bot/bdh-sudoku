@@ -465,6 +465,15 @@ def test_links_that_are_no_grid():
         ring[cell, (cell + 1) % 6] = ring[(cell + 1) % 6, cell] = True
     with pytest.raises(maze_answers.NoGrid, match=text):
         maze_answers.grid_of(ring)
+    # A grid of 3 rows and 3 columns with no cell in the middle: 8 cells. With the corners
+    # of the grid as the two corners, each cell gets its place, and two cells have a link
+    # exactly if they are one step apart. Only the hole says that this is no grid: 8 cells
+    # do not fill 3 rows and 3 columns.
+    cells = [cell for cell in range(9) if cell != 4]
+    hole = maze_answers.known_links(3, 3)[np.ix_(cells, cells)]
+    assert hole.sum(axis=1).tolist() == [2] * 8
+    with pytest.raises(maze_answers.NoGrid, match=text):
+        maze_answers.grid_of(hole)
     # A link in one direction only, and a link of a cell to itself.
     for cell, other, there in ((0, 1, False), (3, 3, True)):
         links = grid.copy()
