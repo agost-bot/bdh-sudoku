@@ -78,8 +78,10 @@ def test_a_model_with_a_pool_has_more_places_and_the_same_rules(scripts, model, 
     has the tables of the model with no pool in its other places, and it runs as that
     model does."""
     regions, train = scripts["regions"], scripts["train"]
-    for name in ("gx_target", "gx_source", "gx_weight"):
+    edges = ("gx_target", "gx_source", "gx_weight", "gy_target", "gy_value", "gy_weight")
+    for name in (*edges, "gs_value", "gs_key", "drive"):
         assert np.array_equal(getattr(build(pool=0), name), getattr(model, name))
+    assert build(pool=0).count == model.count
     side, cells = 4, 16
     shapes = {name: group.shape for name, group in pooled.groups.items()}
     assert shapes["sudoku.no_place"] == (3 * side + 4, side)
@@ -98,6 +100,13 @@ def test_a_model_with_a_pool_has_more_places_and_the_same_rules(scripts, model, 
     # fires, and no neuron reads one.
     assert not np.isin(pooled.gx_target, spare).any()
     assert not np.isin(pooled.gx_source, spare).any()
+    assert not np.isin(pooled.gs_value, spare).any() and not np.isin(pooled.gs_key, spare).any()
+    # A neuron of the pool has the one gate of each plain neuron of Sudoku, from the start
+    # neuron of the task, and it is the value of no gate.
+    gates = np.isin(pooled.gy_target, spare)
+    assert sorted(pooled.gy_target[gates]) == sorted(spare)
+    assert set(pooled.gy_value[gates]) == {int(pooled.groups["sudoku.start"])}
+    assert set(pooled.gy_weight[gates]) == {1} and not np.isin(pooled.gy_value, spare).any()
     # The tables: those of the model with no pool, and 0 in the lines and the columns of
     # the pool.
     for block in trained.BLOCKS["sudoku"]:
@@ -440,7 +449,7 @@ def test_the_layouts_and_the_answers_of_a_check(scripts, monkeypatch):
     assert pool.SPARE["small"] == inner.SMALL_TRAINING["spare"]
     # A pool of 9 with the factor 3 has as many inner neurons of `hidden` and of
     # `no_place` in a training of the full size as the model with no pool and the factor
-    # 4. It is not the pool of the runs: a training of `writes` with it failed.
+    # 4. It is not the pool of the runs.
     assert 3 * (3 * 81 + 9 * 9) * 9 == 4 * 3 * 81 * 9 and 3 * (27 + 9) * 9 == 4 * 27 * 9
     cuts = list(layouts.cuts(4))
     assert len(cuts) == 117
@@ -1150,6 +1159,7 @@ def test_the_logs_of_the_full_size(scripts):
     layout, and `writes` for the layouts whose units share 6 cells at most."""
     _, rows, _ = read_fit("fit_full")
     by_name = {f"{row['seed']}:{row['trades']}": row for row in rows}
+    checks = {}
     for name in (*BRIEF, *BOTH, *ALONE, "full_2_30_pool0"):
         log = read_run(name)
         seed, trades = (int(part) for part in log["layout"].split(":"))
@@ -1160,6 +1170,8 @@ def test_the_logs_of_the_full_size(scripts):
         assert check["sets"] == line["sets"] == 324 + 9 * line["units"]
         assert len(check["more"]) == line["units"] <= 5
         more = [tuple(unit) for unit in check["more"]]
+        assert all(len(set(unit)) == 9 and set(unit) <= set(range(81)) for unit in more)
+        assert len(set(more)) == len(more) and checks.setdefault(log["layout"], check) == check
         assert scripts["fit"].shared(layout, more) == line["shared"]
         # No two units of a layout share more cells than a unit more does with another.
         units = units_of_log(scripts, log)
@@ -1183,7 +1195,7 @@ def test_the_logs_of_the_full_size(scripts):
         for chain in ("conflict", "naked"):
             (line,) = log["chains"][chain]
             solved(line, causes)
-            assert line["reference_rule"] is True
+            assert line["reference_rule"] is True and line["known"] is True
             first = (name, chain) != ("full_2_30_conflict", "naked")
             assert line["tried"][:-1] == ([] if first else [stop, stop])
         (line,) = log["chains"]["conflict"]
@@ -1196,6 +1208,7 @@ def test_the_logs_of_the_full_size(scripts):
         (line,) = log["chains"]["writes"]
         solved(line, 324 + 9 * by_name[layout]["units"])
         assert line["trainings"] == 1 and line["reference_rule"] is True
+        assert line["known"] is True
         assert line["rules_rule"] is False and line["boxes_rule"] is False
         assert line["in_use"] == {WRITES_GROUP: 81 * (27 + by_name[layout]["units"])}
         assert line["places"] == {WRITES_GROUP: 2592}
@@ -1204,11 +1217,21 @@ def test_the_logs_of_the_full_size(scripts):
         # the rules of the layout alone solves each with more guesses.
         models = log["models"]
         (boxes,), (rules,), (best,) = (models[key] for key in ("boxes", "rules", "reference"))
-        assert boxes["sets"][0]["right"] == 0 and rules["sets"][0]["right"] == 2000
+        for model in (boxes, rules, best):
+            assert [one["kind"] for one in model["sets"]] == list(SET_NAMES)
+        assert boxes["sets"][0]["right"] == 0
+        assert [one["right"] for one in rules["sets"]] == [2000, 2000]
         assert rules["sets"][0]["guesses"] > 2 * best["sets"][0]["guesses"]
+        # Each puzzle of the runs is another puzzle, and none is a puzzle of the lesson.
+        (repeats,) = log["repeats"]
+        assert [one["kind"] for one in repeats["quiz"]] == list(SET_NAMES)
+        for one in repeats["quiz"]:
+            assert one["puzzles"] == one["different"] == one["new"] == 2000
+        told = repeats["lesson"]
+        assert told["test"] == told["test_new"] == told["test_answers_new"] == 400
     for name in ALONE:
         (line,) = read_run(name)["chains"]["writes"]
-        assert line["exact"] is False and line["trainings"] == 1
+        assert line["exact"] is False and line["trainings"] == 1 and line["known"] is True
         assert len(line["tried"]) == 1 and line["tried"][0]["fits"] is False
 
 
@@ -1231,9 +1254,23 @@ def looked(scripts, name):
             "by_pair": by_pair}
 
 
-def wrong_at(training, part):
-    """The wrong examples of the last line of a part of a training."""
-    return [state for state in training["states"] if state["part"] == part][-1]["mistakes"]
+def first_at(training, part, step):
+    """Return the wrong examples of the first line of a part of a training, which has the
+    step `step`. A line counts the weights before the step of its number: the first line
+    of the calm part counts the weights at the end of the growth, and the first line of
+    the pull to whole numbers those at its start, which `kinds_of` reads."""
+    first = [state for state in training["states"] if state["part"] == part][0]
+    assert first["step"] == step
+    return first["mistakes"]
+
+
+def missing_of(seen):
+    """Return the pairs of a unit and a cell with a missing rule neuron, after a check that
+    each of them misses the rule neuron of each of the 9 digits, once."""
+    missing = sorted(tuple(place) for place in seen["kinds"]["missing"])
+    places = sorted({(unit, cell) for unit, cell, _ in missing})
+    assert missing == [(unit, cell, digit) for unit, cell in places for digit in range(9)]
+    return places
 
 
 def test_the_notes_of_the_trainings_of_the_full_size(scripts):
@@ -1268,17 +1305,20 @@ def test_the_notes_of_the_trainings_of_the_full_size(scripts):
         rounds = [state for state in training["states"] if state["part"] == "round"]
         assert [state["weights"] for state in rounds] == [["hidden"], ["writes"]]
         assert all(state["mistakes"] == 0 for state in rounds)
-        assert wrong_at(training, "calm") == 0
+        assert first_at(training, "calm", 30_000) == first_at(training, "harden", 32_000) == 0
     for name in ALONE:
         seen = looked(scripts, name)
         kinds, training = seen["kinds"], seen["training"]
         # Rule neurons are missing, and each one is that of a cell that its unit shares
         # with the other unit of a pair with 7 common cells.
         assert kinds["missing"] and seen["pairs"]
-        inside = {tuple(place) for found in seen["by_pair"].values() for place in found}
-        assert inside == {tuple(place) for place in kinds["missing"]}
+        inside = sorted(tuple(place) for found in seen["by_pair"].values() for place in found)
+        assert inside == sorted(tuple(place) for place in kinds["missing"])
+        assert len(missing_of(seen)) * 9 == len(inside)
         (first,) = [state for state in training["states"] if state["part"] == "round"][:1]
         assert first["weights"] == ["hidden"] and first["mistakes"] > 50_000
+        # At the start of the pull the chain is right for all but a few examples.
+        assert first_at(training, "harden", 32_000) < 1000
 
 
 def test_the_text_of_the_pool_and_the_logs(scripts):
@@ -1326,6 +1366,41 @@ def test_the_text_of_the_pool_and_the_logs(scripts):
         }
         count = collections.Counter(line["shared"] for line in fits)
         assert totals["fits_by_shared"] == {str(number): count[number] for number in sorted(count)}
+    # Each line of the count of the full size is another layout of the 150 walks, a line has
+    # 9 sets for each unit more, and the layouts with a set of more than one digit are as
+    # many as the totals say.
+    names = [(line["seed"], line["trades"]) for line in full_rows]
+    assert len(set(names)) == len(names) == full["rules"] + full["units"]
+    assert {seed for seed, _ in names} <= set(range(150))
+    assert {trades for _, trades in names} <= {4, 6, 8, 10, 14, 20, 30}
+    assert all(line["sets"] == 324 + 9 * line["units"] for line in full_rows)
+    assert len({line["layout"] for line in small_rows}) == len(small_rows)
+    assert sum(full["mixed_by_sets"].values()) == full["mixed"]
+    assert sum(small["mixed_by_sets"].values()) == small["mixed"]
+    # The count of the fourth task has the same draws: as many layouts for each number of
+    # sets, and the number of the layouts that got 480 answers.
+    lines = (FOLDER.parent / "other_regions" / "logs" / "layouts_full.log").read_text()
+    (other,) = [line for line in lines.splitlines() if line.startswith("totals ")]
+    other = json.loads(other[len("totals ") :])
+    by_sets = collections.Counter(line["sets"] for line in full_rows if line["class"] == "units")
+    by_sets.update({int(key): value for key, value in full["mixed_by_sets"].items()})
+    assert {key: value for key, value in other["other"].items() if key != "over"} == {
+        str(key): by_sets[key] for key in sorted(by_sets)
+    }
+    assert other["other"]["over"] == full["over"]
+    assert (other["layouts"], other["rules"]) == (full["layouts"], full["rules"])
+    # That log names the layouts with the sets of their rules and no more: the same ones.
+    named = [json.loads(line) for line in lines.splitlines() if line.startswith("{")]
+    assert sorted((line["seed"], line["trades"]) for line in named) == sorted(
+        (line["seed"], line["trades"]) for line in full_rows if line["class"] == "rules"
+    )
+    assert all(line["sets"] == 324 and line["answers"] == 120 for line in named)
+    said(
+        "If the 120 answers leave a candidate out, the count draws 480: the log of the same "
+        f"draws in `experiments/other_regions` says that this is so for {other['again']} "
+        "layouts (`again`)."
+    )
+    assert other["again"] == 2
     assert [line["layout"] for line in small_rows if line["class"] == "rules"] == [0, 49, 116]
     assert [line["layout"] for line in small_rows if line["class"] == "units"] == sorted(SIX)
     assert small["mixed_by_sets"] == {"78": 12, "124": 40, "200": 2, "228": 18}
@@ -1353,6 +1428,18 @@ def test_the_text_of_the_pool_and_the_logs(scripts):
         f"At the full size, {full['mixed'] - 1} of the {full['mixed']} layouts of the count with "
         "such sets gave 888 sets or more, against the 324 of the rules, and 1 gave 376."
     )
+    # The layout with 376 sets has no two cells with the same digit in each answer: they
+    # would give 510 sets. So it has 5 units more at most.
+    assert 376 < 324 + 2**9 - 2 <= 888 and (376 - 324) // 9 == 5
+    said(
+        "Two such cells give 510 sets, one for each way to split the 9 digits between them. "
+        "The layout with 376 sets has fewer than the 324 of its rules and 510 more."
+    )
+    said(f"The other {full['mixed'] - 1} have 888 sets or more, which says nothing either way.")
+    said(
+        f"So the {with_pool} layouts that fit are a floor, and each other class is what 120 "
+        "answers show."
+    )
     said(f"{full['mixed']} layouts of the full size, two of three, give a set of more than one")
     assert 0.66 < full["mixed"] / full["layouts"] < 0.67
     said(
@@ -1371,11 +1458,22 @@ def test_the_text_of_the_pool_and_the_logs(scripts):
         f"have a unit more that shares 7 cells with another unit. For {by_shared[6]} the "
         f"largest such number is 6, and for {by_shared[5]} it is 5."
     )
-    no_pair = by_shared[6] + by_shared[5]
+    # The layouts of the runs: the first lines of the count that fit the pool with units
+    # more. Two of them are among the layouts with 7 shared cells.
+    chosen = [
+        f"{line['seed']}:{line['trades']}"
+        for line in full_rows
+        if line["class"] == "units" and line["units"] <= 5
+    ][:4]
+    assert sorted(chosen) == sorted({*BOTH.values(), *ALONE.values()})
     said(
-        f"So if the reading holds, this training gives the rules of {no_pair} of the "
-        f"{full['fits']} layouts at most, and the places of the pool are not what holds the "
-        f"other {by_shared[7]} back."
+        f"**The 4 layouts of the runs** are {', '.join(chosen[:-1])} and {chosen[-1]}: the "
+        "first 4 lines of the count whose answers give 1 to 5 units more."
+    )
+    said("The 4 layouts are the first of the count that fit the pool with units more.")
+    said(
+        f"The runs do not say how many of the {by_shared[7]} a training solves: {len(ALONE)} "
+        "of them have a run, with one training each, and neither is solved."
     )
 
     # The four rows as regions have the most answers: each way to fill the grid with each
@@ -1388,11 +1486,32 @@ def test_the_text_of_the_pool_and_the_logs(scripts):
         for layout in (*SIX, 0, 116, "task", "boxes")
     )
     assert read_run("small_1")["chains"]["conflict"][0]["in_use"] == {"empty_cell+no_place": 78}
+    used = [line["in_use"] for line in read_run("small_1")["chains"]["conflict"]]
+    assert used == [{"empty_cell+no_place": 78}] * 2
     said("None of these 10 layouts needs a place of the pool")
     said(
-        "None of the 10 layouts whose chains are all solved needs a place of the pool: the one "
-        "training there that uses places of the pool is that of `conflict` for the layout "
-        "with sets of more than one digit."
+        "None of the 10 layouts whose chains are all solved needs a place of the pool: the "
+        "trainings there that use places of the pool are the two of `conflict`, one for each "
+        "seed, for the layout with sets of more than one digit."
+    )
+    # The puzzles of the runs and the answers of the checks of the small size that are new.
+    repeats = [
+        one
+        for layout in (*SIX, 0, 116, "task", "boxes")
+        for one in read_run(f"small_{layout}")["repeats"]
+    ]
+    quizzes = [quiz for one in repeats for quiz in one["quiz"]]
+    assert len(repeats) == 20 and all(quiz["puzzles"] == 2000 for quiz in quizzes)
+    new, apart = ([quiz[key] for quiz in quizzes] for key in ("new", "different"))
+    said(
+        f"Of the 2,000 puzzles of a set, {min(new):,} to {max(new):,} are no puzzles of the "
+        f"lesson (`new` in a log), and {min(apart):,} to {max(apart):,} are different puzzles "
+        "(`different`)."
+    )
+    fresh = [one["lesson"]["test_answers_new"] for one in repeats]
+    said(
+        "so the answers of its check are answers of its lesson, but for "
+        f"{min(fresh)} to {max(fresh)} of them (`test_answers_new`)."
     )
     # Section 6, the small size: a line of the table for each of 10 logs.
     labels = {
@@ -1524,9 +1643,14 @@ def test_the_text_of_the_pool_and_the_logs(scripts):
         f"{len(BOTH) + len(ALONE)} layouts,** with one seed each."
     )
     said(
-        f"all three chains are solved for {len(BOTH)} of {len(BOTH) + len(ALONE)} layouts of "
-        f"the full size that have a run of `writes`, and by the reading of section 8 for "
-        f"{no_pair} of the {full['fits']} at most."
+        f"all three chains are solved for {len(BOTH)} of the {len(BOTH) + len(ALONE)} layouts "
+        f"of the full size that have a run of `writes`. {by_shared[7]} of the {full['fits']} "
+        f"layouts that the pool adds have a pair of units as the {len(ALONE)} that are not "
+        "solved."
+    )
+    said(
+        f"by the count, {with_pool} or more of the {full['layouts']:,} have the places. The "
+        "layouts of the runs are the first 4 of these with units more"
     )
     # The guesses of the model of the check and of the model with the rules alone, for a
     # puzzle with one answer.
@@ -1538,7 +1662,7 @@ def test_the_text_of_the_pool_and_the_logs(scripts):
         guesses.append((best["sets"][0]["guesses"], rules["sets"][0]["guesses"], layout))
         assert boxes["sets"][0]["right"] == 0
     said(
-        "For a puzzle with one answer, the model of the check makes "
+        "As a mean of the 2,000 puzzles with one answer, the model of the check makes "
         + ", and ".join(
             f"{mine:,.2f} against {other:,.2f} guesses for {layout}"
             for mine, other, layout in guesses
@@ -1551,9 +1675,9 @@ def test_the_text_of_the_pool_and_the_logs(scripts):
         + "."
     )
     said(
-        f"For a puzzle of {guesses[0][2]} with one answer it makes {guesses[0][0]:,.2f} guesses, "
-        "and the hand-written model with the rules of the layout alone makes "
-        f"{guesses[0][1]:,.2f}."
+        f"For the 2,000 puzzles of {guesses[0][2]} with one answer it makes a mean of "
+        f"{guesses[0][0]:,.2f} guesses, and the hand-written model with the rules of the layout "
+        f"alone a mean of {guesses[0][1]:,.2f}."
     )
 
     # Section 8, the notes: a line of the table for each training of `writes`.
@@ -1567,16 +1691,14 @@ def test_the_text_of_the_pool_and_the_logs(scripts):
         assert hidden["weights"] == ["hidden"]
         assert cells == [
             f"`{name}`", layout, str(len(seen["units"])), str(by_name[layout]["shared"]),
-            f"{wrong_at(training, 'grow'):,}", f"{wrong_at(training, 'calm'):,}",
+            f"{first_at(training, 'calm', 30_000):,}",
+            f"{first_at(training, 'harden', 32_000):,}",
             f"{kinds['found']:,} of {kinds['of']:,}", f"{kinds['other']:,}",
             f"{hidden['mistakes']:,}",
         ]
     for name, layout in ALONE.items():
         seen = looked(scripts, name)
-        missing = seen["kinds"]["missing"]
-        places = {(unit, cell) for unit, cell, _ in missing}
-        assert {digit for _, _, digit in missing} == set(range(9))
-        assert len(missing) == 9 * len(places)
+        missing, places = seen["kinds"]["missing"], missing_of(seen)
         with_missing = sum(bool(found) for found in seen["by_pair"].values())
         said(
             f"**{layout}.** {len(missing):,} of the {seen['kinds']['of']:,} rule neurons are "
@@ -1593,12 +1715,24 @@ def test_the_text_of_the_pool_and_the_logs(scripts):
         training = seen["training"]
         rounds = [state for state in training["states"] if state["part"] == "round"]
         assert [state["weights"] for state in rounds] == [["hidden"], ["writes"]]
-        calm = wrong_at(training, "calm")
+        start = first_at(training, "harden", 32_000)
+        assert start > 0
         said(
-            f"Before the pull, the chain gets {f'{calm:,}' if calm else 'none'} of the 900,000 "
-            f"examples wrong. With the whole numbers of `hidden` it gets "
-            f"{rounds[0]['mistakes']:,} wrong, and with those of `writes` "
-            f"{rounds[1]['mistakes']:,}: the training ends there."
+            f"At the start of the pull, the chain gets {start:,} of the 900,000 examples "
+            f"wrong. With the whole numbers of `hidden` it gets {rounds[0]['mistakes']:,} "
+            f"wrong, and with those of `writes` {rounds[1]['mistakes']:,}: the training ends "
+            "there."
+        )
+        # A shared cell of a pair misses its rule neuron for both units or for one of them.
+        sides = collections.defaultdict(set)
+        for pair, found in seen["by_pair"].items():
+            for unit, cell, _ in found:
+                sides[pair, cell].add(unit)
+        both = sum(len(units) == 2 for units in sides.values())
+        assert both + len(sides) == len(places) and 0 < both < len(sides)
+        said(
+            f"Of the {len(sides)} shared cells with a missing rule neuron, {both} miss it for "
+            f"both units of the pair and {len(sides) - both} for one unit only."
         )
     # Two other readings: the number of the units more, and a pool with no place left.
     assert by_name["5:30"]["units"] == by_name["2:30"]["units"] == 5
@@ -1614,9 +1748,13 @@ def test_the_text_of_the_pool_and_the_logs(scripts):
         "with one training each."
     )
     said(
-        f"{by_shared[7]} of the {full['fits']} layouts that the pool adds have such a pair. No "
-        "change of the training tested the reading."
+        "That the shared cells are the reason is a guess: no change of the training tested it. "
+        f"{by_shared[7]} of the {full['fits']} layouts that the pool adds have such a pair."
     )
+    # The other neurons in use: more for the trainings that are not solved.
+    others = {name: looked(scripts, name)["kinds"]["other"] for name in (*BOTH, *ALONE)}
+    assert max(others[name] for name in BOTH) < min(others[name] for name in ALONE)
+    said("These trainings have more other neurons in use than the two that are solved.")
     said(
         f"**{len(BOTH) + len(ALONE)} layouts of {full['fits']}.** The other "
         f"{full['fits'] - len(BOTH) - len(ALONE)} layouts that the pool adds have no training."
@@ -1643,10 +1781,11 @@ def test_the_text_of_the_pool_and_the_logs(scripts):
         main,
     )
     said(
-        f"the learned model makes {guesses[0][0]:,.2f} guesses, and the hand-written model with "
-        f"the rules of the layout alone {guesses[0][1]:,.2f}",
+        f"the learned model makes a mean of {guesses[0][0]:,.2f} guesses, and the hand-written "
+        f"model with the rules of the layout alone {guesses[0][1]:,.2f}",
         main,
     )
+    said(f"it can leave out a layout that fits: {with_pool} is a floor.", main)
     said(
         f"{by_shared[7]} of the {full['fits']} layouts that the pool adds have such a pair.",
         main,
@@ -1687,7 +1826,11 @@ def test_what_the_text_of_the_pool_says_about_the_code(scripts, model, pooled):
     more = models[3].count - models[2].count
     assert more == 5 * 9 + 5 * 81 == 450
     assert f"{more} neurons more at the full size with a pool of 5" in flat
-    assert f"{more} neurons with no weight at the full size of 9 by 9 cells" in flat
+    assert (
+        f"{more} neurons at the full size of 9 by 9 cells, which read no neuron and which no "
+        "neuron reads" in flat
+    )
+    assert "has the gate that each neuron of Sudoku has, from the start neuron of the task" in flat
     start = pool.SPARE["full"] * places(models[3], hidden)
     assert f"starts with {start:,} inner neurons, 4 for each of the 2,592 places" in flat
     # The lessons: the states of a size, the puzzles, the check, and the tries.
@@ -1698,6 +1841,12 @@ def test_what_the_text_of_the_pool_says_about_the_code(scripts, model, pooled):
     assert {chain.tries for chain in scripts["train"].CHAINS.values()} == {None}
     assert inner.SHARED["tries"] == 8
     assert "runs again with another seed, up to 8 times" in flat
+    # A wrong example of the notes, and the answers of the count: the first answers of a
+    # lesson of the seed 0.
+    assert inner.FAR == 0.3 and "a sum that is more than 0.3 away from its target" in flat
+    regions = scripts["regions"]
+    assert np.array_equal(regions.grids(TWO_ROWS, 6, 0), regions.puzzles(TWO_ROWS, 12, 0)[1][:6])
+    assert "reads the first 120 answers of the lesson of the seed 0" in flat
     # The look at the weights.
     assert pool.SHARE == 0.3
     assert (

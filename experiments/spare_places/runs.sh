@@ -3,10 +3,12 @@
 # card: the count of the full size takes about 12 minutes with 12 processes. A run of the
 # small size takes about 3 minutes with one graphics card, and a training of the chain
 # `writes` of the full size about 30 minutes, with a peak near 15 GiB of its memory. A run
-# that fails ends the script.
+# that fails ends the script. A run adds its lines to its file of notes, so the files of
+# notes go first.
 set -eu
 cd "$(dirname "$0")"
 mkdir -p notes
+rm -f notes/*.txt
 card="device=cuda workers=12 threads=12"
 # The runs.
 ./run.sh fit_small fit.py size=small

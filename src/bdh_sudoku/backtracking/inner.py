@@ -2875,9 +2875,11 @@ def _answer_sites(layout, given, targets, causes):
     None, and the fact `failed` says why, if the causes do not have the same number of
     neurons, if a given neuron is in no cause, if there are more causes than places for
     inner neurons, or if no inner group has a neuron for each cause: the sites would not
-    fit the model. With too few answers, a set of candidates has one candidate in each
-    answer by chance, and the causes fail in one of these ways. Fewer causes than places
-    fit: the neurons that are left have no cause (`Sites.rest`).
+    fit the model. Fewer causes than places fit: the neurons that are left have no cause
+    (`Sites.rest`). With too few answers, a set of candidates has one candidate in each
+    answer by chance. Such causes fail here only if they are in one of these cases: what
+    else stops them is the check of the causes with other answers in `found_of`, which
+    can miss a set that holds by chance in those answers too.
     """
     top, source = _cause_form(layout)
     width = layout.width[source]
