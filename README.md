@@ -1457,7 +1457,33 @@ fit then, and trains four of them.
   they fit the pool. The size of the pool and the form of its places, for one digit, are new choices
   of a person.
 
-`experiments/spare_places/README.md` has the runs.
+`experiments/spare_places/README.md` has the runs. The next part trains `writes` for the 2 layouts
+again, with a change of the training.
+
+### Shared cells: the training of `writes` for units with most cells in common
+
+`experiments/shared_cells` looks at what the trainings of the chain `writes` make for the 2 layouts
+of the part above for which they gave no whole numbers, changes the training, and runs it again.
+A rule neuron of a unit, a cell and a digit is the neuron that says "the digit has only this cell
+left in the unit".
+
+- **What the trainings make.** With two seeds for each of the 2 layouts, none of the 4 trainings is
+  solved. Each rule neuron that a training does not have is that of a cell which two units with 7
+  common cells share. In each of the 4 trainings, each place of such a pair with the rule neuron of
+  neither unit has one neuron that does the common part of both rules and is the rule of neither:
+  45, 36, 27 and 54 places.
+- **The repair.** Each inner neuron of the chain may read the candidates of one unit only
+  (`sites=units`). The units come from the answers of the lesson, and nothing says which unit is a
+  row. With it, each of the 4 trainings is solved with its one training, and before the whole
+  numbers the weights have each rule neuron of each unit.
+- **The learned models.** With the two other chains of the rules trained too, the model ends each
+  of 16,000 runs on other puzzles as the hand-written model with the units of the answers does.
+- **The limits.** No teacher runs, as before. The repair removes no choice of a person and adds
+  one: a rule for what a neuron may read, written for the form of the rules of Sudoku and filled
+  from the answers. I wrote it with sight of these 2 layouts, so they are no fair measure of it. No
+  run shows that it does no harm to a layout whose training was solved before.
+
+`experiments/shared_cells/README.md` has the runs.
 
 ### A guess for formulas from the cost of a first guess
 
@@ -1539,6 +1565,7 @@ One test reads the logs in `experiments/formula_answers/logs/`.
 Two tests read the logs in `experiments/maze_ways/logs/` or the text of its folder.
 Four tests read the logs in `experiments/other_regions/logs/` or the text of its folder.
 Six tests read the logs, the notes or the text of `experiments/spare_places/`.
+Five tests read the logs, the notes or the text of `experiments/shared_cells/`.
 Two tests read the logs in `experiments/formula_guess/logs/`, and one of them reads the text of
 its folder.
 Two tests read the logs in `experiments/formula_marks/logs/` or the text of its folder.

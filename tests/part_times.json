@@ -221,6 +221,8 @@
   "tests/test_shared.py::test_the_script_writes_the_summary": 1.7,
   "tests/test_shared.py::test_the_texts_of_the_notebook": 3.8,
   "tests/test_shared.py::test_the_three_forms_of_the_round_agree": 2.4,
+  "tests/test_shared_cells.py": 1.2,
+  "tests/test_shared_cells.py::test_the_chain_writes_learns_with_one_unit_for_each_inner_neuron": 57.5,
   "tests/test_sites_from_data.py": 0.6,
   "tests/test_spare_places.py": 0.4,
   "tests/test_spare_places.py::test_the_chain_of_the_conflict_learns_with_spare_places": 12.0,

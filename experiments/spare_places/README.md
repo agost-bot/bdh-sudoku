@@ -403,6 +403,11 @@ another unit. For 25 the largest such number is 6, and for 2 it is 5. The runs d
 of the 72 a training solves: 2 of them have a run, with one training each, and neither is solved.
 For these 2, the places of the pool are not what holds the training back.
 
+**A later experiment** (`../shared_cells`) runs the training of `writes` for these 2 layouts again,
+with two seeds each, counts what the trainings make in the cells that two units share, and trains
+the chain with one rule more for what an inner neuron may read. Its text has the result. The runs
+and the numbers of this text are as they were.
+
 ## 9. What a person chose, and the two limits of the project
 
 The project asks for one training method that gives a model the rules of a task from examples, with
