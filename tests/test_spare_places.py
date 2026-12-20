@@ -695,6 +695,20 @@ def test_the_lines_of_the_script_of_the_pool(scripts, pooled, monkeypatch, capsy
         )
     }
     assert train.CHAINS["conflict"].tries is None
+    # The number for some chains only: each other chain keeps its own.
+    calls.clear()
+    lines = run(pool, monkeypatch, capsys, "layout=9", "tries=writes:1,naked:4")
+    assert lines[0].endswith(", chains writes,conflict,naked, tries writes:1,naked:4")
+    ((_, _, _, chains, _),) = calls
+    wanted = {"writes": 1, "conflict": None, "naked": 4}
+    assert chains == {
+        "sudoku": tuple(
+            dataclasses.replace(train.CHAINS[name], tries=number)
+            for name, number in wanted.items()
+        )
+    }
+    assert pool.tries_of("3", ["writes", "naked"]) == {"writes": 3, "naked": 3}
+    assert pool.tries_of("naked:2", ["writes", "naked"]) == {"naked": 2}
 
     # A file for the notes of a training: a line when a training says its state, a line
     # for the stage of the inner neurons of `writes`, and a line when a chain is ready,
@@ -729,6 +743,11 @@ def test_the_lines_of_the_script_of_the_pool(scripts, pooled, monkeypatch, capsy
         "seeds=1000": "The argument `seeds` has numbers under 1000.",
         "spare=0": "The argument `spare` is 1 or more.",
         "tries=0": "The argument `tries` is 1 or more.",
+        "tries=writes:0": "The argument `tries` is 1 or more.",
+        "tries=many": "The argument `tries` is 1 or more.",
+        "tries=guess:1": "The argument `tries` has the chain `guess`: the run has none.",
+        "tries=writes:1,writes:2": "The argument `tries` has the chain `writes` twice.",
+        "tries=writes:1,2": "The argument `tries` is a number, or pairs as writes:1,naked:4.",
         "answers=0": "The argument `answers` is 1 or more.",
         "lesson=0": "The argument `lesson` is 1 or more.",
         "seeds=1,1": "A seed or a chain is there twice.",
@@ -896,13 +915,15 @@ ALONE = {"full_2_30_writes": "2:30", "full_4_4_writes": "4:4"}
 BRIEF = {"full_2_30_conflict": "2:30", "full_4_4_conflict": "4:4", "full_5_30_conflict": "5:30"}
 
 
-def read_run(name):
+def read_run(name, folder=FOLDER, runs=None, script="pool.py"):
     """Return the facts of a log of `pool.py`: its regions, the count of its check, and the
     lines of each chain, of the repeated puzzles and of each model, for its seeds. The
-    lines of a log are those that its arguments ask for, in their order."""
-    command, head, where, check, *lines = (FOLDER / "logs" / f"{name}.log").read_text().splitlines()
-    assert command == f"{START}pool.py {RUNS[name]} {CARD}"
-    given = dict(part.split("=") for part in RUNS[name].split())
+    lines of a log are those that its arguments ask for, in their order. `folder`, `runs`
+    and `script` are those of another experiment whose script has the lines of `pool.py`."""
+    runs = RUNS if runs is None else runs
+    command, head, where, check, *lines = (folder / "logs" / f"{name}.log").read_text().splitlines()
+    assert command == f"{START}{script} {runs[name]} {CARD}"
+    given = dict(part.split("=") for part in runs[name].split())
     size = given.get("size", "small")
     numbers = inner.SMALL_TRAINING if size == "small" else inner.TRAINING
     states = {key: numbers[key] for key in ("random", "few")}
@@ -913,7 +934,8 @@ def read_run(name):
         f"{size} size, layout {given['layout']}, pool {pool}, spare {spare}, {states}, "
         f"device cuda, lesson 2000, compare {count}, chains {','.join(chains)}"
     )
-    assert head == text + (f", tries {given['tries']}" if "tries" in given else "")
+    text += f", tries {given['tries']}" if "tries" in given else ""
+    assert head == text + (", sites units" if given.get("sites") == "units" else "")
     check = json.loads(check)["check"]
     # The model of the check is there if the answers give whole units that the pool holds.
     best = "reference" if check["more"] is not None and len(check["more"]) <= pool else "rules"
@@ -949,28 +971,33 @@ def read_fit(name):
     return head, [json.loads(line) for line in lines], json.loads(totals[len("totals ") :])
 
 
-def read_notes(name):
-    """Return the trainings of the notes of a run, in their order: for each one its chain,
-    its states, and its line `kinds` if it has one. The steps of a training grow, and the
-    line of the facts of a chain comes after its last training."""
+def read_notes(name, folder=FOLDER, seeds=(0,)):
+    """Return the trainings of the notes of a run, in their order: for each one its seed,
+    its chain, its states, and its lines `kinds` and `shared` if it has them. The steps of
+    a training grow, and the line of the facts of a chain comes after its last training.
+    The trainings of a seed come before those of the next seed."""
     found, now, since = [], None, 0
-    for line in map(json.loads, (FOLDER / "notes" / f"{name}.txt").read_text().splitlines()):
-        assert line["seed"] == 0
+    for line in map(json.loads, (folder / "notes" / f"{name}.txt").read_text().splitlines()):
+        assert line["seed"] in seeds
         if "fact" in line:
             for training in found[since:]:
                 training["chain"] = line["fact"]["chain"]
             found[-1]["fact"] = line["fact"]
             now, since = None, len(found)
-        elif "kinds" in line:
-            assert "kinds" not in now
-            now["kinds"] = line["kinds"]
+        elif "kinds" in line or "shared" in line:
+            (key,) = set(line) - {"seed", "time"}
+            assert key not in now and line["seed"] == now["seed"]
+            now[key] = line[key]
         else:
             state = line["state"]
             if now is None or state["step"] < now["states"][-1]["step"]:
-                now = {"states": []}
+                now = {"states": [], "seed": line["seed"]}
                 found.append(now)
+            assert line["seed"] == now["seed"]
             now["states"].append(state)
     assert since == len(found)
+    places = [seeds.index(one["seed"]) for one in found]
+    assert places == sorted(places)
     return found
 
 

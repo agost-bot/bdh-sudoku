@@ -898,6 +898,12 @@ SHARED_CHAINS = {
 # The sites of such a chain, if they are not those of `SHARED_CHAINS`: the search for the
 # sites of `guess` asks the teacher, and the order of the neurons gives the same sites.
 ANSWER_SITES = {"guess": "cells"}
+# The other sites of the chain `writes` of Sudoku from answers: "units" (`_unit_sites`), in
+# the place of "digits". The runs of `experiments/shared_cells` have them: with "digits",
+# no training of `writes` gave whole numbers for regions with two units that have 7 cells
+# in common. `ANSWER_CHAINS` keeps "digits": the saved runs of the script and the logs of
+# the earlier experiments are from trainings with them.
+UNIT_SITES = {"writes": "units"}
 ANSWER_CHAINS = {
     task: tuple(
         dataclasses.replace(
@@ -2175,12 +2181,19 @@ class Sites:
     has for each site, and the neurons that are left have no site and no weight (`_ties`).
     The sites of causes have it (`_sites_of_causes`): the number of the causes comes from
     the answers of a lesson, and not from the model.
+
+    `reads` says which weights an inner block can have, on top of the classes of `_ties`:
+    a dictionary from the name of a block of the layout to a table of True and False
+    (its neurons, the neurons that it reads, with the threshold as the last one if the
+    block has one). A weight with False is 0. The table must be the same for each site,
+    as the classes are: the sites "units" make it from the kinds (`_unit_sites`).
     """
 
     spots: np.ndarray
     site: dict
     kind: dict
     rest: bool = False
+    reads: dict | None = None
 
 
 def _spots(sites):
@@ -2342,6 +2355,9 @@ def _ties(layout, sites, device):
     the kinds that the model has places for have weights. A neuron of a block of `plain` of
     the chain has no site, and it is a kind of its own: in the two numbers of the lines, it
     counts as a neuron of the site 0.
+
+    With `Sites.reads`, a block has only the weights of its table there: each other weight
+    is 0. A table of another form than the weights of the block is a `ValueError`.
     """
     import torch
 
@@ -2414,6 +2430,12 @@ def _ties(layout, sites, device):
                 mine = mine * (2 * span + 1) + (offset + span)
             code = np.where(fits, mine, code)
             allowed |= fits
+        if sites.reads is not None and block.name in sites.reads:
+            mask = np.asarray(sites.reads[block.name], dtype=bool)
+            if mask.shape != allowed.shape:
+                text = f"The table `reads` of the block {block.name} has the form {mask.shape}"
+                raise ValueError(f"{text}, and the table of its weights {allowed.shape}.")
+            allowed &= mask
         ids = np.full(code.shape, -1, dtype=np.int64)
         values, inverse = np.unique(code[allowed], return_inverse=True)
         ids[allowed] = inverse.ravel()
@@ -2514,6 +2536,85 @@ def _counted_sites(layout, count, repeat):
         site[name] = index % count if repeat else index // each
         kind[name] = index // count if repeat else index % each
     return Sites(np.arange(count)[:, None], site, kind)
+
+
+def _unit_sites(layout, side, causes):
+    """Return the sites "units" of a chain of Sudoku, and None: or None and the reason why
+    the causes give none.
+
+    The sites are the digits, as with the sites "digits" (`_counted_sites`). On top of
+    them, each inner neuron reads the candidates of one **unit** only (`Sites.reads`). A
+    unit is a set of cells whose candidates of one digit are a cause of the answers
+    (`answers.causes`), for each digit: a row, a column or a box of a Sudoku. The causes
+    give the units, and nothing says which unit is a row. The candidates of one cell are a
+    cause too, and no unit.
+
+    Why: with the digits alone as the sites, an inner neuron can read each cell. For two
+    units with most of their cells in common, one neuron that reads both costs less weight
+    than the two rule neurons, and it gives nearly the same sums in the examples. The
+    trainings of `writes` of such regions made these neurons, and no whole numbers came of
+    them (`experiments/shared_cells`).
+
+    The kinds of the inner groups of a block get the units in turn: the kind k of the
+    block, counted through its groups, has the unit k % units. So each unit has the same
+    number of kinds in each site, or one more. A given group with a neuron for each
+    candidate, in the order cell * side + digit, is read through the unit. Each other group
+    that an inner block reads, and its threshold, is read by each neuron.
+
+    The causes give no sites, with the reason, if a cause that is no cell has more than
+    one digit, if a set of cells is a cause for some digits only, if there is no unit, or
+    if a block has fewer kinds for a unit than the unit has cells: a rule needs a neuron
+    for each cell of its unit."""
+    cells = side * side
+    units = {}
+    for cause in causes:
+        where = tuple(sorted({int(candidate) // side for candidate in cause}))
+        digits = {int(candidate) % side for candidate in cause}
+        if len(where) == 1:
+            continue
+        if len(digits) != 1:
+            return None, "A cause that is no cell has more than one digit."
+        units.setdefault(where, set()).update(digits)
+    if any(len(digits) != side for digits in units.values()):
+        return None, "A set of cells is a cause for some digits only."
+    if not units:
+        return None, "The causes have no unit."
+    units = sorted(units)
+    inside = np.zeros((len(units), cells), dtype=bool)
+    for number, unit in enumerate(units):
+        inside[number, list(unit)] = True
+    sites = _counted_sites(layout, side, True)
+    reads = {}
+    for block in layout.blocks:
+        if block.name not in layout.inner:
+            continue
+        kinds, first = [], 0
+        for name in block.targets:
+            width = layout.width[name]
+            if width % side:
+                text = f"The group {name} has {width} neurons: this is no whole number of"
+                raise ValueError(f"{text} neurons for each of the {side} digits.")
+            # The neuron i of an inner group is of the kind i // sites of its group
+            # (`_about`): the kinds of the block count on through its groups.
+            kinds.append(first + np.arange(width) // side)
+            first += width // side
+        kinds = np.concatenate(kinds)
+        most = int(kinds.max()) + 1
+        if most // len(units) < max(len(unit) for unit in units):
+            text = f"The block {block.name} has {most} kinds of neurons for {len(units)} units"
+            return None, f"{text}: fewer for a unit than the unit has cells."
+        parts = []
+        for name in block.sources:
+            width = layout.width[name]
+            if name in sites.site and name not in layout.made and width == cells * side:
+                # The neuron j of the group is the candidate j: its cell is j // side.
+                parts.append(inside[kinds % len(units)][:, np.arange(width) // side])
+            else:
+                parts.append(np.ones((len(kinds), width), dtype=bool))
+        if block.bias:
+            parts.append(np.ones((len(kinds), 1), dtype=bool))
+        reads[block.name] = np.concatenate(parts, axis=1)
+    return dataclasses.replace(sites, reads=reads), None
 
 
 # The groups of SAT that have sites with the sites "causes" (`_formula_sites`): those with
@@ -5026,6 +5127,10 @@ def sites_of(
       That search also makes states with one cell or two cells alone, which join the
       examples. With the cells as the sites no search runs: `train` makes these states
       for a chain that learns the guess from answers (`_alone_cells`).
+    - "units", for Sudoku: the sites are the digits, and each inner neuron reads the
+      candidates of one unit only: a set of cells that `causes` has as a cause for each
+      digit (`_unit_sites`). Causes with no such units give no sites: the sites are None
+      and the fact `failed` says why. With no `causes`, a `ValueError`.
     - "one": the chain is one site. Each neuron is then a kind of its own, and no two
       weights are shared: the training is gradient descent with the options of the method.
       A chain with blocks of `loose` has no such training: a `ValueError`.
@@ -5049,6 +5154,13 @@ def sites_of(
         raise ValueError("A chain with blocks of `loose` has no training with one site.")
     if name == "one":
         sites = Sites(np.zeros((1, 1), dtype=np.int64), {}, {})
+    elif (task, name) == ("sudoku", "units"):
+        if causes is None:
+            text = "The sites `units` of Sudoku come from the causes of the answers of a"
+            raise ValueError(f"{text} lesson, and none are given.")
+        sites, reason = _unit_sites(layout, size.order**2, causes)
+        if sites is None:
+            return None, given, targets, {"failed": reason}
     elif (task, name) in COUNTED:
         count, repeat = COUNTED[task, name]
         sites = _counted_sites(layout, count(size), repeat)
@@ -5220,7 +5332,8 @@ def _answer_form(task, chain, sizes, spare):
         if name not in ANSWER_ROLES + GUESS_ROLES:
             raise ValueError(f"{start}: the answers do not give the role `{name}`.")
     # The errors of `sites_of` for the name of the sites, before a lesson is made.
-    if chain.sites not in ("causes", "one") and (task, chain.sites) not in COUNTED:
+    named = chain.sites in ("causes", "one") or (task, chain.sites) == ("sudoku", "units")
+    if not named and (task, chain.sites) not in COUNTED:
         raise ValueError(f"The task {task} has no sites `{chain.sites}` for the method `shared`.")
     if chain.sites == "one" and chain.loose:
         raise ValueError("A chain with blocks of `loose` has no training with one site.")

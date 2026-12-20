@@ -33,9 +33,13 @@ a way to cut the grid, in the order of `layouts.cuts`; full: seed:trades of
 check at the full size: 1000; the small size takes each answer), and those of
 `../other_regions/train.py`: `seeds`, `lesson`, `random`, `few`, `device`, `compare`,
 `chains`, `workers`, `threads`. `tries` is the largest number of trainings of a chain
-(that of the chain: `inner.SHARED`). `notes` is a file that gets a line from time to time
-while a chain trains, and a line with the facts of each chain when it is ready: a training
-of the full size prints nothing for half an hour or more. For each training of the chain
+(that of the chain: `inner.SHARED`): one number for each chain of the run, or a number for
+some chains only, as `writes:1` or `writes:1,naked:4` (`tries_of`). `sites` is `digits` or
+`units` (digits): with `units`, each inner neuron of the chain `writes` reads the
+candidates of one unit of the answers (`inner.UNIT_SITES`, `../shared_cells`). `notes` is a
+file that gets a line from time to time while a chain trains, and a line with the facts of
+each chain when it is ready: a training of the full size prints nothing for half an hour
+or more. For each training of the chain
 `writes`, the file also gets a line `kinds`: which rule neurons of the units the training
 has before whole numbers come of its weights (`kinds_of`).
 
@@ -75,6 +79,10 @@ SPARE = {"small": 4, "full": 4}
 SHARE = 0.3
 # The largest number of sets of the count of the check.
 LIMIT = 2000
+# More lines of the notes for each training of the chain `writes`, by the key of the line:
+# a function of the table of the input weights of its inner neurons, of the units and of
+# the side, as `kinds_of` is one. `../shared_cells/cells.py` adds one.
+LOOKS = {}
 
 
 def layout_of(size_name, name):
@@ -165,22 +173,17 @@ def units_of(layout, more=()):
     return list(found)
 
 
-def kinds_of(table, units, side):
-    """Return which rule neurons of some units a table of weights has: the input weights
-    of the inner neurons of the chain `writes` (neurons, candidates), before whole numbers
-    come of them (`keep` of `inner.learn`). No training reads this function.
+def rules_of(table, units, side):
+    """Return the neurons in use of a table of the input weights of the inner neurons of
+    the chain `writes` (neurons, candidates), and for each of them the rule neuron that it
+    is: the number of its unit, its cell and its digit, or None for a neuron of another
+    form. No training reads this function.
 
     The rule neuron of a unit, a cell and a digit says that the cell is the only place of
     the digit in the unit. Its largest weight is above 0: that of the digit in the cell.
     Its weight of the digit in each other cell of the unit is below 0 and as large, so the
     neuron gives 0 if the digit has another place in the unit. Each other weight is small
-    (`SHARE`). A neuron with no weight is not in use.
-
-    The facts: `in_use`, the neurons in use; `of`, the rule neurons of the units, `side`
-    times `side` for each unit; `found`, how many of them the table has; `twice`, the
-    neurons in use that are a second neuron of one of them; `other`, the neurons in use of
-    another form; and `missing`, the rule neurons that the table does not have, each as
-    the number of its unit, its cell and its digit."""
+    (`SHARE`). A neuron with no weight is not in use."""
     table = np.asarray(table, dtype=np.float64)
     wanted = {}
     for number, unit in enumerate(units):
@@ -189,7 +192,7 @@ def kinds_of(table, units, side):
                 rest = frozenset(other * side + digit for other in unit if other != cell)
                 wanted[cell * side + digit, rest] = [number, cell, digit]
     used = np.flatnonzero(np.abs(table).max(axis=1) > 0)
-    found, twice, other = set(), 0, 0
+    forms = []
     for neuron in used:
         weights = table[neuron]
         top = int(weights.argmax())
@@ -197,13 +200,37 @@ def kinds_of(table, units, side):
         small = np.abs(weights) < SHARE * weights[top]
         small[top] = True
         key = (top, frozenset(np.flatnonzero(large).tolist()))
-        if not (large | small).all() or key not in wanted:
+        forms.append(wanted.get(key) if (large | small).all() else None)
+    return used, forms
+
+
+def kinds_of(table, units, side):
+    """Return which rule neurons of some units a table of weights has: the input weights
+    of the inner neurons of the chain `writes` (neurons, candidates), before whole numbers
+    come of them (`keep` of `inner.learn`). `rules_of` says which neuron is which rule
+    neuron. No training reads this function.
+
+    The facts: `in_use`, the neurons in use; `of`, the rule neurons of the units, `side`
+    times `side` for each unit; `found`, how many of them the table has; `twice`, the
+    neurons in use that are a second neuron of one of them; `other`, the neurons in use of
+    another form; and `missing`, the rule neurons that the table does not have, each as
+    the number of its unit, its cell and its digit."""
+    used, forms = rules_of(table, units, side)
+    found, twice, other = set(), 0, 0
+    for form in forms:
+        if form is None:
             other += 1
-        elif key in found:
+        elif tuple(form) in found:
             twice += 1
         else:
-            found.add(key)
-    missing = sorted(place for key, place in wanted.items() if key not in found)
+            found.add(tuple(form))
+    wanted = [
+        [number, cell, digit]
+        for number, unit in enumerate(units)
+        for cell in unit
+        for digit in range(side)
+    ]
+    missing = sorted(place for place in wanted if tuple(place) not in found)
     facts = {"in_use": len(used), "of": len(wanted), "found": len(found)}
     return facts | {"twice": twice, "other": other, "missing": missing}
 
@@ -213,7 +240,8 @@ def notes_of(path, seed, units=()):
     of `seed` train: a line for the state of a training from time to time, a line for
     the facts of each chain when they are ready, and for each training of the chain
     `writes` a line with the rule neurons of the units `units` that it has before whole
-    numbers come of the weights of its inner neurons (`kinds_of`)."""
+    numbers come of the weights of its inner neurons (`kinds_of`), and a line for each
+    function of `LOOKS`."""
 
     def write(kind, fact):
         line = {"seed": seed, "time": time.strftime("%H:%M:%S"), kind: fact}
@@ -225,6 +253,8 @@ def notes_of(path, seed, units=()):
         if names == ["hidden"]:
             side = len(units[0])
             write("kinds", kinds_of(tables["hidden"], units, side))
+            for key, look in LOOKS.items():
+                write(key, look(tables["hidden"], units, side))
 
     return {
         "report": lambda fact: write("fact", fact),
@@ -240,6 +270,30 @@ def reference(size, layout, pool, units=()):
         return shared.build(
             size.rows, size.columns, size.variables, size.clauses, size.order, pool=pool, more=units
         )
+
+
+def tries_of(text, names):
+    """Return the largest number of trainings of the chains `names` that the argument
+    `tries` gives: a dictionary from the name of a chain to a number. `text` is one number,
+    for each chain, or pairs of a chain and a number with commas, for these chains only:
+    a training of `writes` of the full size takes half an hour, and one of `naked` some
+    seconds. A wrong argument ends the script with the reason."""
+    if ":" not in text:
+        pairs = [(name, text) for name in names]
+    else:
+        pairs = [tuple(part.split(":", 1)) for part in text.split(",")]
+        if any(len(pair) != 2 for pair in pairs):
+            raise SystemExit("The argument `tries` is a number, or pairs as writes:1,naked:4.")
+    found = {}
+    for name, number in pairs:
+        if name not in names:
+            raise SystemExit(f"The argument `tries` has the chain `{name}`: the run has none.")
+        if name in found:
+            raise SystemExit(f"The argument `tries` has the chain `{name}` twice.")
+        if not number.isdigit() or int(number) < 1:
+            raise SystemExit("The argument `tries` is 1 or more.")
+        found[name] = int(number)
+    return found
 
 
 def main():
@@ -261,6 +315,9 @@ def main():
     workers = int(options.pop("workers", os.cpu_count()))
     threads = int(options.pop("threads", os.cpu_count()))
     notes, tries = options.pop("notes", None), options.pop("tries", None)
+    kind = options.pop("sites", "digits")
+    if kind not in ("digits", "units"):
+        raise SystemExit("The argument `sites` is digits or units.")
     if options:
         raise SystemExit(f"The script has no argument `{sorted(options)[0]}`.")
     least = {"seeds": min(seeds), "compare": count, "pool": pool} | states
@@ -270,7 +327,6 @@ def main():
     if max(seeds) >= 1000:
         raise SystemExit("The argument `seeds` has numbers under 1000.")
     most = {"lesson": lesson, "workers": workers, "threads": threads, "spare": spare}
-    most |= {} if tries is None else {"tries": int(tries)}
     for key, number in (most | {"answers": sample}).items():
         if number < 1:
             raise SystemExit(f"The argument `{key}` is 1 or more.")
@@ -280,13 +336,24 @@ def main():
         raise SystemExit(f"There is no chain `{sorted(set(names) - set(other.CHAINS))[0]}`.")
     chains = tuple(other.CHAINS[chain] for chain in names)
     if tries is not None:
-        chains = tuple(dataclasses.replace(chain, tries=int(tries)) for chain in chains)
+        most = tries_of(tries, names)
+        chains = tuple(
+            dataclasses.replace(chain, tries=most.get(chain.name, chain.tries))
+            for chain in chains
+        )
+    if kind == "units":
+        # Each inner neuron of `writes` reads the cells of one unit (`inner.UNIT_SITES`).
+        chains = tuple(
+            dataclasses.replace(chain, sites=inner.UNIT_SITES.get(chain.name, chain.sites))
+            for chain in chains
+        )
     size = inner.SMALL_SIZES if size_name == "small" else shared.Sizes(3, **shared.BASE)
     layout = layout_of(size_name, name)
     head = f"{size_name} size, layout {name}, pool {pool}, spare {spare}, {states}"
     head = f"{head}, device {device}, lesson {lesson}, compare {count}"
     head = f"{head}, chains {','.join(names)}"
-    print(head if tries is None else f"{head}, tries {tries}", flush=True)
+    head = head if tries is None else f"{head}, tries {tries}"
+    print(head if kind == "digits" else f"{head}, sites {kind}", flush=True)
     print(json.dumps({"regions": [list(region) for region in layout]}), flush=True)
     units, facts = more_units(layout, check_grids(layout, sample, 0, workers))
     print(json.dumps({"check": facts}), flush=True)
