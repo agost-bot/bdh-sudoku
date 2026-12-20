@@ -10,10 +10,12 @@ times as many, and the rule of Jeroslow and Wang, a known rule that a person wro
 scores of the second turn, which the method gives at its end, make 23.95 to 25.82. A lesson has
 formulas with 20 and with 12 variables only.
 
-**What this is not.** No model has the learned guess. Each search of this folder is a plain program:
-the search program of the model with another rule for its guess. The model has no neurons for the
-numbers that the score reads. So this is a count in plain searches, which comes before a change of
-the model. A later part says what the model would need.
+**What this is not.** No model has the learned guess of this folder. Each search of this folder is a
+plain program: the search program of the model with another rule for its guess. The score here is a
+net with numbers with a point, which reads logarithms: no model can have it as it is. So this is a
+count in plain searches, which comes before a change of the model. A later part says what the model
+would need, and a later experiment, `../formula_marks`, learns a score with whole numbers by the
+same method and gives it to the model.
 
 ## The terms
 
@@ -177,7 +179,9 @@ said, a learned score is the score of the first turn that reads both halves.
 
 ## What a model with this guess would need
 
-This is not built. The model has the formula in its synapses, and its attention gives each clause
+This is not built in this folder: `../formula_marks` builds it, and its text says what it took. The
+list below is as it was written before. The model has the formula in its synapses, and its attention
+gives each clause
 the number of its alive literals (`sat.rules`: `tight` is 1 for a clause with one alive literal and
 2 for a clause with none). A model with the learned guess would need:
 

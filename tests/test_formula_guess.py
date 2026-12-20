@@ -510,7 +510,8 @@ def test_the_logs_and_the_numbers_of_the_text(train, searches):
     seconds = sorted({line["seconds"] for line in turns})
     assert f"A training takes {seconds[0]:.0f} to {seconds[-1]:.0f} seconds with 20" in flat
     assert "That is 18 trainings of 2 turns." in flat and len(turns) == 36
-    assert "**What this is not.** No model has the learned guess." in flat
+    assert "**What this is not.** No model has the learned guess of this folder." in flat
+    assert "This is not built in this folder: `../formula_marks` builds it" in flat
     assert not [line for line in text.splitlines() if len(line) > 100 and not line.startswith("|")]
 
 
@@ -530,7 +531,7 @@ def test_the_part_of_the_main_text():
     assert f"{text_of} {opened['sets'][3]['guesses'] / 2000:.2f}." in flat
     text_of = f"The scores of the second turn make {min(second):.2f} to {max(second):.2f}."
     assert text_of in flat and len(second) == len(values) == 6
-    assert "No model has the learned guess: each search of the experiment is a plain" in flat
+    assert "No model has the learned guess of this experiment: each search of the" in flat
     for kind, low, high in (("own", "36.27", "44.69"), ("opposite", "38.51", "42.14")):
         mine = [line for line in fresh if line["rule"] == "turn" and line.get("kind") == kind]
         values = [line["sets"][3]["guesses"] / 2000 for line in mine if line["turn"] == 0]

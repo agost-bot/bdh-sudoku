@@ -1464,8 +1464,8 @@ fit then, and trains four of them.
 The model for formulas (SAT) guesses that the first variable with no value is true.
 `experiments/formula_guess` learns another guess with the method of the learned guess of Sudoku:
 searches measure what a first guess costs, and a small net learns this cost. No model has the
-learned guess: each search of the experiment is a plain program, the search program of the model
-with another rule for its guess.
+learned guess of this experiment: each search of the experiment is a plain program, the search
+program of the model with another rule for its guess. The next part gives the model a learned guess.
 
 - **The score.** A literal (a variable or its opposite) reads six counts: how many clauses with 2,
   with 3, and with 4 or more literals that are not false have it, and the same for its opposite. A
@@ -1482,11 +1482,42 @@ with another rule for its guess.
   36.27 to 44.69, and those that read the counts of its opposite only 38.51 to 42.14: for these
   formulas, both halves give fewer guesses than one.
 - **The limits.** The runs remove no step that a person designs: a person chose what a literal
-  reads, the net and the cost. The model has no neurons for the six counts, so the guess of the
-  model is as before. That a formula has no answer is checked only by the agreement of the rules,
+  reads, the net and the cost. No model can have this net as it is: it has numbers with a point
+  and reads logarithms. That a formula has no answer is checked only by the agreement of the rules,
   which all run in one search program.
 
 `experiments/formula_guess/README.md` has the runs.
+
+### A learned guess for formulas inside the model
+
+`experiments/formula_marks` learns a score for the guess of a formula that neurons can compute, and
+gives it to the model for formulas: the model then makes the learned guess with its own neurons.
+
+- **The score.** Whole numbers only. A mark of a literal is a sum of its six counts with a threshold
+  at 0, the number of a literal is a sum of its 8 marks, and rising levels sort the numbers into 16
+  classes. The guess is the first literal of a variable with no value in the best class. The
+  training is that of `experiments/formula_guess`, with two steps more: whole numbers, and levels.
+- **In plain searches.** For 2,000 formulas with 50 variables that no training and no choice of the
+  experiment read, the six scores make 22.80 to 25.80 guesses for a formula, the present rule
+  255.92, the rule of Jeroslow and Wang 36.07, and the six nets of `experiments/formula_guess` 24.24
+  to 26.09. A range is the lowest and the highest mean of six trainings.
+- **In the model.** `sat.build` has an argument `guess`. The model with a score has neurons that
+  say how many alive literals a clause has, the formula in its synapses a third time, so that each
+  literal gets its counts, neurons for the marks and the classes with the weights of the score, and
+  a guess of a literal in the place of a guess of a variable. For each of the six scores and each
+  of 10,000 formulas, the model makes the guesses of the plain search with the score and takes the
+  same guesses back, in the same order, and ends with the same answer: 60,000 runs, and none
+  differs.
+- **The cost.** The model for 50 variables has 8,887 neurons with the guess and 2,679 without, and
+  its search waits 8 rounds before a guess and not 5. For the formulas with 50 variables its runs
+  still take 6.9 to 7.6 times fewer rounds. For mixed formulas with 12 variables they take 6.0% to
+  6.6% more.
+- **The limits.** No teacher runs and no answer of a formula is read, as before. No choice of a
+  person is gone: a person chose what a literal reads and the form of the score, and I wrote the
+  neurons that carry the score by hand. The training runs outside the model, and the model for
+  three tasks does not have the guess.
+
+`experiments/formula_marks/README.md` has the runs.
 
 ## Tests
 
@@ -1508,6 +1539,7 @@ Four tests read the logs in `experiments/other_regions/logs/` or the text of its
 Six tests read the logs, the notes or the text of `experiments/spare_places/`.
 Two tests read the logs in `experiments/formula_guess/logs/`, and one of them reads the text of
 its folder.
+Two tests read the logs in `experiments/formula_marks/logs/` or the text of its folder.
 A last test reads two
 files of `results/inner/` with the saved outputs of the notebook of the inner neurons. This
 command does the tests that use only the CPU:
