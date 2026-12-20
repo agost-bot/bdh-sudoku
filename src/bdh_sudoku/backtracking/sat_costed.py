@@ -20,9 +20,10 @@ The terms:
   with no guess left to take back.
 - What a literal **reads** is six numbers (`reads`): how many clauses with exactly 2 alive
   literals have it, how many with exactly 3, and how many with 4 or more, and the same
-  three numbers of its opposite. The model counts the alive literals of each clause with
-  its attention (`tight`), so numbers of this kind are in its reach. It has no neurons
-  for them today.
+  three numbers of its opposite. A clause counts once for each of its places with the
+  literal, and a clause that is already true counts too: a true literal is alive. The
+  model counts the alive literals of each clause with its attention (`tight`), so numbers
+  of this kind are in its reach. It has no neurons for them today.
 - A **score** gives each literal of a free variable a number from what it reads: an
   estimate of the logarithm of the cost. The search with a score guesses the literal with
   the lowest number, and the first of them if more have it.
@@ -96,14 +97,19 @@ def settle(false, formula):
         false[forced ^ 1] = True
 
 
-def reads(false, formula):
+def reads(false, formula, open_only=False):
     """Return what each literal reads in a state (literals, 2 * len(SIZES)): the numbers of
     the clauses with exactly 2, exactly 3, and 4 or more alive literals in which it is
     alive, and then the same numbers of its opposite. A clause counts once for each of its
-    places with the literal."""
+    places with the literal. A clause that is already true counts too: a literal is true
+    if its opposite is false, and a true literal is alive. With `open_only`, a clause with
+    a true literal counts for no literal: no score reads this, and `open_rule` does."""
     flat, owner = formula.flat, formula.owner
     alive = ~false[flat]
     size = np.bincount(owner[alive], minlength=formula.clauses)[owner]
+    if open_only:
+        true = np.bincount(owner[alive & false[flat ^ 1]], minlength=formula.clauses)
+        alive = alive & (true[owner] == 0)
     literals = 2 * formula.variables
     kinds = [size == number for number in SIZES[:-1]] + [size >= SIZES[-1]]
     mine = np.stack(
@@ -131,8 +137,20 @@ def short_rule(false, formula, rng):
     """A rule that a person wrote, as a measure: the literal with the most weight of the
     clauses that have it, where a clause with 2 alive literals weighs 4, one with 3 weighs
     2, and one with more weighs 1. The first such literal of a free variable is true. This
-    is the rule of Jeroslow and Wang with the three sizes that a literal reads."""
+    is the rule of Jeroslow and Wang on what a score reads. It is not that rule itself:
+    the numbers of `reads` count the clauses that are already true too."""
     weight = reads(false, formula)[:, : len(SIZES)] @ np.array([4, 2, 1])
+    weight = np.where(np.repeat(free_of(false), 2), weight, -1)
+    return int(np.argmax(weight))
+
+
+def open_rule(false, formula, rng):
+    """The rule of Jeroslow and Wang, a known rule of hand-written solvers, as a second
+    measure: as `short_rule`, but a clause that is already true weighs nothing. A clause
+    with k literals of free variables weighs 2 to the power of -k there: 4, 2 and 1 are
+    these weights for 2, 3 and 4 literals, times 16. The rule reads what no score here
+    reads: which clauses are already true."""
+    weight = reads(false, formula, open_only=True)[:, : len(SIZES)] @ np.array([4, 2, 1])
     weight = np.where(np.repeat(free_of(false), 2), weight, -1)
     return int(np.argmax(weight))
 
@@ -199,7 +217,8 @@ def search(formula, rule, rng, limit, start=None, first=None, seen=None, events=
     `start` is the first state (literals,): with none, no literal is false. With `first`,
     the first guess is this literal. `seen` is a list that gets a copy of each state in
     which the search makes a guess. `events` is a list that gets ("guess", literal) and
-    ("back", literal) in their order.
+    ("back", literal) in their order. A guess that is no literal of a free variable, from
+    `first` or from the rule, is an error.
     """
     literals = 2 * formula.variables
     false = np.zeros(literals, dtype=bool) if start is None else np.array(start, dtype=bool)
@@ -222,6 +241,8 @@ def search(formula, rule, rng, limit, start=None, first=None, seen=None, events=
             if seen is not None:
                 seen.append(false.copy())
             literal = first if first is not None and not guesses else rule(false, formula, rng)
+            if not 0 <= literal < literals or false[literal] or false[literal ^ 1]:
+                raise ValueError(f"The guess {literal} is no literal of a variable with no value.")
             guesses += 1
             stack.append((false.copy(), literal))
             false[literal ^ 1] = True
@@ -251,7 +272,8 @@ def _run(job):
 
 
 def _costs(job):
-    """Return the tried literals of one state, what they read, and their costs."""
+    """Return the tried literals of one state, what they read, their costs, and for each
+    if its search ended at the limit: then its number of guesses is no cost."""
     formula, variables, state, lists, tried, limit, seed = job
     table, rng = table_of(formula, variables), np.random.default_rng(seed)
     can = np.flatnonzero(np.repeat(free_of(state), 2))
@@ -259,7 +281,7 @@ def _costs(job):
     rule = _rule_of(lists)
     runs = [search(table, rule, rng, limit, start=state, first=int(one)) for one in chosen]
     costs = [run.guesses for run in runs]
-    return chosen, reads(state, table)[chosen], costs, sum(run.capped for run in runs)
+    return chosen, reads(state, table)[chosen], costs, [run.capped for run in runs]
 
 
 def _mapped(function, jobs, workers):
@@ -311,9 +333,10 @@ def costs_of(formulas, score, seed, numbers, workers=1):
 
     The tables: `read` (states, tried, 2 * len(SIZES)) has what each tried literal reads,
     `cost` (states, tried) the cost of each, and `there` says which places of the two
-    tables have a tried literal. The facts: `formulas`, `guesses` and `backs` (of the
-    searches of step 1), `kept` and `states` (the kept states, and those of step 2),
-    `first_guesses`, and `capped` (the searches of both steps that ended at `limit`).
+    tables have a tried literal with a cost: a search that ended at `limit` gives none.
+    The facts: `formulas`, `guesses` and `backs` (of the searches of step 1), `kept` and
+    `states` (the kept states, and those of step 2), `first_guesses` (the tried literals
+    with a cost), and `capped` (the searches of both steps that ended at `limit`).
     `seed` is a number or a list of numbers.
     """
     lists = None if score is None else score.lists()
@@ -342,8 +365,8 @@ def costs_of(formulas, score, seed, numbers, workers=1):
     for line, (literals, mine, costs, stopped) in enumerate(counted):
         read[line, : len(literals)] = mine
         cost[line, : len(literals)] = costs
-        there[line, : len(literals)] = True
-        capped += stopped
+        there[line, : len(literals)] = ~np.array(stopped, dtype=bool)
+        capped += sum(stopped)
     facts |= {"states": len(counted), "first_guesses": int(there.sum()), "capped": int(capped)}
     return (read, cost, there), facts
 

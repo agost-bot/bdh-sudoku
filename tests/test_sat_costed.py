@@ -83,6 +83,24 @@ def test_what_a_literal_reads():
     assert read[4].tolist() == [0, 2, 1, 0, 0, 0]
     # A formula with no clause: each number is 0.
     assert not sat_costed.reads(state_of(2), sat_costed.table_of([], 2)).any()
+    # A clause that is already true counts as each other clause. With x1 true, the clause
+    # (x1 or x2) has 2 alive literals, and x2 reads it. With `open_only` it counts for no
+    # literal, and the clause (x3 or x4), which is not yet true, counts as before.
+    table = sat_costed.table_of([[1], [1, 2], [3, 4]], 4)
+    state = state_of(4)
+    assert sat_costed.settle(state, table) and np.flatnonzero(state).tolist() == [1]
+    read = sat_costed.reads(state, table)
+    assert read[0].tolist() == [1, 0, 0, 0, 0, 0] and read[2].tolist() == [1, 0, 0, 0, 0, 0]
+    assert read[4].tolist() == [1, 0, 0, 0, 0, 0] and read[5].tolist() == [0, 0, 0, 1, 0, 0]
+    still = sat_costed.reads(state, table, open_only=True)
+    assert not still[:4].any() and np.array_equal(still[4:], read[4:])
+    # With no true literal, the two are the same. With x2 false, its opposite is true: the
+    # clause (x1 or not x2 or x3) is true, and x1 reads one clause of 3 and not two.
+    table = sat_costed.table_of(formula, 4)
+    still = sat_costed.reads(state_of(4), table, open_only=True)
+    assert np.array_equal(still, sat_costed.reads(state_of(4), table))
+    still = sat_costed.reads(state_of(4, 2), table, open_only=True)
+    assert still[0].tolist() == [0, 1, 0, 0, 0, 1] and not still[3].any()
 
 
 def test_the_rules_of_a_guess():
@@ -109,6 +127,19 @@ def test_the_rules_of_a_guess():
     best = [literal for literal in can if weights[literal] == weights[can].max()][0]
     assert sat_costed.short_rule(state, table, rng) == best
     assert best == 0 and weights[2] == 0
+    # The rule of Jeroslow and Wang leaves out a clause that is already true. With x1 true,
+    # (x1 or x2) is true: the rule on what a score reads still guesses x2, the first literal
+    # with a clause of 2, and the rule of Jeroslow and Wang guesses x3.
+    table = sat_costed.table_of([[1], [1, 2], [3, 4]], 4)
+    state = state_of(4, 1)
+    assert sat_costed.short_rule(state, table, rng) == 2
+    assert sat_costed.open_rule(state, table, rng) == 4
+    # With no clause that is true, the two rules give the same guess, and a literal of a
+    # variable with a value is no guess of the rule of Jeroslow and Wang either.
+    table = sat_costed.table_of([[1, 2, 3], [-2, -3], [-2, 3, 4], [2, -4]], 4)
+    assert sat_costed.open_rule(state_of(4), table, rng) == 2
+    state = state_of(4, 2, 5)
+    assert sat_costed.open_rule(state, table, rng) in (0, 1, 6, 7)
 
 
 def test_a_score_guesses_the_literal_with_the_lowest_number():
@@ -230,6 +261,17 @@ def test_the_first_state_the_first_guess_and_the_limit_of_a_search():
     assert (run.guesses, run.values, run.capped) == (1, None, True)
     run = sat_costed.search(table, sat_costed.first_rule, None, 0)
     assert (run.guesses, run.values, run.capped) == (0, None, True)
+    # A guess is a literal of a variable with no value: a first guess or a guess of a rule
+    # that is none is an error. The clause (x1) gives x1 its value before the first guess.
+    unit = sat_costed.table_of([[1]], 2)
+    for first in (0, 1):
+        with pytest.raises(ValueError, match=f"The guess {first} is no literal of a variable"):
+            sat_costed.search(unit, sat_costed.first_rule, None, 100, first=first)
+    for literal in (1, -1, 4):
+        with pytest.raises(ValueError, match="is no literal of a variable with no value"):
+            sat_costed.search(unit, lambda *_, literal=literal: literal, None, 100)
+    run = sat_costed.search(unit, sat_costed.first_rule, None, 100, first=3)
+    assert (run.guesses, run.values) == (1, (True, False))
 
 
 def lesson(count=300, seed=11):
@@ -266,7 +308,8 @@ def test_the_count_of_the_costs_of_first_guesses():
     # first guess is that of `search` from the state.
     layers = ((np.array([[-1.0], [0.0], [0.0], [1.0], [0.0], [0.0]]), np.array([0.0])),)
     score = sat_costed.Score(layers)
-    numbers = sat_costed.NUMBERS | {"states": 10**6, "tried": 10**6}
+    # No formula here has more than 14 variables: 28 tried literals are each of them.
+    numbers = sat_costed.NUMBERS | {"states": 10**6, "tried": 28}
     (read, cost, there), facts = sat_costed.costs_of(formulas[:6], score, 3, numbers)
     assert facts["states"] == facts["kept"] and there.sum() == facts["first_guesses"]
     line = 0
@@ -283,6 +326,17 @@ def test_the_count_of_the_costs_of_first_guesses():
                 assert np.array_equal(read[line, place], sat_costed.reads(state, table)[literal])
             line += 1
     assert line == len(read) > 6
+    # A search of a cost that ends at its limit gives no cost. (not x1 or x2), limit 1: the
+    # first guesses x1 and not x2 end the search, and after not x1 or x2 the other
+    # variable has no value yet.
+    one = [[-1, 2]]
+    chosen, _, costs, stopped = sat_costed._costs((one, 2, state_of(2), None, 4, 1, 0))
+    assert chosen.tolist() == [0, 1, 2, 3] and costs == [1, 1, 1, 1]
+    assert stopped == [False, True, True, False]
+    numbers = sat_costed.NUMBERS | {"states": 10, "tried": 4, "limit": 1}
+    (read, cost, there), facts = sat_costed.costs_of([(one, 2)], None, 0, numbers)
+    assert there.tolist() == [[True, False, False, True]]
+    assert facts["first_guesses"] == 2 and facts["capped"] in (2, 3)
 
 
 def test_the_loss_of_a_score():
@@ -333,6 +387,14 @@ def test_a_fit_learns_a_cost_that_the_reads_give():
     own, own_loss = sat_costed.fit(read, cost, there, numbers, 0, "own")
     assert own.kind == "own" and own.layers[0][0].shape == (3, 16)
     assert loss * 5 < own_loss < flat
+    # The fit compares the literals of one state only: costs that are some times as large
+    # in each state, with another number for each state, give the same score. A fit of
+    # the costs themselves, state by state, would give another one.
+    times = rng.integers(1, 9, size=(len(cost), 1))
+    scaled, scaled_loss = sat_costed.fit(read, cost * times, there, numbers, 0)
+    lines = read.reshape(-1, 6)
+    assert np.allclose(scaled.costs(lines), score.costs(lines), atol=1e-3)
+    assert scaled_loss == pytest.approx(loss, abs=1e-6)
     # No state: no step, and a score all the same.
     none, loss = sat_costed.fit(read[:0], cost[:0], there[:0], numbers, 0)
     assert loss == 0 and none.costs(np.zeros((2, 6))).shape == (2,)

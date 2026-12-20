@@ -112,6 +112,8 @@ def main():
         if number < 1:
             raise SystemExit(f"The argument `{key}` is 1 or more.")
     numbers = sat_costed.NUMBERS | numbers
+    if numbers["tried"] < 2:
+        raise SystemExit("The argument `tried` is 2 or more: a fit compares guesses of a state.")
     head = f"lesson {','.join(map(str, lesson))}, check {check}, kinds {','.join(kinds)}"
     print(f"{head}, {numbers}", flush=True)
     for seed in seeds:
@@ -120,7 +122,8 @@ def main():
         known = {key_of(formula) for formula in formulas}
         for name, rule in (("present", sat_costed.first_rule), ("hand", sat_costed.short_rule)):
             start = time.perf_counter()
-            line = {"seed": seed, "rule": name, "check": checked(quiz, known, rule=rule)}
+            found = checked(quiz, known, rule=rule, limit=numbers["limit"])
+            line = {"seed": seed, "rule": name, "check": found}
             print(json.dumps(line | {"seconds": round(time.perf_counter() - start, 1)}), flush=True)
         for kind in kinds:
             start = time.perf_counter()

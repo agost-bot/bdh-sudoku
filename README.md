@@ -1469,18 +1469,22 @@ with another rule for its guess.
 
 - **The score.** A literal (a variable or its opposite) reads six counts: how many clauses with 2,
   with 3, and with 4 or more literals that are not false have it, and the same for its opposite. A
-  net with two layers of 16 hidden neurons gives it a number, and the search guesses the literal
-  with the lowest number.
+  clause that is already true counts too. A net with two layers of 16 hidden neurons gives the
+  literal a number, and the search guesses the literal with the lowest number.
 - **The training.** It reads formulas only: no answer of a formula, no teacher and no model. A
   lesson has formulas with 20 and with 12 variables, and a training takes about 10 seconds with 20
   processes.
-- **The result.** In searches of 2,000 formulas with 50 variables that no training read, the six
-  learned scores make 22.55 to 24.91 guesses for a formula, the present rule 240.20, and a rule that
-  a person wrote 36.58. The six scores that read the counts of the literal only make 36.27 to 44.69,
-  and those that read the counts of its opposite only 38.51 to 42.14: a score needs both.
+- **The result.** In searches of 2,000 formulas with 50 variables that no training read, the scores
+  of the first turn of the six trainings make 22.55 to 24.91 guesses for a formula, the present rule
+  240.20, and the rule of Jeroslow and Wang, which a person wrote, 35.62. Each number is a mean of
+  the 2,000 formulas, and a range is the lowest and the highest of the six trainings. The scores of
+  the second turn make 23.95 to 25.82. The six scores that read the counts of the literal only make
+  36.27 to 44.69, and those that read the counts of its opposite only 38.51 to 42.14: for these
+  formulas, both halves give fewer guesses than one.
 - **The limits.** The runs remove no step that a person designs: a person chose what a literal
   reads, the net and the cost. The model has no neurons for the six counts, so the guess of the
-  model is as before.
+  model is as before. That a formula has no answer is checked only by the agreement of the rules,
+  which all run in one search program.
 
 `experiments/formula_guess/README.md` has the runs.
 

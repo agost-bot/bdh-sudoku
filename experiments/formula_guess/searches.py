@@ -1,4 +1,4 @@
-"""Search formulas that no training of a log read, with the scores of the log.
+"""Search another draw of formulas than those of the trainings of a log, with its scores.
 
     python searches.py logs=train formulas=2000 turns=all workers=20
 
@@ -15,12 +15,15 @@ of the lessons and the checks of the logs. A line says how many formulas of a se
 no lesson and in no check of a seed of the logs (`new`): a short formula can come twice.
 
 **The lines.** The searches with the guess of the present model (`rule` "present": the
-first variable with no value is true), with random guesses (`rule` "random"), with a rule
-that a person wrote (`rule` "hand": `sat_costed.short_rule`), and with the score of each
-turn of each training of the logs (`rule` "turn"). `sets` has the facts of the searches of
-each set (`sat_costed.facts_of`), and `same` is the number of the formulas for which the
+first variable with no value is true), with random guesses (`rule` "random"), with two
+rules that a person wrote (`rule` "hand": `sat_costed.short_rule`, which reads what a
+score reads, and `rule` "open": `sat_costed.open_rule`, the rule of Jeroslow and Wang,
+which leaves out the clauses that are already true), and with the score of each turn of
+each training of the logs (`rule` "turn"). `sets` has the facts of the searches of each
+set (`sat_costed.facts_of`), and `same` is the number of the formulas for which the
 search says the same as the search of the present rule: that there is an answer, or that
-there is none. Each search of this script is a plain program, and not a run of a model.
+there is none. A search that ended at its limit says neither. Each search of this script
+is a plain program, and not a run of a model.
 """
 
 import importlib.util
@@ -88,7 +91,9 @@ def facts_of(quiz, known, base, score=None, **how):
         line["new"] = sum(TRAIN.key_of(formula) not in known for formula in formulas)
         if base is not None:
             line["same"] = sum(
-                (mine.values is None) == (other.values is None)
+                not mine.capped
+                and not other.capped
+                and (mine.values is None) == (other.values is None)
                 for mine, other in zip(runs, base[number], strict=True)
             )
         lines.append(line)
@@ -133,6 +138,7 @@ def main():
     ]
     base = None
     rules = {"present": sat_costed.first_rule, "random": None, "hand": sat_costed.short_rule}
+    rules |= {"open": sat_costed.open_rule}
     for name, rule in rules.items():
         start = time.perf_counter()
         how = {"limit": limit, "workers": workers, "seed": seed}
