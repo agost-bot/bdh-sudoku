@@ -255,7 +255,15 @@ def search(formula, rule, rng, limit, start=None, first=None, seen=None, events=
 
 
 def _rule_of(lists):
-    return random_rule if lists is None else Score.of(lists)
+    """Return the rule of the lists of a score: random guesses with None, a score with
+    whole numbers (`sat_marked.Marked`) if the lists have marks, and a `Score` if not."""
+    if lists is None:
+        return random_rule
+    if "marks" in lists:
+        from bdh_sudoku.backtracking import sat_marked
+
+        return sat_marked.Marked.of(lists)
+    return Score.of(lists)
 
 
 def _states(job):
@@ -322,7 +330,7 @@ def facts_of(formulas, runs):
     return facts | {"capped": sum(run.capped for run in runs), "wrong": int(wrong)}
 
 
-def costs_of(formulas, score, seed, numbers, workers=1):
+def costs_of(formulas, score, seed, numbers, workers=1, states=None):
     """Count the costs of first guesses, and return the tables of a fit and facts.
 
     1. The search of each formula runs with the guesses of `score` (random with None). Each
@@ -337,7 +345,9 @@ def costs_of(formulas, score, seed, numbers, workers=1):
     The facts: `formulas`, `guesses` and `backs` (of the searches of step 1), `kept` and
     `states` (the kept states, and those of step 2), `first_guesses` (the tried literals
     with a cost), and `capped` (the searches of both steps that ended at `limit`).
-    `seed` is a number or a list of numbers.
+    `seed` is a number or a list of numbers. `states` is a list that gets the states of
+    step 2, in the order of the tables: for each one the number of its formula in
+    `formulas`, and the state.
     """
     lists = None if score is None else score.lists()
     limit, tried = numbers["limit"], numbers["tried"]
@@ -358,6 +368,8 @@ def costs_of(formulas, score, seed, numbers, workers=1):
         for place in chosen
     ]
     counted = _mapped(_costs, jobs, workers)
+    if states is not None:
+        states.extend(kept[place] for place in chosen)
     width = 2 * len(SIZES)
     read = np.zeros((len(counted), tried, width), dtype=np.int64)
     cost = np.ones((len(counted), tried), dtype=np.int64)
