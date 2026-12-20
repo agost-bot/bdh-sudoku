@@ -154,8 +154,10 @@ gives no new set, and its answers give 8 more.
 There are two conditions here, and the second is stricter than the first:
 
 - **What a training needs.** The chain `conflict` fails before a training if the answers give more
-  causes than the model has places, or if the number of its inner neurons is no whole number for
-  each cause. A test runs a lesson of each kind. The trainings of the two other chains start then;
+  causes than the model has places. With the code of these runs it failed too if the number of its
+  inner neurons was no whole number for each cause. That second limit is gone since
+  `experiments/spare_places`: a cause gets as many neurons of a training as each group has for it. A
+  test runs a lesson with more causes than places. The trainings of the two other chains start then;
   they were not run to their end.
 - **What the choice of the task asked for.** `layouts.py` counts the layouts whose answers give the
   sets of their rules and nothing more, with another set for each rule. The example above does not
@@ -170,10 +172,11 @@ sets of its rules and nothing more: the boxes of Sudoku. Of the other 108, 100 g
 sets (28 more than 2,000): the model has no places for them. 6 give 64 sets, 8 more than their rules
 name, as the example above: the model has the places, and the rules do not name each set. 2 give the
 48 sets of their rules: the four rows as the regions, and the four columns, where the rule of a
-region is the rule of a row or of a column. The chain `conflict` fails before a training with the
-four rows, since 64 inner neurons are no whole number for each of 48 causes: a test runs this
-lesson. So the regions of the small task are not of one piece: the boxes one row down give the 64
-sets of their rules, and other answers than the boxes do.
+region is the rule of a row or of a column. With the code of these runs, the chain `conflict` failed
+before a training with the four rows, since 64 inner neurons are no whole number for each of 48
+causes. `experiments/spare_places` has trainings of these regions. So the regions of the small task
+are not of one piece: the boxes one row down give the 64 sets of their rules, and other answers than
+the boxes do.
 
 At the full size it draws 1,050 layouts. For each of 150 seeds, one random walk starts from the
 boxes of Sudoku, and two regions trade a cell in each step. The layouts of a seed are this walk

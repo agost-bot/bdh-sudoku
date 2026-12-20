@@ -119,7 +119,9 @@ def build(order=3, classes=None, score=None, form=None):
     return c.model()
 
 
-def rules(c, begin, order=3, search=None, classes=None, score=None, form=None):
+def rules(
+    c, begin, order=3, search=None, classes=None, score=None, form=None, pool=0, more=()
+):
     """Give a circuit the rules of Sudoku and the search. Return the `clue` neurons.
 
     `c` is a `parts.Circuit` or a `parts.Task`, and `begin` has its three pulses of
@@ -141,6 +143,23 @@ def rules(c, begin, order=3, search=None, classes=None, score=None, form=None):
     those of the rule with no weight for the causes of the Sudoku (`relayed.flat`,
     `answers.known_causes`): the guess is the first open candidate. A form with `classes`,
     or with a score that is no `relayed.Rule`, is a `ValueError`.
+
+    With `pool`, the circuit has places for the rule neurons of this number of units more
+    than the rows, the columns and the boxes: `pool` lines at the end of the group
+    `no_place`, and `pool * side` lines at the end of the group `hidden_box`. A neuron of
+    such a place has no weight, so the model runs as the model with no pool does: the places
+    are for weights that a training finds (`trained.wire`). With `more`, units of `side`
+    cells each, the rules have these units too, with their neurons in the first places of
+    the pool: a unit has no place for a digit, a candidate is the only place of its digit
+    in the unit, and the cells of a unit are peers. This is the hand-written model of a
+    puzzle whose answers have each digit once in more sets of cells than its rules name. A
+    pool below 0, more units than the pool has places, a unit that does not have `side`
+    different cells of the grid, and a unit of `more` that is there twice or is a unit of
+    `units` are a `ValueError`.
+
+    A unit of `units` that is there twice has its rule neurons once: those of the later
+    one have no weight. The boxes of Sudoku are no rows and no columns, so this is for
+    other regions only (`units` of a check): a region that is a row gives no new rule.
     """
     if classes is not None and score is not None:
         raise ValueError("A model has an order of the classes or a score, and not both.")
@@ -170,13 +189,44 @@ def rules(c, begin, order=3, search=None, classes=None, score=None, form=None):
     cells = side * side
     levels = cells + 1
     unit_cells = units(order)
-    # member[u, c] is 1 if the cell c is in the unit u.
+    more = [sorted(int(cell) for cell in unit) for unit in more]
+    if pool < 0 or len(more) > pool:
+        raise ValueError("A pool has 0 places or more, and a place for each unit of `more`.")
+    if any(
+        len(set(unit)) != side or len(unit) != side or not 0 <= unit[0] <= unit[-1] < cells
+        for unit in more
+    ):
+        raise ValueError(f"A unit of `more` has {side} different cells of the grid.")
+    named = [sorted(int(cell) for cell in unit) for unit in np.asarray(unit_cells)]
+    if any(unit in named or more.count(unit) > 1 for unit in more):
+        raise ValueError("A unit of `more` is there once, and it is no unit of `units`.")
+    # once[u] is False for a unit that an earlier unit has the cells of.
+    once = np.array([named.index(unit) == number for number, unit in enumerate(named)])
+    # member[u, c] is 1 if the cell c is in the unit u: 0 for a unit that is there twice.
     member = np.zeros((3 * side, cells), dtype=np.int64)
     member[np.arange(3 * side)[:, None], unit_cells] = 1
+    member[~once] = 0
     # together[k][c, e] is 1 if the cells c and e are in the same row (k = 0), column or box.
     kinds = member.reshape(3, side, cells)
     together = [kinds[k].T @ kinds[k] for k in range(3)]
-    peer = (sum(together) > 0).astype(np.int64) - np.eye(cells, dtype=np.int64)
+    # own[k][c, c] is 1 if the cell c has a unit of the kind k.
+    own = [np.diag(kinds[k].sum(axis=0)) for k in range(3)]
+    # The pool. extra[u, c] is 1 if the cell c is in the unit u of `more`: a place with no
+    # unit has a line of 0. home[n] is the cell of the hidden neuron n of the pool: the unit
+    # n // side has one such neuron for each of its cells. -1 is a place with no unit.
+    extra = np.zeros((pool, cells), dtype=np.int64)
+    home = np.full(pool * side, -1, dtype=np.int64)
+    for number, unit in enumerate(more):
+        extra[number, unit] = 1
+        home[number * side : (number + 1) * side] = unit
+    filled = np.flatnonzero(home >= 0)
+    # alone[n, c]: 1 for the own cell of the hidden neuron n of the pool, and -1 for each
+    # other cell of its unit.
+    alone = np.zeros((pool * side, cells), dtype=np.int64)
+    alone[filled] = -extra[filled // side]
+    alone[filled, home[filled]] = 1
+    peer = sum(together) + extra.T @ extra
+    peer = (peer > 0).astype(np.int64) - np.eye(cells, dtype=np.int64)
     same_cell = np.eye(cells, dtype=np.int64)
     same_digit = np.eye(side, dtype=np.int64)
     other_digit = 1 - same_digit
@@ -211,21 +261,29 @@ def rules(c, begin, order=3, search=None, classes=None, score=None, form=None):
     g.excite_matrix(naked, cand, np.kron(same_cell, same_digit - other_digit))
     hidden = []
     for k, name in enumerate(("hidden_row", "hidden_column", "hidden_box")):
-        rule = plain(name, cells, side)
-        g.excite_matrix(rule, cand, np.kron(2 * same_cell - together[k], same_digit))
+        # The places of the pool are the last lines of the last group.
+        spare = pool * side if k == 2 else 0
+        rule = plain(name, cells + spare, side)
+        single = 2 * own[k] - together[k]
+        if spare:
+            single = np.concatenate([single, alone])
+        g.excite_matrix(rule, cand, np.kron(single, same_digit))
         hidden.append(rule)
 
     # --- The conflicts ----------------------------------------------------------------------
     empty_cell = plain("empty_cell", cells)
     g.excite(empty_cell, one)
     g.excite(empty_cell[:, None], cand, -1)
-    no_place = plain("no_place", 3 * side, side)
-    g.excite(no_place, one)
-    g.excite_matrix(no_place, cand, -np.kron(member, same_digit))
+    no_place = plain("no_place", 3 * side + pool, side)
+    # A place of the pool with no unit has no threshold: its neuron never fires. A unit
+    # that is there twice has none in its second place.
+    used = np.concatenate([once, np.arange(pool) < len(more)])
+    g.excite(no_place[used], one)
+    g.excite_matrix(no_place, cand, -np.kron(np.concatenate([member, extra]), same_digit))
     sound = plain("sound")
     g.excite(sound, one)
     g.excite(sound, empty_cell, -1)
-    g.excite(sound, no_place, -1)
+    g.excite(sound, no_place[used], -1)
 
     # --- The choice of the next guess -------------------------------------------------------
     if graph_rule:
@@ -312,8 +370,18 @@ def rules(c, begin, order=3, search=None, classes=None, score=None, form=None):
     to_cell = np.kron(same_cell, other_digit)
     for writer in (elim, trail):
         g.excite_matrix(writer, naked, to_peers)
-        for rule in hidden:
-            g.excite_matrix(writer, rule, to_peers + to_cell)
+        for k, rule in enumerate(hidden):
+            both = to_peers + to_cell
+            # A hidden neuron whose unit is there twice has no rule: it writes nothing.
+            placed = both * np.repeat(np.diag(own[k]), side)
+            if rule.shape[0] > cells:
+                # A hidden neuron of the pool writes as the neuron of its cell does.
+                wider = np.zeros((cells * side, pool * side * side), dtype=np.int64)
+                columns = (home[filled, None] * side + np.arange(side)).ravel()
+                lines = (filled[:, None] * side + np.arange(side)).ravel()
+                wider[:, lines] = both[:, columns]
+                placed = np.concatenate([placed, wider], axis=1)
+            g.excite_matrix(writer, rule, placed)
         g.excite_matrix(writer, recall, to_cell)
         g.excite_matrix(writer, decide, to_cell)
         # A write needs an alive candidate. This keeps the x of the writers sparse.

@@ -153,7 +153,9 @@ def role_of(model, name):
     return ROLES[name]
 
 
-def build(rows, columns, variables, clauses, order=3, form=None, score=None):
+def build(
+    rows, columns, variables, clauses, order=3, form=None, score=None, pool=0, more=()
+):
     """Return the model for a Sudoku whose boxes have the side `order`, for the mazes of a grid
     with `rows` rows and `columns` columns, and for formulas with up to `variables` variables
     and `clauses` clauses.
@@ -167,7 +169,12 @@ def build(rows, columns, variables, clauses, order=3, form=None, score=None):
     or guesses, and more rounds. A run of a Sudoku has another rule of the guess, and so
     other guesses. With
     `score`, a `relayed.Rule`, the net has the weights of this rule from the start, with the
-    neurons of the form, or with those that the score needs if there is no form."""
+    neurons of the form, or with those that the score needs if there is no form.
+
+    With `pool`, the Sudoku has places for the rule neurons of this number of units more
+    than the rows, the columns and the boxes, and with `more`, its hand-written rules have
+    these units too, in the first of these places (`circuit.rules`). A model with a pool
+    and no such units runs as the model with no pool does."""
     side = order * order
     if order not in (2, 3):
         raise ValueError("The side of a box must be 2 or 3: a digit is one character.")
@@ -374,7 +381,9 @@ def build(rows, columns, variables, clauses, order=3, form=None, score=None):
     if form is not None or score is not None:
         window = max(WINDOW, circuit.WINDOW + relayed.MORE)
     search = Search(c, levels, None, window)
-    clue = circuit.rules(sudoku, parts.begin(sudoku, 3), order, search, score=score, form=form)
+    clue = circuit.rules(
+        sudoku, parts.begin(sudoku, 3), order, search, score=score, form=form, pool=pool, more=more
+    )
     wall, origin, goal = maze.rules(walker, parts.begin(walker, 3), rows, columns, search)
     sat.rules(logic, seen, clause, shut, search)
     read_cells(clue, SYMBOLS[1 : side + 1])

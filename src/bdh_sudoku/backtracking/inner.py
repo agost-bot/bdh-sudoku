@@ -786,8 +786,10 @@ CHAINS = {
 # teacher (`_cause_sites`), and an inner neuron reads the candidates of its own cause only.
 # Its two inner blocks learn as one block. With 4 neurons for each place of the model
 # (`spare`), a cause has 4 inner neurons in a training: 1 of `empty_cell` and 3 of
-# `no_place`. Another number must give each inner group a whole number of neurons for each
-# cause, or the search says that the causes do not fit. After each step of the gradient
+# `no_place`. With another number of causes, a cause gets as many neurons of each group as
+# the group has for each cause, and the rest of the group has no cause (`Sites.rest`): a
+# model can have more places than the causes need (`circuit.rules` with a pool, and
+# `experiments/spare_places`). After each step of the gradient
 # descent, a weight from an inner neuron to `sound` is set to the range from -1 to 1
 # (`inhibit`), and a weight of an inner neuron for a candidate to 0 or below (`below`). The
 # rate is 0.003, and each 1,000 steps the idle inner neurons get new weights, until 70% of
@@ -2167,11 +2169,18 @@ class Sites:
     neuron has fewer sites. An inner neuron then reads the neurons of its own site, and a
     weight has the kind that the neuron that it reads has in this site. Only a block whose
     neurons have one site each reads such a group, and no block of `wide` or of `alike`.
+
+    With `rest`, a group of inner neurons can have a number of neurons that is no multiple
+    of the number of sites: each site gets the same number of them, as many as the group
+    has for each site, and the neurons that are left have no site and no weight (`_ties`).
+    The sites of causes have it (`_sites_of_causes`): the number of the causes comes from
+    the answers of a lesson, and not from the model.
     """
 
     spots: np.ndarray
     site: dict
     kind: dict
+    rest: bool = False
 
 
 def _spots(sites):
@@ -2275,11 +2284,14 @@ def _about(layout, sites, name, block=None, many=False):
         # A neuron of a block of `plain` has no site: it is a kind of its own.
         return np.full(width, -1), np.arange(width)
     if name in layout.made:
-        if not count or width % count:
+        if not count or (width % count and not sites.rest):
             text = f"The group {name} has {width} neurons: this is no whole number of"
             raise ValueError(f"{text} neurons for each of the {count} sites.")
         index = np.arange(width)
         site, kind = index % count, index // count
+        # With `Sites.rest`, the neurons after the last whole kind have no site.
+        left = kind >= width // count
+        site, kind = np.where(left, -1, site), np.where(left, -1, kind)
         if name in tight:
             if layout.slots[name] < count:
                 # No neuron of the group would have a weight.
@@ -2325,7 +2337,8 @@ def _ties(layout, sites, device):
 
     A group of inner neurons with a width of `kinds` times the number of sites has `kinds`
     neurons in each site: the neuron `i` is in the site `i % sites` and has the kind
-    `i // sites`. Another width is a `ValueError`. In a block of `tight` of the chain, only
+    `i // sites`. Another width is a `ValueError`, or with `Sites.rest` the neurons after
+    the last whole kind have no site and no weight. In a block of `tight` of the chain, only
     the kinds that the model has places for have weights. A neuron of a block of `plain` of
     the chain has no site, and it is a kind of its own: in the two numbers of the lines, it
     counts as a neuron of the site 0.
@@ -2678,7 +2691,10 @@ def _sites_of_causes(members, source, width):
     """Return the sites of causes: `members` (causes, neurons) has the given neurons of each
     cause, of the group `source` with `width` neurons. The number of a site is the number
     of its cause, and the kind of a given neuron in a site is its number among the neurons
-    of the cause. A given neuron can be in more than one cause (`Sites`)."""
+    of the cause. A given neuron can be in more than one cause (`Sites`). A cause gets the
+    same number of neurons of each inner group: as many as the group has for each cause.
+    The neurons of a group that are left have no cause (`Sites.rest`), so a model can have
+    more places than the causes need."""
     most = int(np.bincount(members.ravel(), minlength=width).max())
     site = np.full((width, most), -1, dtype=np.int64)
     kind = np.full((width, most), -1, dtype=np.int64)
@@ -2687,7 +2703,7 @@ def _sites_of_causes(members, source, width):
         site[cause, filled[cause]] = number
         kind[cause, filled[cause]] = np.arange(len(cause))
         filled[cause] += 1
-    return Sites(np.arange(len(members))[:, None], {source: site}, {source: kind})
+    return Sites(np.arange(len(members))[:, None], {source: site}, {source: kind}, rest=True)
 
 
 def _cause_sites(
@@ -2731,8 +2747,8 @@ def _cause_sites(
     fails, the sites are None and the fact `failed` says why. The search also fails if no
     example and no random state has a target of 0, if the causes do not have
     the same number of neurons, if a given neuron is in no cause, if there are more causes
-    than places for inner neurons, or if an inner group does not have a whole number of
-    neurons for each cause (`_ties`): the sites would not fit the model. The random states
+    than places for inner neurons, or if no inner group has a neuron for each cause
+    (`_ties`): the sites would not fit the model. The random states
     and the states of the walks do not join the examples. A cause can stay unknown if it
     is 0 alone in no example and in no random state: the search does not prove that it has
     each cause. For a target of another form, it has no sites if a state that the teacher
@@ -2824,8 +2840,8 @@ def _cause_sites(
     members = np.array(found)
     if len(np.unique(members)) < width:
         return end("A given neuron is in no cause.")
-    if any(layout.width[name] % len(members) for name in layout.made):
-        return end("An inner group does not have a whole number of neurons for each cause.")
+    if not any(layout.width[name] // len(members) for name in layout.made):
+        return end("No inner group has a neuron for each cause.")
     # Step 3: one cause alone, and this state with one neuron of the cause at 1.
     alone = np.ones((len(members), 1 + members.shape[1], width), dtype=np.int8)
     alone[np.arange(len(members))[:, None], :, members] = 0
@@ -2858,9 +2874,10 @@ def _answer_sites(layout, given, targets, causes):
     The chain must have the form of `_cause_form`. The fact `asked` is 0. The sites are
     None, and the fact `failed` says why, if the causes do not have the same number of
     neurons, if a given neuron is in no cause, if there are more causes than places for
-    inner neurons, or if an inner group does not have a whole number of neurons for each
-    cause: the sites would not fit the model. With too few answers, a set of candidates
-    has one candidate in each answer by chance, and the causes fail in one of these ways.
+    inner neurons, or if no inner group has a neuron for each cause: the sites would not
+    fit the model. With too few answers, a set of candidates has one candidate in each
+    answer by chance, and the causes fail in one of these ways. Fewer causes than places
+    fit: the neurons that are left have no cause (`Sites.rest`).
     """
     top, source = _cause_form(layout)
     width = layout.width[source]
@@ -2877,8 +2894,8 @@ def _answer_sites(layout, given, targets, causes):
     members = np.array(causes)
     if len(np.unique(members)) < width:
         return end("A given neuron is in no cause.")
-    if any(layout.width[name] % len(members) for name in layout.made):
-        return end("An inner group does not have a whole number of neurons for each cause.")
+    if not any(layout.width[name] // len(members) for name in layout.made):
+        return end("No inner group has a neuron for each cause.")
     alone, off = answers.alone_states(causes, width)
     facts |= {"sites": len(members), "made": len(alone)}
     more = np.asarray(given[source])
@@ -4052,6 +4069,7 @@ def learn(
     inhibit=False,
     per_weight=False,
     below=False,
+    keep=None,
 ):
     """Train the blocks of a chain. Return the tables of whole numbers in the form of the model
     (a dictionary from the name of a block to its table), and facts of the training.
@@ -4151,6 +4169,11 @@ def learn(
     each part, and the neurons of such a block that are near the same whole numbers become
     one before the stage of the limited weights. An inner neuron with a weight far from a
     whole number before the rounding of its stage gets new weights in a cycle.
+
+    `keep` is a function for a look at what a training found before whole numbers come of
+    it. In each stage, after the units and before the pull, it gets the names of the tables
+    of the stage and a copy of each table of the weights, as arrays. It changes no step of
+    the training, and a training with no `stages` does not call it.
 
     With `fold`, after the stage of an inner block that is not one of these last blocks, the
     output of each of its neurons that has the same output in each state goes to the
@@ -4654,6 +4677,11 @@ def learn(
                 if mask is None:
                     masks[name] = torch.ones_like(tables[name], dtype=torch.bool)
         hold["pull"] = masks
+        if keep is not None:
+            keep(
+                sorted(masks),
+                {name: table.detach().cpu().numpy().copy() for name, table in tables.items()},
+            )
         run("harden", harden, rate / 3, 0.0)
         hold["pull"], far = None, {}
         with torch.no_grad():

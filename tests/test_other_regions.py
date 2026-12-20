@@ -1215,8 +1215,9 @@ def test_the_chain_of_the_conflict_needs_as_many_causes_as_places(
     scripts, regions, model, monkeypatch
 ):
     """A lesson of regions whose answers give more causes than the model has places for
-    them, or fewer, has no training of the chain `conflict`. The text of the experiment
-    says so of the layouts of the small size."""
+    them has no training of the chain `conflict`. With fewer causes a training starts: a
+    cause gets as many neurons as each group has for it. The text of the experiment says
+    what the code of its runs did with the layouts of the small size."""
     train, layouts = scripts["train"], scripts["layouts"]
     grids = layouts.latin(4)
 
@@ -1232,25 +1233,31 @@ def test_the_chain_of_the_conflict_needs_as_many_causes_as_places(
             "There are more causes than places for inner neurons.",
         ),
         # The four rows: the answers give the 48 sets of the rules, and the rule of a
-        # region is the rule of a row.
-        ((0, 1, 2, 3), (4, 5, 6, 7), (8, 9, 10, 11), (12, 13, 14, 15)): (
-            48,
-            "An inner group does not have a whole number of neurons for each cause.",
-        ),
+        # region is the rule of a row. With the code of the runs of this experiment, 64
+        # inner neurons were no whole number for each of 48 causes, and no training
+        # started. Now a cause gets as many neurons as each group has for it.
+        ((0, 1, 2, 3), (4, 5, 6, 7), (8, 9, 10, 11), (12, 13, 14, 15)): (48, None),
     }
     for layout, (count, text) in texts.items():
         found, same = layouts.count_of(layout, grids[regions.fits(grids, layout)], 2000)
         assert (found, same) == (count, False)
         given = {"sudoku": train.problems_of(layout)}
         chains = {"sudoku": (train.CHAINS["conflict"],)}
+        if text is None:
+            with pytest.raises(AssertionError, match="A training started."):
+                inner.train(SIZE, model, ("sudoku",), chains, problems=given, **numbers)
+            continue
         learned, (fact,) = inner.train(SIZE, model, ("sudoku",), chains, problems=given, **numbers)
         assert not learned and fact["exact"] is False and fact["failed"] == text
     flat = " ".join((FOLDER / "README.md").read_text().split())
     text_of = "The chain `conflict` fails before a training if the answers give more causes than"
-    text_of = f"{text_of} the model has places, or if the number of its inner neurons is no whole"
-    assert f"{text_of} number for each cause. A test runs a lesson of each kind." in flat
-    text_of = "The chain `conflict` fails before a training with the four rows, since 64 inner"
-    assert f"{text_of} neurons are no whole number for each of 48 causes: a test runs" in flat
+    text_of = f"{text_of} the model has places. With the code of these runs it failed too if the"
+    text_of = f"{text_of} number of its inner neurons was no whole number for each cause. That"
+    assert f"{text_of} second limit is gone since `experiments/spare_places`" in flat
+    assert "A test runs a lesson with more causes than places." in flat
+    text_of = "With the code of these runs, the chain `conflict` failed before a training with"
+    text_of = f"{text_of} the four rows, since 64 inner neurons are no whole number for each of 48"
+    assert f"{text_of} causes. `experiments/spare_places` has trainings of these regions." in flat
     # The example of the text, with two rows as regions: 64 causes, as many as the places,
     # of which the rules name 56. Its lesson fits the model, and a training starts.
     two_rows = ((0, 1, 2, 3), (4, 5, 8, 9), (6, 7, 10, 11), (12, 13, 14, 15))

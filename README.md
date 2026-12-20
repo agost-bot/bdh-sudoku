@@ -1426,6 +1426,36 @@ fourth task, and lists what a person had to add.
 
 `experiments/other_regions/README.md` has the runs.
 
+### Spare places: regions that give more sets than the model has rules
+
+The fourth task found a limit: the model has exactly as many places for rule neurons as Sudoku has
+rules, so a person chose regions that fit. `experiments/spare_places` gives the model spare places,
+changes the training so that it can leave places with no work, and counts and trains layouts of
+regions that were not chosen to fit.
+
+- **The pool.** `shared.build` has an argument `pool`: places for the rule neurons of this many
+  units more, where a unit is a set of cells that holds each digit once, as a row does. The pool of
+  the full size has 5 units: 450 neurons with no weight. The model with a pool runs as the model
+  with no pool.
+- **The count.** Of the 1,050 random layouts of the count of the fourth task, 3 have the places in
+  the model with no pool, and 102 in the model with the pool. 699 give a set of more than one digit,
+  which no pool of units holds.
+- **The trainings.** At the full size, with one seed each: the chains `conflict` and `naked` are
+  solved for each of the 4 layouts that have a run, and the chain `writes` for 2 of 4. For these 2,
+  each of the 4,000 runs of the learned model on other puzzles ends as the run of a hand-written
+  model with the units of the layout. For a puzzle of one of them with one answer, the learned model
+  makes 55.36 guesses, and the hand-written model with the rules of the layout alone 216.49: the
+  training found units that no rule names.
+- **Where `writes` is not solved.** The 2 layouts have a pair of units that share 7 of their 9
+  cells, and before the whole numbers of a training some rule neurons of the shared cells are
+  missing. This is a reading of the weights that no change of the training tested. 72 of the 99
+  layouts that the pool adds have such a pair.
+- **The limits.** No teacher runs, as in the fourth task. A person no longer chooses regions that
+  give exactly as many sets as the model has places. The size of the pool and the form of its
+  places, for one digit, are new choices of a person.
+
+`experiments/spare_places/README.md` has the runs.
+
 ## Tests
 
 Most tests use made-up data. Some tests read real files. One test reads the real results in
@@ -1443,6 +1473,7 @@ One test reads the logs in `experiments/guess_inside/logs/`, with two logs of
 One test reads the logs in `experiments/formula_answers/logs/`.
 Two tests read the logs in `experiments/maze_ways/logs/` or the text of its folder.
 Four tests read the logs in `experiments/other_regions/logs/` or the text of its folder.
+Six tests read the logs, the notes or the text of `experiments/spare_places/`.
 A last test reads two
 files of `results/inner/` with the saved outputs of the notebook of the inner neurons. This
 command does the tests that use only the CPU:

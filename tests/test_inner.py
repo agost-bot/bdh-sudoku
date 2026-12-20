@@ -1699,11 +1699,30 @@ def test_a_search_for_causes_that_fails_says_why(conflict, written):
     # The walks go one or more at a time.
     with pytest.raises(ValueError, match="needs one walk or more at a time"):
         find(layout, given, targets, ask, device="cpu", walks=0)
-    # The inner groups of the training must have a whole number of neurons for each cause:
-    # with 2 times the places, `empty_cell` has 32 neurons for 64 causes.
+    # A cause gets as many neurons of each inner group as the group has for each cause.
+    # With 2 times the places, `empty_cell` has 32 neurons for 64 causes, and none of them
+    # gets a cause. `no_place` has 96: one for each cause, and 32 are left.
     small = shared_layout(written, "sudoku", spare=2, name="conflict")
-    text = "An inner group does not have a whole number of neurons for each cause."
-    assert failed(small, given, targets, ask) == text
+    less = find(small, given, targets, ask, device="cpu")
+    assert less[3]["sites"] == 64 and less[0].rest
+    ties, apart, _ = inner._ties(small, less[0], "cpu")
+    (name,) = apart
+    site = apart[name].numpy().astype(int).tolist()
+    assert site == [-1] * 32 + list(range(64)) + [-1] * 32
+    # A neuron with no cause has no weight, and no weight of `sound` reads it.
+    for block, table in ties.items():
+        ids = table.ids.reshape(table.shape).numpy()
+        idle = ids == table.classes
+        if block == name:
+            assert idle[:32].all() and idle[96:].all() and not idle[32:96].all(axis=1).any()
+        else:
+            assert idle[:, :32].all() and idle[:, 96:128].all() and not idle[:, 32:96].any()
+    # With the places of the model only, no group has a neuron for each cause.
+    none = shared_layout(written, "sudoku", spare=1, name="conflict")
+    assert failed(none, given, targets, ask) == "No inner group has a neuron for each cause."
+    # The sites of another kind keep their limit: a group has the same number of neurons
+    # in each site, and no neuron is left.
+    assert less[0].rest and not inner.Sites(less[0].spots, {}, {}).rest
     # Outputs and targets that are not 0 and 1.
     with pytest.raises(ValueError, match="needs outputs and targets of 0 and 1"):
         find(layout, {"cand": given["cand"] * 2}, targets, ask, device="cpu")
@@ -1819,8 +1838,8 @@ def test_a_weight_from_a_given_neuron_stays_at_zero_or_below(
     from the first weights on, and also when an idle neuron gets new weights."""
     layout, (sites, given, targets, _) = conflict.layout, conflict.found
     names = inspect.signature(inner.learn).parameters
-    assert list(names)[-3:] == ["inhibit", "per_weight", "below"]
-    assert names["below"].default is False
+    assert list(names)[-4:] == ["inhibit", "per_weight", "below", "keep"]
+    assert names["below"].default is False and names["keep"].default is None
     assert dict(shared_chain("sudoku", "conflict").options)["below"] is True
     options = {name: value for name, value in inner.SHARED.items() if name != "tries"}
     options |= {"steps": 6, "calm": 2, "harden": 2, "batch": 64, "check": 100, "device": "cpu"}
@@ -2205,11 +2224,35 @@ def test_the_causes_of_the_answers_are_the_sites_of_a_chain(
         ([*causes[:-1], causes[-1][:3]], "The causes do not have the same number of neurons."),
         ([cause for cause in causes if 0 not in cause], "A given neuron is in no cause."),
         ([*causes, [0, 5, 10, 15]], "There are more causes than places for inner neurons."),
-        (causes[:-1], "An inner group does not have a whole number of neurons"),
     ):
         result = inner._answer_sites(layout, given, targets, wrong)
         assert result[0] is None and result[1] is given and result[2] is targets
         assert result[3]["failed"].startswith(text) and result[3]["asked"] == 0
+    # Fewer causes than places fit: a cause gets as many neurons of a group as the group
+    # has for each cause, and the neurons that are left have no cause (`Sites.rest`).
+    fewer = inner._answer_sites(layout, given, targets, causes[:-1])
+    assert fewer[0].rest and len(fewer[0].spots) == 63 and members_of(fewer[0]) == causes[:-1]
+    assert fewer[3] == {"sites": 63, "asked": 0, "made": 63 * 5}
+    _, apart, _ = inner._ties(layout, fewer[0], "cpu")
+    (site,) = (table.numpy().astype(int) for table in apart.values())
+    width = layout.width["empty_cell"], layout.width["no_place"]
+    assert width == (64, 192)
+    # 1 neuron of `empty_cell` and 3 of `no_place` for each cause: 1 and 3 are left.
+    assert site[:64].tolist() == [*range(63), -1]
+    assert site[64:].tolist() == [*range(63), *range(63), *range(63), -1, -1, -1]
+    # With the places of the model only, no group has a neuron for each of the 64 causes.
+    tight = inner.Layout("sudoku", layout.chain, layout.slots, 1)
+    result = inner._answer_sites(tight, given, targets, causes)
+    assert result[0] is None
+    assert result[3]["failed"] == "No inner group has a neuron for each cause."
+    # With twice the places, one group has a neuron for each cause, and that is enough:
+    # the 32 neurons of `empty_cell` have no cause, and 64 of the 96 of `no_place` have one.
+    double = inner.Layout("sudoku", layout.chain, layout.slots, 2)
+    result = inner._answer_sites(double, given, targets, causes)
+    assert "failed" not in result[3] and len(result[0].spots) == 64
+    _, apart, _ = inner._ties(double, result[0], "cpu")
+    (site,) = (table.numpy().astype(int) for table in apart.values())
+    assert site.tolist() == [*([-1] * 32), *range(64), *([-1] * 32)]
     # A chain of another form has no causes as its sites.
     other = inner.Layout(
         "sudoku",
