@@ -1603,6 +1603,35 @@ row, a column or a box.
 
 `experiments/removal_rule/README.md` has the runs.
 
+### A rule that is no cause, learned from the count
+
+`experiments/never_both_learned` trains the model on tasks with a rule of the form "these two
+candidates are never both true", with the count of `experiments/removal_rule`. No step tells such
+a rule apart from a rule of Sudoku: the table of the count has the pairs of both kinds.
+
+- **The small size:** a made-up task, a Sudoku of 4 by 4 cells whose first and last cell never
+  have the same digit. 3 of 3 trainings give an exact model, and the learned model gives the
+  answer of 2,000 of 2,000 puzzles. The model of Sudoku gives a wrong grid for 393 to 400 of
+  them, and so does the model that the training gives without the count (395, one seed).
+- **The knight, at the full size:** one training, from 2,000 puzzles with their answers and 16,000
+  answers more for the count. On 500 puzzles with as few clues as the search finds, none of them
+  with an answer that the training got, the learned model gives the answer of 499 and a wrong
+  grid for none. One run does not end in the 4,000,000 rounds of the script. The model of Sudoku
+  gives a wrong grid for each of the 500.
+- **Digits that differ by 1, at the full size:** one training, with 8,000 answers more. On 500
+  puzzles with 16 clues the learned model gives the answer of 500, and the model of Sudoku a
+  wrong grid for each. 7 of the 500 answers are answers that the training got.
+- **The guesses:** the learned model of the knight guesses much. Half of its 500 runs have 281
+  guesses or fewer, and 9 of 10 have 2,203 or fewer. Its puzzles have about 13 clues, and the
+  model has no rule that reasons with a pair: no run tells the two reasons apart. For digits that
+  differ by 1, half of the runs have 3 guesses or fewer.
+- **The limits.** Limit 1, the targets: a rule of the task that is no cause now reaches the
+  targets, with no sum for it by a person. Limit 2, the layout: nothing moved. The weights that
+  the model ties decide which such rules it can hold, and a person chose the number of the
+  answers of the count.
+
+`experiments/never_both_learned/README.md` has the runs.
+
 ## Tests
 
 Most tests use made-up data. Some tests read real files. One test reads the real results in
@@ -1627,6 +1656,7 @@ its folder.
 Two tests read the logs in `experiments/formula_marks/logs/` or the text of its folder.
 Six tests read the logs, the notes or the text of `experiments/never_both/`.
 Seven tests read the logs, the notes or the text of `experiments/removal_rule/`.
+Seven tests read the logs, the notes or the text of `experiments/never_both_learned/`.
 A last test reads two
 files of `results/inner/` with the saved outputs of the notebook of the inner neurons. This
 command does the tests that use only the CPU:
