@@ -219,15 +219,23 @@ def _puzzle(job):
     foes = foes_of(PAIRS[name](len(regions)))
     rng = np.random.default_rng([seed, len(regions), kind, number, NUMBERS[name]])
     answer = _grid(regions, foes, rng)
+    if answer is None:
+        raise ValueError(f"The task `{name}` has no answer with these regions.")
     keep = int(round(float(rng.uniform(least, most)) * len(answer)))
     return _dig(answer, regions, foes, keep, rng), answer
+
+
+def has_answer(regions, name):
+    """Return if a task has an answer with these regions: one search for an answer."""
+    foes = foes_of(PAIRS[name](len(regions)))
+    return _grid(regions, foes, np.random.default_rng(0)) is not None
 
 
 def puzzles(regions, name, count, seed, kind="training", least=0.3, most=0.6, workers=1):
     """Return `count` puzzles of a task with one answer each (count, cells), and their
     answers, as `regions.puzzles` does: the one answer is the one grid that fits the rules
     of Sudoku and has no pair of the task. With `least` and `most` 1.0, a puzzle is its
-    answer."""
+    answer. A task with no answer for these regions is a `ValueError`."""
     if name not in PAIRS:
         raise ValueError(f"There is no task `{name}`.")
     jobs = [
@@ -243,14 +251,21 @@ def puzzles(regions, name, count, seed, kind="training", least=0.3, most=0.6, wo
     return np.stack(quiz), np.stack(answers)
 
 
-def broken(grids, pairs, side):
+def broken(grids, pairs, side, part=4_000_000):
     """Return for each grid (grids,) the number of the pairs that it has both candidates
-    of. A cell with no digit (0) has no candidate."""
+    of. A cell with no digit (0) has no candidate. The count takes some grids at a time,
+    so that its table of grids and pairs has `part` places at most: 4,000 grids and
+    137,000 pairs at once would be a table of 4 GiB."""
     grids = np.asarray(grids)
     if not len(pairs):
         return np.zeros(len(grids), dtype=np.int64)
     first, second = np.array(pairs).T
-    has = (grids[:, first // side] == first % side + 1) & (
-        grids[:, second // side] == second % side + 1
-    )
-    return has.sum(axis=1)
+    step = max(1, part // len(pairs))
+    counts = [np.zeros(0, dtype=np.int64)]
+    for begin in range(0, len(grids), step):
+        some = grids[begin : begin + step]
+        has = (some[:, first // side] == first % side + 1) & (
+            some[:, second // side] == second % side + 1
+        )
+        counts.append(has.sum(axis=1))
+    return np.concatenate(counts)

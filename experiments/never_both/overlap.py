@@ -89,10 +89,13 @@ def main():
     if not 0 <= share <= 1:
         raise SystemExit("The argument `share` is from 0 to 1.")
     size = inner.SMALL_SIZES if size_name == "small" else shared.Sizes(3, **shared.BASE)
+    boxes = plain.boxes(size.order**2)
+    if not tasks.has_answer(boxes, name):
+        raise SystemExit(f"The task `{name}` has no answer at the {size_name} size.")
     head = f"{size_name} size, task {name}, seed {seed}, lesson {lesson}, compare {count}"
     print(f"{head}, share {share}", flush=True)
     start = time.perf_counter()
-    line = counts_of(plain.boxes(size.order**2), name, seed, lesson, count, share, workers)
+    line = counts_of(boxes, name, seed, lesson, count, share, workers)
     print(json.dumps(line | {"seconds": round(time.perf_counter() - start, 1)}), flush=True)
 
 

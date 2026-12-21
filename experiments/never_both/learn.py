@@ -22,10 +22,12 @@ time while a chain trains.
 
 The lines of a chain are those of `../other_regions/train.py`: `known` says if the causes
 of its lesson are the sets of the rules of Sudoku, and `reference_rule` if its learned
-rule is that of the hand-written model of Sudoku. With `compare`, two lines more have the
-runs of the hand-written model of Sudoku and of the learned model on the puzzles
-(`measure.runs_of`); `same_run` counts the runs of the learned model that end as the run
-of the hand-written model does.
+rule is that of the hand-written model of Sudoku. With `compare`, each seed has one line
+more: the puzzles and their mean number of clues, under `sudoku` the runs of the
+hand-written model of Sudoku on them (`measure.runs_of`), and under `learned` those of the
+learned model, if each chain of the seed is solved: with no learned model the line has no
+`learned`. `same_run` counts the runs of the learned model that end as the run of the
+hand-written model does.
 """
 
 import dataclasses
@@ -107,6 +109,8 @@ def main():
     size = inner.SMALL_SIZES if size_name == "small" else shared.Sizes(3, **shared.BASE)
     side = size.order**2
     boxes, pairs = plain.boxes(side), tasks.PAIRS[name](side)
+    if not tasks.has_answer(boxes, name):
+        raise SystemExit(f"The task `{name}` has no answer at the {size_name} size.")
     model = shared.build(size.rows, size.columns, size.variables, size.clauses, size.order)
     head = f"{size_name} size, task {name}, {states}, device {device}, lesson {lesson}"
     head = f"{head}, compare {count}"

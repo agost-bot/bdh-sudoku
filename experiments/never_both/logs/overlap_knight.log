@@ -1,3 +1,3 @@
 $ OMP_NUM_THREADS=1 PYTHONPATH=../../src python overlap.py task=knight seed=0 compare=500 share=0.0 workers=32
 full size, task knight, seed 0, lesson 2000, compare 500, share 0.0
-{"puzzles": 500, "clues": 13.39, "fewest": 11, "most": 16, "lesson": 2000, "check": 400, "least": 24, "fewer": 500, "answers_seen": 0, "different": [500, 2000, 400], "seconds": 268.3}
+{"puzzles": 500, "clues": 13.39, "fewest": 11, "most": 16, "lesson": 2000, "check": 400, "least": 24, "fewer": 500, "answers_seen": 0, "different": [500, 2000, 400], "seconds": 274.9}

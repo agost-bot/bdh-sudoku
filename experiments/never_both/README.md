@@ -7,7 +7,7 @@ and whether the rule can be read from answers at all. It changes no training and
 
 **The short result.** Section 1 has the words. In short: a **candidate** is one digit in one cell, a
 **cause** is a set of candidates of which each answer has exactly one, and a **pair** is two
-candidates that no answer has both and that are in no cause together.
+candidates that no answer of a count has both and that are in no cause together.
 
 - **Two tasks with pairs.** `knight` is Sudoku with one rule more: equal digits are never a move of
   a chess knight apart. At 9 by 9 cells this rule is 2,016 pairs of candidates, of which 1,368 are
@@ -15,25 +15,29 @@ candidates that no answer has both and that are in no cause together.
   by side: 2,304 pairs, none in a rule of Sudoku.
 - **The search for causes finds the rules of Sudoku, and no more.** In 2,000 answers of the task
   `knight` it finds 324 causes, and each is a rule of Sudoku. It is the same for the task
-  `consecutive`. Nothing in a lesson of such a task says that the task has one rule more.
-- **So a training gives the model of Sudoku.** One training of the three chains of the rules, on
-  2,000 puzzles of the task `knight` and their answers, is solved for each chain, and each learned
-  rule is the rule of the hand-written model of Sudoku. On 500 puzzles of the knight, each run of
-  the learned model ends as the run of that model does, and with a wrong grid.
-- **That model gives wrong answers.** On 500 puzzles of the task `knight` with one answer and as few
-  clues as the search finds (13.39 on average), each of the 500 runs of the model of Sudoku ends
-  with a full grid that fits the rules of Sudoku and breaks the rule of the knight. This is so for
-  both seeds, and for the puzzles with 16 clues. With 24 clues it is so for 500 and 499 of 500, with
-  32 clues for 420 and 419, with 40 clues for 194 and 220, and with 57 clues, where most puzzles
-  have one answer by the rules of Sudoku alone, still for 19 and 19. The task `consecutive` gives
-  the same picture: 500 of 500 wrong grids with 16 clues, and 13 with 57.
+  `consecutive`. The causes are what a training reads from a lesson: so nothing that a training
+  reads says that the task has one rule more. The answers themselves do say it (the count below).
+- **The one training that ran gives the model of Sudoku.** One training of the three chains of the
+  rules, on 2,000 puzzles of the task `knight` and their answers, with one seed, is solved for each
+  chain, and each learned rule is the rule of the hand-written model of Sudoku. On 500 puzzles of
+  the knight with as few clues as the search finds, each run of the learned model ends as the run of
+  that model does, and with a wrong grid. Each other run of a model in this text is a run of the
+  hand-written model of Sudoku.
+- **The hand-written model of Sudoku gives wrong answers.** On 500 puzzles of the task `knight` with
+  one answer and as few clues as the search finds (13.39 on average), each of the 500 runs of the
+  model of Sudoku ends with a full grid that fits the rules of Sudoku and breaks the rule of the
+  knight. This is so for both seeds, and for the puzzles with 16 clues. With 24 clues it is so for
+  500 and 499 of 500, with 32 clues for 420 and 419, with 40 clues for 194 and 220, and with 57
+  clues, where most puzzles have one answer by the rules of Sudoku alone, still for 19 and 19. The
+  task `consecutive` gives the same picture: 500 of 500 wrong grids with 16 clues, and 13 with 57.
 - **The pairs can be read from answers, with enough of them.** Count for each two candidates if an
   answer has both. The pairs that are left, outside the causes, have each of the 1,368 pairs of the
-  knight at each count from 50 answers on. They also have pairs by chance: two candidates that an
-  answer can have both, and that no answer of the count has. With 500 answers there are 956 and 835
-  of them (two seeds), with 1,000 answers 36 and 32, with 2,000 answers 4 and 4, with 4,000 answers
-  1 and 1, and with 8,000 and with 16,000 answers none. For the task `consecutive` they are gone at
-  4,000 answers, and for the plain Sudoku at 2,000.
+  knight at each count from 50 answers on (the causes are those of 2,000 answers at each count).
+  They also have pairs by chance: two candidates that an answer can have both, and that no answer of
+  the count has. With 500 answers there are 956 and 835 of them (two seeds), with 1,000 answers 36
+  and 32, with 2,000 answers 4 and 4, with 4,000 answers 1 and 1, and with 8,000 and with 16,000
+  answers none. For the task `consecutive` they are gone at 4,000 answers, and for the plain Sudoku
+  at 2,000.
 - **Against the two limits of the project** (section 7): nothing moved. This is a measurement of a
   gap.
 
@@ -48,11 +52,12 @@ candidates that no answer has both and that are in no cause together.
   are a cause, and so are the 9 places of a digit in a row, in a column or in a box. A search finds
   the causes in answers, with no knowledge of the rules (`answers.causes`): for Sudoku it finds 324,
   the rules. A training with no teacher makes its examples from the causes.
-- A **pair** is two candidates that no answer has both, and that are in no cause together. "5 is in
-  the first cell" and "5 is in the second cell" are no pair: the first row is a cause with both.
-- A **pair of the task** is a pair that a rule of the task names. A **pair by chance** is two
-  candidates that some answer has both, while no answer of a count has them: the count was too
-  small. A pair by chance is a wrong rule.
+- A **pair** is two candidates that no answer of a count of answers has both, and that are in no
+  cause together. "5 is in the first cell" and "5 is in the second cell" are no pair: the first row
+  is a cause with both.
+- A **pair of the task** is a pair that a rule of the task names: no answer of the task has both.
+  A **pair by chance** is a pair that some answer of the task has both: no answer of the count has
+  them because the count was too small. A pair by chance is a wrong rule.
 - A **teacher** is the rule function of a normal search program. No step here runs one.
 - A **clue** is a digit that a puzzle gives. A **guess** is a digit that the search of the model
   tries when no rule gives one.
@@ -80,7 +85,8 @@ A **puzzle** of a task is an answer with some digits taken out, so that it still
 the rules of the task. It can have more than one by the rules of Sudoku alone.
 
 At the small size of 4 by 4 cells the tasks are of no use: `knight` has 24 answers, which are one
-grid with each order of its 4 digits, and `consecutive` has none. The runs are of the full size.
+grid with each order of its 4 digits, and `consecutive` has none, so each script stops with a
+sentence for it. The runs are of the full size.
 
 ## 3. What the search for causes finds
 
@@ -99,11 +105,17 @@ So the causes of a lesson of the task `knight` or `consecutive` are those of a l
 
 For a number of answers, `measure.py` counts the pairs: two candidates that no answer of the count
 has both, and that are in no found cause together (`read_pairs`). Some are pairs of the task, which
-its rule names. The others are the pairs by chance.
+its rule names. Each other one is of one of two kinds. If some answer of the task has both
+candidates, it is a pair by chance. If none has, it follows from the rules of the task, and a count
+cannot tell it from a pair of the task. For the tasks here each other one is a pair by chance
+(below).
 
 **Each pair of the task is there at each count**, from 50 answers on: 1,368 of 1,368 for the
-knight, with both seeds, and 2,304 of 2,304 for `consecutive`. This must be so: no answer has both
-candidates of a pair of the task.
+knight, with both seeds, and 2,304 of 2,304 for `consecutive`. No answer has both candidates of a
+pair of the task, so a count keeps it if no cause has both. The causes are found once, in the 2,000
+answers of a lesson (section 3), and each count takes out the pairs of these causes: the count of
+50 answers is no search of 50 answers from start to end. These causes are the rules of Sudoku,
+which have no pair of the task among the 1,368 and the 2,304.
 
 **The pairs by chance**, for a number of answers:
 
@@ -136,26 +148,33 @@ candidates of a pair of the task.
 
 - **Each pair that is no pair of the task is a pair by chance.** For each of them, an answer of the
   test has both candidates, or a search finds an answer of the task with both (`tasks.with_both`).
-  So the rules of these tasks give no pair but those that the rule names. The search had to decide 1
-  pair, in the counts of 50 to 500 answers of the knight with the seed 0.
+  So in these counts no pair is one that follows from the rules and that the rule does not name.
+  The search had to decide 1 pair, in the counts of 50 to 500 answers of the knight with the seed 0.
 - **A lesson of 2,000 answers is too small for the knight.** It leaves 4 pairs by chance, and 44 and
   29 of the 4,000 other answers have one. 8,000 answers leave none in these two draws. That a larger
   count leaves none in each draw is not shown: two draws are two draws.
-- **The numbers of the task `consecutive` are a little too good**: 115 of its 4,000 answers of the
-  test are among the answers of the counts (section 2), so they have no pair of the largest count
-  for sure.
+- **A limit of the numbers of the task `consecutive`**: 115 of its 4,000 answers of the test are
+  among the 16,000 answers of the counts (section 2). An answer that a count has can have no pair of
+  that count. No count here says how many of the 115 are among the answers of each smaller count, so
+  the table does not say by how much its numbers would be larger, if at all, with 4,000 answers that
+  no count has.
 
 ## 5. The runs of the model of Sudoku on puzzles of a task
 
-`measure.py` runs the hand-written model of Sudoku on 500 puzzles of a set. The puzzles of a set
-keep a share of their 81 clues, if the puzzle has one answer with so few: with the share 0, a puzzle
-has as few clues as the search for it finds. Each run of each set stops with a full grid that fits
-the clues and the rules of Sudoku. "Right" is the number of the runs whose grid is the answer of the
-puzzle, and "wrong" the number of those whose grid has a pair of the task: the two are the 500 runs.
-"One answer by Sudoku" is the number of the puzzles that have one answer by the rules of Sudoku
-alone. The numbers of the knight are for the seeds 0 and 1, and the task `consecutive` has one
-seed. A puzzle of that task with as few clues as the search finds takes minutes to make, so its
-sets start with 16 clues.
+`measure.py` runs the hand-written model of Sudoku on 500 puzzles of a set. A set has a number of
+clues to keep, of the 81. The cells of an answer lose their digits one by one, in a random order, if
+the puzzle still has one answer, until the puzzle has that number of clues or each cell had its
+turn: so a puzzle can keep more. With the number 0, a puzzle has as few clues as this search finds.
+"Clues" in the table is the mean of a set. The puzzles of the first set of the knight have 11 to 16
+clues, with each seed. In the set of 16 of the knight with the seed 0, the most clues of a puzzle
+are 17. Each puzzle of each other set of the table has the number of its line.
+
+Each run of each set stops with a full grid that fits the clues and the rules of Sudoku. "Right" is
+the number of the runs whose grid is the answer of the puzzle, and "wrong" the number of those whose
+grid has a pair of the task: the two are the 500 runs. "One answer by Sudoku" is the number of the
+puzzles that have one answer by the rules of Sudoku alone. The numbers of the knight are for the
+seeds 0 and 1, and the task `consecutive` has one seed. A puzzle of that task with as few clues as
+the search finds takes minutes to make, so its sets start with 16 clues.
 
 | Task | Clues | One answer by Sudoku | Right | Wrong | Guesses of a run |
 | --- | ---: | ---: | ---: | ---: | ---: |
@@ -182,6 +201,8 @@ sets start with 16 clues.
   first grid is the answer.
 - **The plain Sudoku, as a check of the method**: for the task `sudoku`, with no pair, the model is
   right for 500 of 500 puzzles of each of the 7 sets, with 24.32 clues in the set with the fewest.
+  Its puzzles keep more clues than the first three sets ask for: 21 to 28, 21 to 28 and 24 to 28,
+  where the sets ask for 0, 16 and 24.
 
 ## 6. A training with puzzles of the task
 
@@ -225,8 +246,11 @@ no step that a person designs for the task. Two limits stand in the way.
   hand.
 - **Limit 2, people choose the layout.** Nothing moved. The measurement adds a fact to it: the form
   of what a training reads from answers, the cause, is itself a choice of a person, and it leaves
-  out rules of this other form. A task with such a rule gets a model that is wrong for most puzzles
-  with few clues, and no check of a training says so: each check of a training reads the causes.
+  out rules of this other form. The one training that ran, on puzzles of the knight with one seed,
+  gives a model that is wrong for each of 500 puzzles with as few clues as the search finds, and no
+  check of that training says so: each check of a training reads the causes. The other numbers of
+  the wrong grids, for the other seed, for more clues and for the task `consecutive`, are runs of
+  the hand-written model of Sudoku: no training ran for them.
 - **What a person chose here.** The two tasks, as known kinds of Sudoku with a rule of this form.
   The numbers of the counts, of the answers and of the puzzles. The search for the answers and the
   puzzles, which knows the rule of the task: it makes the examples, as the data of a task would.
@@ -236,20 +260,24 @@ no step that a person designs for the task. Two limits stand in the way.
 - **Rules of other forms.** "Never both" is one form. A rule over sums, as "the digits of this cage
   add up to 15", is no cause and no pair. No task with such a rule was measured.
 - **Pairs that follow.** For the knight, each pair that the answers show is a pair that the rule
-  names or a pair by chance. Another task can have pairs that follow from its rules and that no rule
-  names. A count of the answers shows them as pairs of the task, which they are.
+  names or a pair by chance. Another task can have two candidates that no answer has both because of
+  its rules together, while no rule names the two. Such a pair is no pair by chance, and a count of
+  the answers cannot tell it from one: it shows both among the pairs that the rule does not name. A
+  search for an answer with both candidates can tell them apart (`never` in a line of a count).
 - **All answers of a task.** The answers are those that the search of `tasks.py` draws. It is no
   even draw over all answers of a task, and the number of the pairs by chance at a count depends on
   the draw.
 - **Other sizes.** The small size has no task of this kind with enough answers (section 2).
-- **More trainings.** Section 6 has one training, of the task `knight` with one seed.
-- **The training with the code of today.** The training of section 6 ran before the change of
-  `../shared_cells`, which adds another form of the chain `writes` (the sites `units`). By a
-  reading of that change, a training with the form of this one (the sites `digits`) is as it
-  was. One check, which is in no file of this folder: a training of the three chains at the small
-  size, on puzzles of the plain Sudoku, on the processor and with the seeds 0 and 1, gives the same
-  lines of its log with the code before and after that change, but for the seconds. The training
-  of section 6 did not run again.
+- **More trainings.** Section 6 has one training, of the task `knight` with one seed, and its
+  learned model ran on one set of puzzles. That a training of another seed or of the task
+  `consecutive` gives the model of Sudoku too is likely, since its lesson has the same causes, and
+  it is not shown.
+- **The training with the code of today.** The training of section 6 ran before two later changes.
+  The first is that of `../shared_cells`, which adds another form of the chain `writes` (the sites
+  `units`): by a reading of that change, a training with the form of this one (the sites `digits`)
+  is as it was. The second is in this folder, after a review from outside: a check that a task has
+  an answer, and a count of the pairs of a grid that takes some grids at a time. The four
+  measurements and the count of the puzzles ran again after it. The training did not run again.
 
 ## 9. The files
 
@@ -267,6 +295,8 @@ no step that a person designs for the task. Two limits stand in the way.
 ./runs.sh
 ```
 
-With 32 processes, a measurement of the knight takes about 35 minutes and one of the task
-`consecutive` about 70, most of it for the 20,000 answers. The training needs a graphics card, and
-about an hour. The count of `overlap.py` takes about 5 minutes.
+With 32 processes and the machine to itself, a measurement of the knight took about 35 minutes and
+one of the task `consecutive` about 70, most of it for the 20,000 answers. The logs of this folder
+are of a second run of the measurements, which shared the processor with other jobs: their seconds
+add up to 58 and 43 minutes for the knight and to 91 for `consecutive`. The training needs a
+graphics card, and about an hour. The count of `overlap.py` takes about 5 minutes.

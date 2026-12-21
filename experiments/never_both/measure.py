@@ -8,16 +8,22 @@ answer", and if such rules can be read from answers.
 **causes**: sets of candidates of which each answer has exactly one (`answers.causes`).
 The digits of a cell are a cause, and so are the places of a digit in a row. A rule of the
 form "these two candidates are never both in an answer" is no cause, if the two are in no
-such set together: the model has no place for it. The tasks of `tasks.py` are Sudoku with
-such a rule: a **pair** is two such candidates. This script counts three things.
+such set together: a training makes no target from it. The model itself could hold such a
+rule: its block that removes candidates has a weight from each written candidate to each
+other candidate. The tasks of `tasks.py` are Sudoku with such a rule: a **pair** is two
+such candidates. This script counts three things.
 
 1. **The causes** that the search finds in answers of the task, next to those of the
    rules of Sudoku.
 2. **The pairs that answers show**: two candidates that no answer of a count has both,
    and that are in no found cause together (`read_pairs`). Some of them are pairs of the
-   task. The others are there by chance: the answers of the count did not have both yet.
+   task: a rule of the task names them. Each other one is of one of two kinds. It follows
+   from the rules of the task, and no answer has both: a count cannot tell it from a pair
+   of the task. Or it is there by chance: the answers of the count did not have both yet.
    A pair by chance is a wrong rule, and an answer with both its candidates would have no
-   place under it: `misfits` counts such answers among other answers of the task.
+   place under it: `misfits` counts such answers among other answers of the task. Only an
+   answer with both candidates says that a pair is one by chance (`in_test`, `possible`).
+   The causes are found once, in the answers of `lesson`, and each count has these causes.
 3. **The runs of the model of Sudoku** on puzzles of the task with one answer. The model
    is the hand-written model with the rules of Sudoku (`shared.build`), which is what the
    causes of the answers give if the search finds the causes of Sudoku and no more. It
@@ -46,7 +52,8 @@ The lines of the output:
   `possible` (it finds an answer of the task with both candidates: a pair by chance),
   `never` (it ends with none: no answer of the task has both, so the pair is a rule that
   follows from the rules of the task) and `unsure` (it took too long).
-- a line for each set of puzzles: `clues` (the mean number), `one_sudoku` (the puzzles
+- a line for each set of puzzles: `clues` (the mean number), `fewest` and `most` (the
+  smallest and the largest number of clues of a puzzle), `one_sudoku` (the puzzles
   with one answer by the rules of Sudoku alone), the runs of the model (`stopped`,
   `grid`: the runs that end with a grid that fits the rules of Sudoku and the clues;
   `answer`: those of them that are the answer of the puzzle; `wrong`: those of them with
@@ -89,6 +96,16 @@ def read_pairs(grids, causes, side):
         free[np.ix_(index, index)] = False
     first, second = np.nonzero(np.triu(free, 1))
     return list(zip(first.tolist(), second.tolist(), strict=True))
+
+
+def new_pairs(pairs, rules):
+    """Return the pairs of a task that are in no rule of Sudoku together, in their order:
+    a rule that has both candidates of a pair says already that an answer has one of them
+    at most."""
+    together = {
+        (first, second) for rule in rules for first in rule for second in rule if first < second
+    }
+    return [pair for pair in pairs if pair not in together]
 
 
 def runs_of(model, quiz, solved, pairs, boxes, threads, before=None):
@@ -143,16 +160,15 @@ def main():
         raise SystemExit("A share of `shares` is from 0 to 1.")
     size = inner.SMALL_SIZES if size_name == "small" else shared.Sizes(3, **shared.BASE)
     side, boxes = size.order**2, plain.boxes(size.order**2)
+    if not tasks.has_answer(boxes, name):
+        raise SystemExit(f"The task `{name}` has no answer at the {size_name} size.")
     head = f"{size_name} size, task {name}, seed {seed}, answers {most}, lesson {lesson}"
     head = f"{head}, test {test}"
     print(f"{head}, puzzles {count}, shares {','.join(map(str, shares))}", flush=True)
     pairs = tasks.PAIRS[name](side)
     rules = [sorted(rule) for rule in plain.rules(boxes)]
     named = {tuple(rule) for rule in rules}
-    together = {
-        (first, second) for rule in rules for first in rule for second in rule if first < second
-    }
-    new = [pair for pair in pairs if pair not in together]
+    new = new_pairs(pairs, rules)
     line = {"pairs": len(pairs), "inside": len(pairs) - len(new), "new": len(new)}
     print(json.dumps(line), flush=True)
     start = time.perf_counter()
@@ -197,8 +213,9 @@ def main():
         quiz, solved = tasks.puzzles(
             boxes, name, count, seed + 1000 * (place + 1), "comparison", share, share, workers
         )
-        line = {"share": share, "puzzles": count}
-        line["clues"] = round(float((quiz > 0).sum(axis=1).mean()), 2)
+        clues = (quiz > 0).sum(axis=1)
+        line = {"share": share, "puzzles": count, "clues": round(float(clues.mean()), 2)}
+        line |= {"fewest": int(clues.min()), "most": int(clues.max())}
         line["one_sudoku"] = sum(plain.solutions(puzzle, boxes) == 1 for puzzle in quiz)
         line |= runs_of(model, quiz, solved, pairs, boxes, threads)[0]
         line["cut"] = int((tasks.broken(solved, learned, side) > 0).sum())
