@@ -150,6 +150,7 @@
   "tests/test_model.py": 0.8,
   "tests/test_model.py::test_gradient_agrees_with_small_changes_of_the_weights": 2.7,
   "tests/test_model.py::test_logits_are_the_same_as_the_reference": 1.0,
+  "tests/test_never_both.py": 2.0,
   "tests/test_other_regions.py": 1.7,
   "tests/test_other_regions.py::test_a_chain_of_the_task_learns_with_no_teacher": 21.0,
   "tests/test_other_regions.py::test_a_lesson_reads_no_table_of_its_blocks": 2.0,

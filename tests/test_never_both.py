@@ -1,0 +1,634 @@
+"""Tests of the experiment `experiments/never_both`: Sudoku with a rule of the form "these
+two candidates are never both in an answer", the pairs that answers show, and the runs of
+the model of Sudoku on such puzzles."""
+
+import importlib
+import itertools
+import json
+import sys
+
+import numpy as np
+import pytest
+
+from bdh_sudoku.backtracking import answers, inner, shared, trained
+from bdh_sudoku.paths import REPO_DIR
+
+FOLDER = REPO_DIR / "experiments" / "never_both"
+POOL = REPO_DIR / "experiments" / "spare_places"
+OTHER = REPO_DIR / "experiments" / "other_regions"
+SIZE = inner.SMALL_SIZES
+SCRIPTS = ("regions", "layouts", "train", "pool", "fit", "tasks", "measure", "learn")
+KNIGHT = ((1, 2), (2, 1), (1, -2), (2, -1), (-1, 2), (-2, 1), (-1, -2), (-2, -1))
+
+
+@pytest.fixture(scope="module")
+def scripts():
+    """The scripts of the experiment, and those of `experiments/other_regions` and of
+    `experiments/spare_places`, which they read, as modules. They import each other by
+    their names, so the three folders are on the path while the tests of this file run. A
+    module that another test loaded with one of these names is set aside, and it comes
+    back at the end."""
+    kept = {name: sys.modules.pop(name) for name in SCRIPTS if name in sys.modules}
+    folders = [str(FOLDER), str(POOL), str(OTHER)]
+    sys.path[:0] = folders
+    try:
+        yield {name: importlib.import_module(name) for name in SCRIPTS}
+    finally:
+        for folder in folders:
+            while folder in sys.path:
+                sys.path.remove(folder)
+        for name in SCRIPTS:
+            sys.modules.pop(name, None)
+        sys.modules.update(kept)
+
+
+@pytest.fixture(scope="module")
+def model():
+    """The small model with the hand-written weights."""
+    return shared.build(SIZE.rows, SIZE.columns, SIZE.variables, SIZE.clauses, SIZE.order)
+
+
+@pytest.fixture(scope="module")
+def every(scripts):
+    """Each answer of the small Sudoku (288), by a count that is no search of the
+    experiment: the grids with each digit once in each row and column, which fit the
+    boxes."""
+    regions, layouts = scripts["regions"], scripts["layouts"]
+    grids = layouts.latin(4)
+    return grids[regions.fits(grids, regions.boxes(4))]
+
+
+def by_hand(grid, name, side):
+    """Return if a grid breaks the rule of a task, with no list of pairs."""
+    square = np.asarray(grid).reshape(side, side)
+    for row, column in itertools.product(range(side), repeat=2):
+        if not square[row, column]:
+            continue
+        steps = KNIGHT if name == "knight" else ((0, 1), (1, 0), (0, -1), (-1, 0))
+        for down, right in steps:
+            if not (0 <= row + down < side and 0 <= column + right < side):
+                continue
+            other = square[row + down, column + right]
+            if name == "knight" and other == square[row, column]:
+                return True
+            if name == "consecutive" and other and abs(int(other) - int(square[row, column])) == 1:
+                return True
+    return False
+
+
+def test_the_pairs_of_the_tasks(scripts, every):
+    """The pairs of a task are two candidates each: one digit in two cells a knight's move
+    apart, or two digits that differ by 1 in two cells side by side. `broken` counts the
+    pairs that a grid has both candidates of."""
+    tasks = scripts["tasks"]
+    assert sorted(tasks.PAIRS) == ["consecutive", "knight", "sudoku"]
+    # Each task has a number of its own for the random numbers of its puzzles.
+    assert tasks.NUMBERS == {"consecutive": 0, "knight": 1, "sudoku": 2}
+    assert tasks.PAIRS["sudoku"](9) == [] and tasks.PAIRS["sudoku"](4) == []
+    for side, knights, steps in ((4, 96, 144), (9, 2016, 2304)):
+        pairs = tasks.knight(side)
+        # 2 * (side - 1) * (side - 2) pairs of cells in each of the two forms of the move.
+        assert len(pairs) == 4 * (side - 1) * (side - 2) * side == knights
+        assert pairs == sorted(set(pairs)) and all(first < second for first, second in pairs)
+        for first, second in pairs:
+            assert first % side == second % side
+            rows = abs(first // side // side - second // side // side)
+            columns = abs(first // side % side - second // side % side)
+            assert sorted((rows, columns)) == [1, 2]
+        pairs = tasks.consecutive(side)
+        # 2 * side * (side - 1) pairs of cells side by side, side - 1 pairs of digits, and
+        # two ways to give the two digits to the two cells.
+        assert len(pairs) == 2 * side * (side - 1) * (side - 1) * 2 == steps
+        assert pairs == sorted(set(pairs)) and all(first < second for first, second in pairs)
+        for first, second in pairs:
+            assert abs(first % side - second % side) == 1
+            rows = abs(first // side // side - second // side // side)
+            columns = abs(first // side % side - second // side % side)
+            assert sorted((rows, columns)) == [0, 1]
+    foes = tasks.foes_of([(0, 5), (0, 9), (5, 9)])
+    assert foes == {0: [5, 9], 5: [0, 9], 9: [0, 5]} and tasks.foes_of([]) == {}
+    # The count of `broken` against a count with no list of pairs, for each answer of the
+    # small Sudoku, and for grids with cells that have no digit.
+    rng = np.random.default_rng(0)
+    holes = every * (rng.random(every.shape) < 0.6)
+    for name in ("knight", "consecutive"):
+        pairs = tasks.PAIRS[name](4)
+        for grids in (every, holes):
+            counts = tasks.broken(grids, pairs, 4)
+            assert counts.shape == (288,) and counts.dtype == np.int64
+            assert [count > 0 for count in counts] == [by_hand(grid, name, 4) for grid in grids]
+    assert tasks.broken(every, [], 4).tolist() == [0] * 288
+    grid = np.zeros(16, dtype=np.int64)
+    grid[[0, 6, 9]] = 3
+    # The cells 0 and 6, 0 and 9: a knight's move apart. The cells 6 and 9 are not.
+    assert tasks.broken([grid], tasks.knight(4), 4).tolist() == [2]
+
+
+def test_the_search_with_pairs(scripts, every):
+    """The search counts the grids that fit the rules of Sudoku and have no pair: the
+    same grids as a count over each answer of the small Sudoku."""
+    tasks, regions = scripts["tasks"], scripts["regions"]
+    boxes, empty = regions.boxes(4), np.zeros(16, dtype=np.int64)
+    wanted = {}
+    for name in ("sudoku", "knight", "consecutive"):
+        pairs = tasks.PAIRS[name](4)
+        fine = every[tasks.broken(every, pairs, 4) == 0]
+        wanted[name] = len(fine)
+        assert tasks.solutions(empty, boxes, pairs, limit=1000) == len(fine)
+        assert tasks.solutions(empty, boxes, pairs) == min(2, len(fine))
+        # With clues: the answers that have them.
+        for cells in ([0], [0, 5], [3, 6, 12]):
+            puzzle = empty.copy()
+            puzzle[cells] = every[7][cells]
+            has = (fine[:, cells] == every[7][cells]).all(axis=1)
+            assert tasks.solutions(puzzle, boxes, pairs, limit=1000) == int(has.sum())
+    assert wanted == {"sudoku": 288, "knight": 24, "consecutive": 0}
+    # The 24 answers of the task `knight` are one grid with each order of its digits.
+    fine = every[tasks.broken(every, tasks.knight(4), 4) == 0]
+    forms = set()
+    for grid in fine.tolist():
+        # The digits get the names of their places in the first row.
+        forms.add(tuple(grid[:4].index(digit) for digit in grid))
+    assert len(forms) == 1 and len({tuple(grid) for grid in fine.tolist()}) == 24
+    # Two clues that are a pair, or that break a rule of Sudoku: no answer.
+    puzzle = empty.copy()
+    puzzle[[0, 6]] = 2
+    assert tasks.solutions(puzzle, boxes, tasks.knight(4)) == 0
+    assert tasks.solutions(puzzle, boxes, []) == 2
+    # One pair alone, of the two clues: the other grids of Sudoku stay, and none has both.
+    assert tasks.solutions(puzzle, boxes, [(1, 25)]) == 0
+    assert tasks.solutions(puzzle, boxes, [(1, 26)]) == 2
+    one = empty.copy()
+    one[0] = 2
+    with_one = every[every[:, 0] == 2]
+    assert tasks.solutions(one, boxes, [(1, 25)], limit=1000) == int((with_one[:, 6] != 2).sum())
+    puzzle[1] = 2
+    assert tasks.solutions(puzzle, boxes, []) == 0
+    with pytest.raises(ValueError, match="A clue is a digit from 1 to 4"):
+        tasks.solutions(np.full(16, 5), boxes, [])
+    with pytest.raises(ValueError, match="The limit of a count of answers is 1 or more."):
+        tasks.solutions(empty, boxes, [], limit=0)
+    # A search of more steps than it may take.
+    with pytest.raises(regions._TooLong):
+        tasks.solutions(empty, boxes, [], limit=1000, steps=20)
+    assert tasks.solutions(empty, boxes, [], limit=1, steps=20) == 1
+    # The search puts the grid back as it was: the cover after a search that found each
+    # answer is the cover before it.
+    foes = tasks.foes_of(tasks.knight(4))
+    fill, rules_of = regions._cover(boxes)
+    before = {rule: set(some) for rule, some in fill.items()}
+    assert tasks._search(fill, rules_of, foes, [], 1000) == 24
+    assert fill == before
+
+
+def test_the_puzzles_of_a_task(scripts, every):
+    """A puzzle of a task has one answer that fits the rules of Sudoku and has no pair,
+    and it can have more grids that fit the rules of Sudoku alone."""
+    tasks, regions = scripts["tasks"], scripts["regions"]
+    boxes, pairs = regions.boxes(4), tasks.knight(4)
+    # The answers of a task, with each cell as a clue: grids of Sudoku with no pair, by a
+    # check that reads no list of pairs.
+    whole, grids = tasks.puzzles(boxes, "knight", 30, 3, least=1.0, most=1.0)
+    assert np.array_equal(whole, grids) and regions.fits(grids, boxes).all()
+    assert not any(by_hand(grid, "knight", 4) for grid in grids)
+    quiz, solved = tasks.puzzles(boxes, "knight", 12, 3, least=0.0, most=0.0)
+    assert quiz.shape == solved.shape == (12, 16) and quiz.dtype == np.int64
+    assert regions.fits(solved, boxes, quiz).all()
+    assert tasks.broken(solved, pairs, 4).tolist() == [0] * 12
+    for puzzle, answer in zip(quiz, solved, strict=True):
+        assert tasks.solutions(puzzle, boxes, pairs) == 1
+        # No clue can leave: the puzzle has as few clues as this order of the cells gives.
+        for cell in np.flatnonzero(puzzle):
+            less = puzzle.copy()
+            less[cell] = 0
+            assert tasks.solutions(less, boxes, pairs) == 2
+    # The 24 answers are one grid with other names of its digits: 3 clues name them, and
+    # the rules of Sudoku alone leave more grids.
+    assert ((quiz > 0).sum(axis=1) == 3).all()
+    assert all(regions.solutions(puzzle, boxes) == 2 for puzzle in quiz)
+    # The same puzzles with more processes, and other puzzles for another seed or kind.
+    again = tasks.puzzles(boxes, "knight", 12, 3, least=0.0, most=0.0, workers=2)
+    assert np.array_equal(again[0], quiz) and np.array_equal(again[1], solved)
+    for more in ({"seed": 4}, {"kind": "test"}):
+        named = {"seed": 3, "kind": "training"} | more
+        other = tasks.puzzles(boxes, "knight", 12, named["seed"], named["kind"], 0.0, 0.0)
+        assert not np.array_equal(other[1], solved)
+    # A share of the cells keeps its clues, and with each cell a puzzle is its answer.
+    quiz, solved = tasks.puzzles(boxes, "knight", 6, 0, least=0.5, most=0.5)
+    assert ((quiz > 0).sum(axis=1) == 8).all() and regions.fits(solved, boxes, quiz).all()
+    quiz, solved = tasks.puzzles(boxes, "knight", 6, 0, least=1.0, most=1.0)
+    assert np.array_equal(quiz, solved)
+    # The task with no pairs: puzzles of Sudoku, with one answer by its rules.
+    quiz, solved = tasks.puzzles(boxes, "sudoku", 6, 0, least=0.0, most=0.0)
+    assert all(regions.solutions(puzzle, boxes) == 1 for puzzle in quiz)
+    with pytest.raises(ValueError, match="There is no task `king`."):
+        tasks.puzzles(boxes, "king", 1, 0)
+
+
+def test_an_answer_with_two_candidates(scripts):
+    """`with_both` says if an answer of a task can have two candidates: it finds one, or
+    its search ends with none."""
+    tasks, regions = scripts["tasks"], scripts["regions"]
+    boxes, pairs = regions.boxes(4), tasks.knight(4)
+    rng = np.random.default_rng(0)
+    # The digit 1 in the cells 0 and 6: a pair of the task. In the cells 0 and 5: one box.
+    assert tasks.with_both(0 * 4 + 0, 6 * 4 + 0, boxes, pairs, rng) == (None, True)
+    assert tasks.with_both(0 * 4 + 0, 5 * 4 + 0, boxes, pairs, rng) == (None, True)
+    # Two digits of one cell.
+    assert tasks.with_both(0 * 4 + 0, 0 * 4 + 1, boxes, pairs, rng) == (None, True)
+    # With no pairs, the digit 1 can be in the cells 0 and 6.
+    grid, sure = tasks.with_both(0 * 4 + 0, 6 * 4 + 0, boxes, [], rng)
+    assert sure and grid[0] == 1 and grid[6] == 1 and regions.fits([grid], boxes).all()
+    # Each two candidates, against the 24 answers of the task.
+    fine = np.array(
+        [grid for grid in scripts["layouts"].latin(4) if regions.fits([grid], boxes).all()]
+    )
+    fine = fine[tasks.broken(fine, pairs, 4) == 0]
+    assert len(fine) == 24
+    for first, second in itertools.combinations(range(0, 64, 5), 2):
+        grid, sure = tasks.with_both(first, second, boxes, pairs, rng)
+        has = (fine[:, first // 4] == first % 4 + 1) & (fine[:, second // 4] == second % 4 + 1)
+        assert sure and (grid is not None) == bool(has.any())
+        if grid is not None:
+            assert grid[first // 4] == first % 4 + 1 and grid[second // 4] == second % 4 + 1
+            assert any((grid == one).all() for one in fine)
+    # A search that may take no step is not sure.
+    assert tasks.with_both(0, 21, boxes, pairs, rng, tries=0) == (None, False)
+
+
+def test_the_pairs_that_answers_show(scripts, every):
+    """`read_pairs` gives the pairs of candidates that no answer has both, outside the
+    causes: with each answer of the small Sudoku none, and with the answers of the task
+    `knight` each pair of the task."""
+    tasks, regions, measure = scripts["tasks"], scripts["regions"], scripts["measure"]
+    boxes = regions.boxes(4)
+    rules = regions.rules(boxes)
+    assert measure.read_pairs(every, rules, 4) == []
+    # With no causes, the pairs are those inside the rules: two candidates of one rule.
+    inside = {
+        (first, second) for rule in rules for first in rule for second in rule if first < second
+    }
+    assert set(measure.read_pairs(every, [], 4)) == inside
+    # A candidate that no answer has is a pair with each other candidate that is in no
+    # cause with it, and no pair with itself.
+    alone = measure.read_pairs(every[:1], [], 4)
+    assert all(first < second for first, second in alone)
+    has = set(np.flatnonzero(answers.one_hot(every[:1], 4).reshape(-1)).tolist())
+    assert len(has) == 16 and len(alone) == 64 * 63 // 2 - 16 * 15 // 2
+    # A few answers show pairs by chance, and each pair is two candidates that no answer
+    # of them has both.
+    few = every[::40]
+    pairs = measure.read_pairs(few, rules, 4)
+    assert pairs == sorted(pairs) and len(pairs) > 0 and not set(pairs) & inside
+    hot = answers.one_hot(few, 4).reshape(len(few), -1)
+    for first, second in itertools.combinations(range(64), 2):
+        together = bool((hot[:, first] * hot[:, second]).any())
+        assert ((first, second) in pairs) == (not together and (first, second) not in inside)
+    # The answers of the task `knight`: each pair of the task, and more. They are one
+    # grid with each order of its digits, so two cells that it gives one digit never have
+    # two digits, and no answer of the task can have both candidates of such a pair.
+    knight = tasks.knight(4)
+    fine = every[tasks.broken(every, knight, 4) == 0]
+    pairs = measure.read_pairs(fine, rules, 4)
+    assert set(knight) <= set(pairs) and not set(knight) & inside
+    rng = np.random.default_rng(0)
+    for first, second in set(pairs) - set(knight):
+        assert tasks.with_both(first, second, boxes, knight, rng) == (None, True)
+
+
+def run(script, monkeypatch, capsys, *arguments):
+    """Run a script with arguments and return the lines of its output."""
+    monkeypatch.setattr(sys, "argv", [f"{script.__name__}.py", *arguments])
+    script.main()
+    return capsys.readouterr().out.splitlines()
+
+
+def test_the_runs_of_a_model_on_puzzles_of_a_task(scripts, model, monkeypatch):
+    """`runs_of` counts the runs of a model that end with a grid of Sudoku, with the
+    answer of the puzzle, and with a grid that has a pair of the task. The model of Sudoku
+    knows no pair: for puzzles with more than one grid of Sudoku it can end with another
+    grid than the answer."""
+    tasks, regions, measure = scripts["tasks"], scripts["regions"], scripts["measure"]
+    boxes, pairs = regions.boxes(4), tasks.knight(4)
+    quiz, solved = tasks.puzzles(boxes, "knight", 40, 0, "comparison", 0.0, 0.0)
+    line, result = measure.runs_of(model, quiz, solved, pairs, boxes, 2)
+    assert list(line) == ["stopped", "grid", "answer", "wrong", "guesses"]
+    assert line["stopped"] == line["grid"] == 40
+    # A grid of Sudoku with the clues is the answer, or it has a pair of the task: the
+    # puzzle has one answer with no pair.
+    assert line["answer"] + line["wrong"] == 40 and line["wrong"] > 0
+    assert regions.fits(result.digits, boxes, quiz).all()
+    same = (result.digits == solved).all(axis=1)
+    assert line["answer"] == int(same.sum())
+    assert (tasks.broken(result.digits, pairs, 4) > 0).tolist() == (~same).tolist()
+    assert line["guesses"] == round(float(result.pushes.mean()), 2) > 0
+    # With the runs of a model: the runs that end as its run does.
+    again, _ = measure.runs_of(model, quiz, solved, pairs, boxes, 2, result)
+    assert again == line | {"same_run": 40}
+    # With their answers as the puzzles, each run ends with the answer and no guess.
+    line, _ = measure.runs_of(model, solved, solved, pairs, boxes, 2)
+    assert line == {"stopped": 40, "grid": 40, "answer": 40, "wrong": 0, "guesses": 0.0}
+    # A grid that does not fit the clues or the rules of Sudoku is no grid of the count.
+    line, _ = measure.runs_of(model, quiz, solved[::-1], pairs, boxes, 2)
+    assert line["grid"] == 40 and line["answer"] < 40
+    clash = quiz.copy()
+    clash[:, :2] = 1
+    line, _ = measure.runs_of(model, clash, solved, pairs, boxes, 2)
+    assert (line["grid"], line["answer"], line["wrong"]) == (0, 0, 0)
+    # A run that ends with a grid of Sudoku that does not fit the clues: the runs of the
+    # puzzles, counted for puzzles with another digit as each clue.
+    facts = scripts["train"].runs(model, quiz, boxes, 2, None)
+    monkeypatch.setattr(scripts["train"], "runs", lambda *given: facts)
+    line, _ = measure.runs_of(model, quiz, solved, pairs, boxes, 2)
+    assert line["grid"] == 40
+    other = np.where(quiz > 0, quiz % 4 + 1, 0)
+    assert ((quiz > 0).sum(axis=1) > 0).all()
+    line, _ = measure.runs_of(model, other, solved, pairs, boxes, 2)
+    assert (line["stopped"], line["grid"], line["answer"], line["wrong"]) == (40, 0, 0, 0)
+
+
+def test_the_lines_of_the_measurement(scripts, model, every, monkeypatch, capsys):
+    """The script at the small size, with the task `sudoku` and with the task `knight`:
+    each number of a line against a count of this test."""
+    tasks, regions, measure = scripts["tasks"], scripts["regions"], scripts["measure"]
+    boxes, rules = regions.boxes(4), regions.rules(regions.boxes(4))
+    arguments = ("size=small", "answers=200", "counts=10,50,200", "lesson=100", "test=50")
+    arguments += ("puzzles=20", "shares=0,0.5", "workers=1", "threads=2")
+    # A search for the pairs that are left, if they are 10 or fewer.
+    monkeypatch.setattr(measure, "CHECKED", 10)
+    lines = run(measure, monkeypatch, capsys, *arguments, "task=sudoku", "seed=2")
+    text = "small size, task sudoku, seed 2, answers 200, lesson 100, test 50, puzzles 20"
+    assert lines[0] == f"{text}, shares 0.0,0.5"
+    lines = [json.loads(line) for line in lines[1:]]
+    assert lines[0] == {"pairs": 0, "inside": 0, "new": 0}
+    grids = tasks.puzzles(boxes, "sudoku", 200, 2, "training", 1.0, 1.0)[1]
+    others = tasks.puzzles(boxes, "sudoku", 50, 2, "test", 1.0, 1.0)[1]
+    seen = {tuple(grid) for grid in grids.tolist()}
+    assert lines[1] == {
+        "answers": 200, "different": len(seen), "test": 50,
+        "test_seen": sum(tuple(grid) in seen for grid in others.tolist()),
+        "seconds": lines[1]["seconds"],
+    }
+    assert 1 < len(seen) < 200
+    assert lines[2] == {"causes": {"answers": 100, "found": 64, "named": 64}}
+    rng = np.random.default_rng(0)
+    for line, count in zip(lines[3:6], (10, 50, 200), strict=True):
+        pairs = measure.read_pairs(grids[:count], rules, 4)
+        assert list(line)[:6] == ["count", "found", "task", "other", "misfits", "in_test"]
+        assert (line["count"], line["found"], line["task"]) == (count, len(pairs), 0)
+        assert line["other"] == len(pairs)
+        assert line["misfits"] == int((tasks.broken(others, pairs, 4) > 0).sum())
+        seen = [pair for pair in pairs if tasks.broken(others, [pair], 4).any()]
+        assert line["in_test"] == len(seen)
+        if len(pairs) - len(seen) <= measure.CHECKED:
+            # Each two candidates outside the rules of Sudoku are in an answer together.
+            assert line["possible"] == len(pairs) - len(seen)
+            assert (line["never"], line["unsure"]) == (0, 0)
+            assert list(line)[6:] == ["possible", "never", "unsure", "seconds"]
+        else:
+            assert list(line)[6:] == ["seconds"]
+    left = [line["other"] - line["in_test"] for line in lines[3:6]]
+    assert left[0] > measure.CHECKED >= left[1] > left[2] == 0
+    assert lines[3]["misfits"] > 0 and lines[4]["in_test"] > 0 and lines[4]["possible"] > 0
+    monkeypatch.setattr(measure, "CHECKED", 200)
+    learned = measure.read_pairs(grids[:100], rules, 4)
+    for line, share, place in zip(lines[6:], (0.0, 0.5), (1, 2), strict=True):
+        seed = 2 + 1000 * place
+        quiz, solved = tasks.puzzles(boxes, "sudoku", 20, seed, "comparison", share, share)
+        assert list(line) == [
+            "share", "puzzles", "clues", "one_sudoku", "stopped", "grid", "answer", "wrong",
+            "guesses", "cut", "seconds",
+        ]
+        assert (line["share"], line["puzzles"]) == (share, 20)
+        assert line["clues"] == round(float((quiz > 0).sum(axis=1).mean()), 2)
+        # A puzzle of Sudoku has one grid, and the model ends with it.
+        assert line["one_sudoku"] == line["stopped"] == line["grid"] == line["answer"] == 20
+        assert line["wrong"] == 0
+        assert line["cut"] == int((tasks.broken(solved, learned, 4) > 0).sum())
+    assert len(lines) == 8 and lines[6]["clues"] < lines[7]["clues"] == 8.0
+    # The task `knight`: its 24 answers give the search for the causes more sets than its
+    # limit, and the script stops there.
+    with pytest.raises(SystemExit) as stop:
+        run(measure, monkeypatch, capsys, *arguments, "task=knight")
+    assert str(stop.value) == "The search for the causes needs more answers."
+    lines = capsys.readouterr().out.splitlines()
+    assert json.loads(lines[1]) == {"pairs": 96, "inside": 0, "new": 96}
+    assert json.loads(lines[2])["different"] == 24
+    line = json.loads(lines[3])["causes"]
+    assert (line["answers"], line["found"]) == (100, None)
+    assert "More than 2000 sets" in line["reason"]
+    assert len(lines) == 4
+    # With the causes of Sudoku as what the search finds: each pair of the task is a pair
+    # that the answers show, from the first count on.
+    asked = []
+
+    def causes(grids, order, limit):
+        asked.append((len(grids), order, limit))
+        return rules, {}
+
+    monkeypatch.setattr(measure.answers, "causes", causes)
+    lines = run(measure, monkeypatch, capsys, *arguments, "task=knight")
+    # The search gets the answers of the lesson, and not each answer of the run.
+    assert asked == [(100, 2, 2000)]
+    lines = [json.loads(line) for line in lines[1:]]
+    assert lines[2] == {"causes": {"answers": 100, "found": 64, "named": 64}}
+    knight = tasks.knight(4)
+    grids = tasks.puzzles(boxes, "knight", 200, 0, "training", 1.0, 1.0)[1]
+    others = tasks.puzzles(boxes, "knight", 50, 0, "test", 1.0, 1.0)[1]
+    for line, count in zip(lines[3:6], (10, 50, 200), strict=True):
+        pairs = measure.read_pairs(grids[:count], rules, 4)
+        assert (line["found"], line["task"]) == (len(pairs), 96)
+        assert line["other"] == len(pairs) - 96 > 0
+        assert line["misfits"] == int((tasks.broken(others, pairs, 4) > 0).sum())
+        seen = [pair for pair in pairs if tasks.broken(others, [pair], 4).any()]
+        assert line["in_test"] == len(seen) and not set(seen) & set(knight)
+        assert "possible" not in line and len(pairs) - 96 - len(seen) > measure.CHECKED
+    # The first 10 answers do not have each of the 24 answers: an answer of the test has a
+    # pair that they show. The 200 answers have each of them, and each other pair is one
+    # that no answer of the task can have both of.
+    assert len({tuple(grid) for grid in grids[:10].tolist()}) < 24 and lines[3]["misfits"] > 0
+    assert len({tuple(grid) for grid in grids.tolist()}) == 24
+    assert lines[5]["misfits"] == 0 and lines[5]["other"] > measure.CHECKED
+    for pair in set(measure.read_pairs(grids, rules, 4)) - set(knight):
+        assert tasks.with_both(*pair, boxes, knight, rng) == (None, True)
+    # With a larger number of pairs that get a search, the line says the same.
+    monkeypatch.setattr(measure, "CHECKED", 10_000)
+    again = run(measure, monkeypatch, capsys, *arguments, "task=knight")
+    again = [json.loads(line) for line in again[1:]]
+    assert (again[5]["in_test"], again[5]["possible"], again[5]["unsure"]) == (0, 0, 0)
+    assert again[5]["never"] == again[5]["other"]
+    # Against the 24 answers of the task: a pair by chance is one that one of them has
+    # both candidates of, in an answer of the test or not, and each other pair is one
+    # that no answer of the task has.
+    fine = every[tasks.broken(every, knight, 4) == 0]
+    for mine, count in zip(again[3:6], (10, 50, 200), strict=True):
+        more = set(measure.read_pairs(grids[:count], rules, 4)) - set(knight)
+        seen = {pair for pair in more if tasks.broken(others, [pair], 4).any()}
+        able = {pair for pair in more if tasks.broken(fine, [pair], 4).any()}
+        assert seen <= able and mine["in_test"] == len(seen)
+        assert (mine["possible"], mine["unsure"]) == (len(able - seen), 0)
+        assert mine["never"] == len(more - able) == again[5]["never"]
+    assert again[3]["in_test"] > 0
+    for mine, line in zip(again[3:], lines[3:], strict=True):
+        assert {key: mine[key] for key in line if key != "seconds"} == {
+            key: line[key] for key in line if key != "seconds"
+        }
+    # The puzzles with as few clues as the search finds have 3 clues and more than one
+    # grid of Sudoku: the model ends with a grid of Sudoku for each, and with a pair of
+    # the task for some.
+    first, second = lines[6:]
+    assert (first["clues"], first["one_sudoku"]) == (3.0, 0)
+    assert first["stopped"] == first["grid"] == 20
+    assert first["answer"] + first["wrong"] == 20 and first["wrong"] > 0
+    # With 8 clues, some puzzles have one grid of Sudoku: the model ends with the answer
+    # for each of them.
+    quiz, solved = tasks.puzzles(boxes, "knight", 20, 2000, "comparison", 0.5, 0.5)
+    one = [regions.solutions(puzzle, boxes) == 1 for puzzle in quiz]
+    assert (second["clues"], second["one_sudoku"]) == (8.0, sum(one)) and 0 < sum(one) < 20
+    mine, result = measure.runs_of(model, quiz, solved, knight, boxes, 2)
+    assert {key: second[key] for key in mine} == mine
+    assert (result.digits == solved).all(axis=1)[one].all()
+    assert second["answer"] + second["wrong"] == 20 and second["answer"] >= sum(one)
+    assert first["cut"] == second["cut"] == 0
+    # The arguments.
+    for wrong, text in (
+        (("size=large",), "The argument `size` is small or full."),
+        (("task=king",), "There is no task `king`."),
+        (("tasks=knight",), "The script has no argument `tasks`."),
+        (("answers=0",), "The argument `answers` is 1 or more."),
+        (("test=0",), "The argument `test` is 1 or more."),
+        (("puzzles=0",), "The argument `puzzles` is 1 or more."),
+        (("workers=0",), "The argument `workers` is 1 or more."),
+        (("seed=-1",), "The argument `seed` is 0 or more, and under 1000."),
+        (("seed=1000",), "The argument `seed` is 0 or more, and under 1000."),
+        (("counts=0,10",), "A count and the lesson have 1 answer or more, and `answers` at most."),
+        (("counts=10,300", "answers=200"),
+         "A count and the lesson have 1 answer or more, and `answers` at most."),
+        (("lesson=300", "answers=200", "counts=10"),
+         "A count and the lesson have 1 answer or more, and `answers` at most."),
+        (("lesson=0",), "The argument `lesson` is 1 or more."),
+        (("counts=50,10",), "The counts go up, and no share is there twice."),
+        (("counts=10,10",), "The counts go up, and no share is there twice."),
+        (("shares=0.2,0.2",), "The counts go up, and no share is there twice."),
+        (("shares=-0.1",), "A share of `shares` is from 0 to 1."),
+        (("shares=1.5",), "A share of `shares` is from 0 to 1."),
+    ):
+        with pytest.raises(SystemExit) as stop:
+            run(measure, monkeypatch, capsys, *wrong)
+        assert str(stop.value) == text
+
+
+def test_the_lines_of_the_training(scripts, model, monkeypatch, capsys, tmp_path):
+    """A training that is made up: the script gives it puzzles of the task with no
+    teacher, and it says if the learned rule of each chain is that of the model of
+    Sudoku."""
+    tasks, regions, train = scripts["tasks"], scripts["regions"], scripts["train"]
+    measure, learn = scripts["measure"], scripts["learn"]
+    boxes, knight = regions.boxes(4), tasks.knight(4)
+    names = {chain.name: (*chain.inner, *chain.taught) for chain in train.CHAINS.values()}
+    calls = []
+
+    def made_up(size, given, tasks_of, chains, **options):
+        calls.append((size, given, tasks_of, chains, options))
+        if "progress" in options:
+            assert "report" in options and "keep" not in options
+            options["progress"]({"step": 3})
+        learned, facts = {}, []
+        for chain in chains["sudoku"]:
+            for name in names[chain.name]:
+                table = trained.hand(given, "sudoku", trained.block_of("sudoku", name))
+                # The training with the seed 2 gives a model with no rule of `naked`.
+                learned["sudoku", name] = table * (options["seed"] != 2 or name != "naked")
+            fact = {"chain": chain.name, "method": "shared", "source": "answers"}
+            fact |= {"inner": chain.inner, "taught": chain.taught, "seconds": 1.5}
+            fact |= {"exact": options["seed"] != 1 or chain.name != "naked"}
+            fact["answers"] = {"causes": 64, "known": True, "check": {"answers": 6}}
+            facts.append(fact)
+        return learned, facts
+
+    monkeypatch.setattr(inner, "train", made_up)
+    notes = tmp_path / "notes.txt"
+    arguments = ("size=small", "seeds=0,1", "lesson=30", "random=7", "few=5", "workers=1")
+    lines = run(learn, monkeypatch, capsys, *arguments, "threads=2", "compare=20", f"notes={notes}")
+    text = "small size, task knight, {'random': 7, 'few': 5}, device cpu, lesson 30"
+    assert lines[0] == f"{text}, compare 20, share 0.3, chains writes,conflict,naked"
+    lines = [json.loads(line) for line in lines[1:]]
+    assert [line["seed"] for line in lines] == [0] * 4 + [1] * 4
+    for (size, given, tasks_of, chains, options), seed in zip(calls, (0, 1), strict=True):
+        assert size == SIZE and given is not None and tasks_of == ("sudoku",)
+        assert chains == {"sudoku": tuple(train.CHAINS.values())}
+        ((task, record),) = options.pop("problems").items()
+        assert task == "sudoku" and record.teacher is False
+        assert sorted(options) == [
+            "device", "few", "progress", "random", "report", "searches", "seed",
+        ]
+        assert (options["searches"], options["random"], options["few"]) == (30, 7, 5)
+        assert (options["seed"], options["device"]) == (seed, "cpu")
+        # The puzzles of a lesson are those of the task: one answer with no pair.
+        for draw, kind in ((record.draw, "training"), (record.fresh, "test")):
+            quiz, solved = draw(5, SIZE, seed)
+            wanted = tasks.puzzles(boxes, "knight", 5, seed, kind)
+            assert np.array_equal(quiz, wanted[0]) and np.array_equal(solved, wanted[1])
+            assert tasks.broken(solved, knight, 4).tolist() == [0] * 5
+            assert all(tasks.solutions(puzzle, boxes, knight) == 1 for puzzle in quiz)
+        assert record.known(regions.rules(boxes)[::-1], SIZE)
+        assert not record.known(regions.rules(boxes)[1:], SIZE)
+    first, second = lines[:4], lines[4:]
+    for mine, seed in ((first, 0), (second, 1)):
+        assert [line.get("chain") for line in mine[:3]] == ["writes", "conflict", "naked"]
+        assert all(line["known"] is True and line["causes"] == 64 for line in mine[:3])
+        assert all(all(line["reference"].values()) for line in mine[:3])
+        # The rule of a chain is compared if each chain of the seed is solved.
+        assert all(("reference_rule" in line) == (seed == 0) for line in mine[:3])
+        assert list(mine[3])[:4] == ["seed", "puzzles", "share", "clues"]
+        assert (mine[3]["puzzles"], mine[3]["share"]) == (20, 0.3)
+        quiz, solved = tasks.puzzles(boxes, "knight", 20, seed + 1000, "comparison", 0.3, 0.3)
+        assert mine[3]["clues"] == round(float((quiz > 0).sum(axis=1).mean()), 2)
+        wanted, _ = measure.runs_of(model, quiz, solved, knight, boxes, 2)
+        assert mine[3]["sudoku"] == wanted
+        assert ("learned" in mine[3]) == (seed == 0)
+    assert all(line["reference_rule"] is True for line in first[:3])
+    # The learned model has the tables of the model of Sudoku: each run ends as its run.
+    assert first[3]["learned"] == first[3]["sudoku"] | {"same_run": 20}
+    assert first[3]["sudoku"]["wrong"] > 0
+    assert [json.loads(line)["state"] for line in notes.read_text().splitlines()] == [
+        {"step": 3}, {"step": 3},
+    ]
+    # A learned model with other tables: the runs are those of this model, and some end
+    # another way than the runs of the model of Sudoku.
+    more = ("size=small", *arguments[2:], "threads=2", "compare=20", "seeds=2")
+    lines = run(learn, monkeypatch, capsys, *more)
+    last = json.loads(lines[-1])
+    quiz, solved = tasks.puzzles(boxes, "knight", 20, 1002, "comparison", 0.3, 0.3)
+    wanted, before = measure.runs_of(model, quiz, solved, knight, boxes, 2)
+    assert last["sudoku"] == wanted and json.loads(lines[3])["reference"] == {"naked": False}
+    learned, _ = made_up(SIZE, model, ("sudoku",), {"sudoku": tuple(train.CHAINS.values())}, seed=2)
+    calls.pop()
+    mine = inner.wire(model, learned, SIZE)
+    wanted, _ = measure.runs_of(mine, quiz, solved, knight, boxes, 2, before)
+    assert last["learned"] == wanted and wanted["same_run"] < 20
+    # Without `compare` and `notes`: the lines of the chains alone, and no notes.
+    lines = run(learn, monkeypatch, capsys, *arguments, "chains=naked", "task=sudoku")
+    assert lines[0].endswith("compare 0, share 0.3, chains naked") and len(lines) == 3
+    assert "small size, task sudoku" in lines[0]
+    assert "progress" not in calls[-1][4] and "report" not in calls[-1][4]
+    assert calls[-1][3] == {"sudoku": (train.CHAINS["naked"],)}
+    for wrong, text in (
+        (("size=large",), "The argument `size` is small or full."),
+        (("task=king",), "There is no task `king`."),
+        (("device=tpu",), "The argument `device` is cpu or cuda."),
+        (("tries=2",), "The script has no argument `tries`."),
+        (("seeds=-1",), "The argument `seeds` is 0 or more."),
+        (("compare=-1",), "The argument `compare` is 0 or more."),
+        (("random=-1",), "The argument `random` is 0 or more."),
+        (("seeds=1000",), "The argument `seeds` has numbers under 1000."),
+        (("lesson=0",), "The argument `lesson` is 1 or more."),
+        (("threads=0",), "The argument `threads` is 1 or more."),
+        (("share=1.5",), "The argument `share` is from 0 to 1."),
+        (("seeds=0,0",), "A seed or a chain is there twice."),
+        (("chains=naked,naked",), "A seed or a chain is there twice."),
+        (("chains=guess",), "There is no chain `guess`."),
+    ):
+        with pytest.raises(SystemExit) as stop:
+            run(learn, monkeypatch, capsys, *wrong)
+        assert str(stop.value) == text

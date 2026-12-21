@@ -1,0 +1,154 @@
+"""Train the rule chains of Sudoku from puzzles of a task with pairs and from their
+answers, and say if the learned model is the model of Sudoku.
+
+    python learn.py task=knight seeds=0 device=cuda compare=500
+
+**The question.** `measure.py` runs the hand-written model of Sudoku on puzzles of a task
+with pairs (`tasks.py`), as the model that the trainings of this project give for such a
+task: the causes of its answers are those of Sudoku. This script runs these trainings, to
+see if that is so.
+
+**The training** is that of `../other_regions/train.py` with the boxes of Sudoku as the
+regions: the three rule chains with the source "answers", and no teacher. A lesson has
+puzzles of the task and their answers (`tasks.puzzles`). Nothing gives a training the
+pairs of the task.
+
+The arguments are key=value: `task` (a task of `tasks.PAIRS`: knight), and those of
+`../other_regions/train.py`: `size` (here full without the argument), `seeds`, `lesson`,
+`random`, `few`, `device`, `chains`, `workers`, `threads`. `compare` is a number of
+puzzles of the task (0), and `share` the share of their cells that keep a clue if the
+puzzle has one answer with fewer (0.3). `notes` is a file that gets a line from time to
+time while a chain trains.
+
+The lines of a chain are those of `../other_regions/train.py`: `known` says if the causes
+of its lesson are the sets of the rules of Sudoku, and `reference_rule` if its learned
+rule is that of the hand-written model of Sudoku. With `compare`, two lines more have the
+runs of the hand-written model of Sudoku and of the learned model on the puzzles
+(`measure.runs_of`); `same_run` counts the runs of the learned model that end as the run
+of the hand-written model does.
+"""
+
+import dataclasses
+import json
+import os
+import sys
+import time
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "other_regions"))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "spare_places"))
+
+import measure  # noqa: E402
+import pool  # noqa: E402
+import tasks  # noqa: E402
+import train as other  # noqa: E402
+
+from bdh_sudoku.backtracking import inner, shared  # noqa: E402
+
+plain = tasks.plain
+
+
+def problems_of(name, layout, workers=1):
+    """Return what a task with pairs gives a lesson (`inner.Problems`): the record of
+    Sudoku with the puzzles of the task for the training and for the test, with the sets
+    of the rules of Sudoku as the known causes, which no training reads, and with no
+    teacher."""
+
+    def puzzles_of(kind):
+        def draw(count, size, seed):
+            return tasks.puzzles(layout, name, count, seed, kind, workers=workers)
+
+        return draw
+
+    return dataclasses.replace(
+        inner.PROBLEMS["sudoku"],
+        draw=puzzles_of("training"),
+        fresh=puzzles_of("test"),
+        known=lambda found, size: sorted(sorted(c) for c in found) == plain.rules(layout),
+        teacher=False,
+    )
+
+
+def main():
+    options = other.options_of(sys.argv[1:])
+    size_name, name = options.pop("size", "full"), options.pop("task", "knight")
+    if size_name not in ("small", "full"):
+        raise SystemExit("The argument `size` is small or full.")
+    if name not in tasks.PAIRS:
+        raise SystemExit(f"There is no task `{name}`.")
+    seeds = [int(seed) for seed in options.pop("seeds", "0").split(",")]
+    lesson, device = int(options.pop("lesson", "2000")), options.pop("device", "cpu")
+    if device not in ("cpu", "cuda"):
+        raise SystemExit("The argument `device` is cpu or cuda.")
+    numbers = inner.SMALL_TRAINING if size_name == "small" else inner.TRAINING
+    states = {key: int(options.pop(key, numbers[key])) for key in ("random", "few")}
+    count, share = int(options.pop("compare", "0")), float(options.pop("share", "0.3"))
+    names = options.pop("chains", ",".join(other.CHAINS)).split(",")
+    workers = int(options.pop("workers", os.cpu_count()))
+    threads = int(options.pop("threads", os.cpu_count()))
+    notes = options.pop("notes", None)
+    if options:
+        raise SystemExit(f"The script has no argument `{sorted(options)[0]}`.")
+    for key, number in ({"seeds": min(seeds), "compare": count} | states).items():
+        if number < 0:
+            raise SystemExit(f"The argument `{key}` is 0 or more.")
+    if max(seeds) >= 1000:
+        raise SystemExit("The argument `seeds` has numbers under 1000.")
+    for key, number in {"lesson": lesson, "workers": workers, "threads": threads}.items():
+        if number < 1:
+            raise SystemExit(f"The argument `{key}` is 1 or more.")
+    if not 0 <= share <= 1:
+        raise SystemExit("The argument `share` is from 0 to 1.")
+    if len(set(seeds)) < len(seeds) or len(set(names)) < len(names):
+        raise SystemExit("A seed or a chain is there twice.")
+    if set(names) - set(other.CHAINS):
+        raise SystemExit(f"There is no chain `{sorted(set(names) - set(other.CHAINS))[0]}`.")
+    chains = tuple(other.CHAINS[one] for one in names)
+    size = inner.SMALL_SIZES if size_name == "small" else shared.Sizes(3, **shared.BASE)
+    side = size.order**2
+    boxes, pairs = plain.boxes(side), tasks.PAIRS[name](side)
+    model = shared.build(size.rows, size.columns, size.variables, size.clauses, size.order)
+    head = f"{size_name} size, task {name}, {states}, device {device}, lesson {lesson}"
+    head = f"{head}, compare {count}"
+    print(f"{head}, share {share}, chains {','.join(names)}", flush=True)
+    for seed in seeds:
+        more = {}
+        if notes is not None:
+            # The lines of the notes of `pool.py`, without its look at the inner neurons.
+            more = pool.notes_of(notes, seed)
+            del more["keep"]
+        learned, facts = inner.train(
+            size,
+            model,
+            ("sudoku",),
+            {"sudoku": chains},
+            searches=lesson,
+            seed=seed,
+            device=device,
+            problems={"sudoku": problems_of(name, boxes, workers)},
+            **states,
+            **more,
+        )
+        solved = all(fact["exact"] for fact in facts)
+        wired = inner.wire(model, learned, size) if solved else None
+        for fact in facts:
+            line = other.line_of(seed, fact, learned, {"reference": model}, wired)
+            print(json.dumps(line), flush=True)
+        if not count:
+            continue
+        start = time.perf_counter()
+        quiz, answers = tasks.puzzles(
+            boxes, name, count, seed + 1000, "comparison", share, share, workers
+        )
+        line = {"seed": seed, "puzzles": count, "share": share}
+        line["clues"] = round(float((quiz > 0).sum(axis=1).mean()), 2)
+        mine, before = measure.runs_of(model, quiz, answers, pairs, boxes, threads)
+        line["sudoku"] = mine
+        if solved:
+            mine, _ = measure.runs_of(wired, quiz, answers, pairs, boxes, threads, before)
+            line["learned"] = mine
+        print(json.dumps(line | {"seconds": round(time.perf_counter() - start, 1)}), flush=True)
+
+
+if __name__ == "__main__":
+    main()
