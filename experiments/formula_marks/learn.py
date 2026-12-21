@@ -1,5 +1,5 @@
 """Learn a guess for formulas with whole numbers, in a form that neurons can compute, and
-count the guesses of searches with it on formulas that no training read.
+count the guesses of searches with it on formulas of another draw.
 
     python learn.py seeds=0,1,2,3,4,5 forms=4:16,8:16,16:16 workers=20
 
@@ -7,8 +7,9 @@ The terms are those of `bdh_sudoku.backtracking.sat_marked`: a literal reads six
 the clauses that have it or its opposite, a mark is a sum of them with a threshold at 0,
 the number of a literal is a sum of its marks, and the class of a literal says how many
 levels its number is above. The guess is the first literal of a free variable in the best
-class. Each weight and each level is a whole number. No script of this folder changes a
-model or runs one: the searches are plain programs.
+class. Each weight and each level is a whole number. The trainings and the searches of
+this script are plain programs: no model runs here. `inside.py` runs the model that has a
+score of a log of this script.
 
 The arguments are key=value: `seeds` (0), `forms` (pairs of the marks and the most
 classes of a score, as marks:classes: 8:16), `lesson` (the formulas of the two sets of a
@@ -16,14 +17,17 @@ lesson: 3000,1000), `formulas` (the formulas of each set of the searches: 2000),
 (the seed of the formulas of the searches: 0), `nets` (a log of
 `../formula_guess/train.py` whose scores are searched too: none), `limit` (the most
 guesses of a search: 20000), `workers` (1), and the numbers of `sat_marked.NUMBERS` but
-`marks` and `classes`.
+`marks` and `classes`. A seed is under 1000 and a training has 3 turns at most: the draws
+of two trainings, and of a training and of the formulas of the searches, are then others.
 
 **The formulas.** A lesson of a seed is that of `../formula_guess/train.py`: formulas with
 3 literals in a clause and 20 variables, and mixed formulas with 12 variables. The
 searches have formulas of the five sets of `../formula_guess/searches.py`, with 10 to 50
 variables, and `draw` is the seed of that script. With the draw 0, a line of this script
 and a line of `../formula_guess/logs/fresh.log` count the guesses for the same formulas.
-`new` says how many formulas of a set are in no lesson of a seed of the run.
+`new` says how many formulas of a set are in no lesson of a seed of the run: a short mixed
+formula can come again. A draw has other random numbers than another draw, and nothing
+here checks that its formulas are others.
 
 **The lines.** First the searches with the guess of the present model (`rule` "present":
 the first variable with no value is true) and with two rules that a person wrote: `rule`
@@ -106,6 +110,12 @@ def main():
     numbers = sat_marked.NUMBERS | numbers | {"limit": limit}
     if numbers["tried"] < 2:
         raise SystemExit("The argument `tried` is 2 or more: a fit compares guesses of a state.")
+    # A fit of the turn t has the seed of the training and 1000 t, and a turn 3 would draw
+    # its states with the seed of a set of the formulas of the searches.
+    if max(seeds) >= 1000:
+        raise SystemExit("The argument `seeds` has numbers under 1000.")
+    if numbers["turns"] > 3:
+        raise SystemExit("The argument `turns` is 3 at most.")
     scores = []
     if nets is not None:
         path = HERE.parent / "formula_guess" / "logs" / f"{nets}.log"

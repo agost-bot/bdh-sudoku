@@ -3,6 +3,7 @@ text against its logs."""
 
 import importlib.util
 import json
+import re
 import sys
 
 import numpy as np
@@ -127,6 +128,8 @@ def test_the_arguments_of_the_script(learn, monkeypatch, capsys):
         ("limit=0",): "The argument `limit` is 1 or more.",
         ("workers=0",): "The argument `workers` is 1 or more.",
         ("turns=0",): "The argument `turns` is 1 or more.",
+        ("turns=4",): "The argument `turns` is 3 at most.",
+        ("seeds=3,1000",): "The argument `seeds` has numbers under 1000.",
         ("top=0",): "The argument `top` is 1 or more.",
         ("marks=3",): "The script has no argument `marks`.",
         ("classes=3",): "The script has no argument `classes`.",
@@ -190,7 +193,8 @@ def test_the_lines_of_the_model_with_the_guess(learn, inside, monkeypatch, capsy
     monkeypatch.setattr(inside, "LOGS", tmp_path)
     head, *lines = run(inside, monkeypatch, capsys, "log=tiny", "events=all", "threads=2")
     assert head == (
-        "log tiny, formulas 12, draw 2, forms 3:4,5:2, turns last, events all, limit 5000000"
+        "log tiny, formulas 12, draw 2, forms 3:4,5:2, turns last, events all, "
+        "limit 5000000, guesses 20000"
     )
     lines = [json.loads(line) for line in lines]
     sets = [list(one) for one in learn.SEARCHES.SETS]
@@ -217,7 +221,7 @@ def test_the_lines_of_the_model_with_the_guess(learn, inside, monkeypatch, capsy
     for place, line in enumerate(lines[5:]):
         one, number = turns[place // 5], place % 5
         assert set(line) == {
-            "rule", "form", "seed", "turn", "set", "neurons", "formulas", "solvable",
+            "rule", "form", "seed", "turn", "set", "neurons", "formulas", "most", "solvable",
             "stopped", "same_answer", "satisfied", "same_counts", "events", "same_guesses",
             "guesses", "backs", "rounds", "rounds_max", "max_sigma", "x_active", "y_active",
             "plain", "seconds",
@@ -225,6 +229,9 @@ def test_the_lines_of_the_model_with_the_guess(learn, inside, monkeypatch, capsy
         score = sat_marked.Marked.of(one["score"])
         model = sat.build(sets[number][1], sets[number][3], guess=score)
         assert line["neurons"] == model.count > present[number]["neurons"]
+        # The bound of the sums of the score, for the formulas of the set and this model.
+        formulas = learn.TRAIN.formulas_of(learn.SEARCHES.SETS[number], 12, [2, 3, number])
+        assert line["most"] == score.most(sat_marked.most_read(formulas), 2 * sets[number][1])
         for key in ("formulas", "stopped", "same_answer", "same_counts", "events"):
             assert line[key] == 12, key
         assert line["same_guesses"] == 12 and line["satisfied"] == line["solvable"]
@@ -232,17 +239,42 @@ def test_the_lines_of_the_model_with_the_guess(learn, inside, monkeypatch, capsy
         # The guesses are those of the plain searches of the log.
         assert line["plain"] == [line["guesses"], line["backs"]]
         assert line["plain"] == [one["sets"][number][key] for key in ("guesses", "backs")]
-    # With `turns=all` each turn has its lines, and with `forms` only the forms that are named.
+    # With `turns=all` each turn has its lines, and with `forms` only the named forms.
     given = ("log=tiny", "forms=5:2", "turns=all", "events=3", "threads=2")
     head, *lines = run(inside, monkeypatch, capsys, *given)
     assert head == (
-        "log tiny, formulas 12, draw 2, forms 5:2, turns all, events 3, limit 5000000"
+        "log tiny, formulas 12, draw 2, forms 5:2, turns all, events 3, "
+        "limit 5000000, guesses 20000"
     )
     lines = [json.loads(line) for line in lines[5:]]
     assert [(line["form"], line["seed"], line["turn"]) for line in lines[::5]] == [
         ([5, 2], seed, turn) for seed in (0, 3) for turn in (0, 1)
     ]
     assert all(line["events"] == 3 == line["same_guesses"] for line in lines)
+    # The plain searches have the limit of guesses of the log. With a log that says 3, a
+    # search with more guesses is cut, and it counts for no agreement.
+    cut = ["$ the command", log[0].replace("'limit': 20000", "'limit': 3"), *log[1:]]
+    assert cut[1] != log[0]
+    (tmp_path / "cut.log").write_text("\n".join(cut) + "\n")
+    head, *lines = run(inside, monkeypatch, capsys, "log=cut", "forms=5:2", "threads=2")
+    assert head.endswith(", events 200, limit 5000000, guesses 3")
+    lines = [json.loads(line) for line in lines[5:]]
+    whole = []
+    for place, line in enumerate(lines):
+        number = place % 5
+        score = sat_marked.Marked.of(turns[2 + place // 5]["score"])
+        formulas = learn.TRAIN.formulas_of(learn.SEARCHES.SETS[number], 12, [2, 3, number])
+        runs = sat_costed.searches(formulas, score, limit=3)
+        whole.append(sum(not one.capped for one in runs))
+        assert line["stopped"] == 12 and line["same_answer"] <= whole[-1]
+        assert line["same_counts"] == line["same_guesses"] == whole[-1]
+    assert len(lines) == 10 and min(whole) == 0 and 3 < max(whole) < 12
+    # A run that the limit of rounds ended counts with the rounds of the limit.
+    given = ("log=tiny", "forms=5:2", "limit=50", "threads=2")
+    head, *lines = run(inside, monkeypatch, capsys, *given)
+    assert head.endswith(", events 200, limit 50, guesses 20000") and len(lines) == 15
+    for line in map(json.loads, lines):
+        assert line["stopped"] == 0 and line["rounds"] == 12 * 50
     wrong = {
         ("log=none",): "There is no log `none`.",
         ("log=tiny", "turns=first"): "The argument `turns` is all or last.",
@@ -315,6 +347,13 @@ def test_the_logs_and_the_numbers_of_the_text(learn):
         first, second = (turns_of(sizes, "turn", turn, form) for turn in (0, 1))
         assert len(first) == len(second) == 6
         assert f"| {form[0]}:{form[1]} | {spread(first, 3)} | {spread(second, 3)} |\n" in text
+    # A score has the classes of its form, and it can have fewer marks than its net.
+    assert all(line["classes"] == line["form"][1] for line in sizes[3:])
+    fewer = [(line["marks"], line["form"][0]) for line in sizes[3:]]
+    fewer = sorted(pair for pair in fewer if pair[0] != pair[1])
+    assert fewer == [(7, 8), (7, 8), (14, 16), (15, 16)]
+    text_of = "Four of the 60 scores have fewer marks than their net: 14 and 15 of 16, and twice"
+    assert f"{text_of} 7 of 8." in flat
     # The lines of the rules with no training are those of the log of the earlier
     # experiment: the formulas are the same.
     _, old = read("fresh", GUESS)
@@ -327,7 +366,7 @@ def test_the_logs_and_the_numbers_of_the_text(learn):
     text_of = f"{text_of} {spread([line for line in nets if line['turn'] == 0], 3)} (first turn)"
     assert f"{text_of} and {spread([line for line in nets if line['turn'] == 1], 3)}" in flat
 
-    # --- The run of the form of the default, on formulas that no choice read ---
+    # --- The run of the form of the default, on the formulas of a second draw ---
     lines, fresh = read("fresh")
     command = "learn.py seeds=0,1,2,3,4,5 forms=8:16 draw=1 nets=train workers=20"
     assert lines[0] == f"$ OMP_NUM_THREADS=1 PYTHONPATH=../../src python {command}"
@@ -352,7 +391,30 @@ def test_the_logs_and_the_numbers_of_the_text(learn):
             assert [one["answers"] for one in line["sets"]] == [
                 one["answers"] for one in found[0]["sets"]
             ]
-    # The formulas of the two draws are others: the lines of the present rule differ.
+    # The formulas of the two draws are others, but for short mixed formulas: a count of
+    # the formulas of the draw 1 that are also in a lesson of a training, or in the draw 0.
+    lessons = [learn.TRAIN.lesson_of(seed, [3000, 1000]) for seed in range(6)]
+    known = {str(formula) for lesson in lessons for formula, _ in lesson}
+    shared, quiz = [], []
+    for number, one in enumerate(learn.SEARCHES.SETS):
+        quiz.append(learn.TRAIN.formulas_of(one, 2000, [1, 3, number]))
+        old = learn.TRAIN.formulas_of(one, 2000, [0, 3, number])
+        first, second = ([str(formula) for formula, _ in found] for found in (old, quiz[-1]))
+        first = set(first)
+        shared.append((sum(text in known for text in second), sum(
+            text in known and text in first for text in second
+        )))
+        assert not [text for text in second if text in first and text not in known]
+        # A formula that comes again has one clause or none.
+        assert all(text.count("[") <= 2 for text in second if text in known)
+        assert fresh[0]["sets"][number]["new"] == 2000 - shared[-1][0]
+    assert shared == [(0, 0)] * 4 + [(55, 51)]
+    text_of = "Of its 8,000 formulas with 3 literals in a clause, none is in a lesson of the six"
+    text_of = f"{text_of} trainings or in the draw 0. Of its 2,000 mixed formulas, 55 are also in"
+    text_of = f"{text_of} a lesson and 51 of these also in the draw 0: formulas with one clause or"
+    assert f"{text_of} none, which a draw makes again." in flat
+    text_of = "of a second draw, which are in no lesson and not among the formulas that I chose"
+    assert f"{text_of} the form with, the six scores make" in flat
     assert all(a != b for a, b in zip(sizes[0]["sets"], fresh[0]["sets"], strict=True))
     present, hand, known = fresh[:3]
     columns = [turns_of(fresh, rule, turn) for rule in ("net", "turn") for turn in (0, 1)]
@@ -368,8 +430,39 @@ def test_the_logs_and_the_numbers_of_the_text(learn):
         assert line["whole"] < line["flat"] and line["loss"] < line["flat"]
         score = sat_marked.Marked.of(line["score"])
         assert np.abs(score.marks).max() == 32 and len(score.levels) == 15
-    most = max(line["most"] for line in turns_of(fresh, "turn", 0) + last)
-    assert f"for the counts of the states of its training, is {most:,}:" in flat and most < 2**31
+    # The weights of the edges that a score gives a model, and the bound of its sums: for
+    # the most places of a literal in a formula of its lesson, and for 40 literals.
+    weight = 0
+    read_most = [sat_marked.most_read(lesson) for lesson in lessons]
+    assert all(max(variables for _, variables in lesson) == 20 for lesson in lessons)
+    for line in turns_of(fresh, "turn", 0) + last:
+        score = sat_marked.Marked.of(line["score"])
+        tables = [score.marks, score.bias, score.out, score.levels, score.levels + 1]
+        weight = max(weight, *(int(np.abs(table).max()) for table in tables))
+        assert line["most"] == score.most(read_most[line["seed"]], 40) < 2**31
+    text_of = f"No weight of an edge that a score of the run gives a model is above {weight:,} in"
+    assert f"{text_of} size: an edge of the fast kernel has 32 bits." in flat and weight < 2**16
+    # What the step to whole numbers costs in the fit of a turn, and what the runs say of
+    # its cost in guesses.
+    both = turns_of(fresh, "turn", 0) + last
+    worse = sorted(round(line["whole"] - line["loss"], 5) for line in both)
+    better = sorted(round(line["flat"] - line["loss"], 5) for line in both)
+    assert len(both) == 12 and worse[0] > 0
+    text_of = f"its loss is {worse[0]:.5f} to {worse[-1]:.5f} above that of the net, where the"
+    text_of = f"{text_of} net is {better[0]:.5f} to {better[-1]:.5f} below one number for each"
+    assert f"{text_of} literal." in flat
+    assert all(line["whole"] > line["loss"] for line in sizes[3:])
+    # The scores of the second turn with more guesses than the net of their seed, by set.
+    assert [line["seed"] for line in last] == [line["seed"] for line in columns[1]]
+    for number, more in enumerate((5, 4, 2, 2, 6)):
+        pairs = zip(last, columns[1], strict=True)
+        assert more == sum(
+            mine["sets"][number]["guesses"] > net["sets"][number]["guesses"] for mine, net in pairs
+        )
+    text_of = "For the mixed formulas, each of the six scores of the second turn makes more"
+    text_of = f"{text_of} guesses than the net with the same seed: {spread(last, 4)} against"
+    assert f"{text_of} {spread(columns[1], 4)}." in flat
+    assert "so no run says what the step costs in guesses." in flat
     # The sentences of the short result and of what the runs say.
     text_of = f"the six scores make {spread(last, 3)} guesses for a formula. The present rule"
     text_of = f"{text_of} makes {mean(present, 3):.2f}, the rule of Jeroslow and Wang, a known"
@@ -391,15 +484,19 @@ def test_the_logs_and_the_numbers_of_the_text(learn):
     text_of = "For the mixed formulas, the two rules of a person make more guesses than the"
     assert f"{text_of} present rule." in flat
     seconds = sorted(line["seconds"] for line in last)
-    assert "It takes 6 to 8 seconds with 20 processes" in flat
-    assert 6 <= seconds[0] and seconds[-1] < 8.5
+    assert "It takes under 10 seconds with 20 processes" in flat
+    assert 3 < seconds[0] and seconds[-1] < 10
     # The example of a score is the score of the last turn of the seed 0.
     score = last[0]["score"]
     assert last[0]["seed"] == 0
-    for number in (0, 1):
-        assert str(score["marks"][number]) in text
-        assert f"{score['bias'][number]}" in text and f"{score['out'][number]}" in text
-    assert ", ".join(str(level) for level in score["levels"]) in text
+    for number, words in enumerate((("marks", "bias", "weight in the number"), ("", "", ""))):
+        row = [words[0], re.escape(str(score["marks"][number])), words[1]]
+        row += [str(score["bias"][number]), words[2], str(score["out"][number])]
+        # A row of the example: these parts in this order, with spaces between them.
+        row = "[ ]+".join(part for part in row if part)
+        assert re.search(f"^[ ]*{row}$", text, re.M), row
+    assert f"        ... {len(score['bias']) - 2} marks more\n" in text
+    assert "levels  " + ", ".join(str(level) for level in score["levels"]) + "\n" in text
     # A line of the log is the searches of its score: one score, with the set of 10 variables.
     formulas = learn.TRAIN.formulas_of(learn.SEARCHES.SETS[0], 2000, [1, 3, 0])
     marked = sat_marked.Marked.of(score)
@@ -420,19 +517,25 @@ def test_the_logs_and_the_numbers_of_the_text(learn):
     assert lines[0] == f"$ OMP_NUM_THREADS=1 PYTHONPATH=../../src python {command}"
     assert f"./run.sh inside {command}\n" in runs
     head = "log fresh, formulas 2000, draw 1, forms 8:16, turns last, events all, limit 5000000"
-    assert lines[1] == head
+    assert lines[1] == f"{head}, guesses 20000"
+    assert "has the limit of 20,000 guesses of `fresh`, and no search reaches it." in flat
     assert [line["rule"] for line in inside] == ["present"] * 5 + ["turn"] * 30
     assert [line["set"] for line in inside[:5]] == sets
-    assert [(line["seed"], line["turn"], line["set"]) for line in inside[5:]] == [
-        (seed, 1, one) for seed in range(6) for one in sets
+    assert [(line["form"], line["seed"], line["turn"], line["set"]) for line in inside[5:]] == [
+        ([8, 16], seed, 1, one) for seed in range(6) for one in sets
     ]
     for number, line in enumerate(inside[:5]):
         assert line["formulas"] == line["stopped"] == 2000
         assert line["guesses"] == line["plain"] == present["sets"][number]["guesses"]
         assert line["backs"] == present["sets"][number]["backs"]
     runs_of = solvable = 0
+    places = [sat_marked.most_read(formulas) for formulas in quiz]
+    assert places[0] < places[3] < 40
     for place, line in enumerate(inside[5:]):
         logged = last[place // 5]["sets"][place % 5]
+        # The bound of the sums of the score in this model, for the formulas of the set.
+        score = sat_marked.Marked.of(last[place // 5]["score"])
+        assert line["most"] == score.most(places[place % 5], 2 * sets[place % 5][1]) < 2**31
         for key in ("formulas", "stopped", "same_answer", "same_counts", "events"):
             assert line[key] == 2000, key
         assert line["same_guesses"] == 2000
@@ -473,8 +576,12 @@ def test_the_logs_and_the_numbers_of_the_text(learn):
     rounds = sorted(line["rounds"] / 2000 for line in inside[5:] if line["set"] == mixed["set"])
     text_of = f"more rounds than the present model: {rounds[0]:.1f} to {rounds[-1]:.1f} against"
     assert f"{text_of} {mixed['rounds'] / 2000:.1f}." in flat
-    text_of = "makes the guesses of the plain search with the present rule:"
-    assert f"{text_of} {fifty['guesses']:,} for the 2,000 formulas with 50 variables." in flat
+    text_of = "For the model with no score, only sums are compared: for each set it makes as"
+    text_of = f"{text_of} many guesses as the plain searches with the present rule, and takes as"
+    text_of = f"{text_of} many back. That is {fifty['guesses']:,} guesses for the 2,000 formulas"
+    assert f"{text_of} with 50 variables." in flat
+    bound = max(line["most"] for line in inside[5:])
+    assert f"The largest bound of the 30 lines of the log is {bound:,}." in flat
     # A line of the log is the comparison of its model: one score, with the mixed formulas.
     formulas = learn.TRAIN.formulas_of(learn.SEARCHES.SETS[4], 2000, [1, 3, 4])
     fast = FastKernel(sat.build(12, 40, guess=marked))
@@ -484,6 +591,9 @@ def test_the_logs_and_the_numbers_of_the_text(learn):
     # The window of the search and the rounds of the text.
     assert sat.GUESS_WINDOW == 8 and sat.WINDOW == 5
     assert "So the search waits for 8 rounds with no write before a guess, and not for 5" in flat
+    # The formulas of the test of the wait (`test_sat_guess.py`).
+    assert "A test has its parts for 183 small formulas" in flat
+    assert "With a wait of 7 rounds, the 183 formulas of the test still end as the" in flat
     assert "**What this is not.** The training does not run inside the model." in flat
     assert not [line for line in text.splitlines() if len(line) > 100 and not line.startswith("|")]
 
@@ -514,4 +624,8 @@ def test_the_part_of_the_main_text():
     assert f"they take {more[0]:.1f}% to {more[-1]:.1f}% more." in flat
     text_of = "Two tests read the logs in `experiments/formula_marks/logs/` or the text of its"
     assert f"{text_of} folder." in flat
+    text_of = "of a second draw, which are in no lesson and not among the formulas that the form"
+    assert f"{text_of} of the score was chosen with, the six scores make" in flat
+    text_of = "No search ran with the net of a training before its whole numbers: what this step"
+    assert f"{text_of} costs in guesses is not measured." in flat
 

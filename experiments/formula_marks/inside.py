@@ -18,21 +18,27 @@ are compared one by one, a number or `all`: 200), `limit` (the most rounds of a 
 `workers` (the processes of the plain searches: 1).
 
 **The formulas** are those of the log: its sets, its number of formulas and its draw. A
-model is built for the variables of a set and for its largest number of clauses.
+model is built for the variables of a set and for its largest number of clauses. The plain
+searches have the limit of guesses of the log. A run of a model that the limit of rounds
+ended counts with the rounds of the limit.
 
 **The lines.** For each set, the model with no score (`rule` "present"): its neurons, its
 guesses, the guesses that it takes back and its rounds, and the guesses of the plain
-search with this rule in the log (`plain`). Then, for each chosen score and each set
+search with this rule in the log (`plain`). These are sums of the set: the runs of this
+model are not compared one by one. Then, for each chosen score and each set
 (`rule` "turn"): the form, the seed and the turn of the score, the neurons of the model,
 the counts of `sat_marked.agreement`, and the guesses and the guesses taken back of the
 plain searches of the log (`plain`), which are other runs of the same searches.
 """
 
+import ast
 import importlib.util
 import json
 import sys
 import time
 from pathlib import Path
+
+import numpy as np
 
 from bdh_sudoku.backtracking import sat, sat_costed, sat_marked
 from bdh_sudoku.backtracking.fast import FastKernel
@@ -55,14 +61,16 @@ LEARN = sibling("learn")
 
 def read(path):
     """Return what a log of `learn.py` says: the number of the formulas of a set, the draw,
-    the line of the present rule, and its lines with a score."""
+    the most guesses of a search, the line of the present rule, and its lines with a
+    score."""
     lines = path.read_text().splitlines()
     head = next(line for line in lines if line.startswith("lesson "))
     parts = head.split(", ")
     count, draw = int(parts[1].split(" ")[1]), int(parts[2].split(" ")[1])
+    guesses = int(ast.literal_eval(head[head.index("{") :])["limit"])
     found = [json.loads(line) for line in lines if line.startswith("{")]
     present = next(line for line in found if line["rule"] == "present")
-    return count, draw, present, [line for line in found if line["rule"] == "turn"]
+    return count, draw, guesses, present, [line for line in found if line["rule"] == "turn"]
 
 
 def main():
@@ -85,7 +93,7 @@ def main():
     path = LOGS / f"{name}.log"
     if not path.is_file():
         raise SystemExit(f"There is no log `{name}`.")
-    count, draw, present, lines = read(path)
+    count, draw, guesses, present, lines = read(path)
     there = sorted({tuple(line["form"]) for line in lines})
     chosen = there if forms is None else LEARN.forms_of(forms)
     for form in chosen:
@@ -104,7 +112,7 @@ def main():
     shown = "all" if events is None else events
     print(
         f"log {name}, formulas {count}, draw {draw}, forms {told}, turns {turns}, "
-        f"events {shown}, limit {limit}",
+        f"events {shown}, limit {limit}, guesses {guesses}",
         flush=True,
     )
     sets = LEARN.SEARCHES.SETS
@@ -118,14 +126,18 @@ def main():
         line = {"rule": "present", "set": list(one), "neurons": fast.model.count}
         line |= {"formulas": len(formulas), "stopped": int((result.rounds > 0).sum())}
         line |= {"guesses": int(result.guesses.sum()), "backs": int(result.backs.sum())}
-        line |= {"rounds": int(result.rounds.sum()), "plain": present["sets"][number]["guesses"]}
+        # A run that the limit ended counts with the rounds of the limit, as in
+        # `sat_marked.agreement`.
+        rounds = np.where(result.rounds < 0, limit, result.rounds)
+        line |= {"rounds": int(rounds.sum()), "plain": present["sets"][number]["guesses"]}
         print(json.dumps(line | {"seconds": round(time.perf_counter() - start, 1)}), flush=True)
     for one in lines:
         score = sat_marked.Marked.of(one["score"])
         for number, (kind, formulas) in enumerate(zip(sets, quiz, strict=True)):
             start = time.perf_counter()
             fast = FastKernel(sat.build(kind[1], kind[3], guess=score))
-            runs = sat_costed.searches(formulas, score, workers=workers)
+            # The plain searches have the limit of guesses of the searches of the log.
+            runs = sat_costed.searches(formulas, score, limit=guesses, workers=workers)
             line = {"rule": "turn", "form": one["form"], "seed": one["seed"], "turn": one["turn"]}
             line |= {"set": list(kind), "neurons": fast.model.count}
             line |= sat_marked.agreement(fast, score, formulas, runs, events, limit, threads)

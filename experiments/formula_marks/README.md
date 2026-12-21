@@ -6,11 +6,12 @@ searches alone, but only plain search programs had it: its score is a net with n
 and the model had no neurons for what the net reads. Here the model itself has a learned guess.
 
 - **A score that neurons can compute.** The same training gives a score with whole numbers: sums
-  with a threshold at 0, and classes. In plain searches of 2,000 formulas with 50 variables that no
-  training and no choice of this experiment read, the six scores make 22.80 to 25.80 guesses for a
-  formula. The present rule makes 255.92, the rule of Jeroslow and Wang, a known rule that a person
-  wrote, makes 36.07, and the six nets of `../formula_guess` make 24.24 to 26.09. Each number is a
-  mean of the 2,000 formulas, and a range is the lowest and the highest of six trainings.
+  with a threshold at 0, and classes. In plain searches of 2,000 formulas with 50 variables of a
+  second draw, which are in no lesson and not among the formulas that I chose the form with, the
+  six scores make 22.80 to 25.80 guesses for a formula. The present rule makes 255.92, the rule of
+  Jeroslow and Wang, a known rule that a person wrote, makes 36.07, and the six nets of
+  `../formula_guess` make 24.24 to 26.09. Each number is a mean of the 2,000 formulas, and a range
+  is the lowest and the highest of six trainings.
 - **The score in the model.** `sat.build` has an argument `guess` for such a score. The model then
   counts the clauses of each literal, and makes the marks, the number and the class of each
   literal and the guess, with neurons and synapses alone. For each of the six scores and each of
@@ -18,10 +19,11 @@ and the model had no neurons for what the net reads. Here the model itself has a
   same guesses back, in the same order, and it ends with the same answer: 60,000 runs, and none
   differs.
 - **What it costs.** The model for 50 variables has 8,887 neurons with the guess and 2,679 without.
-  A search waits 3 rounds longer before each guess. For the formulas with 50 variables the runs of
-  a model with a score still take 6.9 to 7.6 times fewer rounds than those of the model with none,
-  since it makes about a tenth of the guesses. For the mixed formulas with 12 variables, where the
-  present rule makes few guesses, they take 6.0% to 6.6% more rounds.
+  A search waits 3 rounds longer before each guess. For the 2,000 formulas with 50 variables
+  together, the runs of a model with a score still take 6.9 to 7.6 times fewer rounds than those
+  of the model with none, since it makes about a tenth of the guesses. For the 2,000 mixed
+  formulas with 12 variables together, where the present rule makes few guesses, they take 6.0% to
+  6.6% more rounds.
 
 **What this is not.** The training does not run inside the model. Plain searches count the costs
 and gradient descent fits the weights, as for each trained part of this repository, and the model
@@ -43,13 +45,17 @@ literal reads and the form of the score (section 6).
 - The **cost** of a first guess in a state is the number of the guesses of a search that starts at
   the state with this guess, until it has an answer or no guess left to take back.
 - What a literal **reads**: six counts. How many clauses with exactly 2 alive literals have it, how
-  many with exactly 3, how many with 4 or more, and the same three counts of its opposite.
+  many with exactly 3, how many with 4 or more, and the same three counts of its opposite. A clause
+  that has the literal twice counts twice. A clause that is already true counts too: no count
+  knows which clauses are true.
 - A **mark** of a literal is a sum of its six counts with weights and a bias, or 0 if this sum is
   below 0. The **number** of a literal is a sum of its marks with weights: an estimate of the
   logarithm of the cost of the guess, times a whole number.
 - The **levels** are rising thresholds of this number. The **class** of a literal is the number of
   the levels that its number is above: the class 0 is the best one.
-- The **form** of a score is the number of its marks and the largest number of its classes: 8:16.
+- The **form** of a training is the number of the marks of its net and the largest number of the
+  classes of its score: 8:16. A score can have fewer marks than its net: the step to whole numbers
+  leaves out a mark whose weight in the number of a literal is rounded to 0.
 - A **turn** is one round of the training: searches, a count of costs, a fit, whole numbers, levels.
 - A **round** is one step of the model: each neuron reads the outputs of the round before.
 
@@ -69,7 +75,7 @@ The training is that of `../formula_guess`, with another net and two steps more.
    the same number, multiplied by 4,096, and rounded.
 4. **Levels.** The numbers of the literals of the free variables of the 4,000 states give up to 15
    levels (`costed.levels_of`, the function of the learned guess of Sudoku): the cut into 16 classes
-   that loses least against a cut into many.
+   that loses least against a cut into about 512.
 5. **The next turn** does the same with the guesses of the new score. A training has 2 turns.
 
 **The guess** of a score is the first literal of a free variable in the best class that such a
@@ -78,8 +84,8 @@ literals of one class count as equal. A score with no level has one class, and i
 guess of the present model.
 
 A training reads formulas only: no answer of a formula, no teacher (the rule function of a normal
-search program) and no model. It takes 6 to 8 seconds with 20 processes, and no graphics card. The
-score of the last turn of the training with the seed 0, as an example:
+search program) and no model. It takes under 10 seconds with 20 processes, and no graphics card.
+The score of the last turn of the training with the seed 0, as an example:
 
 ```
 marks   [-27, -5, 17, -32, -3, -18]   bias  43    weight in the number  -16
@@ -111,10 +117,14 @@ model has these neurons more (`sat._guess`), all with whole numbers:
    memory of a guess has the literal: its opposite becomes false with the guess, and the literal
    itself when the guess is taken back.
 
-**The rounds.** The guess is settled 10 rounds after a write, where the guess of the present model
-takes 5. So the search waits for 8 rounds with no write before a guess, and not for 5
-(`sat.GUESS_WINDOW`). With a wait of 7 rounds a test fails: the neuron that says "done" is active
-for one round in the middle of a search.
+**The rounds.** What the control of the search reads of the guess is settled 10 rounds after a
+write, where that of the present model takes 5. So the search waits for 8 rounds with no write
+before a guess, and not for 5 (`sat.GUESS_WINDOW`; the comment there has the argument). A test
+has its parts for 183 small formulas: no write comes more than 5 rounds after the write or the
+pulse of the control before it, and each rest comes 10 rounds or more after the last of them.
+With a wait of 7 rounds, the same test finds rests at which the control reads a number that is
+not settled yet, and runs in which the neuron that says "done" is active in the middle of a
+search.
 
 **The plain search** with the same guess is `sat_costed.search` with the score as its rule, and
 `sat_marked.agreement` compares the model with it.
@@ -140,12 +150,15 @@ rule of Jeroslow and Wang 35.62, and the nets of `../formula_guess` 22.55 to 24.
 | 8:8 | 24.17 to 30.04 | 24.15 to 26.38 |
 | 8:32 | 22.60 to 29.10 | 23.00 to 27.70 |
 
-I chose the form 8:16, the default of the code, and the two numbers of the step to whole numbers
-with sight of these formulas. So they are no fair measure of the form, and the next run has other
-formulas.
+Four of the 60 scores have fewer marks than their net: 14 and 15 of 16, and twice 7 of 8. I chose
+the form 8:16, the default of the code, and the two numbers of the step to whole numbers with sight
+of these formulas. So they are no fair measure of the form, and the next run has other formulas.
 
-**The run `fresh`: the form 8:16 on the formulas of the draw 1,** which no training and no choice
-read, run once. The lines of the nets are the six scores of `../formula_guess/logs/train.log` that
+**The run `fresh`: the form 8:16 on the formulas of the draw 1,** run once. Of its 8,000 formulas
+with 3 literals in a clause, none is in a lesson of the six trainings or in the draw 0. Of its
+2,000 mixed formulas, 55 are also in a lesson and 51 of these also in the draw 0: formulas with
+one clause or none, which a draw makes again. The lines of the nets are the six scores of
+`../formula_guess/logs/train.log` that
 read the counts of the literal and of its opposite, searched on the same formulas. Two rules that a
 person wrote are measures: the rule of Jeroslow and Wang, which also reads which clauses are already
 true, and the same rule on the six counts that a score reads. Guesses for a formula:
@@ -160,12 +173,13 @@ true, and the same rule on the six counts that a score reads. Guesses for a form
 
 Each search of the run ends below its limit of 20,000 guesses. Each search with an answer has values
 that satisfy its formula, and each rule says for each formula what the present rule says: that there
-is an answer, or that there is none. Each score of the run has 8 marks and 16 classes. The largest
-size of a sum or of a level of a score, for the counts of the states of its training, is 373,399:
-far below the largest weight of an edge in the fast kernel (2**31).
+is an answer, or that there is none. Each score of the run has 8 marks and 16 classes. No weight
+of an edge that a score of the run gives a model is above 4,369 in size: an edge of the fast kernel
+has 32 bits.
 
 **The run `inside`: the model with each score of the second turn of `fresh`,** on the same
-formulas. A model is built for the variables of a set and its largest number of clauses.
+formulas. A model is built for the variables of a set and its largest number of clauses. A plain
+search of the comparison has the limit of 20,000 guesses of `fresh`, and no search reaches it.
 
 | Set | Neurons, no score | Neurons, with a score | Rounds for a formula, no score | Rounds for a formula, with a score |
 | --- | ---: | ---: | ---: | ---: |
@@ -180,24 +194,37 @@ itself, makes the guesses of the plain search with the score and takes the same 
 same order, and ends as the plain search does: with the same value for each variable, or with no
 solution. That is 60,000 runs. 40,542 of them have an answer, and each answer satisfies its formula,
 in a check that does not use the plain search. The sums of the guesses of the models are those of
-the plain searches of `fresh`, which are other runs of the same searches. The model with no score
-makes the guesses of the plain search with the present rule: 511,845 for the 2,000 formulas with 50
+the plain searches of `fresh`, which are other runs of the same searches. For the model with no
+score, only sums are compared: for each set it makes as many guesses as the plain searches with
+the present rule, and takes as many back. That is 511,845 guesses for the 2,000 formulas with 50
 variables.
+
+**The sums stay whole.** A kernel that counts with floats is exact up to 2**52. `Marked.most`
+is a bound of each sum that the neurons of the guess make, for the most places that a literal has
+in a formula and for the literals of the model. The comparison asks it before a run. The largest
+bound of the 30 lines of the log is 33,103,832.
 
 ## 5. What the runs say
 
-- **Whole numbers cost little.** On the formulas of the draw 1, the scores with whole numbers of
-  the second turn make 22.80 to 25.80 guesses for a formula with 50 variables, and the nets with
-  numbers with a point 23.00 to 25.55 and 24.24 to 26.09 in their two turns. The ranges overlap:
-  these runs show no loss from the whole numbers and the 16 classes. The scores of the first turn
-  have a wider range, 23.55 to 29.26.
+- **What the whole numbers cost: little in the fit, and not measured in guesses.** In each of the
+  12 turns of `fresh`, the score with whole numbers and no level fits the costs of its turn a
+  little worse than its net: its loss is 0.00003 to 0.00076 above that of the net, where the net
+  is 0.01046 to 0.05344 below one number for each literal. No search ran with the net of a
+  training before its whole numbers, so no run says what the step costs in guesses. The nets of
+  the table are other nets, those of `../formula_guess`. On the formulas of the draw 1, the scores
+  with whole numbers of the second turn make 22.80 to 25.80 guesses for a formula with 50
+  variables, and the nets with numbers with a point 23.00 to 25.55 and 24.24 to 26.09 in their two
+  turns. The ranges overlap. For the mixed formulas, each of the six scores of the second turn
+  makes more guesses than the net with the same seed: 4.46 to 4.62 against 4.39 to 4.48. The scores
+  of the first turn have a wider range, 23.55 to 29.26.
 - **The model has the guess.** The comparison is exact, guess for guess, for 60,000 runs. The guess
   is in the weights of edges and in the synapses, as each other part of the search of the model is.
 - **Fewer guesses are fewer rounds, for the larger formulas.** A model with a score has 3.2 to 3.4
   times the neurons, and each rest of its search is 3 rounds longer. For 50 variables a run takes a
   mean of 2,359 to 2,613 rounds, where a run of the present model takes a mean of 17,918. For the
   mixed formulas with 12 variables it takes more rounds than the present model: 186.0 to 187.2
-  against 175.5.
+  against 175.5. Each number is a mean of the 2,000 runs of a set: no run is compared with the run
+  of the present model for the same formula.
 - **Larger formulas than a lesson has.** A lesson has formulas with 20 and with 12 variables. For
   each of the five sets, also those with 30 and with 50 variables, each of the six scores of the
   second turn makes fewer guesses than the present rule and than each of the two rules of a person.
@@ -234,10 +261,18 @@ weights of the guess are learned, and the wiring that carries them is written by
   the model, which all do one kind of search.
 - **Other forms on formulas that no choice read.** Only the form 8:16 has a run on the draw 1.
 - **Why the second turn has a narrower range** than the first: no run looked.
-- **A shorter wait.** In trials that are in no log, the runs with a wait of 5, 6 or 7 rounds still
-  made the guesses of the plain search. With 7, a test finds the neuron "done" active too early,
-  and the same test fails with 6. So the wait of 8 rounds is what the reasons of `sat.py` ask for,
-  and the logs do not show that a run goes wrong with less.
+- **A wrong run with a shorter wait.** With a wait of 7 rounds, the 183 formulas of the test still
+  end as the plain searches, guess for guess. In trials that are in no log and in no test, so did
+  runs with a wait of 5 and of 6 rounds. So the wait of 8 rounds is what the argument of `sat.py`
+  asks for, and no run shows that the search goes wrong with less.
+- **What the step to whole numbers costs in guesses** (section 5): no search ran with the net of
+  a training of this experiment.
+- **Sums near the bound.** The bound of the sums is derived by hand from the neurons of the guess.
+  A test compares the three forms of the round, also the one with floats, for a small model with
+  small numbers. No test runs a model whose sums come near 2**52.
+- **That a formula of the draw 1 was not seen** is a count of equal formulas: 55 mixed formulas of
+  the draw are in a lesson. A formula that differs in one literal from one of a lesson counts as
+  another one.
 - **The numbers of a model with the outputs of its neurons set to 0 at each rest** (the test of the
   memory of `sat.solve`). The tests run it for small models, and no run of the logs does.
 

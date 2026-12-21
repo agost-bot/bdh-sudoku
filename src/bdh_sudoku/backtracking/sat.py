@@ -91,12 +91,25 @@ BEGIN, CLOSE, END, FIRST = 0, 1, 2, 3
 # the window is 5: with a shorter one, `quiet` is 1 at s + 6 and the search guesses too early.
 # The conflict needs no longer window: `empty` has the new facts at s + 4 and `sound` at s + 5.
 WINDOW = 5
-# The window of a model with a learned guess (`build` with `guess`). The guess of such a
-# model is settled 10 rounds after a write of `false`, where the guess of `pick` takes 5
-# (see `_guess`). `quiet` in a round s says that no write was in the rounds from
-# s - window - 1 to s - 2. A write in the round s - 1 would follow a write 5 rounds before
-# it, which is one of these rounds. So the last write was in the round s - window - 2 or
-# before, and with the window 8 the guess is settled in the round s.
+# The window of a model with a learned guess (`build` with `guess`). After a write of `false`
+# in a round t, `guess` of such a model is settled at t + 9 and `can_branch`, which the
+# control reads, at t + 10 (see `_guess`): `can_branch` of `pick` takes 5 rounds.
+#
+# The argument for the window 8. The delay line of the search has each write of `false` and
+# each pulse that starts something: `begin[0]`, `push[0]` and `pop[0]`. `quiet` in a round s
+# says that none of them was in the rounds from s - window - 1 to s - 2, and a pulse in
+# the round s - 1 holds `quiet` at 0 by itself. Each write of `false` has one of them 5
+# rounds or fewer before it: a forced write follows the write, or the start, that made
+# its clause tight, and the write of a guess and of a step back is 4 rounds after its
+# pulse. So a write in the round s - 1 or s would have one of them in the rounds of
+# `quiet`, or would follow a write in the round s - 1, which is ruled out first. The last
+# write was then in the round s - window - 2 or before: 10 rounds before s with the
+# window 8, and `can_branch` is settled when the control reads it.
+#
+# This is an argument, and tests check its parts for the runs that they have
+# (`tests/test_sat_guess.py`): each write has a write or a pulse 5 rounds or fewer before
+# it, a rest comes 10 rounds or more after the last of them, and with the window 7 the
+# neuron `done` is active in the middle of a search.
 GUESS_WINDOW = 8
 # The sizes of the clauses that a learned guess counts for a literal: exactly 2, exactly 3,
 # and 4 or more alive literals.
@@ -254,7 +267,14 @@ def _guess(c, score, seen_size, clause, shut, tight, free):
       marks, with the level i. Their difference is 1 if the number is not above the level.
     - t + 7: `absent[i]` is 1 if no literal has a number up to the level i.
     - t + 8: `best[l]` less `over[l]` is 1 for a literal of the best class that is there.
-    - t + 9: `guess[l]` is 1 for the first of them.
+    - t + 9: `guess[l]` is 1 for the first of them. The neuron `can_branch` of `rules`
+      reads it: t + 10.
+
+    A sum of these neurons must stay under 2**52 in a kernel that counts with floats. The
+    builder does not know what a literal can read: `sat_marked.Marked.most` gives the
+    bound for the formulas of a run, and `sat_marked.agreement` asks it. A weight or a
+    level of the score that does not fit into 32 bits is an error of the C kernel
+    (`fast.FastKernel`).
     """
     g, one, plain = c.g, c.one, c.plain
     literals, clauses = seen_size.shape[1], len(clause)

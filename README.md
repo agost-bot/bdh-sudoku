@@ -1497,10 +1497,12 @@ gives it to the model for formulas: the model then makes the learned guess with 
   at 0, the number of a literal is a sum of its 8 marks, and rising levels sort the numbers into 16
   classes. The guess is the first literal of a variable with no value in the best class. The
   training is that of `experiments/formula_guess`, with two steps more: whole numbers, and levels.
-- **In plain searches.** For 2,000 formulas with 50 variables that no training and no choice of the
-  experiment read, the six scores make 22.80 to 25.80 guesses for a formula, the present rule
-  255.92, the rule of Jeroslow and Wang 36.07, and the six nets of `experiments/formula_guess` 24.24
-  to 26.09. A range is the lowest and the highest mean of six trainings.
+- **In plain searches.** For 2,000 formulas with 50 variables of a second draw, which are in no
+  lesson and not among the formulas that the form of the score was chosen with, the six scores make
+  22.80 to 25.80 guesses for a formula, the present rule 255.92, the rule of Jeroslow and Wang
+  36.07, and the six nets of `experiments/formula_guess` 24.24 to 26.09. A range is the lowest and
+  the highest mean of six trainings. No search ran with the net of a training before its whole
+  numbers: what this step costs in guesses is not measured.
 - **In the model.** `sat.build` has an argument `guess`. The model with a score has neurons that
   say how many alive literals a clause has, the formula in its synapses a third time, so that each
   literal gets its counts, neurons for the marks and the classes with the weights of the score, and
@@ -1509,9 +1511,9 @@ gives it to the model for formulas: the model then makes the learned guess with 
   same guesses back, in the same order, and ends with the same answer: 60,000 runs, and none
   differs.
 - **The cost.** The model for 50 variables has 8,887 neurons with the guess and 2,679 without, and
-  its search waits 8 rounds before a guess and not 5. For the formulas with 50 variables its runs
-  still take 6.9 to 7.6 times fewer rounds. For mixed formulas with 12 variables they take 6.0% to
-  6.6% more.
+  its search waits 8 rounds before a guess and not 5. For the 2,000 formulas with 50 variables
+  together its runs still take 6.9 to 7.6 times fewer rounds. For the 2,000 mixed formulas with 12
+  variables together they take 6.0% to 6.6% more.
 - **The limits.** No teacher runs and no answer of a formula is read, as before. No choice of a
   person is gone: a person chose what a literal reads and the form of the score, and I wrote the
   neurons that carry the score by hand. The training runs outside the model, and the model for

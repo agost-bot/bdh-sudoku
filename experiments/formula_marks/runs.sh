@@ -6,7 +6,7 @@ set -eu
 cd "$(dirname "$0")"
 # The forms of a score, on the formulas that the choice of the form read (draw 0).
 ./run.sh sizes learn.py seeds=0,1,2,3,4,5 forms=4:16,8:16,16:16,8:8,8:32 workers=20
-# The form of the default on formulas that no choice read (draw 1), next to the nets of
+# The form of the default on the formulas of a second draw (draw 1), next to the nets of
 # `../formula_guess`.
 ./run.sh fresh learn.py seeds=0,1,2,3,4,5 forms=8:16 draw=1 nets=train workers=20
 # The model with each score of `fresh` in its neurons, on the same formulas.

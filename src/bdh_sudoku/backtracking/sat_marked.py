@@ -52,9 +52,12 @@ NUMBERS |= {"turns": 2, "steps": 6000, "batch": 256, "marks": 8}
 NUMBERS |= {"top": 32, "fine": 4096, "classes": 16, "bins": 512}
 # The rate of the fit at its start.
 RATE = 3e-3
-# No sum of a score is above this number in size: a kernel that counts with floats gives
-# the same guess as a normal program.
+# No sum of a score is above this number in size (`Marked.most`): a kernel that counts with
+# floats gives the same guess as a normal program.
 LARGEST = 2**52
+# No whole number of a score is above this number in size: the sums of a normal program
+# with 64 bits do not wrap before `Marked.most` is asked.
+WIDEST = 2**40
 
 
 @dataclasses.dataclass(frozen=True)
@@ -72,31 +75,68 @@ class Marked:
         tables = {}
         for name in ("marks", "bias", "out", "levels"):
             given = np.asarray(getattr(self, name))
+            if given.size:
+                if not np.issubdtype(given.dtype, np.number) or not np.isfinite(given).all():
+                    raise ValueError(f"The table `{name}` of a score has whole numbers.")
+                if (np.rint(given) != given).any():
+                    raise ValueError(f"The table `{name}` of a score has whole numbers.")
+                # No `abs`: the lowest number of 64 bits has none.
+                if (given > WIDEST).any() or (given < -WIDEST).any():
+                    raise ValueError(f"A number of the table `{name}` of a score is too large.")
             table = given.astype(np.int64)
-            if given.size and not (table == given).all():
-                raise ValueError(f"The table `{name}` of a score has whole numbers.")
             tables[name] = table
             object.__setattr__(self, name, table)
         width = 2 * len(sat_costed.SIZES)
         count = len(tables["bias"])
-        if tables["marks"].shape != (count, width) or tables["out"].shape != (count,):
+        forms = [tables[name].shape for name in ("marks", "bias", "out")]
+        if forms != [(count, width), (count,), (count,)]:
             raise ValueError("The tables of the marks of a score have other forms.")
         levels = tables["levels"]
         if levels.ndim != 1 or (np.diff(levels) <= 0).any():
             raise ValueError("The levels of a score rise.")
+        # The largest number that a literal can read with each sum of the plain program
+        # under `LARGEST`: a sum grows with what a literal reads, so a search for it.
+        low, high = -1, WIDEST
+        while low < high:
+            middle = (low + high + 1) // 2
+            low, high = (middle, high) if self.most(middle) <= LARGEST else (low, middle - 1)
+        object.__setattr__(self, "reads_most", low)
 
-    def most(self, largest):
-        """Return the largest size that a sum of the score can have, if a literal reads
-        `largest` at most in each of its numbers: the sums of the marks, the number of a
-        literal, and the levels."""
-        marks = np.abs(self.marks).sum(axis=1) * largest + np.abs(self.bias)
-        number = int((marks * np.abs(self.out)).sum())
-        levels = int(np.abs(self.levels).max()) if len(self.levels) else 0
-        return max(int(marks.max(initial=0)), number, levels)
+    def most(self, largest, literals=2):
+        """Return the largest size that a sum of the score can have, in a plain program and
+        in the neurons of a model with `literals` literals (`sat._guess`), if a literal
+        reads `largest` at most in each of its numbers.
+
+        The sums: a mark, the number of a literal, the number next to a level (what the
+        neurons `above` and `below` add), the sums of these over the levels (the neurons
+        `best` and `over`) and over the literals (the neurons `absent`), and the sum of
+        `best` over the literals (the neurons `guess`), in each order of their parts. The
+        result is a whole number of Python: it does not wrap."""
+        marks = [
+            sum(abs(weight) for weight in line) * int(largest) + abs(bias)
+            for line, bias in zip(self.marks.tolist(), self.bias.tolist(), strict=True)
+        ]
+        number = sum(mark * abs(weight) for mark, weight in zip(marks, self.out.tolist()))
+        levels = self.levels.tolist()
+        level = max((abs(one) + 1 for one in levels), default=0)
+        compared = number + level
+        # `best` and `over`: a level and 1 for each `above`, 1 for each `absent`, and 2.
+        # `absent`: each `above` of a level, and 1. `guess`: `best` is the levels and 1 at
+        # most.
+        count = max(len(levels), int(literals))
+        summed = compared * count + 2 * len(levels) + 2
+        first = (len(levels) + 1) * int(literals)
+        return max(max(marks, default=0), compared, max(summed, first) if levels else 0)
 
     def numbers(self, read):
-        """Return the number of each line of `read` (lines, 2 * len(SIZES))."""
+        """Return the number of each line of `read` (lines, 2 * len(SIZES)). A line with a
+        number so large that a sum of the score could be above `LARGEST` is a
+        `ValueError`: the sums of 64 bits do not wrap."""
         read = np.asarray(read, dtype=np.int64)
+        most = self.reads_most
+        if read.size and (int(read.max()) > most or int(read.min()) < -most):
+            text = "A literal reads a number that is too large for the sums of the score."
+            raise ValueError(text)
         return np.maximum(read @ self.marks.T + self.bias, 0) @ self.out
 
     def classes_of(self, numbers):
@@ -121,9 +161,11 @@ class Marked:
 
     @classmethod
     def of(cls, lists):
-        """Return the score of the lists of `lists`."""
-        width = 2 * len(sat_costed.SIZES)
-        marks = np.array(lists["marks"], dtype=np.int64).reshape(-1, width)
+        """Return the score of the lists of `lists`. Lists of another form, or with a
+        number that is no whole number, are a `ValueError`."""
+        marks = np.array(lists["marks"])
+        if marks.size == 0:
+            marks = np.zeros((0, 2 * len(sat_costed.SIZES)), dtype=np.int64)
         return cls(marks, *(np.array(lists[name]) for name in ("bias", "out", "levels")))
 
 
@@ -187,7 +229,7 @@ def whole(weights, top, fine):
     divided by the same number, multiplied by `fine`, and rounded. A mark whose weights
     are all 0 is the same for each literal, and it is left out. So is a mark whose weight
     in the number of a literal is rounded to 0. A weight that is no number is a
-    `ValueError`.
+    `ValueError`, and so is a whole number above `WIDEST` in size.
     """
     names = ("marks", "bias", "out")
     tables = {name: np.asarray(weights[name], dtype=np.float64) for name in names}
@@ -196,28 +238,53 @@ def whole(weights, top, fine):
     if top < 1 or fine < 1:
         raise ValueError("The numbers `top` and `fine` of a score are 1 or more.")
     sizes = np.abs(tables["marks"]).max(axis=1, initial=0.0)
-    alive = sizes > 1e-12
-    scale = top / sizes[alive]
-    marks = np.rint(tables["marks"][alive] * scale[:, None]).astype(np.int64)
-    bias = np.rint(tables["bias"][alive] * scale).astype(np.int64)
-    out = np.rint(tables["out"][alive] / scale * fine).astype(np.int64)
+    alive = sizes > 0
+    with np.errstate(over="ignore", invalid="ignore"):
+        scale = top / sizes[alive]
+        rounded = [
+            np.rint(tables["marks"][alive] * scale[:, None]),
+            np.rint(tables["bias"][alive] * scale),
+            np.rint(tables["out"][alive] / scale * fine),
+        ]
+    for table in rounded:
+        if not np.isfinite(table).all() or (np.abs(table) > WIDEST).any():
+            raise ValueError("A weight of the net is too large for a whole number of a score.")
+    marks, bias, out = (table.astype(np.int64) for table in rounded)
     used = out != 0
     none = np.zeros(0, dtype=np.int64)
     return Marked(marks[used], bias[used], out[used], none), int(fine)
 
 
-def numbers_of(score, formulas, states):
-    """Return the numbers that a score gives the literals of the free variables of each
-    state: a list of tables. `states` has (the number of a formula of `formulas`, a
-    state), as `sat_costed.costs_of` gives them."""
+def reads_of(formulas, states):
+    """Return what the literals of the free variables of each state read: a list of tables
+    (literals of the state, 2 * len(SIZES)). `states` has (the number of a formula of
+    `formulas`, a state), as `sat_costed.costs_of` gives them."""
     tables = {}
     found = []
     for number, state in states:
         if number not in tables:
             tables[number] = sat_costed.table_of(*formulas[number])
         free = np.repeat(sat_costed.free_of(state), 2)
-        found.append(score.numbers(sat_costed.reads(state, tables[number])[free]))
+        found.append(sat_costed.reads(state, tables[number])[free])
     return found
+
+
+def numbers_of(score, formulas, states):
+    """Return the numbers that a score gives the literals of the free variables of each
+    state: a list of tables, for the states of `reads_of`."""
+    return [score.numbers(read) for read in reads_of(formulas, states)]
+
+
+def most_read(formulas):
+    """Return the largest number that a literal can read in a search of these formulas:
+    the most places that one literal has in one formula. `formulas` has pairs (formula,
+    variables)."""
+    most = 0
+    for formula, variables in formulas:
+        table = sat_costed.table_of(formula, variables)
+        if len(table.flat):
+            most = max(most, int(np.bincount(table.flat).max()))
+    return most
 
 
 def learned_marks(formulas, seed, workers=1, **numbers):
@@ -235,10 +302,16 @@ def learned_marks(formulas, seed, workers=1, **numbers):
     `numbers` replaces numbers of `NUMBERS`. The facts of a turn are those of
     `sat_costed.costs_of`, `loss` (the loss of the net on the costs of the turn), `flat`
     (the loss of one number for each literal), `whole` (the loss of the score with whole
-    numbers, in the same unit), `marks` and `classes` (those of the score), `lost` (what
-    the classes lose for a state against a class for each number, as a cost in the
-    logarithm), and `most` (the largest size of a sum of the score, if a literal reads
-    the largest number of the turn at most).
+    numbers and no level, in the same unit), `marks` and `classes` (those of the score:
+    it can have fewer marks than the net, see `whole`), `lost` (what the classes lose
+    for a state against the many classes of the bins of `costed.levels_of`, as a cost in
+    the logarithm: a comparison of two scores with bins, and not with a class for each
+    number), and `most` (`Marked.most` of the score, for the most places that a literal
+    has in a formula of the lesson and for the literals of its largest formula). A score
+    whose `most` is above `LARGEST` is a `ValueError`, before a number of it is used.
+
+    The seeds: a turn draws with (`seed`, 7, turn) and (`seed`, turn), and its fit with
+    `seed` + 1000 * turn. So two trainings share no draw if their seeds are under 1000.
     """
     unknown = set(numbers) - set(NUMBERS)
     if unknown:
@@ -255,19 +328,24 @@ def learned_marks(formulas, seed, workers=1, **numbers):
         read, cost, there = tables
         weights, loss = fit(read, cost, there, numbers, seed + 1000 * turn)
         rough, unit = whole(weights, numbers["top"], numbers["fine"])
+        # The bound of the sums comes before each sum: a literal reads the number of its
+        # places in a formula at most.
+        largest = most_read(formulas)
+        literals = 2 * max((variables for _, variables in formulas), default=1)
+        if rough.most(largest, literals) > LARGEST:
+            raise ValueError("A sum of the score is too large for a kernel with floats.")
         levels, lost = costed.levels_of(
             numbers_of(rough, mine, states), numbers["classes"], numbers["bins"]
         )
         score = dataclasses.replace(rough, levels=levels)
-        largest = int(read.max(initial=0))
-        if score.most(largest) > LARGEST:
+        if score.most(largest, literals) > LARGEST:
             raise ValueError("A sum of the score is too large for a kernel with floats.")
         target = np.log(cost)
         fact = {"turn": turn} | counted | {"loss": round(loss, 5)}
         fact["flat"] = round(sat_costed.loss_of(np.zeros(cost.shape), target, there), 5)
         fact["whole"] = round(sat_costed.loss_of(rough.numbers(read) / unit, target, there), 5)
         fact |= {"marks": len(score.bias), "classes": len(levels) + 1}
-        fact |= {"lost": round(float(lost) / unit, 5), "most": score.most(largest)}
+        fact |= {"lost": round(float(lost) / unit, 5), "most": score.most(largest, literals)}
         scores.append(score)
         facts.append(fact)
     return score, scores, facts
@@ -283,13 +361,18 @@ def agreement(fast, score, formulas, runs=None, events=None, max_rounds=None, th
     makes them in more processes). The result is a dictionary:
 
     - `formulas`, and `solvable`: how many have an answer for the plain search.
+    - `most`: the largest size that a sum of the score can have in this model with these
+      formulas (`Marked.most`, for the most places of a literal in a formula). Above
+      `LARGEST` it is a `ValueError`, before a run.
     - `stopped`: the runs of the model that stopped by themselves.
     - `same_answer`: the formulas where the model gives the values of the plain search, or
       no solution as the plain search does, with a valid end of its run (`sat.end_of`).
     - `satisfied`: the answers of the model that satisfy their formula. This check does
       not use the plain search.
     - `same_counts`: the formulas where the model makes as many guesses as the plain
-      search and takes as many back.
+      search and takes as many back. A run of the model that the limit `max_rounds`
+      ended counts for no agreement, and so does a plain search that its limit of guesses
+      ended: here and in `same_guesses`.
     - `events`: the formulas whose guesses are compared one by one. These are the first
       `events` formulas, or each with None. `same_guesses`: those of them where the model
       makes the guesses of the plain search and takes the same guesses back, in the same
@@ -301,6 +384,9 @@ def agreement(fast, score, formulas, runs=None, events=None, max_rounds=None, th
     variables, _ = sat.sizes(fast.model)
     if any(count != variables for _, count in formulas):
         raise ValueError("A formula of the comparison has the variables of the model.")
+    bound = score.most(most_read(formulas), 2 * variables)
+    if bound > LARGEST:
+        raise ValueError("A sum of the score is too large for a kernel with floats.")
     if runs is None:
         runs = sat_costed.searches(formulas, score)
     result = sat.solve(fast, [formula for formula, _ in formulas], max_rounds, threads)
@@ -314,9 +400,11 @@ def agreement(fast, score, formulas, runs=None, events=None, max_rounds=None, th
             same_answer += end == "no solution" and not run.capped
         else:
             same_answer += end == "solution" and tuple(result.values[number]) == run.values
+        # A run that its limit ended is half a run: it counts for no agreement.
+        ended = result.rounds[number] > 0 and not run.capped
         mine = (int(result.guesses[number]), int(result.backs[number]))
-        same_counts += mine == (run.guesses, run.backs)
-        if number < most and result.rounds[number] > 0:
+        same_counts += ended and mine == (run.guesses, run.backs)
+        if number < most and ended:
             wanted = []
             table = sat_costed.table_of(formula, variables)
             sat_costed.search(table, score, None, LARGEST, events=wanted)
@@ -324,6 +412,7 @@ def agreement(fast, score, formulas, runs=None, events=None, max_rounds=None, th
             same_guesses += found == wanted
     return {
         "formulas": len(formulas),
+        "most": bound,
         "solvable": sum(run.values is not None for run in runs),
         "stopped": int((result.rounds > 0).sum()),
         "same_answer": int(same_answer),

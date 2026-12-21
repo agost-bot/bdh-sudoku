@@ -37,10 +37,28 @@ def test_a_score_with_whole_numbers():
     again = sat_marked.Marked.of(lists)
     assert all(np.array_equal(getattr(again, name), getattr(score, name)) for name in lists)
     assert sat_marked.Marked.of(marked([], [], []).lists()).marks.shape == (0, 6)
-    # The largest size of a sum, if a literal reads 10 at most in each number: the marks
-    # 1 * 10 + 1 and 1 * 10 + 3, the number 4 * 11 + 2 * 13, and the levels.
-    assert score.most(10) == 70 and marked([], [], [], [-99]).most(10) == 99
+    # The largest size of a sum, if a literal reads 10 at most in each number. The marks:
+    # 1 * 10 + 1 and 1 * 10 + 3. The number: 4 * 11 + 2 * 13 = 70. The number next to a
+    # level: 70 + 5 + 1. A model with 12 literals adds these up for a level, over its
+    # literals: the bound is 12 * 76 and 2 for each of the 3 levels and 2.
+    assert score.most(10, 12) == 12 * 76 + 8 and score.most(10) == 3 * 76 + 8
+    assert marked([], [], [], [-99]).most(10) == 2 * 100 + 4
+    # With no level there is no such sum, and with no mark the number is 0.
+    assert marked([[1, 0, 0, 0, 0, 0]], [-1], [-4]).most(10) == 44
     assert marked([], [], []).most(10) == 0
+    # The bound is a whole number of Python: a sum above 64 bits does not wrap.
+    wide = marked([[2**40] * 6], [0], [2**40], [0])
+    assert wide.most(2**20) > 2**100 and isinstance(wide.most(1), int)
+    # A literal that reads more than the sums of a score allow is an error: the sums of
+    # the plain program have 64 bits.
+    assert wide.reads_most == 0 and score.reads_most == sat_marked.WIDEST
+    assert wide.numbers(np.zeros((2, 6), dtype=np.int64)).tolist() == [0, 0]
+    with pytest.raises(ValueError, match="A literal reads a number that is too large"):
+        wide.numbers(np.array([[0, 0, 1, 0, 0, 0]]))
+    with pytest.raises(ValueError, match="A literal reads a number that is too large"):
+        wide.classes(np.array([[0, 0, 1, 0, 0, 0]]))
+    with pytest.raises(ValueError, match="A literal reads a number that is too large"):
+        score.numbers(np.array([[0, 0, -(2**63), 0, 0, 0]]))
     # A table with a number that is not whole, levels that do not rise, and other forms.
     with pytest.raises(ValueError, match="The table `out` of a score has whole numbers."):
         marked([[1, 0, 0, 0, 0, 0]], [0], [0.5])
@@ -51,6 +69,25 @@ def test_a_score_with_whole_numbers():
                   ([[1, 0, 0, 0, 0, 0]], [0], [1, 1])):
         with pytest.raises(ValueError, match="The tables of the marks of a score have other"):
             marked(*wrong)
+    # A number that is too large for sums of 64 bits, a number that is no number, and a
+    # bias with two axes.
+    for large in (2**41, -(2**41), -(2**63)):
+        with pytest.raises(ValueError, match="A number of the table `marks` of a score is too"):
+            marked([[large, 0, 0, 0, 0, 0]], [0], [1])
+    with pytest.raises(ValueError, match="The table `levels` of a score has whole numbers."):
+        marked([], [], [], [np.inf])
+    tables = (np.zeros((2, 6)), np.zeros((2, 1)), np.zeros(2), np.zeros(0))
+    failure = pytest.raises(Exception, sat_marked.Marked, *tables)
+    assert failure.type is ValueError and "have other forms" in str(failure.value)
+    # Lists with a number that is not whole, or of another form: no number is cut, and
+    # no list gets another form.
+    for wrong, text in (
+        ([[0.5, 0, 0, 0, 0, 0]], "The table `marks` of a score has whole numbers."),
+        ([[1, 0, 0, 0, 0]], "The tables of the marks of a score have other forms."),
+        ([1, 0, 0, 0, 0, 0], "The tables of the marks of a score have other forms."),
+    ):
+        with pytest.raises(ValueError, match=text):
+            sat_marked.Marked.of({"marks": wrong, "bias": [0], "out": [1], "levels": []})
 
 
 def test_the_guess_of_a_score_with_whole_numbers():
@@ -140,6 +177,17 @@ def test_the_rule_of_the_lists_of_a_score():
         assert np.array_equal(mine, score.numbers(sat_costed.reads(state, table))[free])
         assert len(mine) == 2 * sat_costed.free_of(state).sum() >= 2
     assert sat_marked.numbers_of(score, formulas, []) == []
+    # What the literals read, and the largest number that a literal can read: the most
+    # places of one literal in one formula.
+    reads = sat_marked.reads_of(formulas, states)
+    for read, mine in zip(reads, numbers_of, strict=True):
+        assert read.shape == (len(mine), 6) and np.array_equal(score.numbers(read), mine)
+    most = sat_marked.most_read(formulas)
+    assert 3 < max(int(read.max()) for read in reads) <= most < 30
+    # The first formula has x1 at 4 places and its opposite at 1.
+    twice = [([[1, 2], [1, -2], [1, 1, 3], [-1]], 3), ([[-2], [-2, 3]], 3)]
+    assert sat_marked.most_read(twice) == 4 and sat_marked.most_read(twice[1:]) == 2
+    assert sat_marked.most_read([]) == 0 and sat_marked.most_read([([[]], 2)]) == 0
 
 
 def test_the_marks_of_a_net_as_whole_numbers():
@@ -183,6 +231,16 @@ def test_the_marks_of_a_net_as_whole_numbers():
     for top, fine in ((0, 64), (16, 0)):
         with pytest.raises(ValueError, match="`top` and `fine` of a score are 1 or more."):
             sat_marked.whole(weights, top, fine)
+    # A mark with small weights is a mark: only weights that are all 0 leave it out.
+    small = {"marks": np.array([[1e-13, 0, 0, 0, 0, 0]]), "bias": np.zeros(1)}
+    tiny, _ = sat_marked.whole(small | {"out": np.array([1e13])}, 16, 64)
+    assert tiny.marks.tolist() == [[16, 0, 0, 0, 0, 0]] and tiny.out.tolist() == [4]
+    # A whole number that is too large is an error, and no number of 64 bits that wraps.
+    for name, number in (("bias", 1e30), ("marks", 1e20)):
+        bad = {key: table.copy() for key, table in weights.items()}
+        bad[name].flat[0] = number
+        with pytest.raises(ValueError, match="A weight of the net is too large for a whole"):
+            sat_marked.whole(bad, 16, 64)
 
 
 def test_a_fit_of_marks_learns_a_cost_that_the_reads_give():
@@ -263,6 +321,11 @@ def test_a_score_with_whole_numbers_is_learned_in_turns(monkeypatch):
         assert fact["classes"] == len(mine.levels) + 1
         assert fact["marks"] == len(mine.bias) <= 6
         assert np.abs(mine.marks).max() == sat_marked.NUMBERS["top"]
+        # The bound of the sums: for the most places of a literal in a formula of the
+        # lesson, and for the literals of its largest formula.
+        literals = 2 * max(variables for _, variables in formulas)
+        assert fact["most"] == mine.most(sat_marked.most_read(formulas), literals)
+        assert fact["most"] > mine.most(sat_marked.most_read(formulas)) and literals > 20
         assert 0 < fact["most"] < 2**31 and fact["lost"] >= 0
         # A state has literals of more than one class, in most states.
         spread = [len(set(mine.classes_of(one).tolist())) for one in numbers_of]
@@ -272,10 +335,13 @@ def test_a_score_with_whole_numbers_is_learned_in_turns(monkeypatch):
     assert facts_again == facts and again.lists() == score.lists()
     with pytest.raises(ValueError, match="The learned guess has no number `turn`"):
         sat_marked.learned_marks(formulas, 7, turn=2)
-    # A sum that is too large for a kernel with floats.
+    # A sum that is too large for a kernel with floats is an error before a number of
+    # the score is used: the levels are not asked.
     monkeypatch.setattr(sat_marked, "LARGEST", 10)
+    asked = len(levels)
     with pytest.raises(ValueError, match="A sum of the score is too large"):
         sat_marked.learned_marks(formulas, 7, **numbers | {"turns": 1})
+    assert len(levels) == asked == 6
 
 
 def test_a_learned_score_with_whole_numbers_makes_fewer_guesses():
