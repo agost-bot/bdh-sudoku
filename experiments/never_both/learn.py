@@ -20,6 +20,14 @@ puzzles of the task (0), and `share` the share of their cells that keep a clue i
 puzzle has one answer with fewer (0.3). `notes` is a file that gets a line from time to
 time while a chain trains.
 
+With `together`, a number of answers (0), the removal of candidates of a lesson comes from
+a count: a candidate that is written removes each candidate that is never together with it
+in the answers of the lesson and in this number of answers more
+(`answers.never_together`, `../removal_rule`). A line of a chain then has `together`: the
+number of the answers of the count, its `pairs`, and `outside`, the pairs with no cause
+that has both candidates. `check` has `together`, the answers of the puzzles of the test
+with both candidates of a pair: with one or more, the lesson fails.
+
 The lines of a chain are those of `../other_regions/train.py`: `known` says if the causes
 of its lesson are the sets of the rules of Sudoku, and `reference_rule` if its learned
 rule is that of the hand-written model of Sudoku. With `compare`, each seed has one line
@@ -50,11 +58,13 @@ from bdh_sudoku.backtracking import inner, shared  # noqa: E402
 plain = tasks.plain
 
 
-def problems_of(name, layout, workers=1):
+def problems_of(name, layout, workers=1, together=0):
     """Return what a task with pairs gives a lesson (`inner.Problems`): the record of
     Sudoku with the puzzles of the task for the training and for the test, with the sets
     of the rules of Sudoku as the known causes, which no training reads, and with no
-    teacher."""
+    teacher. With `together`, the record has this number of answers of the task more
+    for the count of the candidates that are never together (`together` of
+    `inner.Problems`): answers of the kind `count` of the seed, with no puzzle."""
 
     def puzzles_of(kind):
         def draw(count, size, seed):
@@ -62,12 +72,16 @@ def problems_of(name, layout, workers=1):
 
         return draw
 
+    def counted(size, seed):
+        return tasks.puzzles(layout, name, together, seed, "count", 1.0, 1.0, workers)[1]
+
     return dataclasses.replace(
         inner.PROBLEMS["sudoku"],
         draw=puzzles_of("training"),
         fresh=puzzles_of("test"),
         known=lambda found, size: sorted(sorted(c) for c in found) == plain.rules(layout),
         teacher=False,
+        together=counted if together else None,
     )
 
 
@@ -88,10 +102,11 @@ def main():
     names = options.pop("chains", ",".join(other.CHAINS)).split(",")
     workers = int(options.pop("workers", os.cpu_count()))
     threads = int(options.pop("threads", os.cpu_count()))
-    notes = options.pop("notes", None)
+    notes, together = options.pop("notes", None), int(options.pop("together", "0"))
     if options:
         raise SystemExit(f"The script has no argument `{sorted(options)[0]}`.")
-    for key, number in ({"seeds": min(seeds), "compare": count} | states).items():
+    least = {"seeds": min(seeds), "compare": count, "together": together} | states
+    for key, number in least.items():
         if number < 0:
             raise SystemExit(f"The argument `{key}` is 0 or more.")
     if max(seeds) >= 1000:
@@ -113,8 +128,8 @@ def main():
         raise SystemExit(f"The task `{name}` has no answer at the {size_name} size.")
     model = shared.build(size.rows, size.columns, size.variables, size.clauses, size.order)
     head = f"{size_name} size, task {name}, {states}, device {device}, lesson {lesson}"
-    head = f"{head}, compare {count}"
-    print(f"{head}, share {share}, chains {','.join(names)}", flush=True)
+    head = f"{head}, compare {count}, share {share}, chains {','.join(names)}"
+    print(f"{head}, together {together}" if together else head, flush=True)
     for seed in seeds:
         more = {}
         if notes is not None:
@@ -129,7 +144,7 @@ def main():
             searches=lesson,
             seed=seed,
             device=device,
-            problems={"sudoku": problems_of(name, boxes, workers)},
+            problems={"sudoku": problems_of(name, boxes, workers, together)},
             **states,
             **more,
         )
@@ -137,6 +152,8 @@ def main():
         wired = inner.wire(model, learned, size) if solved else None
         for fact in facts:
             line = other.line_of(seed, fact, learned, {"reference": model}, wired)
+            if "together" in fact.get("answers", {}):
+                line["together"] = fact["answers"]["together"]
             print(json.dumps(line), flush=True)
         if not count:
             continue

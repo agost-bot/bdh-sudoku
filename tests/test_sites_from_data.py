@@ -356,14 +356,19 @@ def test_the_texts_of_the_experiment_and_the_logs():
     assert maze_answers.grid_of(links)[6].tolist() == [1, 2]
     assert "(3 - 2 + 3) / 2 = 2 steps along the line from 0 to 3, and (3 + 2 - 3) / 2 = 1" in flat
     assert "step away from it: the row 1 and the column 2." in flat
-    # The record of a task has 9 fields, the ninth since `experiments/other_regions`, and
-    # the chains have the sites that the text names.
-    assert len(dataclasses.fields(inner.Problems)) == 9
-    assert dataclasses.fields(inner.Problems)[-1].name == "teacher"
-    assert "a record of 9 fields" in flat and "with 9 fields:" in flat
+    # The record of a task has 10 fields, the ninth since `experiments/other_regions` and
+    # the tenth since `experiments/removal_rule`, and the chains have the sites that the
+    # text names.
+    assert len(dataclasses.fields(inner.Problems)) == 10
+    assert [field.name for field in dataclasses.fields(inner.Problems)][8:] == [
+        "teacher",
+        "together",
+    ]
+    assert "a record of 10 fields" in flat and "with 10 fields:" in flat
     assert "A later experiment, `experiments/other_regions`, added the ninth" in flat
+    assert "Another one, `experiments/removal_rule`, added the tenth: more answers" in flat
     assert "`experiments/other_regions` does this for a Sudoku with other regions." in flat
-    assert "a record of 9 fields (`inner.Problems`)" in main
+    assert "a record of 10 fields (`inner.Problems`)" in main
     sites = {
         (task, chain.name): chain.sites
         for task, chains in inner.COST_CHAINS.items()

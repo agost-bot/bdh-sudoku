@@ -830,9 +830,10 @@ def test_the_count_of_the_puzzles_of_the_runs(scripts, monkeypatch, capsys):
     assert head == "full size, task knight, seed 0, lesson 2000, compare 500, share 0.0"
     (call,) = calls
     assert [list(region) for region in call[0]] == [list(one) for one in tasks.plain.boxes(9)]
-    assert call[1:] == ("knight", 0, 2000, 500, 0.0, 3) and list(json.loads(last)) == ["seconds"]
+    assert call[1:] == ("knight", 0, 2000, 500, 0.0, 3, 0)
+    assert list(json.loads(last)) == ["seconds"]
     run(overlap, monkeypatch, capsys, "seed=7", "share=0.25", "task=consecutive", "workers=1")
-    assert calls[-1][1:] == ("consecutive", 7, 2000, 500, 0.25, 1)
+    assert calls[-1][1:] == ("consecutive", 7, 2000, 500, 0.25, 1, 0)
     for wrong, text in (
         (("size=large",), "The argument `size` is small or full."),
         (("task=king",), "There is no task `king`."),

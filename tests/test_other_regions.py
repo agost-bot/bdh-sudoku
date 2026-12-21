@@ -1619,7 +1619,7 @@ def test_the_texts_of_the_experiment_and_the_logs(scripts, regions):
     # The code that the text counts.
     code = len((FOLDER / "regions.py").read_text().splitlines())
     assert f"**The data** (`regions.py`, {code} lines)" in flat
-    assert len(dataclasses.fields(inner.Problems)) == 9
+    assert len(dataclasses.fields(inner.Problems)) == 10
     old = inner.PROBLEMS["sudoku"]
     made = scripts["train"].problems_of(regions.SMALL)
     changed = [
@@ -1771,7 +1771,7 @@ def test_what_the_text_says_about_the_code(scripts, regions):
     assert text_of in flat and inner.TRAINING["few"] // 5 == 120_000
     assert "a stop of the machine cut a first run of the same command" in flat
     # One switch of the module: the field `teacher` of the record of a task.
-    assert [field.name for field in dataclasses.fields(inner.Problems)][-1] == "teacher"
+    assert [field.name for field in dataclasses.fields(inner.Problems)][8] == "teacher"
     assert inner.PROBLEMS["sudoku"].teacher is True
     assert "**One switch in the module** (`inner.py`), which is not about this task" in flat
     assert "that switch in the module, which is not about this task" in flat

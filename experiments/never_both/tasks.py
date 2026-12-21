@@ -65,6 +65,9 @@ PAIRS = {"sudoku": lambda side: [], "knight": knight, "consecutive": consecutive
 # The number of each task in the random numbers of its puzzles. A new task gets a new
 # number, so that the puzzles of these tasks stay as they are.
 NUMBERS = {"consecutive": 0, "knight": 1, "sudoku": 2}
+# The kinds of the puzzles of a seed: those of `../other_regions/regions.py`, and `count`
+# for the answers of a count (`learn.py`). No two kinds share an answer but by chance.
+KINDS = (*plain.KINDS, "count")
 
 
 def foes_of(pairs):
@@ -239,7 +242,7 @@ def puzzles(regions, name, count, seed, kind="training", least=0.3, most=0.6, wo
     if name not in PAIRS:
         raise ValueError(f"There is no task `{name}`.")
     jobs = [
-        (regions, name, seed, plain.KINDS.index(kind), number, least, most)
+        (regions, name, seed, KINDS.index(kind), number, least, most)
         for number in range(count)
     ]
     if workers > 1 and count > 1:

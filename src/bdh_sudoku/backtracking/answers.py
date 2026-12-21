@@ -325,6 +325,38 @@ def misfits(grids, found, order):
     return sum(int((used[:, cause].sum(axis=1) != 1).sum()) for cause in found)
 
 
+def never_together(grids, order):
+    """Return for each two candidates if no answer has both: a table of True and False
+    (candidates, candidates), with False for a candidate and itself. This is a count over
+    the answers `grids`, with no cause, no cell and no rule: the candidate of a digit in a
+    cell has the number cell * side + digit.
+
+    Two candidates of one cause are never together: an answer has exactly one candidate of
+    a cause. The table can have more: two candidates that a rule of the task keeps apart
+    and that are in no cause together, as one digit in two cells a knight's move apart in
+    a Sudoku with that rule. And with few answers it has pairs by chance: two candidates
+    that an answer can have both, and that no answer of the count has. A candidate that no
+    answer has is never together with any candidate. `both` counts, for other answers,
+    those that have two candidates of the table: it must be 0."""
+    hot = one_hot(grids, order * order).reshape(len(grids), -1).astype(np.float32)
+    never = (hot.T @ hot) == 0
+    np.fill_diagonal(never, False)
+    return never
+
+
+def both(grids, never, order, part=20_000):
+    """Return the number of the answers that have two candidates which are never together
+    by the table `never` (`never_together`). With answers that the count did not get,
+    this is a check of the table: it must be 0."""
+    table = np.asarray(never, dtype=np.float32)
+    total = 0
+    for begin in range(0, len(grids), part):
+        hot = one_hot(grids[begin : begin + part], order * order)
+        hot = hot.reshape(len(hot), -1).astype(np.float32)
+        total += int((((hot @ table) * hot).sum(axis=1) > 0).sum())
+    return total
+
+
 def cause_off(states, found, part=100_000):
     """Return for each state if a cause is 0 in it: each candidate of the cause is 0."""
     states = np.asarray(states)
@@ -354,7 +386,7 @@ def alone_states(found, width):
     return alone.reshape(-1, width), off.reshape(-1)
 
 
-def cause_roles(cand, recall, decide, found, order, part=20_000):
+def cause_roles(cand, recall, decide, found, order, part=20_000, never=None):
     """Return roles of the rule neurons of Sudoku in some states, from the causes of the
     answers. The function does not call the teacher, and it has no row, no column and no
     box: the causes say which candidates belong together. It is not free of the rules of
@@ -382,6 +414,17 @@ def cause_roles(cand, recall, decide, found, order, part=20_000):
     the rule of `trained.sudoku_roles`, with the causes of the answers in the place of the
     rows, the columns and the boxes. A cell counts in another way than the other causes
     there, and so it does here.
+
+    With `never`, the table of the candidates that are never together in the answers
+    (`never_together`), the role `causes` is another sum, with one rule for each
+    candidate: a candidate that is **written** removes each candidate that is never
+    together with it. A candidate is written once for each cause in which it is single,
+    once more if it is a clue, and once more if it is the guess. So `causes` is, for each
+    other candidate that is never together with the candidate, the number of times that
+    it is written. This sum reads no cause and no cell: the causes are in it only by what
+    is single, the roles `naked` and `hidden`. It is not the sum of the hand-written
+    model: there a clue and a guess remove the candidates of their cell only, and a
+    candidate that is single in its cell does not count for its cell.
     """
     side = order * order
     members = np.zeros((len(found), side**3), dtype=np.float32)
@@ -391,6 +434,12 @@ def cause_roles(cand, recall, decide, found, order, part=20_000):
     eye = np.eye(side**3, dtype=np.float32)
     near = ((members[~cells].T @ members[~cells]) > 0).astype(np.float32) * (1 - eye)
     same_cell = ((members[cells].T @ members[cells]) > 0).astype(np.float32) * (1 - eye)
+    apart = None
+    if never is not None:
+        apart = np.asarray(never, dtype=np.float32)
+        if apart.shape != (side**3, side**3):
+            text = f"The table of the candidates that are never together has the form {apart.shape}"
+            raise ValueError(f"{text}, and not ({side**3}, {side**3}).")
     parts = {"sound": [], "naked": [], "hidden": [], "causes": []}
     for begin in range(0, len(cand), part):
         alive = np.asarray(cand[begin : begin + part], dtype=np.float32)
@@ -403,7 +452,10 @@ def cause_roles(cand, recall, decide, found, order, part=20_000):
         parts["sound"].append(((alive @ members.T) > 0).all(axis=1, keepdims=True))
         parts["naked"].append(naked)
         parts["hidden"].append(hidden)
-        parts["causes"].append((naked + hidden) @ near + own @ same_cell)
+        if never is None:
+            parts["causes"].append((naked + hidden) @ near + own @ same_cell)
+        else:
+            parts["causes"].append((naked + own) @ apart)
     return {name: np.concatenate(values).astype(np.int64) for name, values in parts.items()}
 
 

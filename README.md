@@ -1385,7 +1385,7 @@ still pass. None of this happened with the 2,000 mazes of a lesson, in 40 draws 
 
 The first half of a lesson with no teacher is now one function for the three tasks
 (`inner.found_of`): draw problems with their answers, find what the answers have in common, and
-check it with other problems. A task gives it a record of 9 fields (`inner.Problems`), and
+check it with other problems. A task gives it a record of 10 fields (`inner.Problems`), and
 `inner.train` takes a table from a task to such a record (`problems`), so the lessons of a task can
 have other problems than those of the module. The guess of Sudoku that learns from the cost of a
 search is not part of this: it draws its puzzles itself. The second half, the states and their

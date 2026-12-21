@@ -3053,7 +3053,7 @@ def _answer_numbers(random, few, order=None, puzzles=0):
 
 
 def _answer_roles(
-    order, quiz, grids, causes, random, few, start, part=100_000, first=None, choice=0
+    order, quiz, grids, causes, random, few, start, part=100_000, first=None, choice=0, never=None
 ):
     """Return the roles of Sudoku (`ANSWER_ROLES`) in states made from the puzzles `quiz` and
     their answers `grids`, with the targets that `causes` give: `random` random states
@@ -3071,6 +3071,9 @@ def _answer_roles(
     `choice`, this number of random states for the choice of the cell of a guess come after
     the other states (`answers.choice_states`, `start + 4`), with marks of their own: they
     are for a chain that learns the guess (`_answer_lesson`).
+
+    With `never`, the table of the candidates that are never together in answers, the role
+    `causes` is the sum of that table (`answers.cause_roles`).
     """
     alive, _ = answers.random_states(quiz, grids, order, random, start + 1)
     recall, decide = answers.marks(len(alive), order, start + 2)
@@ -3088,7 +3091,8 @@ def _answer_roles(
     for begin in range(0, len(flat["alive"]), part):
         some = slice(begin, begin + part)
         roles = answers.cause_roles(
-            flat["alive"][some], flat["recall"][some], flat["decide"][some], causes, order
+            flat["alive"][some], flat["recall"][some], flat["decide"][some], causes, order,
+            never=never,
         )
         pieces.append(trained._named({name: roles[name] for name in ANSWER_ROLES[3:]}))
     result = {"cand": flat["alive"], "recall": flat["recall"], "decide": flat["decide"]}
@@ -5454,6 +5458,11 @@ class Problems:
     - `teacher`: False if the teacher of the task of the model does not know these problems,
       because they have other rules. A training then has no check with the teacher, and
       no fact of it: the teacher would give targets of other rules.
+    - `together(size, seed)`, for Sudoku: more answers, for the count of the candidates
+      that are never together in an answer (`answers.never_together`). With it, the
+      removal of candidates comes from that count, and not from the hand-written sum of
+      the causes (`answers.cause_roles` with `never`). The teacher gives that other sum:
+      a record with `together` and `teacher` is a `ValueError` of a lesson.
 
     No function of these is the teacher: none says what a neuron must give in a state.
     """
@@ -5467,6 +5476,7 @@ class Problems:
     counts: object = lambda solved: {}
     form: object = lambda found, size: None
     teacher: bool = True
+    together: object = None
 
 
 def _pairs_form(causes, size):
@@ -5615,11 +5625,26 @@ def _answer_lesson(size, puzzles, random, few, seed, most=None, guess=False, pro
 
     The puzzles, their answers, the causes and the first two checks are those of
     `found_of`, with the problems of Sudoku (`PROBLEMS`) or with `problems`.
+
+    With `together` of the problems, the removal of candidates comes from a count: the
+    candidates that are never together in the answers of the lesson and in those of
+    `together` (`answers.never_together`). The role `causes` of the training and of the
+    test is then the sum of this table (`answers.cause_roles`). The facts have the count
+    under `together`: its `answers`, its `pairs` (two candidates that are never together)
+    and `outside`, the pairs with no cause that has both candidates. The check has
+    `together`, the answers of the puzzles of the test that have both candidates of a
+    pair (`answers.both`). One such answer or more is a fourth case of `failed`: a pair
+    of the count is then no rule of the puzzles, and the count needs more answers. Such
+    problems with the teacher are a `ValueError`: the teacher gives the other sum.
     """
     order = size.order
     # The data has a number of puzzles: other problems do not have this limit.
     _answer_numbers(random, few, order if problems is None else None, puzzles)
-    found = found_of(problems or PROBLEMS["sudoku"], size, puzzles, seed)
+    given = problems or PROBLEMS["sudoku"]
+    if given.together is not None and given.teacher:
+        text = "The removal of candidates from a count of the answers is not the sum of"
+        raise ValueError(f"{text} the teacher: such problems have no check with the teacher.")
+    found = found_of(given, size, puzzles, seed)
     if "failed" in found:
         return found
     quiz, grids, causes = found["quiz"], found["answers"], found["found"]
@@ -5627,6 +5652,20 @@ def _answer_lesson(size, puzzles, random, few, seed, most=None, guess=False, pro
     facts, check = found["facts"], found["check"]
     if most is not None and len(causes) > most:
         return {"failed": "There are more causes than places for inner neurons."}
+    never = None
+    if given.together is not None:
+        counted = np.concatenate([grids, np.asarray(given.together(size, seed))])
+        never = answers.never_together(counted, order)
+        inside = np.zeros_like(never)
+        for cause in causes:
+            inside[np.ix_(cause, cause)] = True
+        facts["together"] = {"answers": len(counted), "pairs": int(never.sum()) // 2}
+        facts["together"]["outside"] = int((never & ~inside).sum()) // 2
+        check["together"] = answers.both(other_grids, never, order)
+        if check["together"]:
+            text = f"{check['together']} answers of the puzzles of the test have two candidates"
+            text = f"{text} that are never together in the answers of the count"
+            return {"failed": f"{text}: the count needs more answers."}
     first, more = None, {}
     if guess and {len(cause) for cause in causes} != {order * order}:
         # The plain search of the count is for causes of this size (`answers.search_tables`).
@@ -5652,10 +5691,11 @@ def _answer_lesson(size, puzzles, random, few, seed, most=None, guess=False, pro
     if first is not None:
         choice = [int(GUESS_CHOICE * random), int(GUESS_CHOICE * less[0])]
     roles = _answer_roles(
-        order, quiz, grids, causes, random, few, seed, first=first, choice=choice[0]
+        order, quiz, grids, causes, random, few, seed, first=first, choice=choice[0], never=never
     )
     fresh = _answer_roles(
-        order, other_quiz, other_grids, causes, *less, seed + 5, first=first, choice=choice[1]
+        order, other_quiz, other_grids, causes, *less, seed + 5, first=first, choice=choice[1],
+        never=never,
     )
     facts["states"], check["states"] = (
         len(states["cand"]) - more_states

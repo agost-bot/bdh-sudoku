@@ -14,8 +14,12 @@ clues out after. So the answers of a lesson are those of the same draw with each
 a clue, which needs no search for the clues. A puzzle of a lesson keeps a share of 0.3 to
 0.6 of its cells as clues (`tasks.puzzles`): `least` is the fewest clues that this gives.
 
+A training with the argument `together` of `learn.py` also counts this number of answers
+of the kind `count`. With the argument `together` here, these answers count too.
+
 The arguments are key=value: `size` (small or full: full), `task` (knight), `seed` (0),
-`lesson` (2000), `compare` (500), `share` (0.0) and `workers`. The line of the output:
+`lesson` (2000), `compare` (500), `share` (0.0), `together` (0) and `workers`. The line of
+the output:
 
 - `puzzles`, and `clues`, `fewest` and `most`: the mean, the smallest and the largest
   number of clues of the puzzles of the runs.
@@ -24,9 +28,11 @@ The arguments are key=value: `size` (small or full: full), `task` (knight), `see
 - `fewer`: the puzzles of the runs with fewer clues than `least`. Such a puzzle is no
   puzzle of the lesson or of the check.
 - `answers_seen`: the puzzles of the runs whose answer is the answer of a puzzle of the
-  lesson or of the check.
+  lesson or of the check, or an answer of the count. A puzzle has one answer, so a puzzle
+  of the runs with another answer is no puzzle of the lesson or of the check.
 - `different`: the different answers of the puzzles of the runs, of the lesson and of
-  the check.
+  the check, and with `together` those of the count.
+- `together`, with the argument: the answers of the count.
 """
 
 import json
@@ -48,7 +54,7 @@ plain = tasks.plain
 LEAST = 0.3
 
 
-def counts_of(layout, name, seed, lesson, count, share, workers=1):
+def counts_of(layout, name, seed, lesson, count, share, workers=1, together=0):
     """Return the line of the script for a layout of regions (see the module)."""
     cells = len(layout) ** 2
     runs = (count, seed + 1000, "comparison", share, share, workers)
@@ -56,7 +62,11 @@ def counts_of(layout, name, seed, lesson, count, share, workers=1):
     check = max(1, lesson // 5)
     first = tasks.puzzles(layout, name, lesson, seed, "training", 1.0, 1.0, workers)[1]
     second = tasks.puzzles(layout, name, check, seed, "test", 1.0, 1.0, workers)[1]
-    seen = {grid.tobytes() for grid in first} | {grid.tobytes() for grid in second}
+    groups = [first, second]
+    if together:
+        # The answers of the count of `learn.py`: those of the kind `count` of the seed.
+        groups.append(tasks.puzzles(layout, name, together, seed, "count", 1.0, 1.0, workers)[1])
+    seen = {grid.tobytes() for some in groups for grid in some}
     clues = (quiz > 0).sum(axis=1)
     least = int(round(LEAST * cells))
     return {
@@ -65,8 +75,8 @@ def counts_of(layout, name, seed, lesson, count, share, workers=1):
         "lesson": lesson, "check": check, "least": least,
         "fewer": int((clues < least).sum()),
         "answers_seen": sum(grid.tobytes() in seen for grid in solved),
-        "different": [len({grid.tobytes() for grid in some}) for some in (solved, first, second)],
-    }
+        "different": [len({grid.tobytes() for grid in some}) for some in (solved, *groups)],
+    } | ({"together": together} if together else {})
 
 
 def main():
@@ -78,11 +88,14 @@ def main():
         raise SystemExit(f"There is no task `{name}`.")
     seed, lesson = int(options.pop("seed", "0")), int(options.pop("lesson", "2000"))
     count, share = int(options.pop("compare", "500")), float(options.pop("share", "0.0"))
-    workers = int(options.pop("workers", os.cpu_count()))
+    workers, together = int(options.pop("workers", os.cpu_count())), options.pop("together", "0")
+    together = int(together)
     if options:
         raise SystemExit(f"The script has no argument `{sorted(options)[0]}`.")
     if not 0 <= seed < 1000:
         raise SystemExit("The argument `seed` is 0 or more, and under 1000.")
+    if together < 0:
+        raise SystemExit("The argument `together` is 0 or more.")
     for key, number in {"lesson": lesson, "compare": count, "workers": workers}.items():
         if number < 1:
             raise SystemExit(f"The argument `{key}` is 1 or more.")
@@ -93,9 +106,10 @@ def main():
     if not tasks.has_answer(boxes, name):
         raise SystemExit(f"The task `{name}` has no answer at the {size_name} size.")
     head = f"{size_name} size, task {name}, seed {seed}, lesson {lesson}, compare {count}"
-    print(f"{head}, share {share}", flush=True)
+    head = f"{head}, share {share}"
+    print(f"{head}, together {together}" if together else head, flush=True)
     start = time.perf_counter()
-    line = counts_of(boxes, name, seed, lesson, count, share, workers)
+    line = counts_of(boxes, name, seed, lesson, count, share, workers, together)
     print(json.dumps(line | {"seconds": round(time.perf_counter() - start, 1)}), flush=True)
 
 
