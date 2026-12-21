@@ -1576,6 +1576,31 @@ rule of the form "these two candidates are never both true" is no cause.
 
 `experiments/never_both/README.md` has the runs.
 
+### The removal of candidates from a count of the answers
+
+`experiments/removal_rule` takes away one of the sums that a person wrote for Sudoku. A training
+with no teacher makes the target of a neuron from answers by such a sum. The one for the removal of
+candidates had two parts, with one rule for the candidates of a cell and another for those of a
+row, a column or a box.
+
+- **The sentence in its place:** a written candidate removes each candidate that is never together
+  with it in an answer. A count over the answers fills the table "never together"
+  (`answers.never_together`). A candidate is written if it is the one left of a cause, a clue, or
+  the guess.
+- **The small size:** 3 of 3 trainings give an exact model, each chain with its first training,
+  and the learned model gives the answer of 2,000 of 2,000 puzzles.
+- **The full size:** 2 of 2 trainings give an exact model, from 2,000 puzzles with their answers
+  and 6,000 answers more for the count. The learned model gives the answer of 500 of 500 puzzles
+  with as few clues as the search finds, none of them a puzzle of its lesson, with each seed.
+- **The learned rule is another rule** than that of the hand-written model: a clue removes its
+  digit from its row, its column and its box in the same step. The answers are the same.
+- **The limits.** Limit 1, the targets: one hand-written sum of Sudoku is gone, and two are left,
+  for a candidate that is single in a cause and for a state with no answer. No teacher runs, as
+  before. Limit 2, the layout: nothing moved, and the number of the answers of the count is one
+  setting more.
+
+`experiments/removal_rule/README.md` has the runs.
+
 ## Tests
 
 Most tests use made-up data. Some tests read real files. One test reads the real results in
@@ -1599,6 +1624,7 @@ Two tests read the logs in `experiments/formula_guess/logs/`, and one of them re
 its folder.
 Two tests read the logs in `experiments/formula_marks/logs/` or the text of its folder.
 Six tests read the logs, the notes or the text of `experiments/never_both/`.
+Seven tests read the logs, the notes or the text of `experiments/removal_rule/`.
 A last test reads two
 files of `results/inner/` with the saved outputs of the notebook of the inner neurons. This
 command does the tests that use only the CPU:

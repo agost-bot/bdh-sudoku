@@ -39,7 +39,7 @@ candidates that no answer of a count has both and that are in no cause together.
   answers none. For the task `consecutive` they are gone at 4,000 answers, and for the plain Sudoku
   at 2,000.
 - **Against the two limits of the project** (section 7): nothing moved. This is a measurement of a
-  gap.
+  gap. `experiments/removal_rule` acts on it.
 
 ## 1. The words
 
