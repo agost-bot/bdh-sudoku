@@ -272,12 +272,6 @@ no step that a person designs for the task. Two limits stand in the way.
   learned model ran on one set of puzzles. That a training of another seed or of the task
   `consecutive` gives the model of Sudoku too is likely, since its lesson has the same causes, and
   it is not shown.
-- **The training with the code of today.** The training of section 6 ran before two later changes.
-  The first is that of `../shared_cells`, which adds another form of the chain `writes` (the sites
-  `units`): by a reading of that change, a training with the form of this one (the sites `digits`)
-  is as it was. The second is in this folder, after a review from outside: a check that a task has
-  an answer, and a count of the pairs of a grid that takes some grids at a time. The four
-  measurements and the count of the puzzles ran again after it. The training did not run again.
 
 ## 9. The files
 
@@ -294,6 +288,14 @@ no step that a person designs for the task. Two limits stand in the way.
 ```
 ./runs.sh
 ```
+
+**Each log of this folder is of a run with the code of this branch.** After a review from outside,
+the folder got a check that a task has an answer and a count of the pairs of a grid that takes some
+grids at a time, and each run ran again: the four measurements, the count of the puzzles and the
+training. The training ran on the same graphics card as before, and it gives the lines of its first
+run but for the seconds. That first run was before the change of `../shared_cells`, which adds
+another form of the chain `writes` (the sites `units`): this training, with the sites `digits`, is
+the same with that change.
 
 With 32 processes and the machine to itself, a measurement of the knight took about 35 minutes and
 one of the task `consecutive` about 70, most of it for the 20,000 answers. The logs of this folder

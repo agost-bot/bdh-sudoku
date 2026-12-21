@@ -1097,8 +1097,10 @@ def test_the_numbers_of_the_text():
     text_of = "The causes are found once, in the 2,000 answers of a lesson (section 3), and each"
     assert f"{text_of} count takes out the pairs of these causes" in flat
     assert "the count of 50 answers is no search of 50 answers from start to end." in flat
-    text_of = "The four measurements and the count of the puzzles ran again after it. The"
-    assert f"{text_of} training did not run again." in flat and len(MEASURES) == 4
+    text_of = "each run ran again: the four measurements, the count of the puzzles and the"
+    assert f"{text_of} training." in flat and len(MEASURES) == 4
+    assert "it gives the lines of its first run but for the seconds" in flat
+    assert "did not run again" not in flat
     # --- The causes ---
     titles = ("`knight`, seed 0", "`knight`, seed 1", "`consecutive`, seed 0", "`sudoku`, seed 0")
     order = (one, two, side, plain)
