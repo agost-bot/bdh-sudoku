@@ -235,13 +235,16 @@ def kinds_of(table, units, side):
     return facts | {"twice": twice, "other": other, "missing": missing}
 
 
-def notes_of(path, seed, units=()):
+def notes_of(path, seed, units=(), whole=True):
     """Return the options of `inner.train` that write to the file `path` while the chains
     of `seed` train: a line for the state of a training from time to time, a line for
     the facts of each chain when they are ready, and for each training of the chain
     `writes` a line with the rule neurons of the units `units` that it has before whole
     numbers come of the weights of its inner neurons (`kinds_of`), and a line for each
-    function of `LOOKS`."""
+    function of `LOOKS`. `whole` says that `units` are each unit of the answers. If they
+    are not, a function of `LOOKS` has no count, and its line has None: a count of pairs
+    of units with some units left out would take a rule neuron of such a unit for a
+    neuron of another form."""
 
     def write(kind, fact):
         line = {"seed": seed, "time": time.strftime("%H:%M:%S"), kind: fact}
@@ -254,7 +257,7 @@ def notes_of(path, seed, units=()):
             side = len(units[0])
             write("kinds", kinds_of(tables["hidden"], units, side))
             for key, look in LOOKS.items():
-                write(key, look(tables["hidden"], units, side))
+                write(key, look(tables["hidden"], units, side) if whole else None)
 
     return {
         "report": lambda fact: write("fact", fact),
@@ -357,6 +360,11 @@ def main():
     print(json.dumps({"regions": [list(region) for region in layout]}), flush=True)
     units, facts = more_units(layout, check_grids(layout, sample, 0, workers))
     print(json.dumps({"check": facts}), flush=True)
+    # The units for the notes: each unit of the answers, with or without a place in the
+    # pool. If the answers give sets that are no whole units, the units that the rules
+    # name, and the notes say that these are not all (`notes_of`).
+    told = units_of(layout, units or ())
+    whole = units is not None
     if units is not None and len(units) > pool:
         # The pool has no places for the units: no hand-written model has them.
         units = None
@@ -380,7 +388,7 @@ def main():
             spare=spare,
             problems={"sudoku": problems_of(layout, units, workers, drawn)},
             **states,
-            **({} if notes is None else notes_of(notes, seed, units_of(layout, units or ()))),
+            **({} if notes is None else notes_of(notes, seed, told, whole)),
         )
         solved = all(fact["exact"] for fact in found)
         wired = inner.wire(model, learned, size) if solved else None

@@ -974,14 +974,16 @@ def read_fit(name):
 def read_notes(name, folder=FOLDER, seeds=(0,)):
     """Return the trainings of the notes of a run, in their order: for each one its seed,
     its chain, its states, and its lines `kinds` and `shared` if it has them. The steps of
-    a training grow, and the line of the facts of a chain comes after its last training.
-    The trainings of a seed come before those of the next seed."""
+    a training grow, and the line of the facts of a chain comes after its last training,
+    under the seed of that training. The trainings of a seed come before those of the
+    next seed."""
     found, now, since = [], None, 0
     for line in map(json.loads, (folder / "notes" / f"{name}.txt").read_text().splitlines()):
         assert line["seed"] in seeds
         if "fact" in line:
             for training in found[since:]:
                 training["chain"] = line["fact"]["chain"]
+            assert since < len(found) and line["seed"] == found[-1]["seed"]
             found[-1]["fact"] = line["fact"]
             now, since = None, len(found)
         elif "kinds" in line or "shared" in line:

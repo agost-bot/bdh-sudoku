@@ -2186,7 +2186,9 @@ class Sites:
     a dictionary from the name of a block of the layout to a table of True and False
     (its neurons, the neurons that it reads, with the threshold as the last one if the
     block has one). A weight with False is 0. The table must be the same for each site,
-    as the classes are: the sites "units" make it from the kinds (`_unit_sites`).
+    as the classes are: the sites "units" make it from the kinds (`_unit_sites`). The
+    sites of a chain with blocks of `late` are made again without it (`late_sites`): such
+    a chain has no sites "units" (`_unit_form`).
     """
 
     spots: np.ndarray
@@ -2538,6 +2540,29 @@ def _counted_sites(layout, count, repeat):
     return Sites(np.arange(count)[:, None], site, kind)
 
 
+def _unit_form(layout):
+    """Raise a `ValueError` if a chain cannot have the sites "units" (`_unit_sites`):
+
+    - It has a block of `late`. The sites of such a chain are made again after the search
+      for them (`late_sites`), without the table of what a neuron reads.
+    - An inner block of it is a block of `wide` or of `plain`. Its neurons would read the
+      candidates of each digit in the cells of their unit, and not those of one digit.
+    - An inner block of it is a block of `tight`. Its spare kinds have no weight, and the
+      units would not get as many neurons each.
+    """
+    chain = layout.chain
+    start = f"The chain {chain.name} has the sites `units`"
+    if chain.late:
+        raise ValueError(f"{start}: a chain with blocks of `late` has no such sites.")
+    for block in layout.blocks:
+        if block.name not in layout.inner:
+            continue
+        for key in ("wide", "plain", "tight"):
+            if layout.among(block, getattr(chain, key)):
+                text = f"its inner block {block.name} is a block of `{key}`"
+                raise ValueError(f"{start}: {text}, which has no such sites.")
+
+
 def _unit_sites(layout, side, causes):
     """Return the sites "units" of a chain of Sudoku, and None: or None and the reason why
     the causes give none.
@@ -2549,11 +2574,16 @@ def _unit_sites(layout, side, causes):
     give the units, and nothing says which unit is a row. The candidates of one cell are a
     cause too, and no unit.
 
-    Why: with the digits alone as the sites, an inner neuron can read each cell. For two
-    units with most of their cells in common, one neuron that reads both costs less weight
-    than the two rule neurons, and it gives nearly the same sums in the examples. The
-    trainings of `writes` of such regions made these neurons, and no whole numbers came of
-    them (`experiments/shared_cells`).
+    A chain of another form than these sites are for is a `ValueError` (`_unit_form`).
+
+    Why: with the digits alone as the sites, an inner neuron can read each cell. For
+    regions with two units that have most of their cells in common, no training of
+    `writes` gave whole numbers, and where the two rule neurons of a common cell were
+    missing, the weights had neurons with the common part of both rules, most of which read
+    cells of both units (`experiments/shared_cells`, a count of weights). A guess, which no run
+    tested: one neuron for both rules costs less weight than the two, and gives nearly the
+    same sums in the examples if its weights or its weight to the next block are larger.
+    With these sites, each cell that a neuron reads is a cell of its one unit.
 
     The kinds of the inner groups of a block get the units in turn: the kind k of the
     block, counted through its groups, has the unit k % units. So each unit has the same
@@ -2565,6 +2595,7 @@ def _unit_sites(layout, side, causes):
     one digit, if a set of cells is a cause for some digits only, if there is no unit, or
     if a block has fewer kinds for a unit than the unit has cells: a rule needs a neuron
     for each cell of its unit."""
+    _unit_form(layout)
     cells = side * side
     units = {}
     for cause in causes:
@@ -5302,7 +5333,8 @@ def _answer_form(task, chain, sizes, spare):
     a block of its `late` has no rule for two states with no teacher (`ANSWER_TWO`), its
     sites are "causes" and it does not have the form of such a chain (`_cause_form`) or a
     block of `wide` reads its given group, it reads or learns a role that neither the
-    answers nor the cost of a search give (`ANSWER_ROLES`, `GUESS_ROLES`), or its sites
+    answers nor the cost of a search give (`ANSWER_ROLES`, `GUESS_ROLES`), its sites are
+    "units" and it does not have the form of such a chain (`_unit_form`), or its sites
     are none that `sites_of` has for Sudoku with no teacher."""
     start = f"The chain {chain.name} of {task} has the source `answers`"
     if chain.method != "shared":
@@ -5328,6 +5360,9 @@ def _answer_form(task, chain, sizes, spare):
             if source in block.sources and layout.among(block, chain.wide):
                 text = f"{start}: the block {block.name} is a block of `wide`, and it reads"
                 raise ValueError(f"{text} a group whose neurons are in more than one cause.")
+    if chain.sites == "units":
+        # The errors of the form of a chain with these sites, before a lesson is made.
+        _unit_form(layout)
     for name in _needed(layout):
         if name not in ANSWER_ROLES + GUESS_ROLES:
             raise ValueError(f"{start}: the answers do not give the role `{name}`.")

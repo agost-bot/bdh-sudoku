@@ -1470,8 +1470,10 @@ left in the unit".
 - **What the trainings make.** With two seeds for each of the 2 layouts, none of the 4 trainings is
   solved. Each rule neuron that a training does not have is that of a cell which two units with 7
   common cells share. In each of the 4 trainings, each place of such a pair with the rule neuron of
-  neither unit has one neuron that does the common part of both rules and is the rule of neither:
-  45, 36, 27 and 54 places.
+  neither unit has one neuron or more with the weights of the common part of both rules, which is
+  the rule neuron of neither: 45, 36, 27 and 54 places. This is a count of weights, and no run of
+  such a neuron says what it does in a state. Why a training makes these neurons is a guess that no
+  run tested.
 - **The repair.** Each inner neuron of the chain may read the candidates of one unit only
   (`sites=units`). The units come from the answers of the lesson, and nothing says which unit is a
   row. With it, each of the 4 trainings is solved with its one training, and before the whole
@@ -1480,7 +1482,8 @@ left in the unit".
   of 16,000 runs on other puzzles as the hand-written model with the units of the answers does.
 - **The limits.** No teacher runs, as before. The repair removes no choice of a person and adds
   one: a rule for what a neuron may read, written for the form of the rules of Sudoku and filled
-  from the answers. I wrote it with sight of these 2 layouts, so they are no fair measure of it. No
+  from the answers. I wrote it with sight of these 2 layouts, so they are no fair measure of it,
+  and they do not show that a layout whose units share 7 cells can now be trained in general. No
   run shows that it does no harm to a layout whose training was solved before.
 
 `experiments/shared_cells/README.md` has the runs.
