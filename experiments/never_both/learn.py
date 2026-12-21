@@ -26,7 +26,9 @@ in the answers of the lesson and in this number of answers more
 (`answers.never_together`, `../removal_rule`). A line of a chain then has `together`: the
 number of the answers of the count, its `pairs`, and `outside`, the pairs with no cause
 that has both candidates. `check` has `together`, the answers of the puzzles of the test
-with both candidates of a pair: with one or more, the lesson fails.
+with both candidates of a pair. With one or more, the lesson fails: the line of the chain
+then has `failed`, the reason with this number, and neither `together` nor `check`. It
+fails too if an answer more of the count does not have one candidate of each cause.
 
 The lines of a chain are those of `../other_regions/train.py`: `known` says if the causes
 of its lesson are the sets of the rules of Sudoku, and `reference_rule` if its learned

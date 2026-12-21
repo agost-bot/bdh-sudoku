@@ -32,7 +32,10 @@ the output:
   of the runs with another answer is no puzzle of the lesson or of the check.
 - `different`: the different answers of the puzzles of the runs, of the lesson and of
   the check, and with `together` those of the count.
-- `together`, with the argument: the answers of the count.
+- `together`, with the argument: the answers of the count, and `check_seen`: the answers
+  of the puzzles of the check that are answers of the lesson or of the count. The guard of
+  a lesson reads the answers of the check: it tests the table of the count with those of
+  them that the count did not get.
 """
 
 import json
@@ -67,6 +70,11 @@ def counts_of(layout, name, seed, lesson, count, share, workers=1, together=0):
         # The answers of the count of `learn.py`: those of the kind `count` of the seed.
         groups.append(tasks.puzzles(layout, name, together, seed, "count", 1.0, 1.0, workers)[1])
     seen = {grid.tobytes() for some in groups for grid in some}
+    more = {}
+    if together:
+        counted = {grid.tobytes() for some in (first, groups[2]) for grid in some}
+        more = {"together": together}
+        more["check_seen"] = sum(grid.tobytes() in counted for grid in second)
     clues = (quiz > 0).sum(axis=1)
     least = int(round(LEAST * cells))
     return {
@@ -76,7 +84,7 @@ def counts_of(layout, name, seed, lesson, count, share, workers=1, together=0):
         "fewer": int((clues < least).sum()),
         "answers_seen": sum(grid.tobytes() in seen for grid in solved),
         "different": [len({grid.tobytes() for grid in some}) for some in (solved, *groups)],
-    } | ({"together": together} if together else {})
+    } | more
 
 
 def main():

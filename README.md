@@ -1592,8 +1592,10 @@ row, a column or a box.
 - **The full size:** 2 of 2 trainings give an exact model, from 2,000 puzzles with their answers
   and 6,000 answers more for the count. The learned model gives the answer of 500 of 500 puzzles
   with as few clues as the search finds, none of them a puzzle of its lesson, with each seed.
-- **The learned rule is another rule** than that of the hand-written model: a clue removes its
-  digit from its row, its column and its box in the same step. The answers are the same.
+- **The learned rule is another rule** than that of the hand-written model: by the sentence, a
+  clue removes its digit from its row, its column and its box in the same step. The answers of the
+  puzzles of the runs are the same. No check shows that the learned weights are the sentence in
+  each state.
 - **The limits.** Limit 1, the targets: one hand-written sum of Sudoku is gone, and two are left,
   for a candidate that is single in a cause and for a state with no answer. No teacher runs, as
   before. Limit 2, the layout: nothing moved, and the number of the answers of the count is one

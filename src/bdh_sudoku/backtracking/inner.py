@@ -5634,8 +5634,12 @@ def _answer_lesson(size, puzzles, random, few, seed, most=None, guess=False, pro
     and `outside`, the pairs with no cause that has both candidates. The check has
     `together`, the answers of the puzzles of the test that have both candidates of a
     pair (`answers.both`). One such answer or more is a fourth case of `failed`: a pair
-    of the count is then no rule of the puzzles, and the count needs more answers. Such
-    problems with the teacher are a `ValueError`: the teacher gives the other sum.
+    of the count is then no rule of the puzzles, and the count needs more answers. A
+    fifth case: an answer of `together` does not have exactly one candidate of each
+    cause (`misfits` of the problems). The answers more are a check of the causes too,
+    and the sum reads the causes for "single". The result of a lesson that fails has no
+    facts: the reason has the number. Such problems with the teacher are a `ValueError`:
+    the teacher gives the other sum.
     """
     order = size.order
     # The data has a number of puzzles: other problems do not have this limit.
@@ -5654,7 +5658,12 @@ def _answer_lesson(size, puzzles, random, few, seed, most=None, guess=False, pro
         return {"failed": "There are more causes than places for inner neurons."}
     never = None
     if given.together is not None:
-        counted = np.concatenate([grids, np.asarray(given.together(size, seed))])
+        more = np.asarray(given.together(size, seed))
+        unfit = given.misfits(more, causes, size)
+        if unfit:
+            text = f"{unfit} pairs of an answer of the count and a cause do not fit"
+            return {"failed": f"{text}: the search for the causes needs more answers."}
+        counted = np.concatenate([grids, more])
         never = answers.never_together(counted, order)
         inside = np.zeros_like(never)
         for cause in causes:
