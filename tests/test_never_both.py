@@ -17,7 +17,7 @@ FOLDER = REPO_DIR / "experiments" / "never_both"
 POOL = REPO_DIR / "experiments" / "spare_places"
 OTHER = REPO_DIR / "experiments" / "other_regions"
 SIZE = inner.SMALL_SIZES
-SCRIPTS = ("regions", "layouts", "train", "pool", "fit", "tasks", "measure", "learn")
+SCRIPTS = ("regions", "layouts", "train", "pool", "fit", "tasks", "measure", "learn", "overlap")
 KNIGHT = ((1, 2), (2, 1), (1, -2), (2, -1), (-1, 2), (-2, 1), (-1, -2), (-2, -1))
 
 
@@ -632,3 +632,468 @@ def test_the_lines_of_the_training(scripts, model, monkeypatch, capsys, tmp_path
         with pytest.raises(SystemExit) as stop:
             run(learn, monkeypatch, capsys, *wrong)
         assert str(stop.value) == text
+
+
+START = "$ OMP_NUM_THREADS=1 PYTHONPATH=../../src python "
+CPU = "workers=32 threads=16"
+# The measurements of the logs, and the training.
+MEASURES = {
+    "knight_0": "task=knight seed=0",
+    "knight_1": "task=knight seed=1",
+    "sudoku_0": "task=sudoku seed=0",
+    "consecutive_0": "task=consecutive seed=0 shares=0.2,0.3,0.4,0.5,0.6,0.7",
+}
+TRAINING = (
+    "task=knight seeds=0 compare=500 share=0.0 notes=notes/learn_knight.txt "
+    "device=cuda workers=24 threads=12"
+)
+# The count of the puzzles of the runs of the training against its lesson.
+OVERLAP = "task=knight seed=0 compare=500 share=0.0 workers=32"
+COUNTS = (50, 100, 200, 500, 1000, 2000, 4000, 8000, 16000)
+SHARES = (0.0, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7)
+
+
+def read_measure(name):
+    """Return the facts of a log of `measure.py`: its task and its seed, its three first
+    lines, the lines of its counts and the lines of its sets of puzzles."""
+    text = (FOLDER / "logs" / f"{name}.log").read_text().splitlines()
+    command, head, pairs, drawn, causes, *lines = text
+    assert command == f"{START}measure.py {MEASURES[name]} {CPU}"
+    given = dict(part.split("=") for part in MEASURES[name].split())
+    shares = [float(share) for share in given["shares"].split(",")] if "shares" in given else SHARES
+    told = f"full size, task {given['task']}, seed {given['seed']}, answers 16000, lesson 2000"
+    assert head == f"{told}, test 4000, puzzles 500, shares {','.join(map(str, shares))}"
+    lines = [json.loads(line) for line in lines]
+    counts, sets = lines[: len(COUNTS)], lines[len(COUNTS) :]
+    assert [line["count"] for line in counts] == list(COUNTS)
+    assert [line["share"] for line in sets] == list(shares)
+    return {
+        "task": given["task"], "seed": int(given["seed"]), "pairs": json.loads(pairs),
+        "drawn": json.loads(drawn), "causes": json.loads(causes)["causes"],
+        "counts": counts, "sets": sets,
+    }
+
+
+def test_the_count_of_the_puzzles_of_the_runs(scripts, monkeypatch, capsys):
+    """The count of `overlap.py` is that of the puzzles as `learn.py` draws them: the
+    lesson and its check with their own clues, and the puzzles of the runs with the seed
+    1,000 more. A puzzle of a lesson keeps the fewest clues of the count, or more."""
+    tasks, overlap = scripts["tasks"], scripts["overlap"]
+    boxes = tasks.plain.boxes(4)
+
+    def keys(grids):
+        return {grid.tobytes() for grid in grids}
+
+    cases = (("sudoku", 0, 100, 30, 0.0), ("knight", 3, 40, 20, 0.5))
+    for name, seed, lesson, count, share in cases:
+        line = overlap.counts_of(boxes, name, seed, lesson, count, share)
+        quiz, solved = tasks.puzzles(boxes, name, count, seed + 1000, "comparison", share, share)
+        first, first_answers = tasks.puzzles(boxes, name, lesson, seed)
+        second, second_answers = tasks.puzzles(boxes, name, lesson // 5, seed, "test")
+        clues = (quiz > 0).sum(axis=1)
+        seen = keys(first_answers) | keys(second_answers)
+        assert line == {
+            "puzzles": count, "clues": round(float(clues.mean()), 2),
+            "fewest": int(clues.min()), "most": int(clues.max()),
+            "lesson": lesson, "check": lesson // 5, "least": 5,
+            "fewer": int((clues < 5).sum()),
+            "answers_seen": sum(grid.tobytes() in seen for grid in solved),
+            "different": [len(keys(some)) for some in (solved, first_answers, second_answers)],
+        }
+        kept = (np.concatenate([first, second]) > 0).sum(axis=1)
+        assert kept.min() >= line["least"] and kept.min() < 8
+        if name == "sudoku":
+            # Some answers of the runs are answers of the lesson, and some are not; some
+            # puzzles have fewer clues than a puzzle of the lesson, and some do not.
+            assert 0 < line["answers_seen"] < count and 0 < line["fewer"] < count
+            assert line["different"][1] < lesson and line["fewest"] < 5 <= line["most"]
+            # The lesson and the check count, each of them.
+            alone = sum(grid.tobytes() in keys(first_answers) for grid in solved)
+            assert 0 < alone < line["answers_seen"]
+        else:
+            assert line["fewer"] == 0 and line["fewest"] >= 5
+    # The script: its two lines, and its arguments.
+    given = ("size=small", "task=sudoku", "lesson=100", "compare=30")
+    head, last = run(overlap, monkeypatch, capsys, *given, "workers=2")
+    assert head == "small size, task sudoku, seed 0, lesson 100, compare 30, share 0.0"
+    last = json.loads(last)
+    assert last.pop("seconds") >= 0
+    assert last == overlap.counts_of(boxes, "sudoku", 0, 100, 30, 0.0)
+    calls = []
+    monkeypatch.setattr(overlap, "counts_of", lambda *given: calls.append(given) or {})
+    head, last = run(overlap, monkeypatch, capsys, "workers=3")
+    assert head == "full size, task knight, seed 0, lesson 2000, compare 500, share 0.0"
+    (call,) = calls
+    assert [list(region) for region in call[0]] == [list(one) for one in tasks.plain.boxes(9)]
+    assert call[1:] == ("knight", 0, 2000, 500, 0.0, 3) and list(json.loads(last)) == ["seconds"]
+    run(overlap, monkeypatch, capsys, "seed=7", "share=0.25", "task=consecutive", "workers=1")
+    assert calls[-1][1:] == ("consecutive", 7, 2000, 500, 0.25, 1)
+    for wrong, text in (
+        (("size=large",), "The argument `size` is small or full."),
+        (("task=king",), "There is no task `king`."),
+        (("seeds=0",), "The script has no argument `seeds`."),
+        (("seed=-1",), "The argument `seed` is 0 or more, and under 1000."),
+        (("seed=1000",), "The argument `seed` is 0 or more, and under 1000."),
+        (("lesson=0",), "The argument `lesson` is 1 or more."),
+        (("compare=0",), "The argument `compare` is 1 or more."),
+        (("workers=0",), "The argument `workers` is 1 or more."),
+        (("share=1.5",), "The argument `share` is from 0 to 1."),
+        (("share=-0.1",), "The argument `share` is from 0 to 1."),
+        (("seed=0", "seed=1"), "The argument `seed` is there twice."),
+    ):
+        with pytest.raises(SystemExit) as stop:
+            run(overlap, monkeypatch, capsys, *wrong)
+        assert str(stop.value) == text
+    assert len(calls) == 2
+
+
+def read_learn(folder, name, given, script="learn.py"):
+    """Return what a log of `learn.py` in a folder has for each of its seeds: the lines of
+    its three chains by their names, and its line of the runs (None with no `compare`).
+    `given` has the arguments of the run, and `script` the script as the run names it."""
+    command, head, *lines = (folder / "logs" / f"{name}.log").read_text().splitlines()
+    assert command == f"{START}{script} {given}"
+    options = dict(part.split("=") for part in given.split())
+    size = options.get("size", "full")
+    numbers = inner.SMALL_TRAINING if size == "small" else inner.TRAINING
+    states = {key: numbers[key] for key in ("random", "few")}
+    count, share = int(options.get("compare", 0)), float(options.get("share", 0.3))
+    told = f"{size} size, task {options.get('task', 'knight')}, {states}"
+    told = f"{told}, device {options.get('device', 'cpu')}, lesson 2000, compare {count}"
+    told = f"{told}, share {share}, chains writes,conflict,naked"
+    assert head == told + (f", together {options['together']}" if "together" in options else "")
+    lines = [json.loads(line) for line in lines]
+    seeds = [int(seed) for seed in options.get("seeds", "0").split(",")]
+    width = 3 + bool(count)
+    assert len(lines) == width * len(seeds)
+    found = {}
+    for number, seed in enumerate(seeds):
+        own = lines[width * number : width * (number + 1)]
+        assert all(line["seed"] == seed for line in own)
+        assert [line.get("chain") for line in own[:3]] == ["writes", "conflict", "naked"]
+        found[seed] = ({line["chain"]: line for line in own[:3]}, own[3] if count else None)
+    return found
+
+
+def test_the_logs_are_the_runs_of_the_script():
+    """The logs of the folder are the runs of `runs.sh`, each with its whole command and in
+    the order of the script, and the notes are those of the training. The script takes
+    away the file of notes of its training before the runs, and no other file."""
+    text = (FOLDER / "runs.sh").read_text()
+    lines = [" ".join(line.split()) for line in text.replace("\\\n", " ").splitlines()]
+    assert [line for line in lines if line.startswith("cpu=")] == [f'cpu="{CPU}"']
+    commands = [f"./run.sh {name} measure.py {given} $cpu" for name, given in MEASURES.items()]
+    commands.append(f"./run.sh learn_knight learn.py {TRAINING}")
+    commands.append(f"./run.sh overlap_knight overlap.py {OVERLAP}")
+    assert [line for line in lines if line.startswith("./run.sh ")] == commands
+    rest = [line for line in lines if line and not line.startswith(("#", "./run.sh ", "cpu="))]
+    assert rest == [
+        "set -eu", 'cd "$(dirname "$0")"', "mkdir -p notes", "rm -f notes/learn_knight.txt",
+    ]
+    assert "*" not in text and lines[0] == "#!/usr/bin/env bash"
+    logs = {path.stem for path in (FOLDER / "logs").glob("*.log")}
+    assert logs == set(MEASURES) | {"learn_knight", "overlap_knight"}
+    assert {path.stem for path in (FOLDER / "notes").glob("*.txt")} == {"learn_knight"}
+
+
+def test_the_logs_of_the_measurements(scripts):
+    """What each measurement of the logs has: the pairs of its task, answers that are all
+    different, the causes of Sudoku and no more, each pair of the task at each count, and
+    runs of the model of Sudoku that all end with a grid."""
+    tasks, regions = scripts["tasks"], scripts["regions"]
+    rules = regions.rules(regions.boxes(9))
+    inside = {(one, two) for rule in rules for one in rule for two in rule if one < two}
+    for name in MEASURES:
+        log = read_measure(name)
+        pairs = tasks.PAIRS[log["task"]](9)
+        new = [pair for pair in pairs if pair not in inside]
+        assert log["pairs"] == {
+            "pairs": len(pairs), "inside": len(pairs) - len(new), "new": len(new),
+        }
+        drawn = dict(log["drawn"])
+        drawn.pop("seconds")
+        # The draws of the task `consecutive` repeat, and the others do not.
+        repeats = (15752, 115) if log["task"] == "consecutive" else (16000, 0)
+        wanted = {"answers": 16000, "test": 4000}
+        assert drawn == wanted | {"different": repeats[0], "test_seen": repeats[1]}
+        assert log["causes"] == {"answers": 2000, "found": 324, "named": 324}
+        for line in log["counts"]:
+            # Each pair of the task is among the pairs of each count.
+            assert line["task"] == len(new) and line["found"] == line["task"] + line["other"]
+            assert 0 <= line["in_test"] <= line["other"] and 0 <= line["misfits"] <= 4000
+            assert (line["misfits"] == 0) == (line["in_test"] == 0)
+            # A search says what each other pair is that no answer of the test has: each
+            # of them is a pair by chance.
+            assert line["other"] - line["in_test"] <= 200
+            assert line["possible"] == line["other"] - line["in_test"]
+            assert line["never"] == line["unsure"] == 0
+        others = [line["other"] for line in log["counts"]]
+        assert others == sorted(others, reverse=True) and others[0] > 100_000
+        for line in log["sets"]:
+            assert line["puzzles"] == line["stopped"] == line["grid"] == 500
+            assert line["answer"] + line["wrong"] == 500
+            assert 0 <= line["cut"] <= 500 and 0 <= line["one_sudoku"] <= line["answer"]
+        if log["task"] == "sudoku":
+            assert all(line["answer"] == 500 and line["cut"] == 0 for line in log["sets"])
+            assert all(line["one_sudoku"] == 500 for line in log["sets"])
+    # The counts of the knight: pairs by chance up to 4,000 answers, and none from 8,000.
+    for name, wanted in (("knight_0", [956, 36, 4, 1, 0, 0]), ("knight_1", [835, 32, 4, 1, 0, 0])):
+        log = read_measure(name)
+        assert [line["other"] for line in log["counts"]][3:] == wanted
+        assert [line["task"] for line in log["counts"]] == [1368] * 9
+        # With as few clues as the search finds, each run ends with a grid that has a
+        # pair. The wrong grids get fewer with more clues.
+        wrong = [line["wrong"] for line in log["sets"]]
+        assert wrong[:2] == [500, 500] and wrong == sorted(wrong, reverse=True)
+        assert wrong[-1] == 19 and log["sets"][0]["one_sudoku"] == 0
+    plain = read_measure("sudoku_0")
+    assert [line["other"] for line in plain["counts"]][3:] == [494, 1, 0, 0, 0, 0]
+    # The second task: each of its pairs at each count, none by chance from 4,000 answers
+    # on, and a wrong grid for each puzzle with 16 clues.
+    log = read_measure("consecutive_0")
+    assert [line["task"] for line in log["counts"]] == [2304] * 9
+    assert [line["other"] for line in log["counts"]][3:] == [1185, 46, 1, 0, 0, 0]
+    wrong = [line["wrong"] for line in log["sets"]]
+    assert wrong == [500, 499, 435, 237, 56, 13]
+    assert [line["clues"] for line in log["sets"]] == [16.0, 24.0, 32.0, 40.0, 49.0, 57.0]
+
+
+def test_the_log_of_the_training():
+    """The training on puzzles of the knight: each chain is solved with the rule of the
+    model of Sudoku, and the learned model ends each run as the hand-written model does."""
+    ((chains, runs),) = read_learn(FOLDER, "learn_knight", TRAINING).values()
+    for name, trainings in (("writes", 2), ("conflict", 1), ("naked", 1)):
+        line = chains[name]
+        assert (line["method"], line["source"], line["causes"]) == ("shared", "answers", 324)
+        assert line["exact"] and line["known"] and line["reference_rule"]
+        assert (line["examples"], line["wrong_examples"]) == (900_000, 0)
+        assert (line["test_examples"], line["test_wrong_examples"]) == (180_000, 0)
+        assert line["check"] == {"answers": 400, "misfits": 0, "states": 180_000}
+        assert line["trainings"] == trainings == len(line["tried"])
+        assert line["tried"][-1] == {"fits": True, "wrong": 0}
+    assert chains["writes"]["tried"][0] == {"stopped": "the stage of writes", "fits": False}
+    # The puzzles of the runs are those of the first set of the measurement with the seed
+    # 0: the hand-written model has the same counts in both logs.
+    first = read_measure("knight_0")["sets"][0]
+    hand = {key: first[key] for key in ("stopped", "grid", "answer", "wrong", "guesses")}
+    assert hand == {"stopped": 500, "grid": 500, "answer": 0, "wrong": 500, "guesses": 25.67}
+    told = {key: runs[key] for key in ("seed", "puzzles", "share", "clues")}
+    assert told == {"seed": 0, "puzzles": 500, "share": 0.0, "clues": first["clues"]}
+    assert runs["sudoku"] == hand and runs["learned"] == hand | {"same_run": 500}
+    # The notes: a line for each chain at its end, and the states of the trainings.
+    path = FOLDER / "notes" / "learn_knight.txt"
+    notes = [json.loads(line) for line in path.read_text().splitlines()]
+    assert all(line["seed"] == 0 for line in notes)
+    facts = [line["fact"] for line in notes if "fact" in line]
+    assert [fact["chain"] for fact in facts] == ["writes", "conflict", "naked"]
+    states = [line["state"] for line in notes if "state" in line]
+    assert len(states) + 3 == len(notes) and len(states) > 500
+    assert all(state["step"] > 0 and state["mistakes"] >= 0 for state in states)
+
+
+def read_overlap():
+    """Return the line of the log of the count of the puzzles of the runs of the training.
+    Its arguments are those of the training: the task, the seed, and the puzzles of the
+    runs and their share of clues."""
+    path = FOLDER / "logs" / "overlap_knight.log"
+    command, head, line = path.read_text().splitlines()
+    assert command == f"{START}overlap.py {OVERLAP}"
+    assert head == "full size, task knight, seed 0, lesson 2000, compare 500, share 0.0"
+    mine = dict(part.split("=") for part in OVERLAP.split())
+    training = dict(part.split("=") for part in TRAINING.split())
+    assert mine.pop("seed") == training["seeds"] and mine.pop("workers") == "32"
+    assert mine == {key: training[key] for key in ("task", "compare", "share")}
+    return json.loads(line)
+
+
+def test_the_log_of_the_count_of_the_puzzles():
+    """The puzzles of the runs of the training are new for it: each has fewer clues than a
+    puzzle of the lesson or of the check keeps, and none of their answers is an answer of
+    the lesson or of the check."""
+    line = read_overlap()
+    ((chains, runs),) = read_learn(FOLDER, "learn_knight", TRAINING).values()
+    assert (line["puzzles"], line["clues"]) == (runs["puzzles"], runs["clues"])
+    assert line["lesson"] == 2000 and line["check"] == chains["writes"]["check"]["answers"]
+    assert line["least"] == 24 and line["fewer"] == line["puzzles"] == 500
+    assert line["fewest"] <= line["clues"] <= line["most"] < line["least"]
+    assert line["answers_seen"] == 0 and line["different"] == [500, 2000, 400]
+    assert sorted(line) == sorted([
+        "puzzles", "clues", "fewest", "most", "lesson", "check", "least", "fewer",
+        "answers_seen", "different", "seconds",
+    ])
+
+
+def cells_of(logs, place, key, form="{}"):
+    """Return a number of a set of puzzles of some logs as the text has it: with commas."""
+    return ", ".join(form.format(log["sets"][place][key]) for log in logs)
+
+
+def test_the_numbers_of_the_text():
+    """Each number of the tables and of the short result of the text is one of the logs."""
+    text = (FOLDER / "README.md").read_text()
+    flat = " ".join(text.split())
+    names = ("knight_0", "knight_1", "consecutive_0", "sudoku_0")
+    one, two, side, plain = (read_measure(name) for name in names)
+    assert set(names) == set(MEASURES)
+    # --- The tasks ---
+    rules = {
+        "knight": "equal digits are never a knight's move apart",
+        "consecutive": "digits that differ by 1 are never side by side", "sudoku": "none",
+    }
+    for log in (one, side, plain):
+        pairs = log["pairs"]
+        row = f"| `{log['task']}` | {rules[log['task']]} | {pairs['pairs']:,} |"
+        assert f"{row} {pairs['inside']:,} | {pairs['new']:,} |\n" in text
+    assert two["pairs"] == one["pairs"]
+    text_of = f"this rule is {one['pairs']['pairs']:,} pairs of candidates, of which"
+    assert f"{text_of} {one['pairs']['new']:,} are in no rule of Sudoku." in flat
+    text_of = f"never side by side: {side['pairs']['pairs']:,} pairs, none in a rule of"
+    assert f"{text_of} Sudoku." in flat and side["pairs"]["inside"] == 0
+    drawn = side["drawn"]
+    text_of = f"{drawn['different']:,} of its 16,000 answers are different grids, and"
+    assert f"{text_of} {drawn['test_seen']} of the 4,000 are among the 16,000." in flat
+    assert f"{drawn['test_seen']} of its 4,000 answers of the test are among" in flat
+    # --- The causes ---
+    titles = ("`knight`, seed 0", "`knight`, seed 1", "`consecutive`, seed 0", "`sudoku`, seed 0")
+    order = (one, two, side, plain)
+    for title, log in zip(titles, order, strict=True):
+        assert f"| {title} | {log['causes']['found']} | {log['causes']['named']} |\n" in text
+    assert "it finds 324 causes, and each is a rule of Sudoku." in flat
+    # --- The pairs by chance, and the answers of the test with one ---
+    start = text.index("**The pairs by chance**, for a number of answers:")
+    middle = text.index("**The answers of the test that a rule made from these pairs")
+    end = text.index("- **Each pair that is no pair of the task is a pair by chance.**")
+    assert start < middle < end
+    for part, key in ((text[start:middle], "other"), (text[middle:end], "misfits")):
+        for place, count in enumerate(COUNTS):
+            row = " | ".join(f"{log['counts'][place][key]:,}" for log in order)
+            assert f"| {count:,} | {row} |\n" in part, (key, count)
+        assert part.count("\n| ") == len(COUNTS) + 2
+    chance = [[log["counts"][place]["other"] for log in (one, two)] for place in range(9)]
+    text_of = f"With 500 answers there are {chance[3][0]} and {chance[3][1]} of them (two seeds),"
+    text_of = f"{text_of} with 1,000 answers {chance[4][0]} and {chance[4][1]}, with 2,000 answers"
+    text_of = f"{text_of} {chance[5][0]} and {chance[5][1]}, with 4,000 answers {chance[6][0]} and"
+    assert f"{text_of} {chance[6][1]}, and with 8,000 and with 16,000 answers none." in flat
+    assert chance[7:] == [[0, 0], [0, 0]] and all(min(pair) > 0 for pair in chance[:7])
+    gone = [
+        next(count for count, line in zip(COUNTS, log["counts"], strict=True) if not line["other"])
+        for log in (side, plain)
+    ]
+    text_of = f"For the task `consecutive` they are gone at {gone[0]:,} answers, and for the plain"
+    assert f"{text_of} Sudoku at {gone[1]:,}." in flat
+    misfits = [log["counts"][5]["misfits"] for log in (one, two)]
+    text_of = f"It leaves {chance[5][0]} pairs by chance, and {misfits[0]} and {misfits[1]} of the"
+    assert f"{text_of} 4,000 other answers have one. 8,000 answers leave none in these two" in flat
+    decided = [[line["possible"] for line in log["counts"]] for log in order]
+    assert decided == [[1, 1, 1, 1, 0, 0, 0, 0, 0]] + [[0] * 9] * 3
+    text_of = "The search had to decide 1 pair, in the counts of 50 to 500 answers of the knight"
+    assert f"{text_of} with the seed 0." in flat
+    # --- The runs of the model of Sudoku ---
+    knights = (one, two)
+    for place in range(7):
+        clues = [log["sets"][place]["clues"] for log in knights]
+        shown = cells_of(knights, place, "clues", "{:.2f}") if place == 0 else f"{clues[0]:.0f}"
+        assert clues[0] == clues[1] and (place == 0 or clues[0] == round(clues[0]))
+        row = [shown, *(cells_of(knights, place, key) for key in ("one_sudoku", "answer", "wrong"))]
+        row.append(cells_of(knights, place, "guesses", "{:.2f}"))
+        assert "| `knight` | " + " | ".join(row) + " |\n" in text, place
+    for place in range(6):
+        row = [f"{side['sets'][place]['clues']:.0f}"]
+        row += [cells_of((side,), place, key) for key in ("one_sudoku", "answer", "wrong")]
+        row.append(cells_of((side,), place, "guesses", "{:.2f}"))
+        assert "| `consecutive` | " + " | ".join(row) + " |\n" in text, place
+    wrong = [[log["sets"][place]["wrong"] for log in knights] for place in range(7)]
+    text_of = f"as few clues as the search finds ({one['sets'][0]['clues']} on average),"
+    assert f"{text_of} each of the 500 runs of the model of Sudoku ends" in flat
+    assert wrong[:2] == [[500, 500], [500, 500]]
+    text_of = f"With 24 clues it is so for {wrong[2][0]} and {wrong[2][1]} of 500, with 32 clues"
+    text_of = f"{text_of} for {wrong[3][0]} and {wrong[3][1]}, with 40 clues for {wrong[4][0]} and"
+    assert f"{text_of} {wrong[4][1]}, and with 57 clues, where most puzzles have one answer" in flat
+    assert f"by the rules of Sudoku alone, still for {wrong[6][0]} and {wrong[6][1]}." in flat
+    text_of = f"{side['sets'][0]['wrong']} of 500 wrong grids with 16 clues, and"
+    assert f"{text_of} {side['sets'][5]['wrong']} with 57." in flat
+    more = [500 - log["sets"][6]["one_sudoku"] for log in knights]
+    text_of = f"With 57 of 81 clues, {more[0]} and {more[1]} of the 500 puzzles still have more"
+    text_of = f"{text_of} than one answer by the rules of Sudoku, and the model gives a wrong grid"
+    assert f"{text_of} for {wrong[6][0]} of them." in flat and wrong[6][0] == wrong[6][1]
+    fewest = min(line["clues"] for line in plain["sets"])
+    text_of = "right for 500 of 500 puzzles of each of the 7 sets, with"
+    assert f"{text_of} {fewest} clues in the set with the fewest." in flat
+    assert len(plain["sets"]) == 7 and all(line["answer"] == 500 for line in plain["sets"])
+    # --- The training ---
+    ((chains, runs),) = read_learn(FOLDER, "learn_knight", TRAINING).values()
+    for name, line in chains.items():
+        assert line["exact"] and line["reference_rule"]
+        row = f"| `{name}` | yes | {line['trainings']} | {line['wrong_examples']} |"
+        assert f"{row} {line['test_wrong_examples']} | yes |\n" in text
+    assert f"The search finds {chains['writes']['causes']} causes in the lesson" in flat
+    text_of = f"the knight with the seed 0 and {runs['clues']} clues. Each of the"
+    assert f"{text_of} {runs['learned']['same_run']} runs of the learned model ends as" in flat
+    assert runs["learned"]["answer"] == 0 and runs["learned"]["wrong"] == runs["puzzles"] == 500
+    assert "has a pair of the knight: no run gives the answer of its puzzle." in flat
+    # The check of a chain: a fifth as many states as the lesson has, of both kinds, and
+    # the examples of the check that an example of the lesson has too.
+    head = (FOLDER / "logs" / "learn_knight.log").read_text().splitlines()[1]
+    assert "{'random': 300000, 'few': 600000}" in head
+    text_of = f"has {300_000 // 5:,} states made from 400 other puzzles of the knight and their"
+    assert f"{text_of} answers, and {600_000 // 5:,} states with few candidates" in flat
+    seen = {name: line["test_seen"] for name, line in chains.items()}
+    assert seen["conflict"] == seen["naked"] and len(seen) == 3
+    assert all(line["check"]["answers"] == 400 for line in chains.values())
+    text_of = f"examples, {seen['writes']:,} (`writes`) and {seen['naked']:,} (each other chain)"
+    assert f"{text_of} have the same given values as an example of the lesson." in flat
+    stopped = chains["writes"]["tried"][0]
+    assert stopped == {"stopped": "the stage of writes", "fits": False}
+    # The puzzles of the runs against the lesson and its check.
+    new = read_overlap()
+    text_of = f"Each of the {new['puzzles']} has {new['fewest']} to {new['most']} clues, and a"
+    text_of = f"{text_of} puzzle of the lesson or of the check keeps {new['least']} clues or more"
+    assert f"{text_of}: none of the {new['fewer']} is one of them." in flat
+    assert new["answers_seen"] == 0 and new["different"][0] == new["puzzles"]
+    text_of = f"None of the {new['different'][0]} answers is one of the {new['lesson']:,} answers"
+    assert f"{text_of} of the lesson or of the {new['check']} of the check." in flat
+    text_of = "The first training of `writes` ends with whole numbers that do not give each"
+    assert f"{text_of} example, and a second one with other random numbers is solved." in flat
+    # --- The times ---
+    minutes = {}
+    for name in (*MEASURES, "learn_knight"):
+        lines = (FOLDER / "logs" / f"{name}.log").read_text().splitlines()[2:]
+        minutes[name] = sum(json.loads(line).get("seconds", 0) for line in lines) / 60
+    assert 30 < minutes["knight_1"] < minutes["knight_0"] < 40
+    assert 60 < minutes["consecutive_0"] < 75 and 50 < minutes["learn_knight"] < 65
+    text_of = "a measurement of the knight takes about 35 minutes and one of the task"
+    assert f"{text_of} `consecutive` about 70, most of it for the 20,000 answers." in flat
+    assert "The training needs a graphics card, and about an hour." in flat
+    assert 4 < read_overlap()["seconds"] / 60 < 6
+    assert "The count of `overlap.py` takes about 5 minutes." in flat
+    for name in ("knight_0", "knight_1", "consecutive_0"):
+        assert read_measure(name)["drawn"]["seconds"] / 60 > 0.75 * minutes[name]
+    assert not [line for line in text.splitlines() if len(line) > 100 and not line.startswith("|")]
+    assert "@@" not in text
+
+
+def test_the_part_of_the_main_text():
+    flat = " ".join((REPO_DIR / "README.md").read_text().split())
+    one, two = read_measure("knight_0"), read_measure("knight_1")
+    side = read_measure("consecutive_0")
+    text_of = f"knight apart: {one['pairs']['new']:,} pairs of candidates that no rule of Sudoku"
+    assert f"{text_of} has." in flat
+    assert f"never side by side: {side['pairs']['pairs']:,} pairs." in flat
+    found = {log["causes"]["found"] for log in (one, two, side)}
+    assert found == {324} and "324 causes in 2,000 answers of each task." in flat
+    ((chains, runs),) = read_learn(FOLDER, "learn_knight", TRAINING).values()
+    assert all(line["exact"] and line["reference_rule"] for line in chains.values())
+    assert f"as few clues as the search finds, {runs['clues']} on average, each run" in flat
+    assert runs["sudoku"]["wrong"] == runs["learned"]["same_run"] == 500
+    last = [log["sets"][6] for log in (one, two)]
+    assert [line["clues"] for line in last] == [57.0, 57.0]
+    assert len({line["wrong"] for line in last}) == 1
+    text_of = f"With 57 of 81 clues, {last[0]['wrong']} of 500 runs still end so, with each of"
+    assert f"{text_of} two seeds." in flat
+    chance = [[log["counts"][place]["other"] for log in (one, two)] for place in (5, 6, 7, 8)]
+    assert all(pair[0] == pair[1] for pair in chance)
+    text_of = f"{chance[0][0]} with 2,000 answers of the knight, {chance[1][0]} with 4,000, and"
+    assert f"{text_of} none with 8,000 and with 16,000, with each of two seeds." in flat
+    assert chance[2:] == [[0, 0], [0, 0]]
+    text_of = "Six tests read the logs, the notes or the text of `experiments/never_both/`."
+    assert text_of in flat

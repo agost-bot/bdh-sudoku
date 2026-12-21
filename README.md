@@ -1550,6 +1550,31 @@ gives it to the model for formulas: the model then makes the learned guess with 
 
 `experiments/formula_marks/README.md` has the runs.
 
+### Never both: a kind of rule that the trainings do not read from answers
+
+`experiments/never_both` measures a gap. It changes no training and no model. A training reads the
+rules of a task from answers as causes: sets of candidates of which each answer has exactly one. A
+rule of the form "these two candidates are never both true" is no cause.
+
+- **Two tasks.** `knight` is Sudoku in which equal digits are never a move of a chess knight apart:
+  1,368 pairs of candidates that no rule of Sudoku has. `consecutive` is Sudoku in which digits that
+  differ by 1 are never side by side: 2,304 pairs.
+- **The search for causes finds the rules of Sudoku and no more:** 324 causes in 2,000 answers of
+  each task. One training on puzzles of the knight is solved for each of the three chains of the
+  rules, and each learned rule is that of the hand-written model of Sudoku.
+- **That model gives wrong answers.** On 500 puzzles of the knight with as few clues as the search
+  finds, 13.39 on average, each run of the hand-written model of Sudoku ends with a grid that breaks
+  the rule of the knight, and each run of the learned model ends as that run does. With 57 of 81
+  clues, 19 of 500 runs still end so, with each of two seeds.
+- **Answers show the pairs, with enough of them.** The pairs of candidates that no answer of a
+  count has both, outside the causes, have each pair of the task from 50 answers on. They also have
+  pairs by chance, which an answer can have both: 4 with 2,000 answers of the knight, 1 with 4,000,
+  and none with 8,000 and with 16,000, with each of two seeds.
+- **The limits.** Nothing moved: no teacher runs, as before, and no choice of a person is gone. The
+  measurement adds that the form of what a training reads from answers is such a choice.
+
+`experiments/never_both/README.md` has the runs.
+
 ## Tests
 
 Most tests use made-up data. Some tests read real files. One test reads the real results in
@@ -1572,6 +1597,7 @@ Five tests read the logs, the notes or the text of `experiments/shared_cells/`.
 Two tests read the logs in `experiments/formula_guess/logs/`, and one of them reads the text of
 its folder.
 Two tests read the logs in `experiments/formula_marks/logs/` or the text of its folder.
+Six tests read the logs, the notes or the text of `experiments/never_both/`.
 A last test reads two
 files of `results/inner/` with the saved outputs of the notebook of the inner neurons. This
 command does the tests that use only the CPU:

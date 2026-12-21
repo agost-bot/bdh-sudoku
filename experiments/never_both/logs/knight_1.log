@@ -1,0 +1,21 @@
+$ OMP_NUM_THREADS=1 PYTHONPATH=../../src python measure.py task=knight seed=1 workers=32 threads=16
+full size, task knight, seed 1, answers 16000, lesson 2000, test 4000, puzzles 500, shares 0.0,0.2,0.3,0.4,0.5,0.6,0.7
+{"pairs": 2016, "inside": 648, "new": 1368}
+{"answers": 16000, "different": 16000, "test": 4000, "test_seen": 0, "seconds": 1656.1}
+{"causes": {"answers": 2000, "found": 324, "named": 324}}
+{"count": 50, "found": 134497, "task": 1368, "other": 133129, "misfits": 4000, "in_test": 133129, "possible": 0, "never": 0, "unsure": 0, "seconds": 1.5}
+{"count": 100, "found": 72788, "task": 1368, "other": 71420, "misfits": 4000, "in_test": 71420, "possible": 0, "never": 0, "unsure": 0, "seconds": 0.8}
+{"count": 200, "found": 22891, "task": 1368, "other": 21523, "misfits": 4000, "in_test": 21523, "possible": 0, "never": 0, "unsure": 0, "seconds": 0.3}
+{"count": 500, "found": 2203, "task": 1368, "other": 835, "misfits": 3996, "in_test": 835, "possible": 0, "never": 0, "unsure": 0, "seconds": 0.0}
+{"count": 1000, "found": 1400, "task": 1368, "other": 32, "misfits": 449, "in_test": 32, "possible": 0, "never": 0, "unsure": 0, "seconds": 0.0}
+{"count": 2000, "found": 1372, "task": 1368, "other": 4, "misfits": 29, "in_test": 4, "possible": 0, "never": 0, "unsure": 0, "seconds": 0.0}
+{"count": 4000, "found": 1369, "task": 1368, "other": 1, "misfits": 4, "in_test": 1, "possible": 0, "never": 0, "unsure": 0, "seconds": 0.0}
+{"count": 8000, "found": 1368, "task": 1368, "other": 0, "misfits": 0, "in_test": 0, "possible": 0, "never": 0, "unsure": 0, "seconds": 0.1}
+{"count": 16000, "found": 1368, "task": 1368, "other": 0, "misfits": 0, "in_test": 0, "possible": 0, "never": 0, "unsure": 0, "seconds": 0.1}
+{"share": 0.0, "puzzles": 500, "clues": 13.39, "one_sudoku": 0, "stopped": 500, "grid": 500, "answer": 0, "wrong": 500, "guesses": 25.81, "cut": 4, "seconds": 92.0}
+{"share": 0.2, "puzzles": 500, "clues": 16.0, "one_sudoku": 0, "stopped": 500, "grid": 500, "answer": 0, "wrong": 500, "guesses": 22.06, "cut": 3, "seconds": 47.6}
+{"share": 0.3, "puzzles": 500, "clues": 24.0, "one_sudoku": 0, "stopped": 500, "grid": 500, "answer": 1, "wrong": 499, "guesses": 11.17, "cut": 4, "seconds": 42.8}
+{"share": 0.4, "puzzles": 500, "clues": 32.0, "one_sudoku": 27, "stopped": 500, "grid": 500, "answer": 81, "wrong": 419, "guesses": 3.51, "cut": 2, "seconds": 38.2}
+{"share": 0.5, "puzzles": 500, "clues": 40.0, "one_sudoku": 170, "stopped": 500, "grid": 500, "answer": 280, "wrong": 220, "guesses": 1.14, "cut": 3, "seconds": 44.3}
+{"share": 0.6, "puzzles": 500, "clues": 49.0, "one_sudoku": 367, "stopped": 500, "grid": 500, "answer": 438, "wrong": 62, "guesses": 0.32, "cut": 2, "seconds": 41.6}
+{"share": 0.7, "puzzles": 500, "clues": 57.0, "one_sudoku": 461, "stopped": 500, "grid": 500, "answer": 481, "wrong": 19, "guesses": 0.08, "cut": 3, "seconds": 47.1}
