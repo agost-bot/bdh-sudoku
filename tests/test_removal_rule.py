@@ -11,6 +11,7 @@ import numpy as np
 import pytest
 
 from test_never_both import START, read_learn
+from test_spare_places import read_notes
 
 from bdh_sudoku.backtracking import answers, inner, shared, trained
 from bdh_sudoku.paths import REPO_DIR
@@ -621,7 +622,9 @@ def check_notes(folder, name, given, chains):
     the facts of the notes. The notes have the facts of the three chains, and each fact
     that a line of the log has too is the same: the examples, those of the test, the
     count and its guard. Each line of the notes is under the seed of the run, and a next
-    training of a chain has the seed 1,000 more."""
+    training of a chain has the seed 1,000 more. The notes have the steps of each training
+    of each chain too: as many trainings as the line of the log says, and the last one
+    ends with whole numbers that give each state, for each table of weights."""
     (seed,) = [int(part[6:]) for part in given.split() if part.startswith("seeds=")]
     lines = [json.loads(line) for line in (folder / "notes" / f"{name}.txt").open()]
     assert {line["seed"] for line in lines} == {seed}
@@ -643,8 +646,25 @@ def check_notes(folder, name, given, chains):
         ]
         told = fact["answers"]
         assert told["check"] == line["check"] and told["causes"] == line["causes"]
+        assert told["known"] is line["known"]
         assert told.get("together") == line.get("together")
         assert ("together" in told) is ("together=" in given)
+    trainings = read_notes(name, folder, (seed,))
+    assert [one["chain"] for one in trainings if "fact" in one] == list(chains)
+    for chain, line in chains.items():
+        mine = [one for one in trainings if one["chain"] == chain]
+        assert len(mine) == line["trainings"] and ["fact" in one for one in mine][-1]
+        assert sum("fact" in one for one in mine) == 1
+        for one in mine:
+            steps = [state["step"] for state in one["states"]]
+            assert steps == sorted(steps) and steps[0] == 250 and len(steps) > 20
+        # The last pull to whole numbers of each table of weights, in the last training.
+        last = {}
+        for state in mine[-1]["states"]:
+            if state["part"] == "round":
+                for tables in state["weights"]:
+                    last |= dict.fromkeys(tables.split("+"), state["mistakes"])
+        assert last == dict.fromkeys(line["weights"], 0), (name, chain)
     return facts
 
 

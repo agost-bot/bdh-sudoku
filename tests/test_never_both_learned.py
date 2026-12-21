@@ -75,7 +75,8 @@ SPREADS = {
 }
 # The counts of the puzzles of these runs: the different answers of the puzzles of the
 # runs, of the lesson, of its test and of the answers more of the count; the answers of
-# the runs that the training got; and the answers of the test that the count has.
+# the runs that are an answer of the lesson, of its test or of the count; and the answers
+# of the test that the count has.
 SEEN = {
     "knight_count_0": ([500, 2000, 400, 16_000], 0, 0),
     "consecutive_count_0": ([499, 1998, 400, 7942], 7, 8),
@@ -171,7 +172,14 @@ def test_the_spread_of_the_guesses(scripts, model, monkeypatch, capsys):
     runs_of, spread_of = learn.measure.runs_of, learn.spread_of
 
     def watched_runs(*given, **more):
-        made.append(runs_of(*given, **more))
+        line, result = runs_of(*given, **more)
+        if len(given) == 7:
+            # The runs of the learned model: made-up ones with 7 guesses more each, and
+            # the first of them does not stop. So the two spreads are not the same.
+            rounds = result.rounds.copy()
+            rounds[0] = -1
+            result = types.SimpleNamespace(pushes=result.pushes + 7, rounds=rounds)
+        made.append((line, result))
         return made[-1]
 
     def watched_spread(result):
@@ -198,7 +206,8 @@ def test_the_spread_of_the_guesses(scripts, model, monkeypatch, capsys):
     # These puzzles need guesses, and not each run as many.
     assert 0 < wanted["half"] + wanted["nine_of_ten"] and wanted["half"] < wanted["most"]
     assert line["sudoku"]["spread"] == wanted | {"not_stopped": []}
-    assert line["learned"]["spread"] == line["sudoku"]["spread"]
+    later = {key: number + 7 for key, number in wanted.items()}
+    assert line["learned"]["spread"] == later | {"not_stopped": [int(result.pushes[0]) + 7]}
     assert line["sudoku"]["guesses"] == round(sum(guesses) / 60, 2)
     # Without the argument, the head and the line are as before, and nothing counts a
     # spread.
@@ -214,6 +223,10 @@ def test_the_spread_of_the_guesses(scripts, model, monkeypatch, capsys):
         key: bare[key] for key in bare if key != "seconds"
     }
     assert run(learn, monkeypatch, capsys, *given, "spread=0")[0] == before[0]
+    # With the count too, the head has both, as the two logs of the full size do.
+    both = run(learn, monkeypatch, capsys, *given, "together=40", "spread=1")
+    assert both[0] == f"{before[0]}, together 40, spread 1"
+    assert "spread" in json.loads(both[-1])["learned"]
     with pytest.raises(SystemExit, match="The argument `spread` is 0 or 1."):
         run(learn, monkeypatch, capsys, *given, "spread=2")
     with pytest.raises(SystemExit, match="The argument `spread` needs `compare`"):
@@ -269,6 +282,14 @@ def test_the_logs_are_the_runs_of_the_script():
     assert "*" not in text and lines[0] == "#!/usr/bin/env bash"
     assert "export" not in text and "unset" not in text
     assert text.count("CUDA_VISIBLE_DEVICES") == 4
+    # The order: the files of notes go before the first run, and a name has its value
+    # before the first line that reads it.
+    first = min(number for number, line in enumerate(lines) if "./run.sh " in line)
+    body = [line for line in lines[:first] if line and not line.startswith("#")]
+    assert body[:5] == [line for line in rest if line.split("=")[0] not in names]
+    for name, value in zip(names, told, strict=True):
+        reads = [number for number, line in enumerate(lines) if f"${name}" in line]
+        assert reads and lines.index(value) < min(reads)
     assert {path.stem for path in (FOLDER / "logs").glob("*.log")} == set(RUNS) | set(OVERLAPS)
     assert {path.stem for path in (FOLDER / "notes").glob("*.txt")} == set(RUNS)
     # The notes of a run have the facts of its three chains, and each fact that a line of
@@ -312,11 +333,15 @@ def test_the_runs_of_the_small_size():
 def test_the_puzzles_of_the_runs_of_the_small_size(scripts):
     """The 2,000 puzzles of a run of the small size are not 2,000 different puzzles, and
     nearly none is a puzzle of the lesson of the run. The lesson has nearly each of the
-    216 answers of the task."""
+    216 answers of the task: few puzzles of a run have an answer that no puzzle of the
+    lesson has, and none has an answer that is in none of the lesson, its test and the
+    count."""
     tasks = scripts["tasks"]
     boxes = tasks.plain.boxes(4)
+    text = " ".join((FOLDER / "README.md").read_text().split())
+    new = []
     for seed, different, grids in ((0, 1920, 215), (1, 1925, 216), (2, 1901, 216)):
-        quiz, _ = tasks.puzzles(boxes, "corners", 2000, seed + 1000, "comparison", 0.0, 0.0)
+        quiz, answers = tasks.puzzles(boxes, "corners", 2000, seed + 1000, "comparison", 0.0, 0.0)
         lesson, solved = tasks.puzzles(boxes, "corners", 2000, seed, "training")
         _, runs = read_run(f"small_count_{seed}")
         assert round(float((quiz > 0).sum(axis=1).mean()), 2) == runs["clues"]
@@ -333,6 +358,16 @@ def test_the_puzzles_of_the_runs_of_the_small_size(scripts):
         counted = {tuple(row) for some in (solved, more) for row in some.tolist()}
         assert len(check) == 400 and len(more) == 2000
         assert all(tuple(row) in counted for row in check.tolist())
+        # The answers of the puzzles of the run: those that no puzzle of the lesson has,
+        # and those that the count does not have either.
+        seen = {tuple(row) for row in solved.tolist()}
+        mine = [tuple(row) for row in answers.tolist()]
+        new.append(sum(one not in seen for one in mine))
+        assert all(one in counted for one in mine)
+    assert new == [11, 0, 0]
+    text_of = "Of the 2,000 puzzles of a run, 11, 0 and 0 have an answer that no puzzle of the"
+    text_of = f"{text_of} lesson has, and none has an answer that is in none of the three: the"
+    assert f"{text_of} lesson, its test and the count." in text
 
 
 def test_the_runs_of_the_full_size(scripts):
@@ -421,10 +456,11 @@ def read_overlap(name):
 
 
 def test_the_puzzles_of_the_runs_of_the_full_size():
-    """The 500 puzzles of the run of the knight are new for its training: none of their
-    answers is an answer of the lesson, of its test or of the count, and no answer that
-    the guard of the table reads is an answer of the count. For the task `consecutive`
-    some are: the answers of this task repeat in a draw."""
+    """The 500 puzzles of a run are no puzzles of its lesson or of the test of the lesson:
+    each has fewer clues than each of those. For the knight, none of their answers is an
+    answer of the lesson, of its test or of the count, and no answer that the guard of the
+    table reads is an answer of the count. For the task `consecutive` some are: the
+    answers of this task repeat in a draw."""
     assert {f"overlap_{name.split('_')[0]}" for name in FULL} == set(OVERLAPS)
     assert list(SEEN) == list(FULL)
     for name, (more, *_) in FULL.items():
@@ -439,7 +475,9 @@ def test_the_puzzles_of_the_runs_of_the_full_size():
         assert (line["lesson"], line["together"]) == (2000, more)
         assert chains["writes"]["together"]["answers"] == 2000 + more
         assert line["check"] == chains["writes"]["check"]["answers"] == 400
-        assert line["fewest"] <= line["clues"] <= line["most"]
+        assert line["fewest"] <= line["clues"] <= line["most"] == 16
+        # A puzzle of the lesson or of its test keeps 24 clues or more.
+        assert line["least"] == 24 and line["fewer"] == line["puzzles"] == 500
 
 
 def test_the_numbers_of_the_text(scripts):
@@ -540,8 +578,11 @@ def test_the_numbers_of_the_text(scripts):
         assert f"{row} {outside:,} |\n" in text
         assert table["pairs"] - table["outside"] == 10_206
         hand, learned = runs["sudoku"], runs["learned"]
-        row = f"| {hand['wrong']} | {learned['answer']} | {learned['wrong']} |"
-        assert f"{row} {500 - learned['stopped']} |\n" in text
+        clues = read_overlap(f"overlap_{name.split('_')[0]}")
+        told = f"{clues['fewest']} to {clues['most']}, {clues['clues']} as a mean"
+        told = "16" if clues["fewest"] == clues["most"] == clues["clues"] == 16 else told
+        row = f"| `{name}` | {told} | {hand['wrong']} | {learned['answer']} |"
+        assert f"{row} {learned['wrong']} | {500 - learned['stopped']} |\n" in text
         assert text.count(f"| `{name}` |") == 4
     assert "10,206 pairs of candidates that share a cause" in flat
     apart = [facts_of(name)[0]["answers"]["pairs_apart"] for name in FULL]
@@ -551,11 +592,9 @@ def test_the_numbers_of_the_text(scripts):
     assert f"{text_of} (`pairs_apart` of the notes: {apart[0]:,} and {apart[1]:,})." in flat
     knight, consecutive = (read_run(name) for name in FULL)
     clues = read_overlap("overlap_knight")
-    row = f"| {clues['fewest']} to {clues['most']}, {clues['clues']} as a mean | 500 |"
-    assert f"| `knight_count_0` {row}" in text
-    clues = read_overlap("overlap_consecutive")
-    assert clues["fewest"] == clues["most"] == clues["clues"] == 16
-    assert "| `consecutive_count_0` | 16 | 500 |" in text
+    assert (clues["fewest"], clues["most"], clues["clues"]) == (11, 16, 13.39)
+    assert "| `knight_count_0` | 11 to 16, 13.39 as a mean | 500 | 499 | 0 | 1 |\n" in text
+    assert "| `consecutive_count_0` | 16 | 500 | 500 | 0 | 0 |\n" in text
     seen = [knight[0]["writes"]["test_seen"], consecutive[0]["writes"]["test_seen"]]
     other = [knight[0]["naked"]["test_seen"], consecutive[0]["naked"]["test_seen"]]
     assert seen[0] == seen[1] and other[0] != other[1]
@@ -564,14 +603,27 @@ def test_the_numbers_of_the_text(scripts):
     text_of = f"{seen[0]:,} for the chain `writes` and {other[0]:,} or {other[1]:,} for the two"
     assert f"{text_of} other chains have the same given values as a state of the lesson" in flat
     right = knight[1]["learned"]["answer"] + consecutive[1]["learned"]["answer"]
-    assert f"and the answer of {right} of the 1,000 puzzles." in flat
+    late = 1000 - knight[1]["learned"]["stopped"] - consecutive[1]["learned"]["stopped"]
+    assert late == 1 == 1000 - right
+    text_of = "Each task has its own training, and so its own model. Together the two give the"
+    assert f"{text_of} answer of {right} of their 1,000 puzzles, and one run has no end." in flat
+    # The runs of the learned models with the count: no wrong grid.
+    counted = [read_run(name)[1] for name in (*SMALL_COUNTS, *FULL)]
+    assert sum(runs["puzzles"] for runs in counted) == 7000
+    assert all(runs["learned"]["wrong"] == 0 for runs in counted)
+    text_of = "no wrong grid in the 7,000 runs of the learned models with the count, 6,000 of"
+    assert f"{text_of} the small size and 1,000 of the full size." in flat
     text_of = f"The script gives a run {ROUNDS:,} rounds (`shared.ROUNDS`), and the model"
     assert f"{text_of} itself has no limit." in flat
     different, got, guard = SEEN["consecutive_count_0"]
-    text_of = f"{got} of the 500 answers are answers that the training got (the log"
-    text_of = f"{text_of} `overlap_consecutive`). The answers of this task repeat in a draw: the"
-    text_of = f"{text_of} 500 puzzles have {different[0]} different answers, and the 8,000 answers"
-    assert f"{text_of} more of the count are {different[3]:,} different ones." in flat
+    seen = read_overlap("overlap_consecutive")
+    text_of = f"Each of the 500 puzzles has {seen['most']} clues, and each puzzle of the lesson"
+    text_of = f"{text_of} and of its test has {seen['least']} or more, so none of the 500 is one"
+    text_of = f"{text_of} of them. {got} of the 500 answers are an answer of the lesson, of its"
+    text_of = f"{text_of} test or of the count: the log `overlap_consecutive` does not say of"
+    text_of = f"{text_of} which. The answers of this task repeat in a draw: the 500 puzzles have"
+    text_of = f"{text_of} {different[0]} different answers, and the 8,000 answers more of the"
+    assert f"{text_of} count are {different[3]:,} different ones." in flat
     text_of = f"For `consecutive` {guard} of them are (`check_seen` of the log"
     text_of = f"{text_of} `overlap_consecutive`): there the guard reads {400 - guard} answers"
     assert f"{text_of} that the count did not get." in flat
@@ -594,7 +646,8 @@ def test_the_numbers_of_the_text(scripts):
     text_of = f"{text_of} guesses in its {ROUNDS:,} rounds. It is in the mean with them: they"
     assert f"{text_of} are 139 of the 1,034." in flat
     text_of = f"half of its 500 runs have {spread['half']} guesses or fewer, and 9 of 10 have"
-    assert f"{text_of} {spread['nine_of_ten']:,} or fewer. Section 4 has two reasons" in flat
+    text_of = f"{text_of} {spread['nine_of_ten']:,} or fewer. Section 4 has two possible"
+    assert f"{text_of} reasons, and no run here tests either." in flat
     assert round(knight[1]["clues"]) == 13
     assert "The puzzles of the knight have few clues, about 13 of 81." in flat
     # The plain Sudoku, for the comparison: the logs of `experiments/removal_rule`.
@@ -614,12 +667,50 @@ def test_the_numbers_of_the_text(scripts):
     assert f"{text_of} guesses or fewer, and 9 of 10 have {spread['nine_of_ten']} or fewer." in flat
     text_of = f"For `consecutive`, half of the runs have {spread['half']} or fewer."
     assert text_of in flat
-    assert consecutive[1]["clues"] == 16 and knight[1]["clues"] < 16
-    assert "No run has the knight with 16 clues." in flat
+    # Some puzzles of the knight have 16 clues: what no run has is puzzles of the knight
+    # that are made with 16 clues each.
+    clues = read_overlap("overlap_knight")
+    assert consecutive[1]["clues"] == 16 and clues["fewest"] < 16 == clues["most"]
+    text_of = "those of the knight with as few as the search finds, 11 to 16. No run has puzzles"
+    assert f"{text_of} of the knight that are made with 16 clues each." in flat
+    # The tie of the weights: a difference of 8 has one pair of digits only.
+    assert inner.SHARED_CHAINS["sudoku"][1].name == "writes"
+    assert inner.SHARED_CHAINS["sudoku"][1].reach is None
+    assert inner.SHARED_CHAINS["sudoku"][1].wide == ("writes",)
+    block = trained.block_of("sudoku", "writes")
+    assert block.targets == ("elim", "trail")
+    by_difference = {}
+    for one in range(1, 10):
+        for two in range(1, 10):
+            by_difference.setdefault(two - one, []).append((one, two))
+    alone = [pairs for pairs in by_difference.values() if len(pairs) == 1]
+    assert alone == [[(1, 9)], [(9, 1)]] and len(by_difference[2]) == 7
+    text_of = "One difference has one pair of digits only, that of 1 and 9: by the tie, a rule"
+    assert f"{text_of} for these two digits alone would fit." in flat
+    text_of = "The block has two groups of neurons that read, and the weights of the one are"
+    assert f"{text_of} not tied to those of the other." in flat
+    text_of = "Three targets are made from the causes alone, with the count as without it"
+    assert f"{text_of} (`answers.cause_roles`):" in flat
+    # A puzzle with more than one answer by the rules of Sudoku alone can end with the
+    # answer of the task: a line of the measurement has more answers than puzzles with one
+    # answer of Sudoku.
+    measured = (PAIRS / "logs" / "knight_0.log").read_text().splitlines()
+    lines = [json.loads(line) for line in measured if '"one_sudoku"' in line]
+    assert any(0 < line["one_sudoku"] < line["answer"] < line["puzzles"] for line in lines)
+    text_of = "The model of Sudoku can give one when the puzzle has more than one answer by the"
+    assert f"{text_of} rules of Sudoku alone:" in flat
     # --- Which code the runs had ---
     text_of = "Each training ran twice: first with the code before the argument `spread`, and"
     assert f"{text_of} then with the code of this branch. The log is of the second run." in flat
     assert "The two counts of the puzzles ran once" in flat
+    assert "**Which code the runs of the logs had.** This paragraph is a report of how" in flat
+    # The first line of a log is not the whole setting of its run.
+    wrapper = (FOLDER / "run.sh").read_text()
+    assert "export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1\n" in wrapper
+    assert 'echo "\\$ OMP_NUM_THREADS=1 PYTHONPATH=../../src python $script $*"' in wrapper
+    text_of = "`run.sh` also gives each library of numbers one thread, and `runs.sh` hides the"
+    text_of = f"{text_of} graphics card from the four runs of the small size. So run a log again"
+    assert f"{text_of} with `runs.sh`, and not with its first line alone." in flat
     # --- The short result ---
     learned = knight[1]["learned"]
     text_of = f"13.39 of 81 as a mean, the learned model gives the answer of {learned['answer']}"
@@ -629,7 +720,8 @@ def test_the_numbers_of_the_text(scripts):
     learned = consecutive[1]["learned"]
     text_of = "On 500 puzzles with 16 clues the learned model gives the answer of"
     text_of = f"{text_of} {learned['answer']}, and the model of Sudoku a wrong grid for each."
-    assert f"{text_of} {got} of the 500 answers are answers that the training got." in flat
+    text_of = f"{text_of} None of the 500 is a puzzle of the lesson, and {got} of their answers"
+    assert f"{text_of} are answers of the lesson, of its test or of the count." in flat
     assert not [line for line in text.splitlines() if len(line) > 100 and not line.startswith("|")]
     assert "@@" not in text
 
@@ -658,7 +750,8 @@ def test_the_part_of_the_main_text():
     learned = knight["learned"]
     text_of = "one training, from 2,000 puzzles with their answers and 16,000 answers more for"
     text_of = f"{text_of} the count. On 500 puzzles with as few clues as the search finds, none"
-    text_of = f"{text_of} of them with an answer that the training got, the learned model gives"
+    text_of = f"{text_of} of them with an answer of the lesson, of its test or of the count,"
+    text_of = f"{text_of} the learned model gives"
     text_of = f"{text_of} the answer of {learned['answer']} and a wrong grid for none. One run"
     text_of = f"{text_of} does not end in the {ROUNDS:,} rounds of the script. The model of"
     assert f"{text_of} Sudoku gives a wrong grid for each of the 500." in flat
@@ -667,13 +760,15 @@ def test_the_part_of_the_main_text():
     learned = consecutive["learned"]
     text_of = "one training, with 8,000 answers more. On 500 puzzles with 16 clues the learned"
     text_of = f"{text_of} model gives the answer of {learned['answer']}, and the model of Sudoku"
-    text_of = f"{text_of} a wrong grid for each. {SEEN['consecutive_count_0'][1]} of the 500"
-    assert f"{text_of} answers are answers that the training got." in flat
+    text_of = f"{text_of} a wrong grid for each. None of the 500 is a puzzle of the lesson, and"
+    text_of = f"{text_of} {SEEN['consecutive_count_0'][1]} of their answers are answers of the"
+    assert f"{text_of} lesson, of its test or of the count." in flat
     assert (learned["wrong"], consecutive["sudoku"]["wrong"], consecutive["clues"]) == (0, 500, 16)
     spread = knight["learned"]["spread"]
     text_of = f"Half of its 500 runs have {spread['half']} guesses or fewer, and 9 of 10 have"
-    text_of = f"{text_of} {spread['nine_of_ten']:,} or fewer. Its puzzles have about"
-    assert f"{text_of} {round(knight['clues'])} clues" in flat
+    text_of = f"{text_of} {spread['nine_of_ten']:,} or fewer. Two possible reasons, and no run"
+    text_of = f"{text_of} tests either: its puzzles have about {round(knight['clues'])} clues,"
+    assert f"{text_of} and no target teaches the model to reason with a pair." in flat
     spread = consecutive["learned"]["spread"]
     text_of = f"For digits that differ by 1, half of the runs have {spread['half']} guesses or"
     assert f"{text_of} fewer." in flat

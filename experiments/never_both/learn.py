@@ -99,8 +99,9 @@ def spread_of(result):
     (`train.runs`): `half`, `nine_of_ten` and `most` are the smallest numbers of guesses
     that half of the runs, 9 of 10 of them and each of them stay at or under.
     `not_stopped` has the guesses of each run that does not stop: those up to the limit
-    of rounds of the script (`shared.ROUNDS`), in their order. These runs count in the
-    three other numbers too, as they do in the mean of a line."""
+    of rounds of the script (`shared.ROUNDS`), from the fewest to the most, and not in the
+    order of the puzzles. These runs count in the three other numbers too, as they do in
+    the mean of a line."""
     guesses = np.sort(result.pushes)
 
     def at(share):
