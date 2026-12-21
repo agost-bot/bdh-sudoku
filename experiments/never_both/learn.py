@@ -38,14 +38,21 @@ hand-written model of Sudoku on them (`measure.runs_of`), and under `learned` th
 learned model, if each chain of the seed is solved: with no learned model the line has no
 `learned`. `same_run` counts the runs of the learned model that end as the run of the
 hand-written model does.
+
+With `spread=1`, the runs of each model also have `spread`: how its guesses spread over
+the puzzles (`spread_of`). The mean number of guesses of a line says little if a few runs
+have most of the guesses. The argument needs `compare`.
 """
 
 import dataclasses
 import json
+import math
 import os
 import sys
 import time
 from pathlib import Path
+
+import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "other_regions"))
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "spare_places"))
@@ -87,6 +94,23 @@ def problems_of(name, layout, workers=1, together=0):
     )
 
 
+def spread_of(result):
+    """Return how the guesses of the runs of a model spread over the puzzles
+    (`train.runs`): `half`, `nine_of_ten` and `most` are the smallest numbers of guesses
+    that half of the runs, 9 of 10 of them and each of them stay at or under.
+    `not_stopped` has the guesses of each run that does not stop: those up to the limit
+    of rounds of the script (`shared.ROUNDS`), in their order. These runs count in the
+    three other numbers too, as they do in the mean of a line."""
+    guesses = np.sort(result.pushes)
+
+    def at(share):
+        return int(guesses[math.ceil(share * len(guesses)) - 1])
+
+    late = np.sort(result.pushes[~(result.rounds > 0)])
+    line = {"half": at(0.5), "nine_of_ten": at(0.9), "most": int(guesses[-1])}
+    return line | {"not_stopped": [int(one) for one in late]}
+
+
 def main():
     options = other.options_of(sys.argv[1:])
     size_name, name = options.pop("size", "full"), options.pop("task", "knight")
@@ -105,8 +129,12 @@ def main():
     workers = int(options.pop("workers", os.cpu_count()))
     threads = int(options.pop("threads", os.cpu_count()))
     notes, together = options.pop("notes", None), int(options.pop("together", "0"))
+    spread = options.pop("spread", "0")
     if options:
         raise SystemExit(f"The script has no argument `{sorted(options)[0]}`.")
+    if spread not in ("0", "1"):
+        raise SystemExit("The argument `spread` is 0 or 1.")
+    spread = spread == "1"
     least = {"seeds": min(seeds), "compare": count, "together": together} | states
     for key, number in least.items():
         if number < 0:
@@ -118,6 +146,8 @@ def main():
             raise SystemExit(f"The argument `{key}` is 1 or more.")
     if not 0 <= share <= 1:
         raise SystemExit("The argument `share` is from 0 to 1.")
+    if spread and not count:
+        raise SystemExit("The argument `spread` needs `compare`: it is about the runs.")
     if len(set(seeds)) < len(seeds) or len(set(names)) < len(names):
         raise SystemExit("A seed or a chain is there twice.")
     if set(names) - set(other.CHAINS):
@@ -131,7 +161,8 @@ def main():
     model = shared.build(size.rows, size.columns, size.variables, size.clauses, size.order)
     head = f"{size_name} size, task {name}, {states}, device {device}, lesson {lesson}"
     head = f"{head}, compare {count}, share {share}, chains {','.join(names)}"
-    print(f"{head}, together {together}" if together else head, flush=True)
+    head = f"{head}, together {together}" if together else head
+    print(f"{head}, spread 1" if spread else head, flush=True)
     for seed in seeds:
         more = {}
         if notes is not None:
@@ -166,10 +197,10 @@ def main():
         line = {"seed": seed, "puzzles": count, "share": share}
         line["clues"] = round(float((quiz > 0).sum(axis=1).mean()), 2)
         mine, before = measure.runs_of(model, quiz, answers, pairs, boxes, threads)
-        line["sudoku"] = mine
+        line["sudoku"] = mine | ({"spread": spread_of(before)} if spread else {})
         if solved:
-            mine, _ = measure.runs_of(wired, quiz, answers, pairs, boxes, threads, before)
-            line["learned"] = mine
+            mine, after = measure.runs_of(wired, quiz, answers, pairs, boxes, threads, before)
+            line["learned"] = mine | ({"spread": spread_of(after)} if spread else {})
         print(json.dumps(line | {"seconds": round(time.perf_counter() - start, 1)}), flush=True)
 
 

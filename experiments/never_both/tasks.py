@@ -11,6 +11,9 @@ no answer has both, and that are in no such set together. Two tasks have pairs h
 - `consecutive`: digits that differ by 1 are never side by side, in a row or in a
   column. A pair is two such digits in two such cells.
 
+A third task, `corners`, is made up for the small grid of 4 by 4 cells
+(`../never_both_learned`): the first and the last cell never have the same digit.
+
 The search is that of `../other_regions/regions.py`, an exact cover of the rules of
 Sudoku, with one step more: a candidate that goes into the grid takes each candidate out
 that it has a pair with. No training reads this file: it makes the answers and the
@@ -60,11 +63,20 @@ def consecutive(side):
     return sorted(found)
 
 
+def corners(side):
+    """Return the pairs of the task `corners`: one digit in the first and in the last cell
+    of the grid. A made-up rule for the small grid, where the task `knight` has 24 answers
+    and the task `consecutive` none: this one leaves 216 of the 288 answers."""
+    last = side * side - 1
+    return [(digit, last * side + digit) for digit in range(side)]
+
+
 # The pairs of each task. `sudoku` is the Sudoku with no rule more.
 PAIRS = {"sudoku": lambda side: [], "knight": knight, "consecutive": consecutive}
+PAIRS["corners"] = corners
 # The number of each task in the random numbers of its puzzles. A new task gets a new
 # number, so that the puzzles of these tasks stay as they are.
-NUMBERS = {"consecutive": 0, "knight": 1, "sudoku": 2}
+NUMBERS = {"consecutive": 0, "knight": 1, "sudoku": 2, "corners": 3}
 # The kinds of the puzzles of a seed: those of `../other_regions/regions.py`, and `count`
 # for the answers of a count (`learn.py`). No two kinds share an answer but by chance.
 KINDS = (*plain.KINDS, "count")

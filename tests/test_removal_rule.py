@@ -384,8 +384,6 @@ def test_the_chain_writes_learns_the_removal_of_the_count(scripts, model, monkey
         monkeypatch.setattr(inner, name, no_teacher)
     for name in ("sudoku_roles", "sudoku_steps", "search_states", "roles_of"):
         monkeypatch.setattr(trained, name, no_teacher)
-    monkeypatch.setitem(tasks.PAIRS, "corners", corners)
-    monkeypatch.setitem(tasks.NUMBERS, "corners", 3)
     boxes, chain = regions.boxes(4), train.CHAINS["writes"]
     given = {"sudoku": learn.problems_of("corners", boxes, 1, 400)}
     learned, (fact,) = inner.train(
@@ -400,19 +398,13 @@ def test_the_chain_writes_learns_the_removal_of_the_count(scripts, model, monkey
     assert not [name for name in fact if name.startswith("teacher")]
     wired = inner.wire(model, learned, SIZE)
     assert train.rule_of(wired, chain) != train.rule_of(model, chain)
-    pairs = corners(4)
+    pairs = tasks.corners(4)
+    assert pairs == [(digit, 60 + digit) for digit in range(4)]
     quiz, solved = tasks.puzzles(boxes, "corners", 60, 1000, "comparison", 0.0, 0.0)
     before, kept = measure.runs_of(model, quiz, solved, pairs, boxes, 2)
     after, _ = measure.runs_of(wired, quiz, solved, pairs, boxes, 2, kept)
     assert before["wrong"] > 0 and before["answer"] + before["wrong"] == 60
     assert (after["stopped"], after["answer"], after["wrong"]) == (60, 60, 0)
-
-
-def corners(side):
-    """The pairs of a made-up task: the first and the last cell never have the same
-    digit."""
-    last = side * side - 1
-    return [(digit, last * side + digit) for digit in range(side)]
 
 
 def run(script, monkeypatch, capsys, *arguments):

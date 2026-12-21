@@ -82,9 +82,9 @@ def test_the_pairs_of_the_tasks(scripts, every):
     apart, or two digits that differ by 1 in two cells side by side. `broken` counts the
     pairs that a grid has both candidates of."""
     tasks = scripts["tasks"]
-    assert sorted(tasks.PAIRS) == ["consecutive", "knight", "sudoku"]
+    assert sorted(tasks.PAIRS) == ["consecutive", "corners", "knight", "sudoku"]
     # Each task has a number of its own for the random numbers of its puzzles.
-    assert tasks.NUMBERS == {"consecutive": 0, "knight": 1, "sudoku": 2}
+    assert tasks.NUMBERS == {"consecutive": 0, "knight": 1, "sudoku": 2, "corners": 3}
     assert tasks.PAIRS["sudoku"](9) == [] and tasks.PAIRS["sudoku"](4) == []
     for side, knights, steps in ((4, 96, 144), (9, 2016, 2304)):
         pairs = tasks.knight(side)
@@ -867,7 +867,8 @@ def read_learn(folder, name, given, script="learn.py"):
     told = f"{size} size, task {options.get('task', 'knight')}, {states}"
     told = f"{told}, device {options.get('device', 'cpu')}, lesson 2000, compare {count}"
     told = f"{told}, share {share}, chains writes,conflict,naked"
-    assert head == told + (f", together {options['together']}" if "together" in options else "")
+    told += f", together {options['together']}" if "together" in options else ""
+    assert head == told + (", spread 1" if options.get("spread") == "1" else "")
     lines = [json.loads(line) for line in lines]
     seeds = [int(seed) for seed in options.get("seeds", "0").split(",")]
     width = 3 + bool(count)

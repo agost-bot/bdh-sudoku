@@ -278,7 +278,8 @@ targets, and people choose the layout of the model and of the training.
    the model of Sudoku to take a candidate as a part of the answer, and they are as before.
 3. **The number of the answers of the count:** 2,000 more at the small size, 6,000 more at the full
    size. `../never_both` counted how many pairs by chance are left for a number of answers.
-4. **The task of the runs:** the plain Sudoku, which has no rule that is no cause.
+4. **The task of the runs:** the plain Sudoku. `../never_both_learned` has tasks with a rule that is
+   no cause.
 
 **Against the two limits.**
 
@@ -303,8 +304,8 @@ targets, and people choose the layout of the model and of the training.
 - **That the table is right for a task in general.** For the plain Sudoku the table of the runs is
   the table "share a cause", which the log can check (`together.outside`). The guard of a lesson
   is a sample of 400 answers: it does not prove a table right.
-- **A task with a rule that is no cause.** The runs are the plain Sudoku. No training here has
-  the tasks `knight` and `consecutive` of `../never_both`.
+- **A task with a rule that is no cause.** The runs are the plain Sudoku. `../never_both_learned`
+  has the tasks `knight` and `consecutive`.
 - **That the search with the learned rule gives the answer of each puzzle.** It does for 2,000
   puzzles of each of 3 seeds at the small size, and for 500 of each of 2 seeds at the full size.
 - **That the learned weights are the rule of the sentence in each state.** A chain is exact in the
