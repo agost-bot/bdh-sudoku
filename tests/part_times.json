@@ -42,6 +42,8 @@
   "tests/test_data_report.py::test_notebook_runs_from_top_to_bottom": 4.5,
   "tests/test_data_report.py::test_real_data_needs_the_checksums_of_the_project": 2.2,
   "tests/test_drawn_layouts.py": 2.3,
+  "tests/test_drawn_layouts.py::test_the_numbers_of_the_text_of_the_draw": 5.7,
+  "tests/test_drawn_layouts.py::test_two_lines_of_the_count_have_the_same_regions": 3.1,
   "tests/test_environment.py": 0.0,
   "tests/test_evaluation.py": 2.1,
   "tests/test_evaluation.py::test_checkpoint_of_the_trainer_gives_the_averaged_weights": 5.2,

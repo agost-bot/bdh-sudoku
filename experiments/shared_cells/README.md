@@ -26,11 +26,13 @@ cell and a digit is the neuron that says so for that cell.
   rules trained too, the model ends each of 16,000 runs on other puzzles as the hand-written model
   with the units of the answers does.
 - **A draw of 12 other layouts** (section 5). A script drew 12 layouts at random from the 95 others
-  that fit the model, and each ran once with the repair and once without it. With the repair each
-  of the 12 is solved, and the learned model ends each of 48,000 runs on other puzzles as the
-  hand-written model with the units of the answers does. Without the repair 5 of the 12 trainings
-  of `writes` are solved. One of the 7 others is of a layout whose units have 6 common cells at
-  most: the failure is not one of 7 common cells only.
+  of a count that the model holds with its spare places, and each ran once with the repair and once
+  without it. With the repair each of the 12 is solved, and the learned model ends each of 48,000
+  runs on other puzzles as the hand-written model with the units of the answers does. Without the
+  repair 5 of the 12 trainings of `writes` are solved. One of the 7 others is of a layout whose
+  units have 6 common cells at most: the failure is not one of 7 common cells only. With the
+  repair the code also gives an inner neuron first weights 3 times as large, so the two runs of a
+  layout differ in both.
 - **Against the two limits of the project** (section 7). No teacher runs, as before. The repair
   takes away no choice of a person: it adds one, a rule for what a neuron may read, which is made
   from the answers and written for the form of the rules of Sudoku.
@@ -159,10 +161,10 @@ With one unit for each neuron, each cell that a neuron reads is a cell of its un
 keep a neuron from cells of two other units: a unit can have common cells of two other units and a
 cell more of each. In the layout 4:4, the third region has the cells 23 and 24, which the third row
 and a unit that the answers give share, the cell 25, which only that row has of the two, and the
-cells 15 and 33, which only that unit has. Each layout has 17 such cases of a unit and a pair of
-other units. So the count of section 2 can still find a neuron between two rules: a neuron of one
-unit with a part of the rule of its unit. Section 4 has them: none for the layout 2:30, and
-9 and 27 neurons for the layout 4:4 with the seeds 0 and 1.
+cells 15 and 33, which only that unit has. Each of the two layouts of sections 2 to 4 has 17 such
+cases of a unit and a pair of other units. So the count of section 2 can still find a neuron
+between two rules: a neuron of one unit with a part of the rule of its unit. Section 4 has them:
+none for the layout 2:30, and 9 and 27 neurons for the layout 4:4 with the seeds 0 and 1.
 
 `pool.py` and `cells.py` have the argument `sites=units` for it. The chain of the earlier runs keeps
 the sites `digits` without the argument, so the logs of `../spare_places` are still the runs of its
@@ -225,22 +227,38 @@ the same grid and the same end, after as many guesses, guesses taken back and ro
   too: both blocks get whole numbers, the inner neurons at the step 37,000 and the block `writes`
   at the step 47,000, and it stops there because the whole numbers do not give each example.
 
-## 5. A draw of 12 layouts that no choice read
+## 5. A draw of 12 layouts that had no training
 
 Sections 2 to 4 have two layouts, and I wrote the repair with sight of both. So they are no fair
-measure of it. This section has 12 layouts that I did not choose: a script drew them at random.
-No other log of `experiments/` has a training of one of the 12. The draw ran after the last change
-of the code of the repair: this is my report, and no file shows it.
+measure of it. This section has 12 layouts that I did not choose: a script drew them at random
+from a set that a count had made. No other log of `experiments/` has a training of one of the 12,
+by its name or by its regions.
 
-**The draw.** `../spare_places` counted 1,050 random layouts of the full size. 99 of them fit the
-model with its pool of spare places: each set that the answers give more than the rules name is a
-unit, and there are 1 to 5 such units. The trainings of `../spare_places` had the first 4 of the
-99, and 2 of these 4 are the layouts of sections 2 to 4. `draw.py` draws 12 of the other 95 with
-the random numbers of the seed 0, each layout with the same chance. The count 12 and the seed 0
-are the values of the script with no argument. While I wrote the script I saw draws with other
-arguments too: the only trainings are those of the draw with no argument. 7 of the 12 have two
-units with 7 common cells, as the two layouts of the repair. In the 5 others, no two units have
-more than 6.
+**The draw.** `../spare_places` counted 1,050 random layouts of the full size. A layout has a
+name: the seed of a random walk and its number of trades. For 99 of them the pool of spare places
+adds the layout to the model: each set that the answers give more than the rules name is a unit,
+and there are 1 to 5 such units. Each of the 99 has a line in the log of the count. 3 more layouts
+have no unit more and need no pool, and the draw leaves them out, as the trainings of
+`../spare_places` did. Those trainings had the first 4 of the 99, and 2 of these 4 are the
+layouts of sections 2 to 4. `draw.py` draws 12 of the other 95 lines with the random numbers of
+the seed 0, each line with the same chance. 7 of the 12 have two units with 7 common cells, as
+the two layouts of the repair. In the 5 others, no two units have more than 6.
+
+- **Lines, and not layouts.** Two lines can have the same 9 regions. Of the 99 lines, 57:6 and 57:8
+  do, and no other two: the 95 lines are 94 different layouts. The draw does not read the regions,
+  so these regions had two chances to be drawn where each other layout had one. The draw has the
+  line 57:8 and not the line 57:6, and its 12 lines are 12 different layouts.
+- **Answers of the lessons made the set.** The count that gives a line its class reads 120 answers
+  of the layout, and they are the first 120 answers of the lesson of the seed 0 (`../spare_places`,
+  section 7). So a part of the data of the trainings chose the set of the draw. The count asks if
+  the model has the places for a layout, and it runs no training.
+- **What I knew of the 12, and when.** I wrote the script before the repair, with the count 12 and
+  the seed 0 as its values with no argument, and its first run gave the 12 lines of the log. So
+  while I wrote the repair I knew of each of the 12 what its line has: the name, the number of
+  units more, and the most common cells of two units. I put the names into the script of the runs
+  and into the tests. Each training of the 12 ran after the last change of the code of the repair.
+  Later I ran draws with other arguments for the tests of the script: the only trainings are those
+  of the draw with no argument. This is my report, and no file of the repository shows it.
 
 **The runs.** Each layout has two runs, with the seed 0:
 
@@ -249,6 +267,15 @@ more than 6.
   training.
 - **Without it:** the chain `writes` alone with the sites `digits`, as in section 2, with one
   training.
+
+The two trainings of `writes` of a layout have the same regions and the same seed, and the notes of
+both have the same numbers of the lesson and of its check: the answers, the causes, the steps of
+the searches and the examples, the cost of the weights and the steps of the training. Two things
+differ. One is the repair: what an inner neuron may read. The other follows from it in the code:
+the first weights of an inner neuron are 3 times as large with the sites `units`. The code makes
+the first weights of a neuron larger if it reads fewer neurons (`inner._Tie`): 9 times a base
+value for 9 of the 729 candidates, and 3 times for 81. No run has the one without the other, so
+the table measures both together.
 
 In the table, a run with the repair is solved if each of its three chains is. The rule neurons
 are those that the weights of the inner neurons have before the pull to whole numbers (section
@@ -298,33 +325,44 @@ rule neuron of neither unit, and how many cells the two units of such a place ha
   pairs with 5, in the layout 30:30.
 - **Each place with the rule neuron of neither unit has one neuron or more between the two rules,**
   in each of the 8 trainings without the repair that have such a place, as in section 2.
-- **The 7 trainings that are not solved** lack 36 to 162 rule neurons. 5 of them run to their end,
-  as those of section 2: both blocks get whole numbers, and the whole numbers do not give each
-  example. Those of the layouts 57:4 and 30:30 stop before, after the whole numbers of the inner
-  neurons: a training gives up there if too many examples are wrong.
+- **The 7 trainings that are not solved** lack 36 to 162 rule neurons. A training gives up after
+  the whole numbers of a block if more than a tenth of its 900,000 examples is wrong. 5 of the 7
+  get the whole numbers of both blocks, as those of section 2, and 472,241 to 689,295 examples are
+  wrong then. Those of the layouts 57:4 and 30:30 stop before, after the whole numbers of the inner
+  neurons and the part more of a training (below), with 112,484 and 162,869 wrong examples.
 - **One solved training without the repair lacks rule neurons.** The training of the layout 57:8 is
   solved: its whole numbers give the target of each example of its lesson and of its check. Before
   the pull its weights lack 18 rule neurons, and 9 places of pairs with 7 common cells have the
-  rule neuron of neither unit. Its rule is not the rule of the model of the check (`reference_rule`
-  of the log). No model with these weights ran, so no run says if it ends a puzzle as the model of
-  the check does. The 4 other solved trainings without the repair have each rule neuron before the
-  pull, and the rule of the model of the check.
-- **The repair harms no layout of the draw.** Each of the 5 layouts whose training is solved without
-  it is solved with it.
+  rule neuron of neither unit. Its whole numbers are not the weights of the model of the check
+  (`reference_rule` of the log: a comparison of the weights, which takes no account of the places
+  of the inner neurons). Other weights can give the same result in each state, so the log does not
+  say that this rule ever gives another result than the rule of the model of the check. No model
+  with these weights ran, so no run says it either. The 4 other solved trainings without the
+  repair have each rule neuron before the pull, and the weights of the model of the check.
+- **No solved training of the draw is lost with the repair.** Each of the 5 layouts whose training
+  of `writes` is solved without the repair has a solved one with it. This compares the trainings
+  of `writes`, with one seed. The runs without the repair train this chain alone: no model of them
+  ran, and the runs of the learned models have nothing to be compared with.
 - **Neurons that the count of section 2 takes for neurons between two rules** are still there with
   the repair, in 9 of the 12 trainings: 9 to 27 of them. Each is next to the two rule neurons of its
   place, and none reads both units of its pair.
 - **A pull that leaves wrong examples.** After the whole numbers of the inner neurons, at the step
   37,000, a training counts the examples of its lesson with a sum that is more than 0.3 from its
   target. With the repair this count is 0 for 11 layouts and 916 for the layout 30:30. A training
-  with such examples has a part more, in which the block `writes` learns with the whole numbers of
-  the inner neurons, and this block gets its whole numbers at the step 47,000, and not at the step
-  42,000. For the layout 30:30 they give each example. Without the repair, the solved training of
-  the layout 75:30 has 6,558 such examples and the same part more.
-- **What 12 of 12 says about the 95 layouts.** Each layout ran with one seed. If 20 of the 95
-  layouts or more were not solved in a run of this form, a draw of 12 would have 12 solved layouts
-  with a chance of 4.8% at most. With 19 it is 5.7%. So the draw speaks against 20 such layouts or
-  more, and it does not show that each of the 95 is solved.
+  with such examples has a part more of 5,000 steps, in which the block `writes` learns with the
+  whole numbers of the inner neurons. After this part the training counts again, and it stops if
+  more than a tenth of the examples is wrong: the trainings of the layouts 57:4 and 30:30 without
+  the repair do. A training that goes on gives the block `writes` its whole numbers at the step
+  47,000, and not at the step 42,000. For the layout 30:30 with the repair they give each example.
+  Without the repair, the solved training of the layout 75:30 has 6,558 such examples and the same
+  part more.
+- **What 12 of 12 says about the 95 lines.** Each line ran with one seed. If 20 of the 95 lines or
+  more were not solved in a run of this form, a draw of 12 would have 12 solved lines with a chance
+  of 4.8% at most. With 19 it is 5.7%. So the draw speaks against 20 such lines or more, and it
+  does not show that each of the 95 is solved. The sum takes three things for granted. The result
+  of a line is fixed: it is that of the seed 0 on this machine, and the sum says nothing of
+  another seed. It counts lines, and the 95 lines are 94 layouts. And the draw is the one draw of
+  the script with no argument, which I did not choose among draws (my report, above).
 - **A training of `writes`** takes 1,833 to 2,023 seconds with the repair. Without it, a solved one
   takes 1,841 to 2,032 seconds, and one that is not solved 1,701 to 1,912. Other jobs ran on the
   machine at the time, so these are no measure of which is faster.
@@ -340,13 +378,18 @@ rule neuron of neither unit, and how many cells the two units of such a place ha
 - **The neurons between two rules were not shown to be the reason** in the strict sense. The count
   says that they are where the rule neurons are missing. The repair takes away each neuron that
   reads a cell outside its one unit, and the trainings are solved. Another effect of the repair
-  could be what helps: a neuron has 9 weights to learn for the candidates in the place of 81.
-- **Do the neurons between two rules read two units?** With the sites `digits`, the neurons of the
-  pairs with 7 common cells do (section 2). With the sites `units`, no neuron between the two
-  rules of such a pair can: in both layouts, no third unit has the 7 common cells of a pair, so a
-  neuron with a weight for each of them is a neuron of one of the two units, and it has no weight
-  for a cell that only the other unit has. The count agrees for the 9 neurons that it finds for
-  such pairs (the layout 4:4, the seed 1): none of them reads both units.
+  could be what helps: a neuron has 9 weights to learn for the candidates in the place of 81, and
+  its first weights are 3 times as large (section 5).
+- **Do the neurons between two rules read two units?** With the sites `digits`, most neurons of the
+  pairs with 7 common cells do: each of them in 3 of the 4 trainings of section 2, and 72 of 90 in
+  the fourth. In the draw it is 54 of 63 for the layout 14:6, 72 of 81 for the layout 146:30, and
+  each of them in the 5 other trainings with such neurons. With the sites `units`, no neuron
+  between the two rules of such a pair can: in the two layouts of sections 2 to 4 and in the 7 of
+  the draw with such pairs, no third unit has the 7 common cells of a pair, so a neuron with a
+  weight for each of them is a neuron of one of the two units, and it has no weight for a cell
+  that only the other unit has. The count agrees for the neurons that it finds for such pairs, 9
+  for the layout 4:4 with the seed 1 and 9 for the layout 133:20 of the draw: none of them reads
+  both units.
 
 ## 7. What a person chose, and the two limits of the project
 
@@ -363,9 +406,9 @@ targets, and people choose the layout of the model and of the training.
    the layout 2:30, and for the 31 units of the layout 4:4, 37 for each of 26 and 38 for each of 5.
 3. **The two layouts of the runs of sections 2 to 4:** the two of `../spare_places` whose training
    failed. I wrote the repair with sight of these two layouts, so they are no fair measure of it.
-4. **The draw of section 5:** what it draws from (the layouts of the count of `../spare_places`
-   that fit the pool and had no training), its count 12 and its seed 0. I chose them before a
-   training of the draw ran.
+4. **The draw of section 5:** what it draws from (the lines of the count of `../spare_places` that
+   its pool adds, without the 4 that had a training), its count 12 and its seed 0. I chose them
+   before I wrote the repair, and before a training of the draw ran.
 
 **Against the two limits.**
 
@@ -378,24 +421,28 @@ targets, and people choose the layout of the model and of the training.
   that I did not pick: of its 12 layouts, the training of `writes` without the repair is solved
   for 5, and with the repair for 12, each with one seed. The two layouts of sections 2 to 4 are
   no such measure, because I wrote the repair with sight of them. The measure is one of a draw of
-  12 from the 95 layouts that fit the pool: it is none of each of the 95, and none of a layout
-  that does not fit the pool (section 8). `../spare_places` counted 72 layouts with two units that
-  share 7 cells among the 99 that its pool adds. The runs of sections 2 to 4 have 2 of them, and
-  the draw has 7 others.
+  12 from the 95 lines of the count that the pool adds: it is none of each of the 95, and none of
+  a layout that the count gives no place in the model (section 8). It is a measure of the repair
+  as the code has it, with its larger first weights (section 5). `../spare_places` counted 72
+  layouts with two units that share 7 cells among the 99 that its pool adds. The runs of sections
+  2 to 4 have 2 of them, and the draw has 7 others.
 
 ## 8. What this does not show
 
-- **Each layout that fits the pool.** The draw has 12 of the 95 layouts, each with one seed. 12
-  solved layouts of 12 do not show that each of the 95 is solved (section 5). No layout of the
-  draw ran with a second seed.
-- **Layouts that do not fit the pool.** The draw is from the 99 layouts of the count of
-  `../spare_places` that fit the pool. The 951 other layouts of the count had no run here.
-- **That the repair does no harm to each layout.** In the draw, each of the 5 layouts whose
-  training is solved with the sites `digits` is solved with the sites `units`. 5 layouts with one
-  seed each do not show it for each layout.
+- **Each layout that the pool adds.** The draw has 12 of the 95 lines, each with one seed. 12
+  solved lines of 12 do not show that each of the 95 is solved (section 5). No layout of the draw
+  ran with a second seed, so the draw does not show that a training with another seed is solved.
+- **Other layouts.** The draw is from the 99 lines of the count of `../spare_places` that its pool
+  adds. Of the 951 other layouts of the count, 3 have no unit more and need no pool, and the count
+  gives the 948 others no place in the model. None of the 951 had a run here.
+- **Which part of the repair does the work.** With the sites `units` a neuron reads one unit, and
+  its first weights are 3 times as large (section 5). No run has the one without the other.
+- **That the repair does no harm.** In the draw, each of the 5 layouts whose training of `writes`
+  is solved with the sites `digits` has a solved one with the sites `units`. 5 layouts with one
+  seed each do not show it for each layout, and no run compares two whole models.
 - **What the solved training of the layout 57:8 without the repair does in a search.** Its whole
-  numbers give each example, and its rule is not the rule of the model of the check. No model
-  with its weights ran.
+  numbers give each example, and they are not the weights of the model of the check. No model
+  with its weights ran, and no count says if its rule gives another result in some state.
 - **Why the training of the layout 30:30 fails without the repair.** Its units have 6 common cells
   at most, and no run looks for the reason.
 - **The reason of the failure.** Sections 2 and 6 have counts of weights and a guess. No run

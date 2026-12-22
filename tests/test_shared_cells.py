@@ -1094,7 +1094,8 @@ def test_the_numbers_of_the_text(scripts):
     text_of = f"Of the {partial['4:4', 0]} of the seed 0, {some(both['4:4', 0])} read both units"
     text_of = f"{text_of} of their pair, and of the {partial['4:4', 1]} of the seed 1,"
     assert f"{text_of} {some(both['4:4', 1])}: a neuron of a third unit can." in flat
-    assert "such pairs (the layout 4:4, the seed 1): none of them reads both units." in flat
+    text_of = "The count agrees for the neurons that it finds for such pairs, 9 for the layout"
+    assert f"{text_of} 4:4 with the seed 1 and 9 for the layout 133:20 of the draw: none of" in flat
     # The inner neurons of a training for a digit, and the units that get them in turn.
     assert dealt == {"2:30": {36: 32}, "4:4": {37: 26, 38: 5}}
     text_of = f"A training has {of_a_digit:,} inner neurons of the chain for each digit: 36 for"
@@ -1107,7 +1108,8 @@ def test_the_numbers_of_the_text(scripts):
     text_of = f"{text_of} and a unit that the answers give share, the cell 25, which only that"
     assert f"{text_of} row has of the two, and the cells 15 and 33, which only that unit" in flat
     assert {layout: len(found) for layout, found in cases.items()} == {"2:30": 17, "4:4": 17}
-    assert "Each layout has 17 such cases of a unit and a pair of other units." in flat
+    text_of = "Each of the two layouts of sections 2 to 4 has 17 such cases of a unit and a"
+    assert f"{text_of} pair of other units." in flat
     text_of = "has as many inner neurons in use as its layout has rule neurons,"
     assert f"{text_of} {used['2:30']:,} and {used['4:4']:,}." in flat
     assert used == {"2:30": 81 * 32, "4:4": 81 * 31}
