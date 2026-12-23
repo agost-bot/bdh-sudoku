@@ -31,7 +31,7 @@ the first half of a lesson.
   proof for other mazes (section 3).
 - **One first half of a lesson for the three tasks.** A lesson with no teacher starts the same way
   in each task: draw problems with their answers, find what the answers have in common, and check it
-  with other problems. This is now one function, and a task gives it a record of 10 fields. The
+  with other problems. This is now one function, and a task gives it a record of 12 fields. The
   second half, the states and their targets, is still a function of its own for each task. One chain
   is not part of this: the guess of Sudoku that learns from the cost of a search draws its puzzles
   itself (section 6).
@@ -263,15 +263,17 @@ written three times. It is now one function, `inner.found_of`:
 - fail with a reason, before any training, if the answers are too few for the search, if an answer
   of the test does not fit, or if the found things do not fit the model.
 
-A task gives this function a record (`inner.Problems`, `inner.PROBLEMS`) with 10 fields: how to draw
+A task gives this function a record (`inner.Problems`, `inner.PROBLEMS`) with 12 fields: how to draw
 problems for the training and for the test, the search, the count of the misfits and the text of its
 reason, two more facts for the log, and a check of the form of the found things. A later experiment,
 `experiments/other_regions`, added the ninth: if the teacher of the task knows the problems, which
 says if it can check a chain after its training. Another one, `experiments/removal_rule`, added the
-tenth: more answers of the task, for a count of the candidates that no answer has together. No field
-is the teacher: none says what a neuron must give in a state. `inner.train` takes a table from the
-name of a task to such a record (`problems`, as in `{"sat": record}`), so the lessons of a task can
-have other problems than those of the module.
+tenth: more answers of the task, for a count of the candidates that no answer has together. A third
+one, `experiments/search_sentences`, added the last two for Sudoku: if the target of a dead state
+comes from how a state was made, and if a lesson has the states that are made for each cause. No
+field is the teacher: none says what a neuron must give in a state. `inner.train` takes a table
+from the name of a task to such a record (`problems`, as in `{"sat": record}`), so the lessons of a
+task can have other problems than those of the module.
 
 One chain with no teacher does not use this function: the chain of the guess of Sudoku with the
 method "cost". It has no lesson of states. It draws its puzzles from the data itself

@@ -1619,7 +1619,7 @@ def test_the_texts_of_the_experiment_and_the_logs(scripts, regions):
     # The code that the text counts.
     code = len((FOLDER / "regions.py").read_text().splitlines())
     assert f"**The data** (`regions.py`, {code} lines)" in flat
-    assert len(dataclasses.fields(inner.Problems)) == 10
+    assert len(dataclasses.fields(inner.Problems)) == 12
     old = inner.PROBLEMS["sudoku"]
     made = scripts["train"].problems_of(regions.SMALL)
     changed = [
