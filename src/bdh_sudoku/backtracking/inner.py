@@ -132,11 +132,25 @@ What stays chosen by hand: which blocks are inner, the groups that a block can r
 (`trained.BLOCKS`), the method of a chain, and the number of places for inner neurons in the
 model: the sizes of the groups of the hand-written model. A training can find a rule that
 needs fewer neurons. With the source "answers", the form of a cause is chosen by hand too,
-and so are the sums that make the targets of `writes` and of `naked` from the causes
-(`answers.cause_roles`): the numbers of the candidates say there which cause is a cell.
-For SAT, the sums that make the targets of `values`, `writes` and `can_branch` from the
-causes are written by hand too (`sat_answers.cause_roles`), and so are the two kinds of
-states of `conflict`.
+and so are the steps from the tables of the counts to a target. These steps are the five
+sentences of `sentences.py`, the same for each task, and no line of them names a task:
+a candidate that is single in a cause, a cause with no candidate, a written candidate
+that removes what is never together with it, a cause that is open, and the first thing
+that the search can choose. They say what the hand-written search needs from the neurons
+that it reads: a lesson with these targets still tells such a neuron its role. What a
+lesson knows of its task beside them: the form of an answer of Sudoku, a text with one
+digit for each cell (`sentences.one_place` finds the causes that are a cell from it), the
+order of the tries of a guess of SAT (`sat_answers.guess_marks`), and the two kinds of
+states of `conflict` of SAT.
+
+The lessons of the earlier runs have two sums more that a person wrote for one task: the
+removal of candidates of Sudoku and that of SAT. With the answers of a count
+(`Problems.together`), both are the third sentence with a table that a count fills
+(`sentences.never_together`). A target can also be a **mark**, which says how a state was
+made, and no sentence then reads the state for it (`Problems.marks`): `arrived` of the maze
+is the end of a way, and `sound` of Sudoku is 1 for a state with the answer of its puzzle
+inside and 0 for an end inside the puzzle that is not its answer, as `sound` of SAT
+is. `experiments/search_sentences/README.md` has the runs.
 
 The training of a chain with gradient descent (`learn`):
 
@@ -479,7 +493,7 @@ import time
 import numpy as np
 
 from bdh_sudoku.backtracking import answers, costed, graph, maze, maze_answers, relayed
-from bdh_sudoku.backtracking import sat_answers, shared, trained
+from bdh_sudoku.backtracking import sat_answers, sentences, shared, trained
 from bdh_sudoku.paths import REPO_DIR
 
 WEIGHTS_FILE = "results/inner/weights.npz"
@@ -979,6 +993,13 @@ ANSWER_FORMULAS = tuple(
 ANSWER_MAZE = tuple(
     dataclasses.replace(chain, source="answers", sites="links") for chain in SHARED_CHAINS["maze"]
 ) + (Chain("arrived", (), ("arrived",), method="shared", sites="one", source="answers"),)
+# The chain `arrived` of the maze with the cells as its sites, as `moves` has them, in the
+# place of one site: the weight of each cell is then the same one. A lesson with the marks
+# of the ends of the ways (`Problems.marks`) needs it at the full size: of 2,000 ways, a
+# few of the 256 cells are the end of none, and a weight of its own for such a cell gets
+# no example (`experiments/search_sentences/README.md` has the runs). `ANSWER_MAZE` keeps
+# the one site: the logs of the earlier experiments are from trainings with it.
+CELL_ARRIVED = dataclasses.replace(ANSWER_MAZE[1], sites="links")
 COST_CHAINS = {
     task: ANSWER_FORMULAS
     if task == "sat"
@@ -2994,7 +3015,7 @@ def _cause_sites(
     return sites, more, goals, facts
 
 
-def _answer_sites(layout, given, targets, causes):
+def _answer_sites(layout, given, targets, causes, marks=None):
     """Return what `_cause_sites` returns, for causes that the answers of puzzles give
     (`answers.causes`): the teacher gets no question.
 
@@ -3002,6 +3023,12 @@ def _answer_sites(layout, given, targets, causes):
     examples, as in `_cause_sites`: for each cause, the state with each neuron of the cause
     at 0 and each other given neuron at 1, and this state with one neuron of the cause at
     1. Their targets come from the causes: 0 for the first state, and 1 for each other.
+
+    With `marks` of a lesson with marks (`_answer_lesson`), no target of these states comes
+    from the causes. The target of such a state is a count: 1 if an answer of the lesson is
+    inside the state (`sentences.inside`), and else 0. In the first state of a cause no
+    answer is inside: each answer has a candidate of the cause. Without `alone` of the
+    marks, no such state joins the examples, and `made` is 0.
 
     The chain must have the form of `_cause_form`. The fact `asked` is 0. The sites are
     None, and the fact `failed` says why, if the causes do not have the same number of
@@ -3031,11 +3058,15 @@ def _answer_sites(layout, given, targets, causes):
     if not any(layout.width[name] // len(members) for name in layout.made):
         return end("No inner group has a neuron for each cause.")
     alone, off = answers.alone_states(causes, width)
+    sound = ~off
+    if marks is not None:
+        alone = alone if marks["alone"] else alone[:0]
+        sound = sentences.inside(alone, marks["answers"])
     facts |= {"sites": len(members), "made": len(alone)}
     more = np.asarray(given[source])
     more = {source: np.concatenate([more, alone.astype(more.dtype)])}
     goals = np.asarray(targets[top.name])
-    goals = {top.name: np.concatenate([goals, (~off)[:, None].astype(goals.dtype)])}
+    goals = {top.name: np.concatenate([goals, sound[:, None].astype(goals.dtype)])}
     return _sites_of_causes(members, source, width), more, goals, facts
 
 
@@ -3053,7 +3084,8 @@ def _answer_numbers(random, few, order=None, puzzles=0):
 
 
 def _answer_roles(
-    order, quiz, grids, causes, random, few, start, part=100_000, first=None, choice=0, never=None
+    order, quiz, grids, causes, random, few, start, part=100_000, first=None, choice=0, never=None,
+    marks=False,
 ):
     """Return the roles of Sudoku (`ANSWER_ROLES`) in states made from the puzzles `quiz` and
     their answers `grids`, with the targets that `causes` give: `random` random states
@@ -3074,8 +3106,19 @@ def _answer_roles(
 
     With `never`, the table of the candidates that are never together in answers, the role
     `causes` is the sum of that table (`answers.cause_roles`).
+
+    With `marks`, the role `sound` is a mark of how a state was made, and no sentence reads
+    the causes for it (`answers.kinds`): 1 for a random state with the answer inside, and
+    0 for an end inside the puzzle that is not the answer. A puzzle has one answer, so
+    such an end has no answer inside. Each other state has no mark. The random states with
+    a mark come first then, and the table of `sound` has a line for each of them only.
     """
     alive, _ = answers.random_states(quiz, grids, order, random, start + 1)
+    sound = None
+    if marks:
+        kind = answers.kinds(len(alive))
+        turn = np.concatenate([np.flatnonzero(kind != 1), np.flatnonzero(kind == 1)])
+        alive, sound = alive[turn], kind[turn][: int((kind != 1).sum())] == 0
     recall, decide = answers.marks(len(alive), order, start + 2)
     states = {"alive": alive, "recall": recall, "decide": decide}
     if few:
@@ -3092,11 +3135,14 @@ def _answer_roles(
         some = slice(begin, begin + part)
         roles = answers.cause_roles(
             flat["alive"][some], flat["recall"][some], flat["decide"][some], causes, order,
-            never=never,
+            never=never, sound=not marks,
         )
-        pieces.append(trained._named({name: roles[name] for name in ANSWER_ROLES[3:]}))
+        names = [name for name in ANSWER_ROLES[3:] if name in roles]
+        pieces.append(trained._named({name: roles[name] for name in names}))
     result = {"cand": flat["alive"], "recall": flat["recall"], "decide": flat["decide"]}
     result |= trained.joined(*pieces)
+    if marks:
+        result["sound"] = sound[:, None]
     if first is not None:
         result |= answers.guess_roles(flat["alive"], order, first)
     return trained._named(result)
@@ -5129,7 +5175,7 @@ def widen(layout, sites, tables, other, places):
 
 
 def sites_of(
-    task, size, layout, given, targets, seed=0, device=None, causes=None, links=None
+    task, size, layout, given, targets, seed=0, device=None, causes=None, links=None, marks=None
 ):
     """Return the sites of a chain for the method "shared", the examples of its training (the
     given outputs and the targets) and facts.
@@ -5203,7 +5249,7 @@ def sites_of(
         ask = teacher(task, size, layout)
         return _found_sites(layout, given, targets, ask, seed, device)
     elif (task, name) == ("sudoku", "causes") and causes is not None:
-        return _answer_sites(layout, given, targets, causes)
+        return _answer_sites(layout, given, targets, causes, marks)
     elif (task, name) == ("sat", "causes") and causes is not None:
         sites = _formula_sites(layout, causes, size.variables)
     elif (task, name) == ("sudoku", "causes"):
@@ -5458,11 +5504,20 @@ class Problems:
     - `teacher`: False if the teacher of the task of the model does not know these problems,
       because they have other rules. A training then has no check with the teacher, and
       no fact of it: the teacher would give targets of other rules.
-    - `together(size, seed)`, for Sudoku: more answers, for the count of the candidates
-      that are never together in an answer (`answers.never_together`). With it, the
-      removal of candidates comes from that count, and not from the hand-written sum of
-      the causes (`answers.cause_roles` with `never`). The teacher gives that other sum:
-      a record with `together` and `teacher` is a `ValueError` of a lesson.
+    - `together(size, seed)`, for Sudoku and for the formulas: more answers, for the count
+      of the candidates that are never together in an answer
+      (`sentences.never_together`). With it, the removal of candidates comes from that
+      count, and not from the hand-written sum of the causes (`answers.cause_roles` and
+      `sat_answers.cause_roles` with `never`). For Sudoku, the teacher gives another sum:
+      a record of Sudoku with `together` and `teacher` is a `ValueError` of a lesson.
+    - `marks`, for the maze: True if the target `arrived` is the mark of the end of a way
+      (`maze_answers.states`), and not what the state says of the goal. A chain that
+      learns `arrived` then has the states of the ways only. For Sudoku: True if the target
+      `sound` is a mark of how a state was made (`_answer_roles`), and not the sentence
+      that reads the causes. A chain that reads or learns `sound` then has the states with
+      a mark only.
+    - `alone`, for Sudoku with `marks`: False if the states with one cause alone do not
+      join the examples of a chain with the causes as its sites (`_answer_sites`).
 
     No function of these is the teacher: none says what a neuron must give in a state.
     """
@@ -5477,6 +5532,8 @@ class Problems:
     form: object = lambda found, size: None
     teacher: bool = True
     together: object = None
+    marks: bool = False
+    alone: bool = True
 
 
 def _pairs_form(causes, size):
@@ -5640,6 +5697,12 @@ def _answer_lesson(size, puzzles, random, few, seed, most=None, guess=False, pro
     and the sum reads the causes for "single". The result of a lesson that fails has no
     facts: the reason has the number. Such problems with the teacher are a `ValueError`:
     the teacher gives the other sum.
+
+    With `marks` of the problems, the target `sound` is a mark of how a state was made
+    (`_answer_roles`), and only the random states of two kinds have it: `marked` of the
+    facts is their number. The result then has `marks`, for the states that the sites of
+    a chain add (`_answer_sites`): `answers`, the answers of the lesson as a table
+    (answers, candidates), and `alone`, that of the problems.
     """
     order = size.order
     # The data has a number of puzzles: other problems do not have this limit.
@@ -5700,16 +5763,21 @@ def _answer_lesson(size, puzzles, random, few, seed, most=None, guess=False, pro
     if first is not None:
         choice = [int(GUESS_CHOICE * random), int(GUESS_CHOICE * less[0])]
     roles = _answer_roles(
-        order, quiz, grids, causes, random, few, seed, first=first, choice=choice[0], never=never
+        order, quiz, grids, causes, random, few, seed, first=first, choice=choice[0], never=never,
+        marks=given.marks,
     )
     fresh = _answer_roles(
         order, other_quiz, other_grids, causes, *less, seed + 5, first=first, choice=choice[1],
-        never=never,
+        never=never, marks=given.marks,
     )
     facts["states"], check["states"] = (
         len(states["cand"]) - more_states
         for states, more_states in zip((roles, fresh), choice, strict=True)
     )
+    if given.marks:
+        facts["marked"], check["marked"] = len(roles["sound"]), len(fresh["sound"])
+        used = answers.one_hot(np.asarray(grids), order * order).reshape(len(grids), -1)
+        more = more | {"marks": {"answers": used, "alone": given.alone}}
     if first is not None:
         facts["guess"]["choice_states"], facts["guess"]["check"]["choice_states"] = choice
     result = {"roles": roles, "fresh": fresh, "causes": causes, "facts": facts | {"check": check}}
@@ -5731,7 +5799,7 @@ def _keys(given):
     return keys
 
 
-def _formula_roles(size, quiz, values, causes, random, few, start):
+def _formula_roles(size, quiz, values, causes, random, few, start, never=None):
     """Return the roles of SAT (`SAT_ANSWER_ROLES`) in states made from the formulas `quiz`
     and their answers `values`, with the targets that `causes` give: `random` states made
     from the formulas (`sat_answers.states`, the seed `start + 1`), and then `few` states
@@ -5744,13 +5812,14 @@ def _formula_roles(size, quiz, values, causes, random, few, start):
     other targets come from the causes (`sat_answers.cause_roles`), and so do the pairs of
     the literals in `force` of the states that are made from formulas. The states with few
     causes are those of the trainings with the teacher: their generator has the variables
-    of the model, and not the causes.
+    of the model, and not the causes. With `never`, the table of a count of the answers,
+    the target `falsify` is the sentence of the removal (`sat_answers.cause_roles`).
     """
     states, sound = sat_answers.states(quiz, values, size, random, start + 1, causes)
     if few:
         states = trained.joined(states, sat_few(few, size.variables, size.clauses, start + 4))
     names = ("alive", "force", "decide", "undecide")
-    roles = sat_answers.cause_roles(*(states[name] for name in names), causes)
+    roles = sat_answers.cause_roles(*(states[name] for name in names), causes, never=never)
     return trained._named(states | roles | {"sound": sound[:, None]})
 
 
@@ -5801,27 +5870,58 @@ def _formula_lesson(size, formulas, random, few, seed, problems=None):
     The result has `failed` only, the reason, if the answers give no causes for the
     targets (`formula_causes`). No training of such a chain starts then, and no roles are
     made.
+
+    With `together` of the problems, the target `falsify` comes from a count, as the
+    removal of candidates of Sudoku does (`_answer_lesson`): the literals that are never
+    together in the answers of the lesson and in those of `together`
+    (`sat_answers.never_together`). The facts have the count under `together`: its
+    `answers`, its `pairs`, and `outside`, the pairs with no cause that has both literals.
+    The check has `together`, the answers of the formulas of the test with two true
+    literals of a pair (`sat_answers.both`). One such answer or more is a case of
+    `failed`, and so is an answer of `together` that does not have exactly one literal of
+    each cause. With a table that has the pairs of the causes only (`outside` is 0), the
+    targets are those of the sum of a person, so the check with the teacher holds.
     """
     _answer_numbers(random, few)
     found = formula_causes(size, formulas, seed, problems)
     if "failed" in found:
         return found
     causes, facts, check = found["causes"], found["facts"], found["check"]
+    given, never = problems or PROBLEMS["sat"], None
+    if given.together is not None:
+        more = np.asarray(given.together(size, seed), dtype=bool)
+        unfit = given.misfits(more, causes, size)
+        if unfit:
+            text = f"{unfit} pairs of an answer of the count and a cause do not fit"
+            return {"failed": f"{text}: the search for the causes needs more answers."}
+        counted = np.concatenate([np.asarray(found["values"], dtype=bool), more])
+        never = sat_answers.never_together(counted)
+        inside = np.zeros_like(never)
+        for cause in causes:
+            inside[np.ix_(cause, cause)] = True
+        facts["together"] = {"answers": len(counted), "pairs": int(never.sum()) // 2}
+        facts["together"]["outside"] = int((never & ~inside).sum()) // 2
+        check["together"] = sat_answers.both(found["fresh_values"], never)
+        if check["together"]:
+            text = f"{check['together']} answers of the formulas of the test have two literals"
+            text = f"{text} that are never together in the answers of the count"
+            return {"failed": f"{text}: the count needs more answers."}
     # A fifth as many states of each kind for the test. A lesson with a state made from a
     # formula has such a state in its test too: a chain that learns `sound` has no other
     # state. A lesson with no such state has a state with few causes in its test.
     less = [max(1, random // 5) if random else 0, few // 5]
     if not sum(less):
         less = [0, 1]
-    roles = _formula_roles(size, found["quiz"], found["values"], causes, random, few, seed)
+    places = size, found["quiz"], found["values"], causes
+    roles = _formula_roles(*places, random, few, seed, never=never)
     places = size, found["fresh_quiz"], found["fresh_values"], causes
-    fresh = _formula_roles(*places, *less, seed + 5)
+    fresh = _formula_roles(*places, *less, seed + 5, never=never)
     for told, states in ((facts, roles), (check, fresh)):
         told["states"], told["marked"] = len(states["alive"]), len(states["sound"])
     return {"roles": roles, "fresh": fresh, "causes": causes, "facts": facts | {"check": check}}
 
 
-def _maze_roles(size, quiz, ways, found, random, start):
+def _maze_roles(size, quiz, ways, found, random, start, marks=False):
     """Return the roles of the maze (`MAZE_ANSWER_ROLES`) in states made from the mazes
     `quiz` and their ways, with the targets that `found` gives, which is what the steps of
     the ways of a training have in common (`maze_moves`): the states of
@@ -5837,12 +5937,20 @@ def _maze_roles(size, quiz, ways, found, random, start):
     The random states are those of the trainings with the teacher: their generator has
     the rows and the columns of the model for the number of the cells only, and no target
     of a move comes from it.
+
+    With `marks`, the target `arrived` is the mark of the end of a way
+    (`maze_answers.states`): the state is the last one of its way. Only the states of the
+    ways have it, which come first: the table of `arrived` then has a line for each of
+    them, and each other table a line for each state. No line of the target then says
+    where the goal is.
     """
-    states = maze_answers.states(quiz, ways, start + 1)
+    states, last = maze_answers.states(quiz, ways, start + 1, marks=True)
     if random:
         more = trained.maze_random(random, size.rows, size.columns, start + 4)
         states = trained.joined(states, more)
     roles = maze_answers.move_roles(states["here"], states["free"], states["arrive"], found)
+    if marks:
+        roles["arrived"] = last[:, None].astype(np.int64)
     return trained._named(states | roles)
 
 
@@ -5924,7 +6032,9 @@ def _maze_lesson(size, mazes, random, few, seed, problems=None):
     states of the ways of its mazes and a fifth as many random states, with the targets
     that the steps of the training give. `states` of the facts is the number of the
     states, and those of the test are under `check`. The maze has no states with few
-    causes: `few` is not read.
+    causes: `few` is not read. With `marks` of the problems, the target `arrived` is the
+    mark of the end of a way, for the states of the ways only (`_maze_roles`): `marked` of
+    the facts is their number.
 
     The result has `failed` only, the reason, if the ways are too few (`maze_moves`). No
     training of a chain of the maze starts then, and no roles are made. This holds for
@@ -5952,11 +6062,14 @@ def _maze_lesson(size, mazes, random, few, seed, problems=None):
     if "failed" in found:
         return found
     common, facts, check = found["moves"], found["facts"], found["check"]
-    roles = _maze_roles(size, found["quiz"], found["ways"], common, random, seed)
+    marks = (problems or PROBLEMS["maze"]).marks
+    roles = _maze_roles(size, found["quiz"], found["ways"], common, random, seed, marks)
     places = size, found["fresh_quiz"], found["fresh_ways"], common
-    fresh = _maze_roles(*places, random // 5, seed + 5)
+    fresh = _maze_roles(*places, random // 5, seed + 5, marks)
     for told, states in ((facts, roles), (check, fresh)):
         told["states"] = len(states["here"])
+        if marks:
+            told["marked"] = len(states["arrived"])
     result = {"roles": roles, "fresh": fresh, "links": found["links"], "moves": common}
     return result | {"facts": facts | {"check": check}}
 
@@ -5967,15 +6080,28 @@ def _lesson_of(whole, layout, needs=False):
     role of the chain. A lesson with `failed` stays.
 
     - Sudoku: a chain that does not need the roles of the guess has the lesson without its
-      last states, which are for the choice of a guess (`states` of the facts).
+      last states, which are for the choice of a guess (`states` of the facts). With the
+      marks of the states (`Problems.marks`), a chain that reads or learns `sound` has the
+      states with a mark only (`marked` of the facts), which come first. A chain that
+      needs the roles of the guess cannot read `sound` then: a `ValueError`.
     - SAT: a chain that reads or learns `sound` has the states that are made from formulas
       (`marked` of the facts), which come first. Each other chain has each state.
-    - The maze: each chain has each state.
+    - The maze: each chain has each state. With the marks of the ends of the ways
+      (`Problems.marks`), a chain that reads or learns `arrived` has the states of the
+      ways (`marked` of the facts), which come first.
     """
+    marked = "roles" in whole and "marked" in whole["facts"] and "sound" in _needed(layout)
+    if needs and marked and layout.task == "sudoku":
+        text = f"The chain {layout.chain.name} needs the roles of the guess and reads `sound`"
+        raise ValueError(f"{text}: with the marks of the states, only a part of them has it.")
     if "roles" not in whole or needs:
         return whole
     key = "states"
     if layout.task == "sat" and "sound" in _needed(layout):
+        key = "marked"
+    if layout.task == "sudoku" and marked:
+        key = "marked"
+    if layout.task == "maze" and "arrived" in _needed(layout) and "marked" in whole["facts"]:
         key = "marked"
     counts = whole["facts"][key], whole["facts"]["check"][key]
     return whole | {
@@ -6332,6 +6458,13 @@ def train(
                     # The data has a number of puzzles: other problems do not.
                     limit = size.order if "sudoku" not in (problems or {}) else None
                     _answer_numbers(random, few, limit, searches)
+                    reads = _needed(Layout(task, chain, sizes_of(model, task), spare))
+                    if (problems or {}).get(task, PROBLEMS[task]).marks and "sound" in reads:
+                        if random < 2:
+                            # Of three random states, the second one has no mark.
+                            text = f"The chain {chain.name} of {task} has the marks of the states"
+                            text = f"{text} for `sound`: only random states have a mark, and"
+                            raise ValueError(f"{text} its lesson needs two of them or more.")
                     continue
                 if task == "maze":
                     # The ways give states: such a chain needs no random state.
@@ -6548,7 +6681,8 @@ def train(
                     # for a chain with `small`, the causes of the lesson of the small sizes.
                     causes = mine["causes"] if from_answers and task == "sudoku" else few_pairs
                     sites, extra, goals, found = sites_of(
-                        task, first, low, few_given, few_targets, seed, device, causes, few_links
+                        task, first, low, few_given, few_targets, seed, device, causes, few_links,
+                        mine.get("marks") if from_answers and task == "sudoku" else None,
                     )
                     if needs and sites is not None and chain.sites == "cells":
                         # The states that the search for the sites makes for the teacher.

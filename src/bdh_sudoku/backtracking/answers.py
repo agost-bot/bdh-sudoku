@@ -10,11 +10,14 @@ answers, and no function here calls that rule function.
   cell, and those of a digit in a row, a column or a box. The search is told this form of a
   cause. It is not told what a row or a box is.
 - `random_states` makes random states from puzzles and their answers. A state says which
-  digits are still candidates of each cell.
+  digits are still candidates of each cell. `kinds` has the kind of each of them: a mark of
+  how the state was made, which says of two kinds if the state has an answer inside.
 - `cause_roles` gives the roles of rule neurons in a state from the causes: `sound` is 0 if
   each candidate of a cause is 0, and the neurons that remove candidates count the causes
   in which another candidate is the last one. The answers give which candidates share a
-  cause. The sums of `cause_roles` are written by hand.
+  cause. The steps from the causes to a role are sentences of `sentences.py`, which a
+  person wrote and which know no task. With no table of `never_together`, the removal is
+  a sum that a person wrote for Sudoku.
 - `guess_costs` counts the cost of a first guess: the number of guesses of a plain search
   that has the causes as its rules and starts with this guess. It says in which of two
   classes of cells a guess costs less: a cell with 2 candidates, or a cell with more. The
@@ -41,7 +44,7 @@ import multiprocessing
 import numpy as np
 
 from bdh_sudoku import data
-from bdh_sudoku.backtracking import choice, trained
+from bdh_sudoku.backtracking import choice, sentences, trained
 from bdh_sudoku.paths import REPO_DIR
 
 TRAIN_FILE = REPO_DIR / "data" / "train.csv"
@@ -232,6 +235,16 @@ def random_states(puzzles, grids, order, count, seed, crowd=0.0, part=50_000):
     return np.concatenate(states), np.concatenate(owners)
 
 
+def kinds(count):
+    """Return the kind of each of `count` states of `random_states` (0, 1 or 2): the number
+    of the state modulo 3. The kind is a mark of how the state was made, for a puzzle with
+    one answer: a state of the kind 0 has the answer inside, and a state of the kind 2 has
+    no answer inside, because it is an end inside the puzzle that is not the answer. A
+    state of the kind 1 has no such mark for a neuron that reads causes: no answer is
+    inside, and each cause can still have a candidate."""
+    return np.arange(count) % 3
+
+
 def causes(grids, order, limit=100_000):
     """Return the causes of a conflict that the answers give, and facts of the search.
 
@@ -338,22 +351,17 @@ def never_together(grids, order):
     that an answer can have both, and that no answer of the count has. A candidate that no
     answer has is never together with any candidate. `both` counts, for other answers,
     those that have two candidates of the table: it must be 0."""
-    hot = one_hot(grids, order * order).reshape(len(grids), -1).astype(np.float32)
-    never = (hot.T @ hot) == 0
-    np.fill_diagonal(never, False)
-    return never
+    return sentences.never_together(one_hot(grids, order * order).reshape(len(grids), -1))
 
 
 def both(grids, never, order, part=20_000):
     """Return the number of the answers that have two candidates which are never together
     by the table `never` (`never_together`). With answers that the count did not get,
     this is a check of the table: it must be 0."""
-    table = np.asarray(never, dtype=np.float32)
     total = 0
     for begin in range(0, len(grids), part):
         hot = one_hot(grids[begin : begin + part], order * order)
-        hot = hot.reshape(len(hot), -1).astype(np.float32)
-        total += int((((hot @ table) * hot).sum(axis=1) > 0).sum())
+        total += sentences.both(hot.reshape(len(hot), -1), never, part)
     return total
 
 
@@ -386,21 +394,25 @@ def alone_states(found, width):
     return alone.reshape(-1, width), off.reshape(-1)
 
 
-def cause_roles(cand, recall, decide, found, order, part=20_000, never=None):
+def cause_roles(cand, recall, decide, found, order, part=20_000, never=None, sound=True):
     """Return roles of the rule neurons of Sudoku in some states, from the causes of the
     answers. The function does not call the teacher, and it has no row, no column and no
-    box: the causes say which candidates belong together. It is not free of the rules of
-    Sudoku: the sums below are the hand-written rule of the removal of candidates, and the
-    numbers of the candidates say which causes are cells. `cand`, `recall` and `decide` are
+    box: the causes say which candidates belong together. `cand`, `recall` and `decide` are
     tables (states, candidates): the candidates that are alive, the clues, and the guess
     (see `trained.sudoku_roles`).
 
-    A candidate is **single** in a cause if it is alive and no other candidate of the
-    cause is. A cause of a cell has the candidates of one cell: the numbers of the
-    candidates say which they are (cell * side + digit). The roles:
+    Each role but `causes` with no table is a sentence of `sentences.py`, which knows no
+    task. A candidate is **single** in a cause if it is alive and no other candidate of the
+    cause is (`sentences.single`). A cause is a **place** if its candidates have one place
+    of the answer in common (`sentences.one_place`): an answer is a text of one digit for
+    each cell, and the candidate of a digit in a cell has the number cell * side + digit.
+    This is the form of an answer, and no rule of the puzzle. The neurons that give the
+    answer read the candidates of a place. The roles:
 
-    - `sound`: no cause has each of its candidates at 0.
-    - `naked`: the candidate is single in the cause of its cell.
+    - `sound`: no cause has each of its candidates at 0 (`sentences.dead`). Without
+      `sound`, the result has no such role: a lesson with marks has its own
+      (`inner._answer_roles`).
+    - `naked`: the candidate is single in the cause of its place.
     - `hidden`: the number of the other causes in which the candidate is single. For the
       teacher, this is the sum of `hidden_row`, `hidden_column` and `hidden_box`: the
       answers do not say which cause is a row.
@@ -410,52 +422,50 @@ def cause_roles(cand, recall, decide, found, order, part=20_000, never=None):
       causes of no cell in which that candidate is single, and 1 more if it is a clue, and
       1 more if it is the guess.
 
-    The answers give which candidates share a cause. The sums are written by hand: they are
-    the rule of `trained.sudoku_roles`, with the causes of the answers in the place of the
-    rows, the columns and the boxes. A cell counts in another way than the other causes
-    there, and so it does here.
+    With no table `never`, the role `causes` is a sum that a person wrote for Sudoku: the
+    rule of `trained.sudoku_roles`, with the causes of the answers in the place of the
+    rows, the columns and the boxes. A place counts in another way than the other causes
+    there, and so it does here. The lessons of the earlier runs have this sum.
 
     With `never`, the table of the candidates that are never together in the answers
-    (`never_together`), the role `causes` is another sum, with one rule for each
-    candidate: a candidate that is **written** removes each candidate that is never
-    together with it. A candidate is written once for each cause in which it is single,
-    once more if it is a clue, and once more if it is the guess. So `causes` is, for each
-    other candidate that is never together with the candidate, the number of times that
-    it is written. This sum reads no cause and no cell: the causes are in it only by what
-    is single, the roles `naked` and `hidden`. It is not the sum of the hand-written
-    model: there a clue and a guess remove the candidates of their cell only, and a
-    candidate that is single in its cell does not count for its cell.
+    (`never_together`), the role `causes` is the sentence `sentences.removed`: a candidate
+    that is **written** removes each candidate that is never together with it. A candidate
+    is written once for each cause in which it is single, once more if it is a clue, and
+    once more if it is the guess. So `causes` is, for each other candidate that is never
+    together with the candidate, the number of times that it is written. This sum reads
+    no cause and no place: the causes are in it only by what is single, the roles `naked`
+    and `hidden`. It is not the sum of the hand-written model: there a clue and a guess
+    remove the candidates of their cell only, and a candidate that is single in its cell
+    does not count for its cell. With `never`, no line of this function is a rule of
+    Sudoku: the roles are the sentences, the tables of the counts, and the form of an
+    answer.
     """
     side = order * order
-    members = np.zeros((len(found), side**3), dtype=np.float32)
-    for number, cause in enumerate(found):
-        members[number, cause] = 1
-    cells = np.array([len({candidate // side for candidate in cause}) == 1 for cause in found])
+    table = sentences.members(found, side**3)
+    place = sentences.one_place(found, np.arange(side**3) // side)
     eye = np.eye(side**3, dtype=np.float32)
-    near = ((members[~cells].T @ members[~cells]) > 0).astype(np.float32) * (1 - eye)
-    same_cell = ((members[cells].T @ members[cells]) > 0).astype(np.float32) * (1 - eye)
-    apart = None
-    if never is not None:
-        apart = np.asarray(never, dtype=np.float32)
-        if apart.shape != (side**3, side**3):
-            text = f"The table of the candidates that are never together has the form {apart.shape}"
-            raise ValueError(f"{text}, and not ({side**3}, {side**3}).")
+    near = ((table[~place].T @ table[~place]) > 0).astype(np.float32) * (1 - eye)
+    same_place = ((table[place].T @ table[place]) > 0).astype(np.float32) * (1 - eye)
+    if never is not None and np.shape(never) != (side**3, side**3):
+        text = f"The table of the candidates that are never together has the form {np.shape(never)}"
+        raise ValueError(f"{text}, and not ({side**3}, {side**3}).")
     parts = {"sound": [], "naked": [], "hidden": [], "causes": []}
     for begin in range(0, len(cand), part):
         alive = np.asarray(cand[begin : begin + part], dtype=np.float32)
-        # A cause with one alive candidate: this candidate is single in it.
-        alone = ((alive @ members.T) == 1).astype(np.float32)
-        naked = alive * (alone[:, cells] @ members[cells])
-        hidden = alive * (alone[:, ~cells] @ members[~cells])
-        own = hidden + np.asarray(recall[begin : begin + part], dtype=np.float32)
-        own = own + np.asarray(decide[begin : begin + part], dtype=np.float32)
-        parts["sound"].append(((alive @ members.T) > 0).all(axis=1, keepdims=True))
+        naked = sentences.single(alive, table[place])
+        hidden = sentences.single(alive, table[~place])
+        marks = np.asarray(recall[begin : begin + part], dtype=np.float32)
+        marks = marks + np.asarray(decide[begin : begin + part], dtype=np.float32)
+        if sound:
+            parts["sound"].append(~sentences.dead(alive, table)[:, None])
         parts["naked"].append(naked)
         parts["hidden"].append(hidden)
         if never is None:
-            parts["causes"].append((naked + hidden) @ near + own @ same_cell)
+            parts["causes"].append((naked + hidden) @ near + (hidden + marks) @ same_place)
         else:
-            parts["causes"].append((naked + own) @ apart)
+            parts["causes"].append(sentences.removed(naked + hidden + marks, never))
+    if not sound:
+        del parts["sound"]
     return {name: np.concatenate(values).astype(np.int64) for name, values in parts.items()}
 
 

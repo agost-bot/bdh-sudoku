@@ -1,0 +1,149 @@
+"""The sentences of a search: what follows from a state, for each task.
+
+A lesson with no teacher makes the target of a neuron from the state of a search and from
+tables that a count fills from the answers of its problems. The functions here are the steps
+from the tables to a target. Each one is a sentence about a search, and none names a task:
+this module has no cell, no row, no variable, no clause and no maze, and it imports no
+module of a task. The lessons of Sudoku (`answers.cause_roles`), of the formulas
+(`sat_answers.cause_roles`) and of the maze (`maze_answers.move_roles`) call them.
+
+The words. A state is a set of **candidates** that are alive: a digit in a cell, a literal
+of a formula. An **answer** has some of the candidates. A candidate is a whole number, the
+column of a table (answers, candidates) that is True for a candidate of the answer. The
+counts give two tables:
+
+- A **cause** is a set of candidates of which each answer has exactly one
+  (`answers.causes_of` is the search for the causes). `members` has the causes as a table.
+- Two candidates are **never together** if no answer has both (`never_together`).
+
+The sentences:
+
+1. `single`: a candidate is the one that is left of a cause. Each answer has one candidate
+   of the cause, so each answer in the state has this one.
+2. `dead`: a cause has no candidate left. No answer is in the state.
+3. `removed`: a candidate that is **written** removes each candidate that is never together
+   with it. Written means: the search takes it as a part of the answer. What writes a
+   candidate is the affair of the lesson: a single one, a clue, a guess.
+4. `open_causes`: a cause has more than one candidate left. The search can choose there.
+5. `first`: of the things that the search can choose, it takes the first one in their order.
+
+The sentences 1 to 3 hold for each task whose answers have the tables: they are steps of
+logic from "exactly one" and "never both", and no choice of a person for a task. The
+sentences 4 and 5 are the order of the tries of the hand-written search. A person wrote all
+five. They say what the hand-written search needs from the neurons that it reads, and a
+lesson with these targets still tells such a neuron its role.
+
+`one_place` reads the form of an answer, and no rule: an answer is a text, and a candidate
+is one character in one place of it.
+
+`inside` is no sentence of the search. It is a count for a **mark**: a state with an answer
+of a table inside is sound, whatever the neurons of the state say. A lesson with marks has
+such targets in the place of the second sentence (`inner.Problems.marks`).
+"""
+
+import numpy as np
+
+
+def members(found, width):
+    """Return the causes as a table (causes, candidates) of 0 and 1: 1 for a candidate of
+    the cause. `found` is a list of causes, and a cause is a list of the numbers of its
+    candidates. A number that is no whole number from 0 to `width` - 1 is a `ValueError`: a
+    table would take -1 as the last candidate, with no error."""
+    table = np.zeros((len(found), width), dtype=np.float32)
+    for number, cause in enumerate(found):
+        for candidate in cause:
+            whole = isinstance(candidate, (int, np.integer)) and not isinstance(candidate, bool)
+            if not whole or not 0 <= candidate < width:
+                text = f"The candidate {candidate!r} of a cause is no whole number"
+                raise ValueError(f"{text} from 0 to {width - 1}.")
+        table[number, list(cause)] = 1
+    return table
+
+
+def never_together(used):
+    """Return for each two candidates if no answer has both: a table of True and False
+    (candidates, candidates), with False for a candidate and itself. `used` (answers,
+    candidates) is True for a candidate that the answer has. This is a count, with no cause
+    and no rule. A candidate that no answer has is never together with any candidate."""
+    hot = np.asarray(used, dtype=bool).astype(np.float32)
+    never = (hot.T @ hot) == 0
+    np.fill_diagonal(never, False)
+    return never
+
+
+def both(used, never, part=20_000):
+    """Return the number of the answers of `used` (answers, candidates) that have two
+    candidates which the table `never` keeps apart (`never_together`). With answers that the
+    count did not get, this is a check of the table: it must be 0."""
+    used = np.asarray(used, dtype=bool)
+    table = np.asarray(never, dtype=np.float32)
+    total = 0
+    for begin in range(0, len(used), part):
+        hot = used[begin : begin + part].astype(np.float32)
+        total += int((((hot @ table) * hot).sum(axis=1) > 0).sum())
+    return total
+
+
+def inside(alive, used):
+    """Return the states (states,) in which an answer of the table `used` (answers,
+    candidates) is inside: each candidate of the answer is alive. This is a count of
+    answers, and no sentence of the search: such a state is sound for sure, and a state
+    with no answer of the table inside is dead only if the table has each answer that the
+    state can have."""
+    gone = (~(np.asarray(alive) > 0)).astype(np.float32)
+    return ((gone @ np.asarray(used, dtype=np.float32).T) == 0).any(axis=1)
+
+
+def single(alive, table):
+    """Return for each candidate of each state the number of the causes in which it is
+    single: it is alive, and no other candidate of the cause is. `alive` (states,
+    candidates) is above 0 for a candidate that is alive, and `table` is `members` of the
+    causes. The result has the form of `alive`."""
+    alive = (np.asarray(alive) > 0).astype(np.float32)
+    alone = ((alive @ table.T) == 1).astype(np.float32)
+    return alive * (alone @ table)
+
+
+def dead(alive, table):
+    """Return for each state if a cause has no alive candidate (states,): the state has no
+    answer then. With no cause, no state is dead."""
+    alive = (np.asarray(alive) > 0).astype(np.float32)
+    return ((alive @ table.T) == 0).any(axis=1)
+
+
+def removed(written, never):
+    """Return for each candidate of each state the number of times that it is removed: the
+    number of times that the candidates which are never together with it are written.
+    `written` (states, candidates) has the number of times that a candidate is written,
+    and `never` is the table of `never_together`. A table of another form than
+    (candidates, candidates) is a `ValueError`."""
+    written = np.asarray(written, dtype=np.float32)
+    never = np.asarray(never, dtype=np.float32)
+    if never.shape != (written.shape[1], written.shape[1]):
+        text = f"The table of the candidates that are never together has the form {never.shape}"
+        raise ValueError(f"{text}, and not ({written.shape[1]}, {written.shape[1]}).")
+    return written @ never
+
+
+def open_causes(alive, table):
+    """Return for each cause of each state if it is open (states, causes): more than one of
+    its candidates is alive. For a cause of two candidates: both are."""
+    alive = (np.asarray(alive) > 0).astype(np.float32)
+    return (alive @ table.T) > 1
+
+
+def first(option):
+    """Return True for the first thing of each line that is above 0 (states, things), in the
+    order of the things, and False for each other one. A line with none has no True."""
+    option = np.asarray(option) > 0
+    return option & (np.cumsum(option, axis=1) == 1)
+
+
+def one_place(found, place_of):
+    """Return for each cause if its candidates have one place of the answer in common
+    (causes,). `place_of` has the place of each candidate: an answer is a text, and a
+    candidate is one character in one place of it. The neurons that give the answer read
+    the candidates of a place, so a candidate that is single in such a cause is the
+    character of its place."""
+    place_of = np.asarray(place_of)
+    return np.array([len({int(place_of[k]) for k in cause}) == 1 for cause in found], dtype=bool)

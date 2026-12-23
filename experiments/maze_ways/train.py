@@ -12,6 +12,15 @@ comparison) and `threads` (those of the comparison: each processor). A seed, `ra
 `compare` are 0 or more, and `lesson` and `threads` are 1 or more. `device` is cpu or
 cuda, and no argument can be there twice.
 
+With `marks=1`, the target of the chain `arrived` is a mark of the ways: a state is marked
+if it is the last one of its way (`maze_answers.states`). Without it the target says that
+the search is in the goal, from where the maze has its goal. The chain then has the states
+of the ways only, and a line of a chain has `marked`, their number. With `cells=1`, the
+chain `arrived` has the cells as its sites, as `moves` has them (`inner.CELL_ARRIVED`):
+the weight of each cell is the same one. Without it, each cell has a weight of its own.
+The first line of the log has "marks" and "cells" of such a run. `../search_sentences` has
+the runs with these arguments.
+
 The teacher is the rule function of the normal search program (`trained.maze_roles`): it
 says what each neuron must give in a state of a search, and it finds the neighbors of a
 cell from its row and its column. No training of this script reads it. A maze of a
@@ -105,6 +114,7 @@ A line with `model` is a run of a model on mazes (with `compare`):
   has mazes with random walls in its grid.
 """
 
+import dataclasses
 import json
 import os
 import sys
@@ -167,6 +177,8 @@ def line_of(seed, fact, learned, model):
     line |= {"source": fact["source"]}
     if "answers" in fact:
         line |= {"links": fact["answers"]["links"], "known": fact["answers"]["known"]}
+        if "marked" in fact["answers"]:
+            line["marked"] = fact["answers"]["marked"]
     line["exact"] = fact["exact"]
     names = ("examples", "wrong_examples", "test_examples", "test_wrong_examples")
     every = (*names, "test_seen", "small_examples", *(f"teacher_{name}" for name in names))
@@ -208,6 +220,10 @@ def main():
         raise SystemExit("The argument `device` is cpu or cuda.")
     random, count = int(options.pop("random", RANDOM)), int(options.pop("compare", "0"))
     threads = int(options.pop("threads", os.cpu_count()))
+    marks, cells = options.pop("marks", "0"), options.pop("cells", "0")
+    for name, value in (("marks", marks), ("cells", cells)):
+        if value not in ("0", "1"):
+            raise SystemExit(f"The argument `{name}` is 0 or 1.")
     if options:
         raise SystemExit(f"The script has no argument `{sorted(options)[0]}`.")
     for name, number in {"seeds": min(seeds), "random": random, "compare": count}.items():
@@ -221,16 +237,27 @@ def main():
         size.rows, size.columns, size.variables, size.clauses, size.order, inner.NET_FORM
     )
     head = f"{size_name} size, random {random}, device {device}, lesson {lesson}"
-    print(f"{head}, compare {count}", flush=True)
+    head = f"{head}, compare {count}"
+    # A run without the argument calls the training as the earlier runs did.
+    more = {}
+    if marks == "1":
+        record = dataclasses.replace(inner.PROBLEMS["maze"], marks=True)
+        more = {"problems": {"maze": record}}
+        head += ", marks"
+    mine = inner.ANSWER_MAZE
+    if cells == "1":
+        mine = (inner.ANSWER_MAZE[0], inner.CELL_ARRIVED)
+        head += ", cells"
+    print(head, flush=True)
     if count:
         start = time.perf_counter()
         line = {"model": "hand", "mazes": compare(model, count, threads, "hand")}
         print(json.dumps(line | {"seconds": round(time.perf_counter() - start, 1)}), flush=True)
-    chains = {"maze": inner.ANSWER_MAZE}
+    chains = {"maze": mine}
     for seed in seeds:
         learned, facts = inner.train(
             size, model, ("maze",), chains, searches=lesson, random=random, few=0, seed=seed,
-            device=device,
+            device=device, **more,
         )
         for fact in facts:
             print(json.dumps(line_of(seed, fact, learned, model)), flush=True)

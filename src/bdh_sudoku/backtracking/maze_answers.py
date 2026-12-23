@@ -30,9 +30,11 @@ examples from mazes and their ways, and no function here calls that rule functio
   states some more cells count as entered, at random. They are made up: a search need
   not reach each of them.
 - `move_roles` gives the roles of the rule neurons in a state: the search enters the first
-  cell that it can enter (`possible`). `link_roles` is the same rule as sums that a person
-  wrote, with the links and with the free cells: no lesson calls it, and it is a check.
-  The role `arrived` does not come from the ways: it says that the search is in the goal.
+  cell that it can enter (`possible`, and `sentences.first`, which knows no task).
+  `link_roles` is the same rule as sums that a person wrote, with the links and with the
+  free cells: no lesson calls it, and it is a check. The role `arrived` says that the
+  search is in the goal. With the marks of `states`, it comes from the ways: a state is
+  marked if it is the last one of its way.
 
 A way gives no order of the neighbors of a cell. A depth-first search may try each free
 neighbor that it did not enter: such a cell can be a dead end, and then it is no step of a
@@ -49,7 +51,7 @@ out of the same mazes, and for some of them another way.
 
 import numpy as np
 
-from bdh_sudoku.backtracking import maze
+from bdh_sudoku.backtracking import maze, sentences
 
 # The most states of `states` for one maze: as many as the teacher keeps of one search
 # (`trained.search_states`).
@@ -355,10 +357,12 @@ def same_moves(found, other):
     )
 
 
-def states(mazes, ways, seed, keep=KEEP):
+def states(mazes, ways, seed, keep=KEEP, marks=False):
     """Return states of a search made from mazes and their ways: `here`, `free` and `arrive`
     (states, cells), as the teacher has them (`trained.maze_roles`). `mazes` has the form
-    (mazes, rows, columns).
+    (mazes, rows, columns). With `marks`, return also the mark of each state (states,): the
+    search is in the last cell of the way. This is what the end of an answer of a maze is:
+    the mark reads the way, and neither the maze nor where its goal is.
 
     In a state, the search is in a cell of the way of its maze, and it entered each cell
     of the way before this cell. `free` has the cells that are no wall and that the search
@@ -374,7 +378,7 @@ def states(mazes, ways, seed, keep=KEEP):
     rng = np.random.default_rng(seed)
     mazes = np.asarray(mazes)
     tokens = mazes.reshape(len(mazes), mazes.shape[1] * mazes.shape[2])
-    here, free, arrive = [], [], []
+    here, free, arrive, last = [], [], [], []
     for grid, way in zip(tokens, ways, strict=True):
         way = np.asarray(way, dtype=np.int64)
         chosen = np.arange(len(way))
@@ -390,11 +394,13 @@ def states(mazes, ways, seed, keep=KEEP):
             here.append(spot)
             free.append((grid != maze.WALL) & ~entered)
             arrive.append(spot & (grid == maze.GOAL))
+            last.append(place == len(way) - 1)
     shape = (len(here), tokens.shape[1])
-    return {
+    given = {
         name: np.array(value, dtype=bool).reshape(shape)
         for name, value in (("here", here), ("free", free), ("arrive", arrive))
     }
+    return (given, np.array(last, dtype=bool)) if marks else given
 
 
 def move_roles(here, free, arrive, found):
@@ -415,8 +421,7 @@ def move_roles(here, free, arrive, found):
     - `enters`: the first cell, in the order of the cells, that a step can enter.
     - `can_move`: there is such a cell. `arrived`: the search is in the goal.
     """
-    option = possible({"here": here, "free": free}, found)
-    enters = option & (np.cumsum(option, axis=1) == 1)
+    enters = sentences.first(possible({"here": here, "free": free}, found))
     return {
         "enters": enters.astype(np.int64),
         "can_move": enters.any(axis=1, keepdims=True).astype(np.int64),

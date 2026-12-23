@@ -16,6 +16,16 @@ than the four chains has no comparison: a model runs with the tables of each cha
 Its first line has the names of its chains. An argument that is there twice is an error:
 the script would read the last one only.
 
+With `together`, a number of answers (0), the target of the chain `writes` comes from a
+count, as the removal of candidates of Sudoku does (`../removal_rule`): a literal that is
+written removes each literal that is never together with it in the answers of the lesson
+and in this number of answers of other made-up formulas (`sat_answers.never_together`,
+`sentences.removed`). A line of a chain then has `together`: the number of the answers of
+the count, its `pairs`, and `outside`, the pairs with no cause that has both literals.
+`check_together` is the number of the answers of the formulas of the test with two true
+literals of a pair. With one or more, the lesson fails: the line then has `failed`.
+`../search_sentences` has the runs with this argument.
+
 The teacher is the rule function of the normal search program (`trained.sat_roles`): it
 says what each neuron must give in a state of a search. No training of this script reads
 it. A formula of a training is made up with an answer (`sat_answers.planted`): the answer
@@ -93,6 +103,7 @@ A line with `model` is a run of a model on formulas (with `compare`):
   has mixed formulas with its 5 variables and up to 8 clauses.
 """
 
+import dataclasses
 import json
 import os
 import sys
@@ -100,7 +111,7 @@ import time
 
 import numpy as np
 
-from bdh_sudoku.backtracking import inner, sat, shared, trained
+from bdh_sudoku.backtracking import inner, sat, sat_answers, shared, trained
 from bdh_sudoku.backtracking.fast import FastKernel
 
 # The numbers of the states: those of the script of the module.
@@ -147,6 +158,9 @@ def line_of(seed, fact, learned, model):
     line |= {"source": fact["source"]}
     if "answers" in fact:
         line |= {"causes": fact["answers"]["causes"], "known": fact["answers"]["known"]}
+        if "together" in fact["answers"]:
+            line["together"] = fact["answers"]["together"]
+            line["check_together"] = fact["answers"]["check"]["together"]
     line["exact"] = fact["exact"]
     names = ("examples", "wrong_examples", "test_examples", "test_wrong_examples")
     every = (*names, "test_seen", "small_examples", *(f"teacher_{name}" for name in names))
@@ -185,11 +199,13 @@ def main():
     states = {name: int(options.pop(name, count)) for name, count in STATES.items()}
     count = int(options.pop("compare", "0"))
     threads = int(options.pop("threads", os.cpu_count()))
+    together = int(options.pop("together", "0"))
     known = [chain.name for chain in inner.ANSWER_FORMULAS]
     names = options.pop("chains", ",".join(known)).split(",")
     if options:
         raise SystemExit(f"The script has no argument `{sorted(options)[0]}`.")
-    for name, number in {"seeds": min(seeds), "few": states["few"], "compare": count}.items():
+    least = {"seeds": min(seeds), "few": states["few"], "compare": count, "together": together}
+    for name, number in least.items():
         if number < 0:
             raise SystemExit(f"The argument `{name}` is 0 or more.")
     # The chain `conflict` has the states that are made from formulas only: `random`.
@@ -209,6 +225,17 @@ def main():
     mine = tuple(chain for chain in inner.ANSWER_FORMULAS if chain.name in names)
     if len(mine) != len(known):
         head += f", chains {','.join(chain.name for chain in mine)}"
+    # A run without the argument calls the training as the earlier runs did.
+    more = {}
+    if together:
+        # The answers of other made-up formulas, for the count: the lesson of the seed s
+        # has those of the seeds s and s + 5.
+        def counted(size, seed):
+            return sat_answers.planted(together, size, seed + 7)[1]
+
+        record = dataclasses.replace(inner.PROBLEMS["sat"], together=counted)
+        more = {"problems": {"sat": record}}
+        head += f", together {together}"
     print(head, flush=True)
     if count:
         start = time.perf_counter()
@@ -217,7 +244,8 @@ def main():
     chains = {"sat": mine}
     for seed in seeds:
         learned, facts = inner.train(
-            size, model, ("sat",), chains, searches=lesson, seed=seed, device=device, **states
+            size, model, ("sat",), chains, searches=lesson, seed=seed, device=device, **states,
+            **more,
         )
         for fact in facts:
             print(json.dumps(line_of(seed, fact, learned, model)), flush=True)

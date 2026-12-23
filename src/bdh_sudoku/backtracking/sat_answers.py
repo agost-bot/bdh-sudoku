@@ -20,8 +20,9 @@ function here calls that rule function.
   The second is what an answer of a formula is: no rule of a search says it. No state of
   another kind has such a mark, so the states are of these two kinds only.
 - `cause_roles` gives the roles of the other rule neurons in a state from the causes. The
-  answers give which literals are one variable. The sums of `cause_roles` are written by
-  hand.
+  answers give which literals are one variable. With the table of `never_together`, a
+  count of the answers, each role is a sentence of `sentences.py`, which knows no task,
+  and the marks of the guess. With no table, the removal is a sum that a person wrote.
 
 What a state has of its formula comes from the hand-written attention of the model, as in
 each other training: the count of each clause (`tight`) and the number of the clauses that
@@ -35,7 +36,7 @@ hand in `states`: it is the rule that the blocks `free` and `force` of the model
 
 import numpy as np
 
-from bdh_sudoku.backtracking import answers, sat, trained
+from bdh_sudoku.backtracking import answers, sat, sentences, trained
 
 # The share of the states of `states` with one guess, and with one guess that is taken back:
 # the shares of `trained.sat_random`.
@@ -106,6 +107,22 @@ def causes(values):
     `known_causes` gives the pairs for a check. An `answers.TooFew` is as for the answers
     of Sudoku."""
     return answers.causes_of(true_literals(values))
+
+
+def never_together(values):
+    """Return for each two literals if no answer has both true: the table of
+    `sentences.never_together` for the answers `values` (answers, variables). A variable
+    and its opposite are never together. With answers enough, no other two literals are:
+    the answers of the made-up formulas are random values. With few answers, two literals
+    are never together by chance, and `both` of other answers is then above 0."""
+    return sentences.never_together(true_literals(values))
+
+
+def both(values, never):
+    """Return the number of the answers `values` (answers, variables) with two true
+    literals that the table `never` keeps apart (`sentences.both`). With answers that the
+    count did not get, this is a check of the table: it must be 0."""
+    return sentences.both(true_literals(values), never)
 
 
 def known_causes(variables):
@@ -183,9 +200,7 @@ def states(formulas, values, size, count, seed, found=None):
         }
         return empty, np.zeros(0, dtype=bool)
     found = known_causes(variables) if found is None else found
-    members = np.zeros((len(found), 2 * variables), dtype=np.float32)
-    for place, cause in enumerate(found):
-        members[place, sorted(cause)] = 1
+    members = sentences.members(found, 2 * variables)
     each, more = divmod(count, len(formulas))
     for number, formula in enumerate(formulas):
         own = each + (number < more)
@@ -217,7 +232,7 @@ def states(formulas, values, size, count, seed, found=None):
         tight = np.zeros((own, clauses), dtype=np.int64)
         tight[:, : len(counts)] = np.maximum(2 - seen, 0)
         # A literal of an open cause: each literal of its cause is alive.
-        whole = (alive.astype(np.float32) @ members.T) == members.sum(axis=1)
+        whole = sentences.open_causes(alive, members)
         free = (whole.astype(np.float32) @ members) > 0
         force = free * (tight[:, : len(counts)] @ counts)
         for name, value in zip(parts, (alive, tight, force, sound), strict=True):
@@ -237,7 +252,9 @@ def cause_form(found, literals):
     each literal is a whole number from 0 to `literals` - 1, each literal is in exactly one
     cause, and a cause has 2 literals or more. With too few answers, the search for the
     causes can return other sets. The first check is for causes of another search than
-    `causes`: a table would read the literal -1 as the last one, with no error."""
+    `causes`: a table would read the literal -1 as the last one, with no error. With the
+    three checks and as many causes as variables, each cause has two literals: for such a
+    cause, "open" is "each literal is alive" (`sentences.open_causes`)."""
     for cause in found:
         for literal in cause:
             whole = isinstance(literal, (int, np.integer)) and not isinstance(literal, bool)
@@ -253,25 +270,54 @@ def cause_form(found, literals):
     return None
 
 
-def cause_roles(alive, force, decide, undecide, found):
+def guess_marks(decide, undecide, found, literals):
+    """Return the number of times that the guess writes each literal of each state (states,
+    literals). `decide` and `undecide` (states, causes) have the guess and the guess that
+    the search takes back, for the causes `found` in the order of their smallest literals.
+
+    The search tries the literals of a cause in their order. A guess writes the first
+    literal of its cause. A guess that is taken back writes each other literal of its
+    cause: for a cause of two literals, the second one. This is the order of the tries of
+    the hand-written search, and no rule of a formula."""
+    found = sorted(sorted(cause) for cause in found)
+    members = sentences.members(found, literals)
+    first = np.zeros_like(members)
+    for number, cause in enumerate(found):
+        first[number, cause[0]] = 1
+    decide = np.asarray(decide, dtype=np.float32)
+    undecide = np.asarray(undecide, dtype=np.float32)
+    return decide @ first + undecide @ (members - first)
+
+
+def cause_roles(alive, force, decide, undecide, found, never=None):
     """Return roles of the rule neurons of SAT in some states, from the causes of the
     answers. The function does not call the teacher, and it has no variable: the causes say
-    which literals belong together. It is not free of the rules of the search: the sums
-    below are the hand-written rule of `trained.sat_roles`, with the causes of the answers
-    in the place of the variables. The causes must have the form of `cause_form`, and there
-    must be as many as `decide` has neurons: a `ValueError` if not.
+    which literals belong together. The causes must have the form of `cause_form`, and
+    there must be as many as `decide` has neurons: a `ValueError` if not.
 
     `alive` and `force` are tables (states, literals), and `decide` and `undecide` (states,
     causes): the cause number n, in the order of the smallest literal of each cause, has
-    the guess neuron number n. A cause is **open** if each of its literals is alive: its
-    variable has no value.
+    the guess neuron number n. A cause is **open** if more than one of its literals is
+    alive (`sentences.open_causes`): its variable has no value.
 
     - `force_input`: the cause of the literal is open.
-    - `pick`: the first open cause. `can_branch`: there is one.
-    - `falsify`: the number of causes that make the literal false. For each other literal
-      of its cause: the number of clauses that force that literal (`force`). For the first
-      literal of a cause: 1 more if the guess of the cause is taken back. For each other
-      literal of it: 1 more if the cause is the guess.
+    - `pick`: the first open cause (`sentences.first`). `can_branch`: there is one.
+    - `falsify`: the number of causes that make the literal false.
+
+    With no table `never`, `falsify` is a sum that a person wrote: the rule of
+    `trained.sat_roles`, with the causes of the answers in the place of the variables. For
+    each other literal of the cause of the literal: the number of clauses that force that
+    literal (`force`). For the first literal of a cause: 1 more if the guess of the cause
+    is taken back. For each other literal of it: 1 more if the cause is the guess. The
+    lessons of the earlier runs have this sum.
+
+    With `never`, the table of the literals that are never together in the answers
+    (`never_together`), `falsify` is the sentence of the removal of Sudoku
+    (`sentences.removed`): a literal that is **written** removes each literal that is never
+    together with it. A literal is written once for each clause that forces it (`force`),
+    and once more by the guess (`guess_marks`). No line of the function is then a sum for
+    the formulas. With a table that has the pairs of the causes and no other pair, the two
+    sums give the same numbers.
 
     The answers give which literals share a cause. That a guess makes the first literal of
     its cause true is the rule of the search of the program, as the order of the guesses is.
@@ -286,15 +332,17 @@ def cause_roles(alive, force, decide, undecide, found):
     found = sorted(sorted(cause) for cause in found)
     if len(found) != decide.shape[1]:
         raise ValueError("There are not as many causes as neurons of a guess.")
-    members = np.zeros((len(found), literals), dtype=np.float32)
-    first = np.zeros_like(members)
-    for number, cause in enumerate(found):
-        members[number, cause] = 1
-        first[number, cause[0]] = 1
-    whole = (alive @ members.T) == members.sum(axis=1)
-    pick = whole & (np.cumsum(whole, axis=1) == 1)
-    share = members.T @ members - np.eye(literals, dtype=np.float32)
-    falsify = force @ share + undecide @ first + decide @ (members - first)
+    members = sentences.members(found, literals)
+    whole = sentences.open_causes(alive, members)
+    pick = sentences.first(whole)
+    if never is None:
+        first = np.zeros_like(members)
+        for number, cause in enumerate(found):
+            first[number, cause[0]] = 1
+        share = members.T @ members - np.eye(literals, dtype=np.float32)
+        falsify = force @ share + undecide @ first + decide @ (members - first)
+    else:
+        falsify = sentences.removed(force + guess_marks(decide, undecide, found, literals), never)
     return {
         "force_input": (whole.astype(np.float32) @ members).astype(np.int64),
         "pick": pick.astype(np.int64),
