@@ -56,7 +56,7 @@
   "tests/test_fewer_targets.py": 1.1,
   "tests/test_forced_count.py": 1.4,
   "tests/test_forced_count.py::test_the_answers_of_a_test_of_the_small_size_are_answers_of_its_lesson": 2.8,
-  "tests/test_forced_count.py::test_the_chain_naked_of_sudoku_learns_from_the_count": 40.3,
+  "tests/test_forced_count.py::test_the_chain_naked_of_sudoku_learns_from_the_count": 17.5,
   "tests/test_forced_count_logs.py": 0.0,
   "tests/test_formula_answers.py": 0.5,
   "tests/test_formula_answers.py::test_the_script_of_the_training": 33.0,

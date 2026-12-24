@@ -196,6 +196,10 @@ of the searches and in the random states of the teacher.
   tied weights of the second have 16 or 81 such states, one for each cell. No run tests which
   of the two makes the difference. Each run with one site has the settings of the chain of
   `../guess_inside`: no run has more steps, another rate or more trainings for it.
+  The result with one site also depends on the machine. A test trained the seed 0 of the
+  small size on a processor, with 300 puzzles: the machine of the author solved it in its
+  second training, and the test machine of the project did not solve it. That test has the
+  lesson of the chain only now, and no log has these two trainings.
 - **The sentence with the cells as the sites** (`sentence_*`). This is the control for the
   sites: the lesson of the earlier experiment, with its 900,000 states, and with tied weights.
   These are 300,000 random states made from the puzzles and their answers, and 600,000 states
