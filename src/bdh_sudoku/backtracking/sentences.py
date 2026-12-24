@@ -111,6 +111,11 @@ def inside(alive, used):
     return out
 
 
+# The most answers of the count of the forced candidates, and one more: a number of 32
+# bits counts the answers inside a state, and it is exact below 2**24.
+FORCED_MOST = 2**24
+
+
 def forced(alive, used, part=None):
     """Return for each candidate of each state if the answers of the table `used` (answers,
     candidates) force it (states, candidates): the candidate is alive, an answer of the
@@ -128,11 +133,20 @@ def forced(alive, used, part=None):
     forced with it.
 
     The states are counted `part` at a time, which changes no number. With no `part`, a
-    table (states, answers) of a part has `INSIDE_CELLS` numbers at most."""
+    table (states, answers) of a part has `INSIDE_CELLS` numbers at most. A `part` that is
+    no whole number of 1 or more is a `ValueError`. So is a table with `FORCED_MOST`
+    answers or more: the count of the answers inside a state is a number of 32 bits, which
+    is exact below that."""
     used = np.asarray(used, dtype=np.float32)
     alive = np.asarray(alive) > 0
     out = np.zeros(alive.shape, dtype=bool)
-    part = part or max(1, INSIDE_CELLS // max(1, len(used)))
+    if len(used) >= FORCED_MOST:
+        text = f"The count of the forced candidates is exact for fewer than {FORCED_MOST:,}"
+        raise ValueError(f"{text} answers: the table has {len(used):,}.")
+    if part is None:
+        part = max(1, INSIDE_CELLS // max(1, len(used)))
+    if not isinstance(part, (int, np.integer)) or isinstance(part, bool) or part < 1:
+        raise ValueError(f"A part of the states is a whole number of 1 or more, not {part!r}.")
     for begin in range(0, len(alive), part):
         some = alive[begin : begin + part]
         within = (((~some).astype(np.float32) @ used.T) == 0).astype(np.float32)
@@ -193,6 +207,9 @@ def one_place(found, place_of):
     (causes,). `place_of` has the place of each candidate: an answer is a text, and a
     candidate is one character in one place of it. The caller gives the places, and the
     function finds none. The neurons that give the answer read the candidates of a place,
-    so a candidate that is single in such a cause is the character of its place."""
+    so a candidate that is single in such a cause is the character of its place. A
+    candidate that is no whole number from 0 to the last candidate of `place_of` is a
+    `ValueError`, as in `members`."""
     place_of = np.asarray(place_of)
+    members(found, len(place_of))
     return np.array([len({int(place_of[k]) for k in cause}) == 1 for cause in found], dtype=bool)

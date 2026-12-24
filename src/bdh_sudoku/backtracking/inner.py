@@ -5270,9 +5270,11 @@ def sites_of(
       digit (`_unit_sites`). Causes with no such units give no sites: the sites are None
       and the fact `failed` says why. With no `causes`, a `ValueError`.
     - "places", for Sudoku: a site is a cause of `causes` that is a place of an answer
-      (`_place_sites`): the answers of a lesson give which candidates are one site, and
-      no order of the neurons does. Causes with no such sites give none: the sites are
-      None and the fact `failed` says why. With no `causes`, a `ValueError`.
+      (`_place_sites`). The number of a candidate gives its place and its kind in the
+      place, as for the sites "cells": the causes do not find the places. They say which
+      of the places are sites, and with no cause that is a place there is no site.
+      Causes with no such sites give none: the sites are None and the fact `failed`
+      says why. With no `causes`, a `ValueError`.
     - "one": the chain is one site. Each neuron is then a kind of its own, and no two
       weights are shared: the training is gradient descent with the options of the method.
       A chain with blocks of `loose` has no such training: a `ValueError`.
@@ -5706,6 +5708,25 @@ def found_of(problems, size, count, seed):
     return result | {"found": found, "facts": facts, "check": check}
 
 
+def _learns(layout):
+    """Return the roles that a chain learns: the targets of its blocks that are not inner."""
+    return [
+        block.value or name
+        for block in layout.blocks
+        if block.name not in layout.inner
+        for name in block.targets
+    ]
+
+
+def _forced_form(layout):
+    """Raise a `ValueError` if a chain that learns `naked` cannot have the lesson of the
+    count of the forced candidates (`Problems.forced`): the states of that lesson have the
+    roles `cand` and `naked` only."""
+    if sorted(_needed(layout)) != ["cand", "naked"]:
+        text = f"The chain {layout.chain.name} learns `naked` and has other roles"
+        raise ValueError(f"{text}: the states of the count of the answers have none.")
+
+
 def _forced_states(order, causes, grids, others):
     """Return the lesson of a chain that learns `naked` from a count (`Problems.forced`):
     `roles` and `fresh`, the roles `cand` and `naked` in the states of the training and of
@@ -5715,11 +5736,14 @@ def _forced_states(order, causes, grids, others):
 
     The states are made for the places of an answer: for each cause that is a place
     (`sentences.one_place`) and each subset of its candidates, the state with this subset
-    of the cause and each candidate that is not of the cause. No state comes from a
-    puzzle or from a search. The target of a candidate is a count (`sentences.forced`)
+    of the cause and each candidate that is not of the cause. No state is made from a
+    puzzle or by a search. The target of a candidate is a count (`sentences.forced`)
     over the answers `grids` of the lesson: the candidate is alive, an answer is inside
     the state, and each answer inside has the candidate. No cause and no sentence goes
-    into a target: the causes say only for which sets of candidates the states are made.
+    into a target. The causes say for which sets of candidates the states are made, and
+    the number of a candidate says which causes are a place: the candidate of a digit in
+    a place has the number place * side + digit. A person wrote this number, and no
+    search finds the places.
 
     The states of the test are the states of the training, with the count of the answers
     of other puzzles (`others`) as their targets. So the test says if other answers give
@@ -6228,16 +6252,8 @@ def _lesson_of(whole, layout, needs=False):
     learns `naked`, and no other role: else a `ValueError`. A chain that reads `naked`
     and does not learn it has the lesson of before: the role is an input there.
     """
-    learns = [
-        block.value or name
-        for block in layout.blocks
-        if block.name not in layout.inner
-        for name in block.targets
-    ]
-    if layout.task == "sudoku" and "forced" in whole and "naked" in learns:
-        if sorted(_needed(layout)) != ["cand", "naked"]:
-            text = f"The chain {layout.chain.name} learns `naked` and has other roles"
-            raise ValueError(f"{text}: the states of the count of the answers have none.")
+    if layout.task == "sudoku" and "forced" in whole and "naked" in _learns(layout):
+        _forced_form(layout)
         made = whole["forced"]
         if "failed" in made:
             return {"failed": made["failed"], "facts": whole["facts"]}
@@ -6611,7 +6627,11 @@ def train(
                     record = (problems or {}).get(task, PROBLEMS[task])
                     limit = size.order if record.draw is PROBLEMS[task].draw else None
                     _answer_numbers(random, few, limit, searches)
-                    reads = _needed(Layout(task, chain, sizes_of(model, task), spare))
+                    layout = Layout(task, chain, sizes_of(model, task), spare)
+                    reads = _needed(layout)
+                    if record.forced and "naked" in _learns(layout):
+                        # The error of `_lesson_of`, before a lesson is made.
+                        _forced_form(layout)
                     if record.marks and "sound" in reads:
                         if random < 3:
                             # Of three random states, the first one has the answer inside,

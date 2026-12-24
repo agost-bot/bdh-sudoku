@@ -61,7 +61,23 @@ def read(name):
     for line in lines:
         assert (line["chain"], line["method"], line["source"]) == ("naked", "shared", "answers")
         assert (line["causes"], line["known"]) == (4 * cells, True)
+        form_of(line)
     return lines
+
+
+def form_of(line):
+    """The things of a line that say if its seed is solved: `exact` is True or False and
+    no other value, a line has `failed` exactly if it is not solved, and a solved line has
+    a table. The trainings of a line are those of its list."""
+    assert line["exact"] is True or line["exact"] is False
+    assert ("failed" in line) == (line["exact"] is False)
+    assert type(line["trainings"]) is int and line["trainings"] == len(line["tried"]) >= 1
+    if line["exact"]:
+        assert line["tried"][-1] == {"wrong": 0}
+        assert type(line["hand"]) is bool and type(line["weights"]) is int
+        assert all(type(line[key]) is int for key in (*ZERO, *TEACHER))
+    else:
+        assert line["hand"] is None and line["weights"] is None
 
 
 def before(size):
@@ -144,6 +160,26 @@ def test_the_logs_are_the_runs_of_the_script():
     ).read_text()
 
 
+def test_the_script_of_the_runs_calls_each_run(tmp_path):
+    """`runs.sh` as bash runs it, from another folder and with a made-up `run.sh` beside
+    it: each run of the logs is called once, in the order of the logs, with its whole
+    command."""
+    shutil.copy(FOLDER / "runs.sh", tmp_path / "runs.sh")
+    stub = tmp_path / "run.sh"
+    stub.write_text('#!/usr/bin/env bash\necho "$# $*" >> "$(dirname "$0")/calls.txt"\n')
+    stub.chmod(0o755)
+    done = subprocess.run(
+        ["bash", str(tmp_path / "runs.sh")],
+        env={**os.environ, "seeds": "seeds=9", "fresh": "seeds=8"},
+        cwd="/", capture_output=True, text=True, check=False,
+    )
+    assert (done.returncode, done.stdout, done.stderr) == (0, "", "")
+    calls = (tmp_path / "calls.txt").read_text().splitlines()
+    told = [f"{name} {given}" for name, given in RUNS.items()]
+    assert calls == [f"{len(line.split())} {line}" for line in told]
+    assert sorted(item.name for item in tmp_path.iterdir()) == ["calls.txt", "run.sh", "runs.sh"]
+
+
 def count_of(line, size):
     """The facts of the count of a line, which are those of its size, and the number of
     the different answers of the count: of its lesson, and of its test."""
@@ -187,15 +223,27 @@ def test_the_count_with_one_site(name):
     size = name.split("_")[1]
     cells, side = GRID[size]
     lost = [{"stopped": "the search"}] + [{"wrong": cells * side}] * (size == "full")
+    sites = {line["seed"]: line for line in read(f"forced_{size}")}
     for line in read(name):
-        count_of(line, size)
+        answers, others = count_of(line, size)
+        assert (answers, others) == (2000, 400) if size == "full" else 90 < others <= answers < 100
+        # The lesson, its count and the states of the teacher are those of the run of the
+        # seed with the cells as the sites: only the sites differ.
+        assert line["count"] == sites[line["seed"]]["count"]
         assert line["sites"] == 1 and line["examples"] == cells * 2**side
+        if "test_examples" in line:
+            assert line["test_examples"] == cells * 2**side
+        if "teacher_examples" in line:
+            twin = sites[line["seed"]]
+            assert line["teacher_new"] == twin["teacher_new"]
+            assert all(line[key] == twin[key] for key in TEACHER)
         if line["exact"]:
             assert 1 <= line["trainings"] <= 8 and line["tried"][-1] == {"wrong": 0}
             assert all(trial in lost for trial in line["tried"][:-1])
             assert len(line["tried"]) == line["trainings"]
             assert line["hand"] is True and line["weights"] == cells * side * side
             assert all(line[key] == 0 for key in ZERO)
+            assert line["test_examples"] == cells * 2**side and "teacher_new" in line
             continue
         assert line["failed"] == FAILED and line["trainings"] == len(line["tried"]) == 8
         assert all(trial in lost for trial in line["tried"])
@@ -241,13 +289,23 @@ def test_the_check_has_the_states_of_the_earlier_runs(size):
     assert sorted(old) == list(range(6))
     assert all(line["exact"] and line["hand"] is True for line in old.values())
     assert all(line["examples"] == 900_000 for line in old.values())
-    checked = 0
+    checked = {}
     for kind in ("forced", "one", "sentence"):
-        for line in read(f"{kind}_{size}"):
-            if line["exact"]:
-                checked += 1
-                assert all(line[key] == old[line["seed"]][key] for key in TEACHER)
-    assert checked >= 12
+        lines = read(f"{kind}_{size}")
+        # A line has both numbers of the check or none, and each solved line has them.
+        with_check = [line for line in lines if any(key in line for key in TEACHER)]
+        assert all(line in with_check for line in lines if line["exact"])
+        for line in with_check:
+            assert all(line[key] == old[line["seed"]][key] for key in TEACHER)
+        checked[kind] = [line["seed"] for line in with_check]
+    assert checked["forced"] == checked["sentence"] == list(range(6))
+    # With one site: the solved seeds of the small size, and at the full size the seeds
+    # whose last training ended with whole numbers, which are wrong ones.
+    unsolved = [line for line in read(f"one_{size}") if not line["exact"]]
+    ended = [line["seed"] for line in unsolved if "wrong" in line["tried"][-1]]
+    solved = [line["seed"] for line in read(f"one_{size}") if line["exact"]]
+    assert checked["one"] == sorted(solved + ended)
+    assert (len(solved), len(ended)) == ((3, 0) if size == "small" else (0, 5))
     fresh = [line[key] for line in read(f"fresh_{size}") for key in TEACHER]
     assert not set(fresh) & {line[key] for line in old.values() for key in TEACHER}
 
@@ -321,30 +379,85 @@ def table_under(text, heading):
     return [lines[number] for number in table]
 
 
+def part_of(path, begin):
+    """The part of a text from the one line `begin` to the next heading, as one line with
+    one space between two words."""
+    lines = path.read_text().splitlines()
+    assert lines.count(begin) == 1, begin
+    first = lines.index(begin)
+    last = next(
+        number for number in range(first + 1, len(lines) + 1)
+        if number == len(lines) or lines[number].startswith("#")
+    )
+    return " ".join(" ".join(lines[first:last]).split())
+
+
+# The parts of the text of the experiment.
+SHORT, LESSON, RUNS_PART, NOT_SHOWN, LIMITS, FILES = (
+    "**Short result**", "## 3. The lesson", HEADING, "## 5. What the runs do not show",
+    "## 6. Against the two limits", "## 7. The files",
+)
+
+
+def with_sites():
+    """The lines of the runs with the count as the target and the cells as the sites."""
+    return [line for name in RUNS if name.split("_")[0] in ("forced", "fresh")
+            for line in read(name)]
+
+
 def sentences_of_the_text():
-    """The sentences of the text of the experiment that have numbers of the logs."""
+    """The sentences of the text of the experiment that have numbers of the logs, each with
+    the part of the text that has it."""
     said = []
-    with_sites = [line for name in RUNS if name.split("_")[0] in ("forced", "fresh")
-                  for line in read(name)]
-    first = sum(
-        line["exact"] and line["trainings"] == 1 and line["hand"] is True for line in with_sites
-    )
-    wrong, states = teacher_of(with_sites)
-    said.append(f"**Result: {first} of {len(with_sites)} runs.** For 12 seeds at each of two")
-    said.append(f"the teacher finds {wrong} wrong of {number(states)} states of its own.")
+    lines = with_sites()
+    first = sum(line["exact"] and line["trainings"] == 1 and line["hand"] is True for line in lines)
+    wrong, states = teacher_of(lines)
+    said.append((SHORT, f"**Result: {first} of {len(lines)} runs.** For 12 seeds at each of two"))
+    said.append((SHORT, f"the teacher finds {wrong} wrong of {number(states)} states of its own."))
     one = {size: sum(line["exact"] for line in read(f"one_{size}")) for size in GRID}
-    said.append(
-        f"as the target solves {one['small']} of 6 seeds at the small size and "
-        f"{one['full']} of 6 at the full size."
-    )
+    said.append((
+        SHORT,
+        f"Then the count as the target solves {one['small']} of 6 seeds at the small size and "
+        f"{one['full']} of 6 at the full size.",
+    ))
     for size, (cells, side) in GRID.items():
-        said.append(f"{number(cells * 2**side)} states for {cells} cells")
-    new = sum(sum(line["teacher_new"]) for line in with_sites)
-    said.append(f"{number(new)} of the {number(states)} states of the runs with the cells")
-    small = [line["count"]["answers"] for name in ("forced_small", "fresh_small")
-             for line in read(name)]
-    said.append(f"these are {span(small)} different answers of a seed")
-    said.append(f"`logs/`: the {len(RUNS)} logs.")
+        said.append((SHORT, f"{number(cells * 2**side)} states for {cells} cells"))
+    # The runs with the cells as the sites: each claim of their sentence.
+    weights = {size: {line["weights"] for line in read(f"forced_{size}") + read(f"fresh_{size}")}
+               for size in GRID}
+    (small,), (full,) = weights["small"], weights["full"]
+    assert first == len(lines) and wrong == 0
+    said.append((
+        RUNS_PART,
+        "**The count with the cells as the sites** (`forced_*`, `fresh_*`). Each run is solved "
+        "in its first training, and its table is the hand-written one: "
+        f"{number(small)} weights that are not 0 at the small size, and {number(full)} at the "
+        "full size. The teacher finds no wrong state.",
+    ))
+    new = sum(sum(line["teacher_new"]) for line in lines)
+    said.append((
+        NOT_SHOWN,
+        f"{number(new)} of the {number(states)} states of the runs with the cells as the sites.",
+    ))
+    answers = [line["count"]["answers"] for name in ("forced_small", "fresh_small")
+               for line in read(name)]
+    said.append((NOT_SHOWN, f"these are {span(answers)} different answers of a seed"))
+    # The states of the checks of a size, and those of its seeds 100 to 105.
+    sums = {size: [teacher_of(read(f"{kind}_{size}"))[1] for kind in ("forced", "fresh")]
+            for size in GRID}
+    said.append((
+        NOT_SHOWN,
+        f"different states among the {number(sum(sums['small']))} of the 12 seeds of the small "
+        f"size, and",
+    ))
+    said.append((NOT_SHOWN, f"among the {number(sum(sums['full']))} of the full size."))
+    said.append((
+        NOT_SHOWN,
+        f"of {number(sums['small'][1])} at the small size and",
+    ))
+    said.append((NOT_SHOWN, f"of {number(sums['full'][1])} at the full size are also states of"))
+    said.append((NOT_SHOWN, f"Each of the {len(RUNS)} runs then ran again with this final code"))
+    said.append((FILES, f"`logs/`: the {len(RUNS)} logs."))
     return said
 
 
@@ -382,47 +495,64 @@ def one_site():
 def test_the_numbers_of_the_text():
     """The text of the experiment has the numbers of the logs: the table of its runs,
     under its heading and with its rows in the order of the script, and the numbers of
-    its sentences."""
-    text = (FOLDER / "README.md").read_text()
-    flat = flat_of(FOLDER / "README.md")
+    its sentences. Each sentence is in its part of the text, and there once."""
+    path = FOLDER / "README.md"
+    text, flat = path.read_text(), flat_of(path)
     made = rows()
     assert len(made) == 8
     assert table_under(text, HEADING) == [TABLE, "|" + "---|" * 10, *made]
-    for sentence in sentences_of_the_text():
-        assert flat.count(sentence) == 1, sentence
-    for sentence in one_site():
-        assert flat.count(sentence) == 1, sentence
+    said = sentences_of_the_text() + [(RUNS_PART, sentence) for sentence in one_site()]
     # The weights of a training with the cells as the sites: one for each pair of digits.
     small, full = (side * side for _, side in GRID.values())
     text_of = f"one weight for each pair of digits: {small} at the small size and {full} at"
-    assert f"{text_of} the full size." in flat
-    assert f"and a training has {small} or {full} weights." in flat
+    said.append((SHORT, f"{text_of} the full size."))
+    said.append((LIMITS, f"and a training has {small} or {full} weights."))
     # The control with the sentence, and the same lesson with one site in the earlier log.
     control = [line for size in GRID for line in read(f"sentence_{size}")]
     first = sum(line["exact"] and line["trainings"] == 1 and line["hand"] for line in control)
-    assert first == len(control)
-    assert f"Each of the {first} runs is solved in its first training, with the" in flat
+    assert first == len(control) and teacher_of(control)[0] == 0
+    text_of = f"Each of the {first} runs is solved in its first training, with the hand-written"
+    said.append((RUNS_PART, f"{text_of} table, and the teacher finds no wrong state."))
     earlier = span([line["trainings"] for line in before("full")])
-    assert f"the same lesson took {earlier} trainings of a seed at the full size" in flat
+    text_of = f"With one site, the same lesson took {earlier} trainings of a seed at the full size"
+    said.append((RUNS_PART, f"{text_of} (`../guess_inside/logs/naked_full.log`)."))
     text_of = "`logs/before_small.log` is that script with the code of this experiment:"
-    assert f"{text_of} 6 of 6 lines are the lines of the earlier log but for their seconds." in flat
+    text_of = f"{text_of} 6 of 6 lines are the lines of the earlier log but for their seconds."
+    said.append((RUNS_PART, text_of))
+    # What the texts say of the states of a lesson of the sentence, and of the seeds.
+    states = {line["examples"] for line in control} | {line["examples"] for line in before("full")}
+    assert states == {900_000}
+    text_of = "900,000 states: 300,000 random states made from the puzzles and their answers,"
+    said.append((SHORT, f"{text_of} and 600,000 states with few candidates."))
+    said.append((NOT_SHOWN, "A count of the author with the settings of the runs, which no test"))
+    said.append((NOT_SHOWN, "A training starts with each weight at 0 (`inner._start`)."))
+    for begin, sentence in said:
+        assert flat.count(sentence) == 1, sentence
+        assert part_of(path, begin).count(sentence) == 1, (begin, sentence)
+    # The text says nowhere that a seed gives the first weights of a training.
+    assert "first weights" not in flat and "no state of a puzzle" not in flat
 
 
 def test_the_part_of_the_main_text():
-    """The part of the main text on this experiment has the numbers of the logs."""
-    flat = flat_of(REPO_DIR / "README.md")
-    with_sites = [line for name in RUNS if name.split("_")[0] in ("forced", "fresh")
-                  for line in read(name)]
-    first = sum(
-        line["exact"] and line["trainings"] == 1 and line["hand"] is True for line in with_sites
-    )
-    wrong, states = teacher_of(with_sites)
-    text_of = f"{first} of {len(with_sites)} runs, 12 seeds at each of two sizes, give the"
-    text_of = f"{text_of} hand-written table in the first training, and the teacher finds"
-    assert f"{text_of} {wrong} wrong of {number(states)} states." in flat
+    """The part of the main text on this experiment has the numbers of the logs, in the
+    part of that text with the name of the experiment."""
+    path = REPO_DIR / "README.md"
+    part = part_of(path, "### The forced digit of a cell from a count of the answers")
+    lines = with_sites()
+    first = sum(line["exact"] and line["trainings"] == 1 and line["hand"] is True for line in lines)
+    wrong, states = teacher_of(lines)
+    text_of = f"With the cells as the sites of the chain, {first} of {len(lines)} runs, 12 seeds"
+    text_of = f"{text_of} at each of two sizes, give the hand-written table in the first training,"
+    said = [f"{text_of} and the teacher finds {wrong} wrong of {number(states)} states."]
     one = {size: sum(line["exact"] for line in read(f"one_{size}")) for size in GRID}
-    text_of = f"the count solves {one['small']} of 6 seeds at the small size and"
-    assert f"{text_of} {one['full']} of 6 at the full size." in flat
+    text_of = "With one site, a neuron reads the whole grid and no two weights are tied. Then the"
+    text_of = f"{text_of} count solves {one['small']} of 6 seeds at the small size and"
+    said.append(f"{text_of} {one['full']} of 6 at the full size.")
+    said.append("`experiments/forced_count/README.md` has the runs.")
+    for sentence in said:
+        assert part.count(sentence) == 1, sentence
+    assert "first weights" not in part and "weights of its own for each cell" not in part
     names = [name for name in globals() if name.startswith("test_")]
-    assert len(names) == 9
-    assert "Nine tests read the logs or the text of `experiments/forced_count/`." in flat
+    assert len(names) == 10
+    flat = flat_of(path)
+    assert "Ten tests read the logs or the text of `experiments/forced_count/`." in flat

@@ -408,11 +408,18 @@ def subset_states(found, width):
     each candidate that is not of the cause at 1. The subsets of a cause are in the order
     of `itertools.product` over False and True: the first state of a cause has none of its
     candidates, and the last one has each. No cause, causes with other numbers of
-    candidates, and a cause with more than `SUBSET_MOST` candidates are a `ValueError`."""
+    candidates, and a cause with more than `SUBSET_MOST` candidates are a `ValueError`. So
+    are a cause with no candidate, a candidate twice in a cause, and a candidate that is no
+    whole number from 0 to `width` - 1 (`sentences.members`): a table would take -1 as the
+    last candidate, and the second of two would write over the first."""
     found = [list(cause) for cause in found]
     if not found or len({len(cause) for cause in found}) != 1:
         text = "The states with a part of a cause need one cause or more, and the same"
         raise ValueError(f"{text} number of candidates in each.")
+    sentences.members(found, width)
+    if not found[0] or any(len(set(cause)) != len(cause) for cause in found):
+        text = "A cause of the states with a part of a cause has one candidate or more"
+        raise ValueError(f"{text}, and no candidate twice.")
     members = np.array(found)
     if members.shape[1] > SUBSET_MOST:
         text = f"A cause has {members.shape[1]} candidates: the states with a part of a cause"

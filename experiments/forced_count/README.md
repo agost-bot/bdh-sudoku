@@ -11,34 +11,43 @@ Sudoku. Such a neuron says that a digit is the only one that is left in its cell
 - **What is new.** With the option `forced`, the target of a neuron `naked` is a **count** of the
   answers of the lesson: the candidate is alive, an answer of the lesson is inside the state, and
   each answer inside has the candidate (`sentences.forced`). No cause and no sentence goes into
-  the target. The lesson has no state of a puzzle or of a search. A person wrote a recipe for
-  its states: for each cell, each subset of the candidates of the cell, with each candidate of
-  each other cell. These are 256 states for 16 cells, and 41,472 states for 81 cells.
+  the target. No state of the lesson is made from a puzzle or by a search. A person wrote a
+  recipe for the states: for each cell, each subset of the candidates of the cell, with each
+  candidate of each other cell. These are 256 states for 16 cells, and 41,472 states for 81
+  cells.
 - **Result: 24 of 24 runs.** For 12 seeds at each of two sizes, the first training gives the
-  table of the hand-written model, and the teacher finds 0 wrong of 27,088,182 states of its
-  own. Six of the seeds at each size, 100 to 105, ran one time, after each choice of the code.
-- **The chain needs the cells as its sites.** With the cells as the **sites**, a neuron reads
-  the candidates of its own cell only, and the weights of a cell are the weights of each other
-  cell. A training then has one weight for each pair of digits: 16 at the small size and 81 at
-  the full size. This is also what the hand-written table reads. With one site, a neuron reads
-  each candidate of the grid and no two weights are tied. Then the count
-  as the target solves 3 of 6 seeds at the small size and 0 of 6 at the
-  full size. The earlier lesson solved 6 of 6 at each size without shared weights
-  (`../guess_inside`). It has the sentence as its target, and 900,000 states of searches,
-  random states and states with few candidates. In the states of the recipe the count and the
-  sentence give the same targets, so the two lessons differ by their states.
-- **The count is the sentence only in these states.** The recipe shows the count one cell at a
-  time, and there the count names the candidate that is alone in its cell. In a state of a
-  search it gives other numbers. With one answer of the lesson inside the state, it names
-  each candidate of that answer. With no answer of the lesson inside, it names none. So the
-  recipe has a part of what the sentence had: a person chose states in which the count is
-  the rule.
-- **The check of the teacher has no input that a site did not see.** A neuron of a site reads
-  the candidates of one cell, and the lesson has each of the 16 sets of candidates that a cell
-  of the small grid can have, and each of the 512 of the full grid. Nearly each state of the
-  teacher is new as a whole state. No state of it is new for a site. The check says that the
-  sites and the table are right. It does not say what the chain does with a new input: for a
-  site there is none.
+  table of the hand-written model, and the teacher finds 0 wrong of 27,088,182 states of its own.
+  The check counts each state that it draws, also a state that comes more than once. The seeds
+  100 to 105 first ran one time, after each choice of the lesson. Each log then ran again with
+  the final code, which has more checks of its inputs, and each line came out the same but for
+  its seconds. Section 5 has both.
+- **With one site, fewer seeds are solved.** With the cells as the **sites**, a neuron reads the
+  candidates of its own cell only, and the weights of a cell are the weights of each other cell.
+  A training then has one weight for each pair of digits: 16 at the small size and 81 at the full
+  size. This is also what the hand-written table reads. With one site, a neuron reads each
+  candidate of the grid and no two weights are tied. Then the count as the target solves 3 of 6
+  seeds at the small size and 0 of 6 at the full size. Two things change at once between the two
+  kinds of sites: what a neuron reads, and the tied weights. No run has one of the two alone, and
+  no run has other settings for one site. So the runs do not show that the count needs the cells
+  as its sites. The earlier lesson solved 6 of 6 at each size with one site (`../guess_inside`).
+  It has the sentence as its target, and 900,000 states: 300,000 random states made from the
+  puzzles and their answers, and 600,000 states with few candidates. In the states of the recipe
+  the count and the sentence give the same targets, so the two lessons differ by their states.
+- **In a state of a search the count is not the sentence.** The recipe shows the count one cell
+  at a time, and there the count names the candidate that is alone in its cell. In a state of a
+  search it can give other numbers. With one answer of the lesson inside the state, it names each
+  candidate of that answer. With no answer of the lesson inside, it names none. The two also
+  agree in some states that the recipe does not have: in a state that is an answer of the lesson,
+  the count and the sentence name each candidate of the state. But a person chose the states of
+  the lesson, and the count is the rule in each of them. So the recipe has a part of what the
+  sentence had.
+- **With the cells as the sites, the check of the teacher has no input that a site did not see.**
+  A neuron of a site reads the candidates of one cell, and the lesson has each of the 16 sets of
+  candidates that a cell of the small grid can have, and each of the 512 of the full grid. Nearly
+  each state of the teacher is new as a whole state. No state of it is new for a site. The check
+  says that the sites and the table are right. It does not say what the chain does with a new
+  input: for a site there is none. With one site, a neuron reads the whole grid, and nearly each
+  state of the check is a new input.
 - **The first sentence is still in the lessons of Sudoku.** The chain `writes` reads the role
   `naked` as an input of its lesson, and the sentence gives this input. The target of that
   chain also counts a candidate as written if it is the only one that is left of a row, a
@@ -102,7 +111,8 @@ in an answer, and no candidate of another cell may be in each answer that has a 
 the cell. A test has an example with too few answers: with the answers of 30 puzzles of the small
 grid, 5 of the targets of the count are not those of the sentence
 (`tests/test_forced_count.py`). The logs have this number for each seed as `other`. It is 0 in
-each run.
+each run. The script counts it again from the puzzles of the seed, with the functions of the
+lesson: it does not read the tables of the training.
 
 The third state shows why a lesson with the count does not have states of a search. There the
 count says what follows from the answers of the lesson after any number of steps, and a neuron
@@ -117,8 +127,9 @@ the count names no candidate, and the sentence still names some.
 one state: this subset of the cell, and each candidate of each other cell
 (`answers.subset_states`, `inner._forced_states`). The small grid has 16 cells with 16 subsets
 each, which are 256 states. The full grid has 81 cells with 512 subsets each, which are 41,472
-states. The state with each candidate is there once for each cell. No state comes from a puzzle
-or from a search, and no state depends on the seed.
+states. The state with each candidate is there once for each cell. No state is made from a puzzle
+or by a search, and no state depends on the seed. A search can come to such a state too: section
+5 has how many states of the check are states of the lesson.
 
 **The targets.** The count over the answers of the 2,000 puzzles of the seed. In each run, 64
 targets of the small grid are 1 and 729 of the full grid: one for each candidate, in the state
@@ -126,7 +137,10 @@ in which it is alone in its cell.
 
 **The test of a lesson.** It has the same states. Its targets are the count over the answers of
 400 other puzzles. So the test says if other answers give the same count. It does not say what
-the chain does in other states.
+the chain does in other states. At the small size it says less. The small grid has 288 answers,
+and for each of the 12 seeds, each answer of the test is one of the answers of the lesson
+(`tests/test_forced_count.py`). There the test says that a part of the answers of the lesson
+gives the same count.
 
 **The sites.** With `sites=places`, the causes that are a place are the sites of the chain
 (`inner.PLACE_NAKED`). A neuron then reads the candidates of its own cell, and the weights of a
@@ -134,9 +148,14 @@ cell are those of each other cell. With `sites=one`, a neuron reads each candida
 and no two weights are tied (`inner.ANSWER_NAKED`, the chain of `../guess_inside`).
 
 **The check.** After a training, the teacher gives its own `naked` for the states of 2,000
-searches, 300,000 random states and 600,000 states with few candidates, and for a second set of
-a fifth of this size with other puzzles. These are the states of the check of
-`../guess_inside/naked.py` for the same seed. No training reads them.
+searches, 300,000 random states and 600,000 states with few candidates, and for a second set of a
+fifth of this size with other puzzles. These are the states of the check of
+`../guess_inside/naked.py` for the same seed. No training reads a target of the teacher, and no
+state of a lesson of the count is made by these draws. A lesson of the sentence (`sentence_*`,
+`../guess_inside`) has states of the check: its 600,000 states with few candidates are those of
+the first set, and the 120,000 of its test are those of the second set. The same function draws
+them with the same seed (`inner.sudoku_few`). For such a lesson, the check is new in the states
+of the searches and in the random states of the teacher.
 
 ## 4. The runs
 
@@ -156,8 +175,9 @@ a fifth of this size with other puzzles. These are the states of the check of
 
 - **The count with the cells as the sites** (`forced_*`, `fresh_*`). Each run is solved in
   its first training, and its table is the hand-written one: 256 weights that are not 0 at the
-  small size, and 6,561 at the full size. The teacher finds no wrong state. The seeds 100 to
-  105 have other states of the check than the seeds 0 to 5.
+  small size, and 6,561 at the full size. The teacher finds no wrong state. The checks of the
+  seeds 100 to 105 are drawn with other seeds than those of the seeds 0 to 5. Section 5 has
+  how many of their states are the same.
 - **The count with one site** (`one_*`). At the small size, the seeds 1, 3, 5 are solved, in
   their trainings 3, 6, 6. Their table is the hand-written one, and the teacher finds no wrong
   state. Each of the 36 other trainings of the small size is stopped by the module at its
@@ -174,11 +194,13 @@ a fifth of this size with other puzzles. These are the states of the check of
   first reads each candidate of the grid, 64 or 729, and the second reads the 4 or 9
   candidates of its cell. The lesson has one state in which the first must be on, and the
   tied weights of the second have 16 or 81 such states, one for each cell. No run tests which
-  of the two makes the difference.
+  of the two makes the difference. Each run with one site has the settings of the chain of
+  `../guess_inside`: no run has more steps, another rate or more trainings for it.
 - **The sentence with the cells as the sites** (`sentence_*`). This is the control for the
-  sites: the lesson of the earlier experiment, with its 900,000 states of searches, random
-  states and states with few candidates, and with tied weights. Each of the 12 runs is solved
-  in its first training, with the hand-written table, and the teacher finds no wrong state.
+  sites: the lesson of the earlier experiment, with its 900,000 states, and with tied weights.
+  These are 300,000 random states made from the puzzles and their answers, and 600,000 states
+  with few candidates. Each of the 12 runs is solved in its first training, with the
+  hand-written table, and the teacher finds no wrong state.
   With one site, the same lesson took 1 to 4 trainings of a seed at the full size
   (`../guess_inside/logs/naked_full.log`).
 - **The sentence with one site** is the lesson of `../guess_inside/naked.py`, and
@@ -188,25 +210,39 @@ a fifth of this size with other puzzles. These are the states of the check of
 
 ## 5. What the runs do not show
 
-- **No input of a site is new in the check.** `teacher_new` of a line counts the states of the
-  teacher that are no state of the lesson: 26,991,816 of the 27,088,182 states of the runs with
-  the cells as the sites. This counts whole states. A site reads one cell, and the lesson has
-  each set of candidates that a cell can have. So each input of a site in the check is an input
-  of the lesson.
+- **No input of a site is new in the check, with the cells as the sites.** `teacher_new` of a
+  line counts the states of the teacher that are no state of the lesson: 26,991,816 of the
+  27,088,182 states of the runs with the cells as the sites. This counts whole states. A site
+  reads one cell, and the lesson has each set of candidates that a cell can have. So each input
+  of a site in the check is an input of the lesson. With one site this is not so: a neuron reads
+  the whole grid.
+- **The states of the checks are not all different.** A check counts each state that it draws,
+  and `teacher_new` does too. A random state or a state with few candidates can come more than
+  once, in one check and in the checks of two seeds. The second set of a seed is drawn with the
+  seed 5 more and a fifth of the numbers. So the second sets of the seeds 0 and 100 have states
+  of the first sets of the seeds 5 and 105. No log has the number of the different states. A
+  count of the author with the settings of the runs, which no test repeats, finds 8,777,797
+  different states among the 13,184,919 of the 12 seeds of the small size, and 12,130,752 among
+  the 13,903,263 of the full size. Of the states of the seeds 100 to 105, 2,135,008 of 6,592,592
+  at the small size and 682,501 of 6,952,102 at the full size are also states of the seeds 0 to
+  5. So the checks of the seeds 100 to 105 are other draws, but not all of their states are new:
+  a third at the small size and a tenth at the full size are states of the earlier checks.
 - **The count is not tested outside the recipe.** No run has the count as a target in a state of
   a search. Section 2 says why it is not the sentence there.
 - **The lessons have many answers.** Each run has the answers of 2,000 puzzles. At the small
   size these are 96 different answers of a seed, of the 288 that the small grid
   has. No run has fewer puzzles. A test shows that 30 puzzles of the small grid are too few.
 - **The seeds 0 to 5 were not free of choices.** This is the account of the author, and no log
-  shows it. Trials with the seed 0 came before the form of the lesson, and a first batch with
-  the seeds 0 to 5 ran before the last change of the code, which bounds the memory of the
-  count and changes no number. The runs of the seeds 100 to 105 ran one time, after each
-  choice. Their check has other states than each earlier run. Their lesson has the same 256 or
-  41,472 states as each other lesson, and the same targets: `other` is 0 in each line, so the
-  count gives the targets of the sentence in each lesson. Only the first weights of a training
-  and the answers of the count differ. So a run of a new seed is a training of the same lesson
-  from other first weights, with another check.
+  shows it. Trials with the seed 0 came before the form of the lesson, and a first batch with the
+  seeds 0 to 5 ran before a change of the code that bounds the memory of the count and changes no
+  number. The runs of the seeds 100 to 105 first ran one time, after each choice of the lesson.
+  After an outside review, the code got more checks of its inputs. Each of the 9 runs then ran
+  again with this final code, and each line came out as the line before but for its seconds. The
+  lesson of the seeds 100 to 105 has the same 256 or 41,472 states as each other lesson, and the
+  same targets: `other` is 0 in each line, so the count gives the targets of the sentence in each
+  lesson. A training starts with each weight at 0 (`inner._start`). So a seed gives a training
+  its random batches, the count its puzzles and the check its states. A run of a new seed is a
+  training of the same lesson with other random batches, and with another check.
 - **The seeds of a log share puzzles at the small size.** The made-up puzzles of the test of
   a seed are drawn with the seed 5 more: the 400 puzzles of the test of the seed 0 are the
   first 400 puzzles of the lesson of the seed 5. At the full size, a lesson has puzzles of the
@@ -227,8 +263,9 @@ Limit 1, the targets of the rule neurons of Sudoku:
 | Target | Before this experiment | Now |
 |---|---|---|
 | A candidate is forced in its cell (`naked`) | sentence 1, for the cause of the cell | a count of the answers, with `forced` |
-| A candidate is removed (`causes`) | sentence 3 with a count; what is written is sentence 1, a clue and a guess | no change |
-| The state is dead (`sound`) | sentence 2, or a mark and a count (`../search_sentences`) | no change |
+| A candidate is removed (`causes`) | a sum that a person wrote, or with `together` sentence 3 with a count (`../removal_rule`); what is written is sentence 1, a clue and a guess | no change |
+| The state is dead (`sound`) | sentence 2, or with `marks` a mark and a count (`../search_sentences`) | no change |
+| The kinds of states that have a mark, with `marks` | a person chose them (`../search_sentences`) | no change |
 | The guess (`branch`) | the cells of a class, the smallest digit | no change |
 | The input `naked` of the lesson of the chain `writes` | sentence 1 | no change |
 | Which candidates are one cell | the number of a candidate | no change |
@@ -241,7 +278,7 @@ Limit 2, the layout:
 | Item | Change |
 |---|---|
 | The states of a lesson | one recipe more, by a person: a part of one cell, and all of each other cell |
-| The sites of the chain `naked` | one choice more: the cells as the sites. A neuron then reads its own cell only, as in the hand-written table, and a training has 16 or 81 weights. With one site, no seed of the full size is solved |
+| The sites of the chain `naked` | one choice more: the cells as the sites. A neuron then reads its own cell only, as in the hand-written table, and a training has 16 or 81 weights. With one site and the settings as they are, no seed of the full size is solved |
 | The settings | no new number: the lesson has the 2,000 puzzles of a seed |
 | The 380,000 states that one chain asks the teacher | no change: a lesson from answers asks the teacher nothing |
 

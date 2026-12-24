@@ -9,6 +9,7 @@ import json
 
 import numpy as np
 import pytest
+import torch
 from test_guess_turns import run
 
 from bdh_sudoku.backtracking import answers, inner, sentences, shared, trained
@@ -53,7 +54,16 @@ def cells_of(found, side):
 # The count.
 
 
-def test_the_count_of_the_forced_candidates_in_states_that_a_person_can_read():
+def error_of(function, *given, **named):
+    """Return the kind and the text of the error of a call, or "no error"."""
+    try:
+        function(*given, **named)
+    except (ValueError, IndexError, TypeError, KeyError, AssertionError) as error:
+        return f"{type(error).__name__}: {error}"
+    return "no error"
+
+
+def test_the_count_of_the_forced_candidates_in_states_that_a_person_can_read(monkeypatch):
     """Four candidates in two causes: 0 and 1, and 2 and 3. An answer has one of each."""
 
     def table(*some):
@@ -99,6 +109,20 @@ def test_the_count_of_the_forced_candidates_in_states_that_a_person_can_read():
     loose = sentences.forced(np.array([[2.0, 0.0, 0.5, 0.0]]), every)
     assert loose.tolist() == [[True, False, True, False]] and loose.dtype == bool
     assert sentences.forced(np.zeros((0, 4)), every).shape == (0, 4)
+    # A table with no answer: no candidate is forced.
+    whole = np.ones((3, 4), dtype=bool)
+    assert sentences.forced(whole, np.zeros((0, 4), dtype=bool)).tolist() == [[False] * 4] * 3
+    # A part that is no whole number of 1 or more is an error: a part below 0 would count
+    # no state, with no error.
+    for part in (0, -1, True, 2.0):
+        text = f"ValueError: A part of the states is a whole number of 1 or more, not {part!r}."
+        assert error_of(sentences.forced, whole, every, part=part) == text
+    # A table with too many answers for an exact count is an error.
+    assert sentences.FORCED_MOST == 2**24
+    monkeypatch.setattr(sentences, "FORCED_MOST", 4)
+    text = "ValueError: The count of the forced candidates is exact for fewer than 4 answers"
+    assert error_of(sentences.forced, whole, every) == f"{text}: the table has 4."
+    assert sentences.forced(whole, few).tolist() == [[False] * 4] * 3
 
 
 def slow_forced(alive, used):
@@ -115,7 +139,7 @@ def slow_forced(alive, used):
 
 
 @pytest.mark.parametrize("seed", [0, 1, 2])
-def test_the_count_of_the_forced_candidates_is_its_loop(seed):
+def test_the_count_of_the_forced_candidates_is_its_loop(seed, monkeypatch):
     rng = np.random.default_rng(seed)
     width = 12
     alive = rng.random((400, width)) < rng.uniform(0.4, 1.0, size=(400, 1))
@@ -127,10 +151,25 @@ def test_the_count_of_the_forced_candidates_is_its_loop(seed):
     # The size of a part changes no number.
     assert (sentences.forced(alive, used, part=7) == slow).all()
     assert (sentences.forced(alive, used, part=1) == slow).all()
+    # With no `part`, the size of the table of a part gives it: here 3 states at a time.
+    monkeypatch.setattr(sentences, "INSIDE_CELLS", 3 * len(used))
+    assert (sentences.forced(alive, used) == slow).all()
+    monkeypatch.setattr(sentences, "INSIDE_CELLS", 2**26)
     # States with no answer inside, with one, and with more.
     assert min(inside.count(0), inside.count(1), sum(count > 1 for count in inside)) > 20
     assert 0 < slow.sum() and not slow[np.array(inside) == 0].any()
     assert (sentences.inside(alive, used) == (np.array(inside) > 0)).all()
+
+
+def test_a_place_is_asked_of_candidates_that_the_answer_has():
+    """A cause with a candidate that has no place is an error, and no cause with no place:
+    a table of the places would take -1 as the last candidate, with no error."""
+    place = np.arange(8) // 2
+    assert sentences.one_place([[0, 1], [1, 2], [6, 7]], place).tolist() == [True, False, True]
+    assert sentences.one_place([[np.int64(6), np.int64(7)]], place).tolist() == [True]
+    for wrong in (-1, 8, 1.5, True):
+        text = f"ValueError: The candidate {wrong!r} of a cause is no whole number from 0 to 7."
+        assert error_of(sentences.one_place, [[0, 1], [6, wrong]], place) == text
 
 
 def test_the_states_with_a_part_of_a_cause():
@@ -153,13 +192,22 @@ def test_the_states_with_a_part_of_a_cause():
     # The candidates that are not of the cause are alive in each state of it.
     assert states[:8][:, [1, 2, 5, 6, 7]].all() and states[8:][:, [0, 3, 4, 5, 7]].all()
     assert answers.subset_states(([5],), 6).tolist() == [[True] * 5 + [False], [True] * 6]
+    no_number = "of a cause is no whole number from 0 to 19."
     for wrong, text in (
         ([], "need one cause or more"),
         ([[0, 1], [2]], "the same number of candidates in each"),
         ([list(range(13))], "A cause has 13 candidates"),
+        # A table would take -1 as the last candidate, with no error.
+        ([[-1, 2]], f"The candidate -1 {no_number}"),
+        ([[0, 20]], f"The candidate 20 {no_number}"),
+        ([[0, 1.5]], f"The candidate 1.5 {no_number}"),
+        ([[0, True]], f"The candidate True {no_number}"),
+        # The second of two would write over the first.
+        ([[3, 3]], "has one candidate or more, and no candidate twice."),
+        ([[], []], "has one candidate or more, and no candidate twice."),
     ):
-        with pytest.raises(ValueError, match=text):
-            answers.subset_states(wrong, 20)
+        reached = error_of(answers.subset_states, wrong, 20)
+        assert reached.startswith("ValueError: ") and text in reached, (wrong, reached)
     assert answers.SUBSET_MOST == 12
     assert answers.subset_states([list(range(12))], 12).shape == (4096, 12)
 
@@ -353,6 +401,17 @@ def test_the_states_and_the_targets_of_the_count(monkeypatch):
     assert one["facts"][0] == {"places": 16, "states": 256, "on": 16 * 8 * 16, "answers": 1}
     assert one["facts"][1] == made["facts"][1]
     assert (one["roles"]["cand"] == states).all()
+    # The targets of the lesson and of its test come from their own answers. With one
+    # answer each, a state forces the candidates of the answer if the answer is inside.
+    first_answer = table_of(grids[:1], side)[0]
+    other = next(line for line in others if tuple(line) != tuple(grids[0]))
+    other_answer = table_of([other], side)[0]
+    two = inner._forced_states(order, found, grids[:1], [other])
+    for name, answer in (("roles", first_answer), ("fresh", other_answer)):
+        inside = ~(answer[None, :] & ~states).any(axis=1)
+        assert (two[name]["naked"] == (inside[:, None] & answer[None, :])).all()
+    assert (two["roles"]["naked"] != two["fresh"]["naked"]).any()
+    assert [facts["answers"] for facts in two["facts"]] == [1, 1]
     # The causes give the places only, in each order.
     mixed = [found[number] for number in np.random.default_rng(1).permutation(len(found))]
     again = inner._forced_states(order, mixed, grids, others)
@@ -366,7 +425,31 @@ def test_the_states_and_the_targets_of_the_count(monkeypatch):
     assert sorted(failed) == ["failed"] and failed["failed"].startswith("A cause has 4 candidates")
 
 
-def test_a_lesson_of_sudoku_with_the_count(model):
+def test_the_answers_of_a_test_of_the_small_size_are_answers_of_its_lesson():
+    """The puzzles of the test of a lesson are other puzzles. At the small size their
+    answers are not other answers: the grid of 16 cells has 288 answers, the 2,000 puzzles
+    of a seed have 96 of them, and each answer of the test is one of these. So the test of
+    a lesson of the count is there a count over a part of the answers of the lesson."""
+    seeds = [*range(6), *range(100, 106)]
+    different = []
+    for seed in seeds:
+        _, grids = answers.puzzles_of(2, 2000, seed)
+        _, others = answers.puzzles_of(2, 400, seed, fresh=True)
+        known = {tuple(int(digit) for digit in line) for line in np.asarray(grids)}
+        theirs = {tuple(int(digit) for digit in line) for line in np.asarray(others)}
+        assert theirs <= known and len(known) == 96
+        different.append(len(theirs))
+    assert (min(different), max(different)) == (92, 96)
+    flat = " ".join((FOLDER / "README.md").read_text().split())
+    text = f"for each of the {len(seeds)} seeds, each answer of the test is one of the answers"
+    assert flat.count(f"The small grid has 288 answers, and {text} of the lesson") == 1
+
+
+def no_lesson(*given, **named):
+    raise AssertionError("A lesson was made.")
+
+
+def test_a_lesson_of_sudoku_with_the_count(model, monkeypatch):
     """The lesson with the count of the problems: a chain that learns `naked` gets the
     states of the places only, and each other chain the lesson of before."""
     plain = inner._answer_lesson(SIZE, 300, 900, 60, 2)
@@ -378,6 +461,16 @@ def test_a_lesson_of_sudoku_with_the_count(model):
     assert whole["facts"]["check"]["forced"]["answers"] == 45
     rest = {key: value for key, value in whole["facts"].items() if key != "forced"}
     assert but_check(rest) == but_check(plain["facts"])
+    # The states with few candidates of a lesson of the sentence and of its test are
+    # those of the two sets of the check of the teacher: the same draws. The lesson of the
+    # count has none of these draws.
+    for name, numbers in (("roles", (300, 900, 60, 2)), ("fresh", (60, 180, 12, 7))):
+        check = np.asarray(inner.states_of("sudoku", SIZE, *numbers)["cand"])
+        check = check.reshape(len(check), -1) > 0
+        mine = np.asarray(plain[name]["cand"]).reshape(len(plain[name]["cand"]), -1) > 0
+        few = numbers[2]
+        assert len(mine) == numbers[1] + few and (mine[-few:] == check[-few:]).all()
+        assert not (mine[:few] == check[-few:]).all()
     # The roles of the other states did not change.
     for name in ("roles", "fresh"):
         assert sorted(whole[name]) == sorted(plain[name]) == sorted(inner.ANSWER_ROLES)
@@ -408,10 +501,25 @@ def test_a_lesson_of_sudoku_with_the_count(model):
     # A chain that learns `naked` and another role has no states of the count.
     both = inner.Chain("both", (), ("naked", "sound"), method="shared", sites="one")
     both = dataclasses.replace(both, source="answers")
-    with pytest.raises(ValueError, match="The chain both learns `naked` and has other roles"):
-        inner._lesson_of(whole, inner.Layout("sudoku", both, sizes, 1))
+    text = "ValueError: The chain both learns `naked` and has other roles"
+    reached = error_of(inner._lesson_of, whole, inner.Layout("sudoku", both, sizes, 1))
+    assert reached == f"{text}: the states of the count of the answers have none."
     cut = inner._lesson_of(plain, inner.Layout("sudoku", both, sizes, 1))
     assert len(cut["roles"]["cand"]) == 960
+    # A training says so before it makes a lesson: too few puzzles for the causes, or a
+    # chain that trains first, do not hide the error. Without the count, the same chain
+    # gets to its lesson.
+    more = dataclasses.replace(chains["conflict"], name="more", taught=("sound", "naked"))
+    more = dataclasses.replace(more, sites="one")
+    inner._answer_form("sudoku", more, sizes, 4)
+    monkeypatch.setattr(inner, "_answer_lesson", no_lesson)
+    numbers = {"seed": 0, "searches": 3, "random": 10, "few": 10, "device": "cpu"}
+    form = (SIZE, model, ("sudoku",), {"sudoku": (more,)})
+    text = "ValueError: The chain more learns `naked` and has other roles"
+    reached = error_of(inner.train, *form, problems={"sudoku": RECORD}, **numbers)
+    assert reached == f"{text}: the states of the count of the answers have none."
+    assert error_of(inner.train, *form, **numbers) == "AssertionError: A lesson was made."
+    monkeypatch.undo()
     # A lesson whose count has no states: the reason is that of the chain.
     layout = inner.Layout("sudoku", inner.PLACE_NAKED, sizes, 1)
     failed = whole | {"forced": {"failed": "made up"}}
@@ -430,6 +538,13 @@ def test_the_chain_naked_of_sudoku_learns_from_the_count(sites, model, monkeypat
     target, in the states of the places only. The learned table is the hand-written one,
     and it gives each `naked` of the teacher in states of searches: a check after."""
     chain = {"places": inner.PLACE_NAKED, "one": inner.ANSWER_NAKED}[sites]
+    # A training of this chain starts with each weight at 0, with each seed: the seed of
+    # a training gives its random batches, and no first weight.
+    layout = inner.Layout("sudoku", chain, inner.sizes_of(model, "sudoku"), 1)
+    for seed in (0, 100):
+        start = inner._start(layout, 1.0, "cpu", torch.Generator().manual_seed(seed))
+        assert sorted(start) == ["naked"] and start["naked"].shape == (64, 64)
+        assert int(start["naked"].detach().count_nonzero()) == 0
     seen, real = [], inner.learn
 
     def learn(layout, given, targets, **named):
@@ -463,12 +578,13 @@ def test_the_chain_naked_of_sudoku_learns_from_the_count(sites, model, monkeypat
 # The script.
 
 
-def made_up(calls, facts):
-    """A training that is made up: it keeps its arguments and returns no table."""
+def made_up(calls, facts, learned=None):
+    """A training that is made up: it keeps its arguments and returns the tables
+    `learned`, or no table."""
 
     def train(size, model, tasks, chains, **options):
         calls.append((size, tasks, chains, options))
-        return {}, [dict(fact) for fact in facts]
+        return dict(learned or {}), [dict(fact) for fact in facts]
 
     return train
 
@@ -502,7 +618,7 @@ def test_the_counts_of_the_script(script, monkeypatch):
     assert [key in lesson for key in keys] == [True, True, True, False, False]
 
 
-def test_the_script_of_the_count(script, monkeypatch, capsys):
+def test_the_script_of_the_count(script, model, monkeypatch, capsys):
     """The arguments of the script, the problems and the chain that it gives a training,
     and its line."""
     assert script.CHAINS == {"places": inner.PLACE_NAKED, "one": inner.ANSWER_NAKED}
@@ -536,6 +652,27 @@ def test_the_script_of_the_count(script, monkeypatch, capsys):
     _, line = run(script, monkeypatch, capsys, *arguments)
     new = script.new_states(SIZE, 30, {"random": 21, "few": 5}, 3)
     assert json.loads(line)["teacher_new"] == new
+    # A training that solved the chain: the line has the number of the weights that are
+    # not 0, if the table is the hand-written one, and how each training ended.
+    solved = {key: value for key, value in checked.items() if key != "failed"}
+    solved |= {"exact": True, "wrong_examples": 0, "teacher_wrong_examples": 0}
+    solved["tried"] = [{"stopped": "the search", "loss": 0.5}, {"wrong": 0, "rounds": [0]}]
+    hand = trained.hand(model, "sudoku", trained.block_of("sudoku", "naked"))
+    another = hand.copy()
+    another[0, 1] = 0 if another[0, 1] else 1
+    for table, same in ((hand, True), (another, False)):
+        tables = {("sudoku", "naked"): table}
+        monkeypatch.setattr(inner, "train", made_up([], [solved], tables))
+        _, line = run(script, monkeypatch, capsys, *arguments)
+        line = json.loads(line)
+        assert (line["exact"], line["hand"]) == (True, same) and "failed" not in line
+        assert line["weights"] == int(np.count_nonzero(table)) != 0
+        assert line["trainings"] == 2
+        assert line["tried"] == [{"stopped": "the search"}, {"wrong": 0}]
+        assert (line["wrong_examples"], line["teacher_wrong_examples"]) == (0, 0)
+        assert line["teacher_new"] == new and line["seconds"] == 1.5
+    assert int(np.count_nonzero(hand)) == 256 != int(np.count_nonzero(another))
+    monkeypatch.setattr(inner, "train", made_up(calls, [checked]))
     # One site, and the sentence of the earlier lessons.
     head, _ = run(script, monkeypatch, capsys, *arguments, "sites=one")
     assert head.endswith("forced 1, sites one")
@@ -561,6 +698,12 @@ def test_the_script_of_the_count(script, monkeypatch, capsys):
         (("seeds=-1",), "The argument `seeds` is 0 or more."),
         (("random=-1",), "The argument `random` is 0 or more."),
         (("few=-2",), "The argument `few` is 0 or more."),
+        (("random=0", "few=0"), "The arguments `random` and `few` are not both 0."),
+        (("lesson",), "The argument `lesson` is not key=value."),
+        (("random=1=2",), "The argument `random=1=2` is not key=value."),
+        (("lesson=abc",), "The argument `lesson` is a whole number, not `abc`."),
+        (("seeds=1,",), "The argument `seeds` is a whole number, not ``."),
+        (("few=1.5",), "The argument `few` is a whole number, not `1.5`."),
     ):
         try:
             run(script, monkeypatch, capsys, *arguments)

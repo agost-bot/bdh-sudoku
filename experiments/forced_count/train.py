@@ -15,7 +15,8 @@ the state, and each answer inside has the candidate. The states of the lesson ar
 for the places of an answer (`inner._forced_states`): for each cause that is a place and
 each subset of its candidates, the state with this subset and each candidate that is not
 of the cause. An answer is a text of one digit for each cell, and a cause is a place if
-its candidates are in one place of the text. No state comes from a puzzle or a search.
+its candidates are in one place of the text. No state is made from a puzzle or by a
+search.
 
 With `sites=places`, the causes that are a place are the sites of the chain
 (`inner.PLACE_NAKED`): the weights of each place are the same ones. With `sites=one`, no
@@ -31,8 +32,14 @@ The arguments are key=value: `size` (small or full: small), `seeds` (0), `lesson
 number of the puzzles of a seed: 2000), `random` and `few` (the numbers of the random
 states and of the states with few candidates: 300000 and 600000, those of
 `../guess_inside/naked.py`), `device` (cpu or cuda: cpu), `forced` (1 or 0: 1) and
-`sites` (places or one: places). A seed, `random` and `few` are 0 or more, and `lesson`
-is 1 or more. An argument that is there twice is an error.
+`sites` (places or one: places). A seed, `random` and `few` are 0 or more, `random` and
+`few` are not both 0, and `lesson` is 1 or more. An argument that is not key=value, a
+number that is no whole number and an argument that is there twice are errors.
+
+`inner.train` makes the lesson of the sentence for each run: `random` random states and
+`few` states with few candidates. With `forced=1` no training reads it: the chain gets
+the states of the count. The check of the teacher has `random` and `few` of its own
+states, and the states of the searches of the `lesson` puzzles.
 
 The first line has the arguments. A line of a seed has the facts of the training, as a
 line of `../guess_inside/naked.py` has them: `exact` (the whole numbers of the training
@@ -44,8 +51,12 @@ and of the teacher, `trainings`, `weights` (the weights of the block that are no
 - `count` (with `forced=1`): `places`, `states`, `on` and `answers` of the lesson and of
   its test (`inner._forced_states`), and `other`: the number of the targets of the lesson
   that are not the number of the sentence for the cells of Sudoku (`sentences.single`).
+  The script makes the states and the count again for `other`, from the puzzles of the
+  seed and with the functions of the lesson: it does not read the tables of the training.
 - `teacher_new`: the number of the states of the teacher, of its two checks, that are no
-  state of the lesson of the count: more than one cell lacks a candidate.
+  state of the lesson of the count: more than one cell lacks a candidate. The script
+  makes the states of the teacher again for it (`inner.states_of`), and it counts each
+  state, also one that comes twice.
 """
 
 import dataclasses
@@ -102,7 +113,18 @@ def new_states(size, lesson, states, seed):
     return counts
 
 
+def whole(name, text):
+    """Return the whole number of an argument, or stop with the name of the argument."""
+    try:
+        return int(text)
+    except ValueError:
+        raise SystemExit(f"The argument `{name}` is a whole number, not `{text}`.") from None
+
+
 def main():
+    for item in sys.argv[1:]:
+        if item.count("=") != 1:
+            raise SystemExit(f"The argument `{item}` is not key=value.")
     keys = [item.split("=")[0] for item in sys.argv[1:]]
     if len(set(keys)) != len(keys):
         twice = sorted(key for key in set(keys) if keys.count(key) > 1)[0]
@@ -111,11 +133,11 @@ def main():
     size_name = options.pop("size", "small")
     if size_name not in ("small", "full"):
         raise SystemExit("The argument `size` is small or full.")
-    seeds = [int(seed) for seed in options.pop("seeds", "0").split(",")]
-    lesson, device = int(options.pop("lesson", "2000")), options.pop("device", "cpu")
+    seeds = [whole("seeds", seed) for seed in options.pop("seeds", "0").split(",")]
+    lesson, device = whole("lesson", options.pop("lesson", "2000")), options.pop("device", "cpu")
     if device not in ("cpu", "cuda"):
         raise SystemExit("The argument `device` is cpu or cuda.")
-    states = {name: int(options.pop(name, count)) for name, count in STATES.items()}
+    states = {name: whole(name, options.pop(name, count)) for name, count in STATES.items()}
     forced, sites = options.pop("forced", "1"), options.pop("sites", "places")
     if options:
         raise SystemExit(f"The script has no argument `{sorted(options)[0]}`.")
@@ -128,6 +150,9 @@ def main():
             raise SystemExit(f"The argument `{name}` is 0 or more.")
     if lesson < 1:
         raise SystemExit("The argument `lesson` is 1 or more.")
+    if not sum(states.values()):
+        # `inner.train` makes the states of the lesson of the sentence for each run.
+        raise SystemExit("The arguments `random` and `few` are not both 0.")
     size = inner.SMALL_SIZES if size_name == "small" else shared.Sizes(3, **shared.BASE)
     model = shared.build(
         size.rows, size.columns, size.variables, size.clauses, size.order, inner.NET_FORM
