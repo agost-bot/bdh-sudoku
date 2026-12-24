@@ -1636,20 +1636,20 @@ has the pairs of both kinds.
 
 ### One set of sentences for the targets of the rule neurons
 
-`experiments/search_sentences` takes the knowledge of a task out of the step from the answers of
-a lesson to the target of a rule neuron. A **sentence** is such a step that names no task. A
-**mark** says how a state was made, for example "the answer is inside".
+`experiments/search_sentences` takes a part of the knowledge of a task out of the step from the
+answers of a lesson to the target of a rule neuron. A **sentence** is such a step that names no
+task. A **mark** says how a state was made, for example "the answer is inside".
 
 - **One module for the three tasks.** `sentences.py` has five sentences: a candidate is the one
   left of a cause, a cause has no candidate left, a written candidate removes what is never
   together with it, a cause is open, and the search takes the first thing that it can choose.
   The lessons of Sudoku, of the formulas and of the maze call it. Without a new argument, the
-  numbers of their targets did not change.
+  targets of a lesson are the numbers of before.
 - **The formulas:** with the argument `together`, the removal of a literal is a count over 4,000
   answers. At the full size the count finds the two literals of each of the 50 variables and no
-  other pair. So each of the 62 lines of the two logs is the line of
-  `experiments/formula_answers` but for its seconds: the same trainings, and no new evidence
-  that the chains learn.
+  other pair. Each of the 62 lines of the two logs is the line of
+  `experiments/formula_answers` but for its seconds and for the two facts of the count: the
+  same trainings, and no new evidence that the chains learn.
 - **The maze:** with `marks`, "the search arrived" is the mark of the end of a way. With one
   weight for all cells, the table is the hand-written one in 24 of 24 runs, 12 seeds at each
   of two sizes, and the teacher finds 0 wrong of 9,576,109 states. With a weight of its own
@@ -1659,13 +1659,14 @@ a lesson to the target of a rule neuron. A **sentence** is such a step that name
   answers inside the states that are made for each cause. 12 of 12 runs, 6 seeds at each of
   two sizes, learn the rule of the hand-written model in the first training, and the teacher
   finds 0 wrong of 9,223,488 states.
-  Without the made-up states, none of 3 seeds is solved.
-- **The limits.** Limit 1, the targets: with the new arguments, no target of a rule neuron is a
-  sum that knows its task. A person still writes the five sentences, the order of the tries,
-  the form of an answer of Sudoku and the target of the guess of Sudoku. Three of the sentences
-  can be a count of the answers, and one of them is here. Two are the order of the tries, and
-  they stay while a person writes the search. Limit 2, the layout: it grew, by the shared
-  weight of the maze and by the made-up states of Sudoku.
+  With the marks and without the made-up states, none of 3 runs is solved.
+- **The limits.** Limit 1, the targets: three targets that a person wrote for one task come
+  from the answers now. It is not at zero. A person still writes the five sentences, what
+  writes a candidate and the order of the tries of each task, the check of an answer of a
+  formula against its clauses, which candidates of Sudoku are one cell, and the target of the
+  guess of Sudoku. One of the sentences has a count of the answers in its place here. Two are
+  the order of the tries, and they stay while a person writes the search. Limit 2, the
+  layout: it grew, by the shared weight of the maze and by the made-up states of Sudoku.
 
 `experiments/search_sentences/README.md` has the runs.
 
@@ -1694,7 +1695,7 @@ Two tests read the logs in `experiments/formula_marks/logs/` or the text of its 
 Six tests read the logs, the notes or the text of `experiments/never_both/`.
 Seven tests read the logs, the notes or the text of `experiments/removal_rule/`.
 Seven tests read the logs, the notes or the text of `experiments/never_both_learned/`.
-Nine tests read the logs or the text of `experiments/search_sentences/`.
+Ten tests read the logs or the text of `experiments/search_sentences/`.
 A last test reads two
 files of `results/inner/` with the saved outputs of the notebook of the inner neurons. This
 command does the tests that use only the CPU:

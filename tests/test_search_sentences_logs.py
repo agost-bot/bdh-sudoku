@@ -2,6 +2,9 @@
 the logs are the runs of its script, and the texts have the numbers of the logs."""
 
 import json
+import os
+import shutil
+import subprocess
 
 import pytest
 
@@ -87,6 +90,36 @@ def but(line, *names):
     return {key: value for key, value in line.items() if key not in names}
 
 
+def test_the_first_line_of_a_log_is_the_command_that_ran(tmp_path):
+    """`run.sh` with a made-up `python`: the program runs with the arguments, the folder
+    and the two variables of the first line of the log, and its output is the rest."""
+    shutil.copy(FOLDER / "run.sh", tmp_path / "run.sh")
+    stub = tmp_path / "bin" / "python"
+    stub.parent.mkdir()
+    lines = (
+        "#!/usr/bin/env bash",
+        'echo "ran: OMP_NUM_THREADS=$OMP_NUM_THREADS PYTHONPATH=$PYTHONPATH python $*"',
+        'echo "in: $(basename "$PWD") with $# arguments"',
+        "echo failed >&2",
+        "exit 3",
+    )
+    stub.write_text("\n".join(lines) + "\n")
+    stub.chmod(0o755)
+    path = f"{stub.parent}{os.pathsep}{os.environ['PATH']}"
+    given = ["../other/train.py", "size=small", "seeds=0,1", "marks=1"]
+    done = subprocess.run(
+        ["bash", str(tmp_path / "run.sh"), "trial", *given],
+        env={**os.environ, "PATH": path, "OMP_NUM_THREADS": "7", "PYTHONPATH": "elsewhere"},
+        cwd="/", capture_output=True, text=True, check=False,
+    )
+    assert (done.returncode, done.stdout, done.stderr) == (3, "", "")
+    command = "OMP_NUM_THREADS=1 PYTHONPATH=../../src python " + " ".join(given)
+    assert (tmp_path / "logs" / "trial.log").read_text().splitlines() == [
+        f"$ {command}", f"ran: {command}", f"in: {tmp_path.name} with 4 arguments", "failed",
+    ]
+    assert [path.name for path in (tmp_path / "logs").iterdir()] == ["trial.log"]
+
+
 def test_the_logs_are_the_runs_of_the_script():
     """The logs of the folder are the runs of `runs.sh`, each with its whole command and in
     the order of the script. The script sets no variable of the environment."""
@@ -165,6 +198,13 @@ KINDS = ("cell", "row", "column", "box")
 FAILED = "None of 8 trainings gave whole numbers that are right in each example."
 
 
+def all_three(kinds):
+    """The smallest number of the dead states of a line in which a row, a column and a box
+    have no candidate at once, from the number of each kind: a state that lacks one kind
+    is counted once at most."""
+    return sum(kinds[kind]["some"] for kind in KINDS[1:]) - 2 * kinds["dead"]
+
+
 def sudoku(name):
     """The lines of a log of the chain `conflict` of Sudoku, with the things that each
     such line has."""
@@ -197,6 +237,7 @@ def test_the_dead_state_of_sudoku_from_marks(name):
         assert kinds["dead"] == marked // 2 and set(kinds) == {"dead", *KINDS}
         assert all(kinds[kind]["only"] <= kinds[kind]["some"] <= kinds["dead"] for kind in KINDS)
         assert kinds["cell"]["only"] == kinds["box"]["only"] == 0
+        assert 0.99 * kinds["dead"] < all_three(kinds) <= kinds["dead"]
     # The teacher of a seed is the same for the lesson with the sentence.
     (other,) = read(f"sentence_{size}")
     assert all(lines[0][key] == other[key] for key in TEACHER)
@@ -247,7 +288,14 @@ def test_the_arrival_of_the_maze_from_the_ends_of_the_ways(name):
     for seed, (moves, arrived, learned) in maze(name).items():
         mine, other = moves
         assert but(mine, "seconds", "marked") == but(other, "seconds")
+        # The states of a check that are no new states, for each chain and each check.
+        for line in (moves[0], arrived[0]):
+            for kind in ("test", "teacher", "teacher_test"):
+                assert 0 <= line[f"{kind}_seen"] <= line[f"{kind}_examples"], (seed, kind)
+                assert line[f"{kind}_examples"] > 0
         mine, other = arrived
+        new = [mine[f"{kind}_examples"] - mine[f"{kind}_seen"] for kind in ("test", "teacher")]
+        assert (size == "small" and new == [0, 0]) or (size == "full" and new[1] > 0)
         assert mine["marked"] == moves[0]["marked"] == mine["examples"]
         assert mine["examples"] == other["examples"] - 300_000
         assert mine["test_examples"] == other["test_examples"] - 60_000
@@ -281,16 +329,22 @@ def test_the_arrival_of_the_maze_from_the_ends_of_the_ways(name):
             assert large["stopped"] == large["mazes"] == 2000
             assert 1900 < large["same_answer"] == large["same_moves"] < 2000
             assert before_large["same_answer"] == before_large["same_moves"] == 2000
+            assert large["way_out"] == before_large["way_out"] == 1571
 
 
 @pytest.mark.parametrize("name, seeds", [("puzzles_small", [0, 1]), ("puzzles_full", [0])])
 def test_the_dead_state_of_sudoku_needs_the_states_of_the_sites(name, seeds):
-    """With marks and with no made-up state of the sites, no training of the chain ends
-    with whole numbers: each of the 8 trainings of a seed stops in its first stage."""
+    """With marks and with no made-up state of the sites, no training of these runs ends
+    with whole numbers: each of the 8 trainings of a seed is stopped at the check after
+    the stage of the inner neurons. The lesson of a seed has the states with a mark of the
+    lesson of `marks_*`: the counts of the kinds of its dead causes are the same."""
     lines, size, _ = sudoku(name)
     marked, _, test, _, _ = STATES[size]
     assert [line["seed"] for line in lines] == seeds
+    with_sites = {line["seed"]: line for line in read(f"marks_{size}")}
     for line in lines:
+        assert line["alone_kinds"] == with_sites[line["seed"]]["alone_kinds"]
+        assert all_three(line["alone_kinds"]) > 0.99 * line["alone_kinds"]["dead"]
         assert line["exact"] is False and line["trainings"] == 8 and line["made"] == 0
         assert line["failed"] == FAILED
         assert line["tried"] == [{"stopped": "the stage of empty_cell+no_place", "fits": False}] * 8
@@ -412,9 +466,37 @@ def new_states(lines, kinds=("teacher", "teacher_test")):
     )
 
 
+HEADS = {
+    "### 4.1 The formulas: the removal from a count": "| Size | Seeds | Chains solved "
+    "| Answers of the count | Pairs | Pairs outside the causes "
+    "| Lines that are those of `../formula_answers` |",
+    "### 4.2 The maze: the arrival from the end of a way": "| Log | Weights of `arrived` "
+    "| Size | Seeds | Solved | States of a lesson | Hand-written table "
+    "| Wrong in the test of the lesson | Wrong for the teacher |",
+    "### 4.3 Sudoku: a dead state from marks": "| Log | Target of a dead state | Size "
+    "| Seeds | Solved | Trainings of a seed | States with a target | Made-up states "
+    "| Wrong for the teacher |",
+}
+
+
+def table_under(text, heading):
+    """The lines of the one table of a text between a heading and the next one."""
+    lines = text.splitlines()
+    assert lines.count(heading) == 1
+    begin = lines.index(heading) + 1
+    end = next(
+        number for number in range(begin, len(lines) + 1)
+        if number == len(lines) or lines[number].startswith("#")
+    )
+    table = [number for number in range(begin, end) if lines[number].startswith("|")]
+    assert table == list(range(table[0], table[-1] + 1))
+    return [lines[number] for number in table]
+
+
 def test_the_numbers_of_the_text():
-    """The text of the experiment has the numbers of the logs: each row of its three
-    tables of runs, and the numbers of its sentences."""
+    """The text of the experiment has the numbers of the logs: its three tables of runs,
+    each under its heading and with its rows in the order of the logs, and the numbers of
+    its sentences."""
     text = (FOLDER / "README.md").read_text()
     flat = flat_of(FOLDER / "README.md")
     rows = [line for line in text.splitlines() if "|" in line]
@@ -422,12 +504,26 @@ def test_the_numbers_of_the_text():
     for row in (*formula_rows(), *mazes, *sudoku_rows()):
         assert rows.count(row) == 1, row
     assert len(formula_rows()) == 2 and len(mazes) == 6 and len(sudoku_rows()) == 6
+    made = (formula_rows(), mazes, sudoku_rows())
+    for (heading, head), some in zip(HEADS.items(), made, strict=True):
+        columns = head.count("|") - 1
+        table = table_under(text, heading)
+        assert table == [head, "|" + "---|" * columns, *some], heading
     # The formulas: each line of the two logs is the earlier line.
     lines = sum(len(read(f"formulas_{size}")) for size in ("small", "full"))
-    assert f"So each of the {lines} lines of the two logs is the line of the earlier log" in flat
-    assert all(row.endswith("| 31 of 31 |") for row in formula_rows()) and lines == 62
+    counted = sum(
+        "together" in line for size in ("small", "full") for line in read(f"formulas_{size}")
+    )
+    text_of = f"Each of the {lines} lines of the two logs is the line of the earlier log but"
+    text_of = f"{text_of} for its seconds and for the two facts of the count, which {counted}"
+    assert f"{text_of} of the lines have." in flat and (lines, counted) == (62, 48)
+    assert all(row.endswith("| 31 of 31 |") for row in formula_rows())
     assert "The formulas: 12 of 12 runs, the same trainings as before." in flat
-    assert "These are 6 seeds at each of two sizes. With the count, the targets" in flat
+    assert "These are 6 seeds at each of two sizes. The table of the count has the pairs" in flat
+    text_of = "for the two facts of the count (`together` and `check_together`), which the"
+    assert f"{text_of} {counted // 2} lines of the chains of a log have" in flat
+    text_of = "The 12 runs are those of `../formula_answers`: the seeds 0 to 5 at each of two"
+    assert f"{text_of} sizes, on the same device, with the same targets." in flat
     # The maze with one weight for all cells.
     shared = [line for name, some in found.items() if MAZES[name][1] for line in some]
     wrong, states = teacher_of(shared)
@@ -443,6 +539,8 @@ def test_the_numbers_of_the_text():
     assert "the full size fails for 6 of 6 seeds" in flat
     none = [CELLS["full"] - line["weights"]["arrived"] for line in one]
     assert f"Over the six seeds, {min(none)} to {max(none)} cells are the end of none." in flat
+    # `test_search_sentences.py` counts these cells in the lesson of each seed.
+    assert none == [8, 7, 2, 6, 10, 8]
     # The seed 0: `test_search_sentences.py` counts the ways and the cells of its lesson.
     assert CELLS["full"] - one[0]["weights"]["arrived"] == 8 and one[0]["seed"] == 0
     text_of = "For the seed 0 at the full size, 1,938 of the 2,000 ways have their end among"
@@ -468,8 +566,17 @@ def test_the_numbers_of_the_text():
     models = [
         learned[0]["mazes"][1]["same_answer"] for _, _, learned in maze("maze_one_full").values()
     ]
-    text_of = f"for {number(min(models))} to {number(max(models))} of the 2,000 mazes of 16 by 16"
-    assert f"gives the way of the program {text_of} cells" in flat
+    ways = {learned[0]["mazes"][1]["way_out"] for _, _, learned in maze("maze_one_full").values()}
+    text_of = f"has 2,000 mazes of 16 by 16 cells, of which {number(ways.pop())} have a way."
+    assert text_of in flat and not ways
+    text_of = f"for {number(min(models))} to {number(max(models))} of the 2,000: the same cells"
+    assert f"gives the answer of the program {text_of} of the way, or no way." in flat
+    # The new states of the chain `arrived`, of which a model of 256 cells has few.
+    text_of = f"has {CELLS['full'] + 1} different inputs of this chain at most. The"
+    text_of = f"{text_of} {number(new_states(full))} new states are counted one by one."
+    assert text_of in flat
+    text_of = "in a cell that is the end of no state of the lesson: a seed has"
+    assert f"{text_of} {min(none)} to {max(none)} such cells." in flat
     assert "each of the 24 lines of a model is the earlier line but for its seconds" in flat
     assert "19 of 19 lines are the same but for their seconds" in flat
     assert "gives 19 of 19 lines of the earlier log again, but for their seconds" in flat
@@ -481,8 +588,22 @@ def test_the_numbers_of_the_text():
     assert f"The teacher finds 0 wrong of {number(states)} states of its own." in flat
     failed = [line for size in ("small", "full") for line in read(f"puzzles_{size}")]
     assert len(failed) == 3 and not any(line["exact"] for line in failed)
-    assert "without them, none of 3 seeds is solved, with 8 trainings each" in flat
-    assert "each of the 8 trainings of each of the 3 seeds stops in its first stage" in flat
+    assert [line["seed"] for line in read("puzzles_small")] == [0, 1]
+    assert [line["seed"] for line in read("puzzles_full")] == [0]
+    text_of = "With the marks and without these states, none of 3 runs is solved, with 8"
+    text_of = f"{text_of} trainings each: the seeds 0 and 1 at the small size, and the seed 0"
+    assert f"{text_of} at the full size" in flat
+    stage = {line["tried"][0]["stopped"] for line in failed}
+    assert stage == {"the stage of empty_cell+no_place"}
+    text_of = "Each of the 8 trainings of each of the 3 runs is stopped at the check after the"
+    assert f"{text_of} stage of `empty_cell+no_place`, which makes whole numbers" in flat
+    least = {
+        size: min(all_three(line["alone_kinds"]) for line in read(f"marks_{size}"))
+        for size in ("small", "full")
+    }
+    text_of = f"this is so in {number(least['small'])} or more of the 66,666 dead states of a"
+    text_of = f"{text_of} seed at the small size, and in {number(least['full'])} or more of"
+    assert f"{text_of} the 100,000 at the full size." in flat
     for size, share in (("small", "4 of 9"), ("full", "2 of 9")):
         with_marks, with_sentence, _, _, _ = STATES[size]
         assert f"{share[0]} of 9" == share and with_marks * 9 // int(share[0]) in (
@@ -518,7 +639,7 @@ def test_the_part_of_the_main_text():
     chains = [line for line in read("formulas_full") if "chain" in line]
     assert all(line["together"] == {"answers": 4000, "pairs": 50, "outside": 0} for line in chains)
     text_of = "is a count over 4,000 answers. At the full size the count finds the two literals"
-    text_of = f"{text_of} of each of the 50 variables and no other pair. So each of the"
+    text_of = f"{text_of} of each of the 50 variables and no other pair. Each of the"
     assert f"{text_of} {len(lines)} lines of the two logs is the line of" in flat
     marks = [line for size in ("small", "full") for line in read(f"marks_{size}")]
     wrong, states = teacher_of(marks)
@@ -529,7 +650,8 @@ def test_the_part_of_the_main_text():
     assert f"{text_of} {number(states)} states." in flat
     failed = [line for size in ("small", "full") for line in read(f"puzzles_{size}")]
     solved = sum(line["exact"] for line in failed)
-    assert solved == 0 and f"Without the made-up states, none of {len(failed)} seeds is" in flat
-    assert "Nine tests read the logs or the text of `experiments/search_sentences/`." in flat
+    text_of = f"With the marks and without the made-up states, none of {len(failed)} runs is"
+    assert solved == 0 and f"{text_of} solved." in flat
+    assert "Ten tests read the logs or the text of `experiments/search_sentences/`." in flat
     names = [name for name in globals() if name.startswith("test_")]
-    assert len(names) == 9
+    assert len(names) == 10

@@ -33,8 +33,9 @@ sentences 4 and 5 are the order of the tries of the hand-written search. A perso
 five. They say what the hand-written search needs from the neurons that it reads, and a
 lesson with these targets still tells such a neuron its role.
 
-`one_place` reads the form of an answer, and no rule: an answer is a text, and a candidate
-is one character in one place of it.
+`one_place` reads no rule, but it finds no place: its caller says which place of an
+answer each candidate has. For Sudoku this is the cell of a candidate, which the number of
+the candidate gives. A person wrote this number, as before this module.
 
 `inside` is no sentence of the search. It is a count for a **mark**: a state with an answer
 of a table inside is sound, whatever the neurons of the state say. A lesson with marks has
@@ -84,14 +85,26 @@ def both(used, never, part=20_000):
     return total
 
 
+# The most numbers of a table (states, answers) that a count of the answers inside a
+# state makes at a time (`inside`).
+INSIDE_CELLS = 2**26
+
+
 def inside(alive, used):
     """Return the states (states,) in which an answer of the table `used` (answers,
     candidates) is inside: each candidate of the answer is alive. This is a count of
     answers, and no sentence of the search: such a state is sound for sure, and a state
     with no answer of the table inside is dead only if the table has each answer that the
-    state can have."""
-    gone = (~(np.asarray(alive) > 0)).astype(np.float32)
-    return ((gone @ np.asarray(used, dtype=np.float32).T) == 0).any(axis=1)
+    state can have. The states are counted in parts, so that a table (states, answers) of
+    a part has `INSIDE_CELLS` numbers at most: this changes no number."""
+    used = np.asarray(used, dtype=np.float32)
+    gone = ~(np.asarray(alive) > 0)
+    part = max(1, INSIDE_CELLS // max(1, len(used)))
+    out = np.zeros(len(gone), dtype=bool)
+    for begin in range(0, len(gone), part):
+        some = gone[begin : begin + part].astype(np.float32)
+        out[begin : begin + part] = ((some @ used.T) == 0).any(axis=1)
+    return out
 
 
 def single(alive, table):
@@ -127,7 +140,9 @@ def removed(written, never):
 
 def open_causes(alive, table):
     """Return for each cause of each state if it is open (states, causes): more than one of
-    its candidates is alive. For a cause of two candidates: both are."""
+    its candidates is alive. For a cause of two candidates: both are. The sums of the
+    formulas of the earlier runs had "each candidate of the cause is alive" here, which is
+    the same for a cause of two candidates and another thing for a wider one."""
     alive = (np.asarray(alive) > 0).astype(np.float32)
     return (alive @ table.T) > 1
 
@@ -142,8 +157,8 @@ def first(option):
 def one_place(found, place_of):
     """Return for each cause if its candidates have one place of the answer in common
     (causes,). `place_of` has the place of each candidate: an answer is a text, and a
-    candidate is one character in one place of it. The neurons that give the answer read
-    the candidates of a place, so a candidate that is single in such a cause is the
-    character of its place."""
+    candidate is one character in one place of it. The caller gives the places, and the
+    function finds none. The neurons that give the answer read the candidates of a place,
+    so a candidate that is single in such a cause is the character of its place."""
     place_of = np.asarray(place_of)
     return np.array([len({int(place_of[k]) for k in cause}) == 1 for cause in found], dtype=bool)

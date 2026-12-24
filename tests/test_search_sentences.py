@@ -186,7 +186,7 @@ def slow_sentences(alive, found, never, written):
 
 
 @pytest.mark.parametrize("seed", [0, 1, 2])
-def test_each_sentence_is_its_loop(seed):
+def test_each_sentence_is_its_loop(seed, monkeypatch):
     rng = np.random.default_rng(seed)
     width = 14
     found = [sorted(rng.choice(width, size=rng.integers(1, 5), replace=False)) for _ in range(9)]
@@ -205,6 +205,13 @@ def test_each_sentence_is_its_loop(seed):
     assert (sentences.removed(written, never) == removed).all() and removed.max() > 2
     inside = [any(not (answer & ~line).any() for answer in used) for line in alive]
     assert sentences.inside(alive, used).tolist() == inside and 0 < sum(inside) < len(inside)
+    # The count runs in parts of the states: a part of one state, of two, and of each.
+    assert sentences.INSIDE_CELLS == 2**26
+    for cells in (1, 13, 6 * 300):
+        monkeypatch.setattr(sentences, "INSIDE_CELLS", cells)
+        assert sentences.inside(alive, used).tolist() == inside
+    assert sentences.inside(alive, used[:0]).tolist() == [False] * 300
+    assert sentences.inside(alive[:0], used).tolist() == []
     pairs = [
         sum(bool(answer[one] and answer[two] and never[one, two]) for one in range(width)
             for two in range(one)) > 0
@@ -330,6 +337,19 @@ def test_the_kinds_of_the_random_states_are_marks():
     used = answers.one_hot(grids, side).reshape(len(grids), -1)
     inside = sentences.inside(alive.reshape(len(alive), -1), used)
     assert inside[kind == 0].all() and not inside[kind == 2].any()
+    # The generator makes the states in parts, and the kind of a state is its number in
+    # the whole lesson: with parts of 50 states, which is no multiple of 3, the marks
+    # still say what each state is.
+    alive, owner = answers.random_states(quiz, grids, order, 601, 4, part=50)
+    kind = answers.kinds(601)
+    hot = answers.one_hot(grids[owner], side)
+    has = (alive | ~hot).all(axis=(1, 2))
+    assert has[kind == 0].all() and not has[kind != 0].any()
+    ends, clue = alive[kind == 2], (quiz[owner] > 0)[kind == 2]
+    assert ends.sum(axis=2).max() == 1 and (ends & hot[kind == 2]).any(axis=2)[clue].all()
+    dead = sentences.dead(alive.reshape(601, -1), table)
+    assert not dead[kind == 0].any() and dead[kind == 2].all()
+    assert kind[48:53].tolist() == [0, 1, 2, 0, 1]
 
 
 def test_the_roles_of_a_lesson_of_sudoku_with_marks(monkeypatch):
@@ -417,17 +437,65 @@ def test_a_lesson_of_sudoku_with_marks(model, monkeypatch):
     assert (none[2]["sound"] == cut["roles"]["sound"]).all()
 
 
-def test_the_numbers_of_a_lesson_of_sudoku_with_marks(model):
-    """A chain that reads `sound` needs two random states or more with marks: of three
-    random states, the second one has no mark."""
+def test_the_numbers_of_a_lesson_of_sudoku_with_marks(model, monkeypatch):
+    """A chain that reads `sound` needs three random states or more with marks: of three,
+    the first one has the answer inside, the third one is an end, and the second one has
+    no mark. The test of such a lesson has a state of each kind too."""
     record = {"sudoku": dataclasses.replace(inner.PROBLEMS["sudoku"], marks=True)}
     chains = {chain.name: chain for chain in inner.ANSWER_CHAINS["sudoku"]}
     numbers = {"searches": 30, "random": 1, "few": 40, "device": "cpu"}
     places = (SIZE, model, ("sudoku",), {"sudoku": (chains["conflict"],)})
-    with pytest.raises(ValueError, match="its lesson needs two of them or more"):
-        inner.train(*places, problems=record, **numbers)
-    with pytest.raises(ValueError, match="its lesson needs two of them or more"):
-        inner.train(*places, problems=record, **(numbers | {"random": 0}))
+    for random in (0, 1, 2):
+        with pytest.raises(ValueError, match="its lesson needs three of them or more"):
+            inner.train(*places, problems=record, **(numbers | {"random": random}))
+    assert answers.kinds(2).tolist() == [0, 1] and answers.kinds(3).tolist() == [0, 1, 2]
+    # A fifth of 3 random states is none: the test still has three, and two marks.
+    whole = inner._answer_lesson(SIZE, 300, 3, 5, 2, problems=record["sudoku"])
+    assert (whole["facts"]["marked"], whole["facts"]["check"]["marked"]) == (2, 2)
+    assert whole["facts"]["check"]["states"] == 4
+    assert whole["fresh"]["sound"][:, 0].tolist() == [1, 0]
+    sizes = inner.sizes_of(model, "sudoku")
+    cut = inner._lesson_of(whole, inner.Layout("sudoku", chains["conflict"], sizes, 4))
+    assert len(cut["fresh"]["cand"]) == len(cut["fresh"]["sound"]) == 2
+    assert inner._answer_lesson(SIZE, 300, 3, 5, 2)["facts"]["check"]["states"] == 1
+    for random, marked in ((1, 1), (2, 1), (14, 2), (15, 2), (900, 120)):
+        check = inner._answer_lesson(SIZE, 300, random, 0, 2, problems=record["sudoku"])
+        assert check["facts"]["check"]["marked"] == marked
+    # A chain that needs the roles of the guess and reads `sound` is an error before a
+    # lesson is made: with marks, only a part of the states has `sound`.
+    plain = shared.build(SIZE.rows, SIZE.columns, SIZE.variables, SIZE.clauses, 2)
+    both = inner.Chain(
+        "both", (*chains["guess"].inner, *chains["conflict"].inner), ("branch", "sound"),
+        method="shared", sites="cells", source="answers",
+    )
+    assert inner._needs_guess("sudoku", both, inner.sizes_of(plain, "sudoku"), 4)
+
+    def no_lesson(*given, **named):
+        raise AssertionError("A lesson was made.")
+
+    monkeypatch.setattr(inner, "_answer_lesson", no_lesson)
+    more = numbers | {"random": 9}
+    with pytest.raises(ValueError, match="needs the roles of the guess and reads `sound`"):
+        inner.train(SIZE, plain, ("sudoku",), {"sudoku": (both,)}, problems=record, **more)
+    with pytest.raises(AssertionError, match="A lesson was made."):
+        inner.train(SIZE, plain, ("sudoku",), {"sudoku": (both,)}, **more)
+    monkeypatch.undo()
+    # The puzzles of 81 cells are those of the first half of the data: a record with the
+    # draw of the module keeps this limit, and a record with another draw has none.
+    most = answers.most_puzzles(3)
+    with pytest.raises(ValueError, match="puzzles at most for this size"):
+        inner._answer_lesson(FULL, most + 1, 5, 5, 0, problems=record["sudoku"])
+
+    def other_draw(*given, **named):
+        raise AssertionError("The other draw ran.")
+
+    other = dataclasses.replace(record["sudoku"], draw=other_draw)
+    with pytest.raises(AssertionError, match="The other draw ran."):
+        inner._answer_lesson(FULL, most + 1, 5, 5, 0, problems=other)
+    large = shared.build(FULL.rows, FULL.columns, FULL.variables, FULL.clauses, 3)
+    conflict = (FULL, large, ("sudoku",), {"sudoku": (chains["conflict"],)})
+    with pytest.raises(ValueError, match="puzzles at most for this size"):
+        inner.train(*conflict, problems=record, searches=most + 1, random=9, few=9)
 
 
 def test_the_chain_conflict_of_sudoku_learns_from_marks(model, monkeypatch):
@@ -509,6 +577,89 @@ def test_the_count_gives_the_removal_of_the_formulas(size):
         sat_answers.cause_roles(*given, found, never=never[:-1])
 
 
+def test_an_open_cause_of_the_formulas_has_more_than_one_literal():
+    """For the two literals of a variable, "more than one literal is alive" is "each
+    literal is alive", which the sums of the earlier runs had. For a wider cause, which no
+    lesson has, the roles are not those of before."""
+    rng = np.random.default_rng(0)
+    found = sat_answers.known_causes(SIZE.variables)
+    members = sentences.members(found, 2 * SIZE.variables)
+    alive = rng.random((500, 2 * SIZE.variables)) < 0.6
+    old = (alive.astype(np.float32) @ members.T) == members.sum(axis=1)
+    assert (sentences.open_causes(alive, members) == old).all() and 0 < old.sum() < old.size
+    wide = [[0, 1, 2, 3]]
+    state = np.array([[1, 0, 1, 0]])
+    table = sentences.members(wide, 4)
+    assert sentences.open_causes(state, table).tolist() == [[True]]
+    assert ((state @ table.T) == table.sum(axis=1)).tolist() == [[False]]
+    nothing = np.zeros((1, 4))
+    roles = sat_answers.cause_roles(state, nothing, np.zeros((1, 1)), np.zeros((1, 1)), wide)
+    assert roles["force_input"].tolist() == [[1, 1, 1, 1]]
+    assert roles["pick"].tolist() == roles["can_branch"].tolist() == [[1]]
+    # With each literal or with one literal alive, the two say the same.
+    for state, opened in (([[1, 1, 1, 1]], 1), ([[0, 0, 1, 0]], 0), ([[0, 0, 0, 0]], 0)):
+        roles = sat_answers.cause_roles(
+            np.array(state), nothing, np.zeros((1, 1)), np.zeros((1, 1)), wide
+        )
+        assert roles["can_branch"].tolist() == [[opened]]
+        assert ((np.array(state) @ table.T) == table.sum(axis=1)).tolist() == [[bool(opened)]]
+
+
+def slow_removal(force, decide, undecide, found, never):
+    """The removal of the formulas with loops: a literal is written once for each clause
+    that forces it, the first literal of a cause once more by its guess, and each other
+    literal of the cause once more by its guess that is taken back. A written literal
+    removes each literal that is never together with it."""
+    found = sorted(sorted(cause) for cause in found)
+    removed = np.zeros(force.shape, dtype=np.int64)
+    for state in range(len(force)):
+        written = [int(count) for count in force[state]]
+        for number, cause in enumerate(found):
+            written[cause[0]] += int(decide[state, number])
+            for literal in cause[1:]:
+                written[literal] += int(undecide[state, number])
+        for one, count in enumerate(written):
+            for two in range(force.shape[1]):
+                removed[state, two] += count * bool(never[one, two])
+    return removed
+
+
+def test_the_removal_of_the_formulas_is_its_loop():
+    """The removal with a table of the count, against loops, for causes that are no
+    neighbors in the order of the literals, with pairs outside the causes, and with
+    guesses and guesses that are taken back."""
+    rng = np.random.default_rng(4)
+    found = [[7, 8], [1, 4], [0, 5], [6, 9], [2, 3]]
+    never = np.zeros((10, 10), dtype=bool)
+    for one, two in (*found, (0, 4), (3, 9)):
+        never[one, two] = never[two, one] = True
+    alive = rng.random((200, 10)) < 0.7
+    force = rng.integers(0, 3, size=(200, 10))
+    decide, undecide = rng.random((2, 200, 5)) < 0.3
+    roles = sat_answers.cause_roles(alive, force, decide, undecide, found, never=never)
+    slow = slow_removal(force, decide, undecide, found, never)
+    assert (roles["falsify"] == slow).all() and slow.max() > 3
+    # The guess of the cause with the smallest literal is the first neuron of a guess.
+    one = np.zeros((1, 5), dtype=bool)
+    one[0, 0] = True
+    nothing = np.zeros((1, 10), dtype=np.int64)
+    places = (np.ones((1, 10)), nothing, one, np.zeros_like(one), found)
+    assert sat_answers.cause_roles(*places, never=never)["falsify"][0].tolist() == (
+        [0, 0, 0, 0, 1, 1, 0, 0, 0, 0]
+    )
+    back = (np.ones((1, 10)), nothing, np.zeros_like(one), one, found)
+    assert sat_answers.cause_roles(*back, never=never)["falsify"][0].tolist() == (
+        [1, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+    )
+    # Without the pairs outside the causes, the count gives the sum of a person.
+    inside = np.zeros((10, 10), dtype=bool)
+    for one, two in found:
+        inside[one, two] = inside[two, one] = True
+    old = sat_answers.cause_roles(alive, force, decide, undecide, found)["falsify"]
+    assert (slow_removal(force, decide, undecide, found, inside) == old).all()
+    assert (slow >= old).all() and (slow > old).any()
+
+
 def test_the_count_finds_a_rule_that_the_sum_does_not_have():
     """Formulas whose answers have the same value for the first two variables: the count
     finds that the first variable and the opposite of the second one are never together,
@@ -584,6 +735,19 @@ def test_a_lesson_of_the_formulas_with_the_count():
         )
         assert (roles["falsify"] == written @ never.astype(np.int64)).all()
         assert (roles["falsify"] >= old).all() and (roles["falsify"] > old).any()
+    # The answers of `together` are counted: with 500 more, the two pairs that are no
+    # rule are gone, and the removal is the sum of a person in the training and the test.
+    enough = inner._formula_lesson(SIZE, 10, 400, 100, 0, record)
+    assert drawn[-1] == (SIZE, 0)
+    assert enough["facts"]["together"] == {"answers": 510, "pairs": 5, "outside": 0}
+    assert enough["facts"]["check"]["together"] == 0
+    sum_of_a_person = inner._formula_lesson(SIZE, 10, 400, 100, 0)
+    for name, other in (("roles", 236), ("fresh", 40)):
+        mine = np.asarray(enough[name]["falsify"])
+        assert (mine == np.asarray(sum_of_a_person[name]["falsify"])).all()
+        assert int((mine != np.asarray(passed[name]["falsify"])).sum()) == other
+        for role, table in passed[name].items():
+            assert role == "falsify" or (np.asarray(enough[name][role]) == table).all()
     # An answer of the count that does not have one literal of each cause.
     unfit = dataclasses.replace(
         record, misfits=lambda values, found, size: 3 if len(values) == 500 else 0
@@ -642,6 +806,45 @@ def test_the_mark_of_the_end_of_a_way():
     assert (few["arrive"].any(axis=1) == marks).all()
 
 
+def test_the_arrival_with_marks_reads_no_neuron_of_the_goal(monkeypatch):
+    """With marks, no line of a lesson of the maze reads the neurons of the goal for the
+    target `arrived`. Ways that are cut before the goal show which source a target has:
+    the mark is the end of the way, and no neuron of the goal is on there."""
+    record = dataclasses.replace(inner.PROBLEMS["maze"], marks=True)
+
+    def no_goal(*given, **named):
+        raise AssertionError("A lesson with marks read the neurons of the goal.")
+
+    real = maze_answers.at_goal
+    arrive = np.array([[0, 0, 1], [0, 0, 0], [2, 0, 0]])
+    assert real(arrive).tolist() == [[1], [0], [1]] and real(arrive).dtype == np.int64
+    plain = inner._maze_lesson(SIZE, 300, 4000, 0, 31)
+    monkeypatch.setattr(maze_answers, "at_goal", no_goal)
+    whole = inner._maze_lesson(SIZE, 300, 4000, 0, 31, record)
+    with pytest.raises(AssertionError, match="read the neurons of the goal"):
+        inner._maze_lesson(SIZE, 300, 4000, 0, 31)
+    monkeypatch.undo()
+    # Without `arrive`, the roles of the moves have no `arrived`, and the others stay.
+    states = {name: np.asarray(plain["roles"][name]) for name in ("here", "free", "arrive")}
+    with_goal = maze_answers.move_roles(*states.values(), plain["moves"])
+    without = maze_answers.move_roles(states["here"], states["free"], None, plain["moves"])
+    assert sorted(with_goal) == ["arrived", "can_move", "enters"]
+    assert sorted(without) == ["can_move", "enters"]
+    assert all((without[name] == with_goal[name]).all() for name in without)
+    assert (with_goal["arrived"] == real(states["arrive"])).all()
+    # Each way of more than two cells loses its last cell, the goal.
+    mazes, ways = maze_answers.planted(200, SIZE, 3)
+    cut = [way[:-1] if len(way) > 2 else way for way in ways]
+    assert sum(len(way) > 2 for way in ways) == 144
+    marked = inner._maze_roles(SIZE, mazes, cut, whole["moves"], 0, 3, marks=True)
+    goal = inner._maze_roles(SIZE, mazes, cut, whole["moves"], 0, 3)
+    assert len(marked["arrived"]) == len(goal["arrived"]) == 776
+    assert int(np.asarray(marked["arrived"]).sum()) == 200
+    assert int(np.asarray(goal["arrived"]).sum()) == 56
+    assert int(np.asarray(marked["arrive"]).any(axis=1).sum()) == 56
+    assert (np.asarray(marked["arrived"]) >= np.asarray(goal["arrived"])).all()
+
+
 def test_a_lesson_of_the_maze_with_marks(model):
     """The lesson with the marks of the problems: `arrived` is the mark of the end of a
     way, for the states of the ways only, and a chain that learns it gets these states."""
@@ -683,7 +886,8 @@ def test_a_cell_that_is_the_end_of_no_way_has_no_mark():
     """At the full size, 8 of the 256 cells are the end of no way among the states of the
     lesson of the seed 0, of 2,000 ways: 5 are the end of no way, and the end of a way
     with more cells than states is a state by chance only. A weight of its own for such a
-    cell gets no example with the mark 1."""
+    cell gets no example with the mark 1. The other seeds of the logs have 2 to 10 such
+    cells: the numbers of the weights that the logs of `maze_one_full` lack."""
     start = 10 * trained.TASKS.index("maze")
     mazes, ways = maze_answers.planted(2000, FULL, start)
     given, last = maze_answers.states(mazes, ways, start + 1, marks=True)
@@ -692,6 +896,35 @@ def test_a_cell_that_is_the_end_of_no_way_has_no_mark():
     assert cells - len(set(given["here"][last].argmax(axis=1).tolist())) == 8
     assert cells - len({way[-1] for way in ways}) == 5
     assert sum(len(way) > maze_answers.KEEP for way in ways) == 249
+    none = []
+    for seed in range(6):
+        mazes, ways = maze_answers.planted(2000, FULL, start + seed)
+        given, last = maze_answers.states(mazes, ways, start + seed + 1, marks=True)
+        none.append(cells - len(set(given["here"][last].argmax(axis=1).tolist())))
+    assert none == [8, 7, 2, 6, 10, 8]
+    # The chain reads the neurons `arrive` only, of which none or one is on in a state.
+    model = shared.build(SIZE.rows, SIZE.columns, SIZE.variables, SIZE.clauses, 2)
+    layout = inner.Layout("maze", inner.CELL_ARRIVED, inner.sizes_of(model, "maze"), 4)
+    assert inner._needed(layout) == ["arrive", "arrived"]
+    assert given["arrive"].sum(axis=1).max() == 1
+
+
+def test_the_mazes_of_a_test_are_mazes_of_another_seed():
+    """The mazes of the test of a seed are drawn with the seed 5 more, and a draw makes
+    its mazes one after the other: the 400 mazes of the test of a seed are the first 400
+    mazes of the lesson of the seed 5 more. The seeds of a log thus share mazes."""
+    record = inner.PROBLEMS["maze"]
+    for seed in (0, 100):
+        fresh, fresh_ways = record.fresh(400, SIZE, seed)
+        later, later_ways = record.draw(2000, SIZE, seed + 5)
+        assert len(fresh) == 400 and len(later) == 2000
+        for one, two in zip((*fresh, *fresh_ways), (*later[:400], *later_ways[:400]), strict=True):
+            assert np.array_equal(np.asarray(one), np.asarray(two))
+        own = record.draw(400, SIZE, seed)[0]
+        assert not all(
+            np.array_equal(np.asarray(one), np.asarray(two))
+            for one, two in zip(fresh, own, strict=True)
+        )
 
 
 @pytest.mark.parametrize("sites", ["one", "links"])

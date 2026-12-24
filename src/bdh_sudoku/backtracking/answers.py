@@ -406,7 +406,8 @@ def cause_roles(cand, recall, decide, found, order, part=20_000, never=None, sou
     cause is (`sentences.single`). A cause is a **place** if its candidates have one place
     of the answer in common (`sentences.one_place`): an answer is a text of one digit for
     each cell, and the candidate of a digit in a cell has the number cell * side + digit.
-    This is the form of an answer, and no rule of the puzzle. The neurons that give the
+    This number is no rule of the puzzle, but a person wrote it, and the function gets the
+    cell of a candidate from it, as the lessons before it. The neurons that give the
     answer read the candidates of a place. The roles:
 
     - `sound`: no cause has each of its candidates at 0 (`sentences.dead`). Without

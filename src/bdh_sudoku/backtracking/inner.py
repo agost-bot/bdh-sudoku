@@ -138,10 +138,13 @@ a candidate that is single in a cause, a cause with no candidate, a written cand
 that removes what is never together with it, a cause that is open, and the first thing
 that the search can choose. They say what the hand-written search needs from the neurons
 that it reads: a lesson with these targets still tells such a neuron its role. What a
-lesson knows of its task beside them: the form of an answer of Sudoku, a text with one
-digit for each cell (`sentences.one_place` finds the causes that are a cell from it), the
-order of the tries of a guess of SAT (`sat_answers.guess_marks`), and the two kinds of
-states of `conflict` of SAT.
+lesson knows of its task beside them, by hand: what writes a candidate (a single one, a
+clue and a guess of Sudoku; a literal that a clause forces and the literal of a guess of
+SAT), which candidates of Sudoku are one cell (the number of a candidate says it, and
+`sentences.one_place` gets the place of each candidate from the lesson), the order of the
+tries of a guess of SAT (`sat_answers.guess_marks`), the two kinds of states of `conflict`
+of SAT, and what an answer of a formula is: a value for each variable is checked with the
+clauses (`sat_answers.states`).
 
 The lessons of the earlier runs have two sums more that a person wrote for one task: the
 removal of candidates of Sudoku and that of SAT. With the answers of a count
@@ -5702,12 +5705,14 @@ def _answer_lesson(size, puzzles, random, few, seed, most=None, guess=False, pro
     (`_answer_roles`), and only the random states of two kinds have it: `marked` of the
     facts is their number. The result then has `marks`, for the states that the sites of
     a chain add (`_answer_sites`): `answers`, the answers of the lesson as a table
-    (answers, candidates), and `alone`, that of the problems.
+    (answers, candidates), and `alone`, that of the problems. The test then has three
+    random states or more, if the lesson has that many: of three, two have a mark.
     """
     order = size.order
-    # The data has a number of puzzles: other problems do not have this limit.
-    _answer_numbers(random, few, order if problems is None else None, puzzles)
     given = problems or PROBLEMS["sudoku"]
+    # The data has a number of puzzles: problems with another draw do not have this limit.
+    stock = given.draw is PROBLEMS["sudoku"].draw
+    _answer_numbers(random, few, order if stock else None, puzzles)
     if given.together is not None and given.teacher:
         text = "The removal of candidates from a count of the answers is not the sum of"
         raise ValueError(f"{text} the teacher: such problems have no check with the teacher.")
@@ -5757,6 +5762,10 @@ def _answer_lesson(size, puzzles, random, few, seed, most=None, guess=False, pro
     less = [random // 5, few // 5]
     if not sum(less):
         less = [1, 0] if random else [0, 1]
+    if given.marks and random:
+        # Only random states have a mark, and of three the second one has none: a test
+        # with marks has three random states or more, if the lesson has that many.
+        less[0] = max(less[0], min(random, 3))
     # The states for the choice of a guess come last, and only with the roles of the guess:
     # none with the share of the module, which is 0.
     choice = [0, 0]
@@ -5948,7 +5957,8 @@ def _maze_roles(size, quiz, ways, found, random, start, marks=False):
     if random:
         more = trained.maze_random(random, size.rows, size.columns, start + 4)
         states = trained.joined(states, more)
-    roles = maze_answers.move_roles(states["here"], states["free"], states["arrive"], found)
+    arrive = None if marks else states["arrive"]
+    roles = maze_answers.move_roles(states["here"], states["free"], arrive, found)
     if marks:
         roles["arrived"] = last[:, None].astype(np.int64)
     return trained._named(states | roles)
@@ -6455,16 +6465,23 @@ def train(
             elif chain.source == "answers":
                 _answer_form(task, chain, sizes_of(model, task), spare)
                 if task == "sudoku":
-                    # The data has a number of puzzles: other problems do not.
-                    limit = size.order if "sudoku" not in (problems or {}) else None
+                    # The data has a number of puzzles: problems with another draw do not.
+                    record = (problems or {}).get(task, PROBLEMS[task])
+                    limit = size.order if record.draw is PROBLEMS[task].draw else None
                     _answer_numbers(random, few, limit, searches)
                     reads = _needed(Layout(task, chain, sizes_of(model, task), spare))
-                    if (problems or {}).get(task, PROBLEMS[task]).marks and "sound" in reads:
-                        if random < 2:
-                            # Of three random states, the second one has no mark.
+                    if record.marks and "sound" in reads:
+                        if random < 3:
+                            # Of three random states, the first one has the answer inside,
+                            # the third one is an end, and the second one has no mark.
                             text = f"The chain {chain.name} of {task} has the marks of the states"
                             text = f"{text} for `sound`: only random states have a mark, and"
-                            raise ValueError(f"{text} its lesson needs two of them or more.")
+                            raise ValueError(f"{text} its lesson needs three of them or more.")
+                        if _needs_guess(task, chain, sizes_of(model, task), spare):
+                            # The error of `_lesson_of`, before a lesson is made.
+                            text = f"The chain {chain.name} needs the roles of the guess and"
+                            text = f"{text} reads `sound`: with the marks of the states, only"
+                            raise ValueError(f"{text} a part of them has it.")
                     continue
                 if task == "maze":
                     # The ways give states: such a chain needs no random state.

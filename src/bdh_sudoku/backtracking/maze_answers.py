@@ -419,14 +419,22 @@ def move_roles(here, free, arrive, found):
     `here`, `free` and `arrive` are tables (states, cells).
 
     - `enters`: the first cell, in the order of the cells, that a step can enter.
-    - `can_move`: there is such a cell. `arrived`: the search is in the goal.
+    - `can_move`: there is such a cell. `arrived`: the search is in the goal
+      (`at_goal`). With None as `arrive`, the result has no `arrived`: a lesson with the
+      marks of the ends of the ways has its own, and no line then reads the goal.
     """
     enters = sentences.first(possible({"here": here, "free": free}, found))
-    return {
+    roles = {
         "enters": enters.astype(np.int64),
         "can_move": enters.any(axis=1, keepdims=True).astype(np.int64),
-        "arrived": (np.asarray(arrive) > 0).any(axis=1, keepdims=True).astype(np.int64),
     }
+    return roles if arrive is None else roles | {"arrived": at_goal(arrive)}
+
+
+def at_goal(arrive):
+    """Return for each state if the search is in the goal (states, 1): a neuron of
+    `arrive` (states, cells) is on. This is the target `arrived` that a person wrote."""
+    return (np.asarray(arrive) > 0).any(axis=1, keepdims=True).astype(np.int64)
 
 
 def link_roles(here, free, arrive, found):

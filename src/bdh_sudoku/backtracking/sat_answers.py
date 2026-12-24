@@ -121,7 +121,9 @@ def never_together(values):
 def both(values, never):
     """Return the number of the answers `values` (answers, variables) with two true
     literals that the table `never` keeps apart (`sentences.both`). With answers that the
-    count did not get, this is a check of the table: it must be 0."""
+    count did not get, this is a check of the table: a number above 0 says that a pair of
+    the table is no rule. A 0 does not say that each pair is one: other answers can lack
+    both literals of a pair by chance too."""
     return sentences.both(true_literals(values), never)
 
 
@@ -178,7 +180,8 @@ def states(formulas, values, size, count, seed, found=None):
     the kind 1 is too. `tight` and `force` come from the formula and from `alive`, as the
     attention of the model gives them (`trained.sat_state`). `tight` is the count of a
     clause. `force` is the number of the tight clauses with a literal, and only for a
-    literal whose cause is open: each literal of the cause is alive. `found` has the
+    literal whose cause is open (`sentences.open_causes`): more than one literal of the
+    cause is alive, which for the two literals of a variable is both. `found` has the
     causes, as `causes` returns them. With None they are the two literals of each
     variable (`known_causes`). A lesson gives the causes of its answers here (`inner`),
     so the pairs of the literals in `force` come from the answers too. That `force` counts
@@ -231,7 +234,7 @@ def states(formulas, values, size, count, seed, found=None):
         sound = (kind == 0) | (seen > 0).all(axis=1)
         tight = np.zeros((own, clauses), dtype=np.int64)
         tight[:, : len(counts)] = np.maximum(2 - seen, 0)
-        # A literal of an open cause: each literal of its cause is alive.
+        # A literal of an open cause: more than one literal of its cause is alive.
         whole = sentences.open_causes(alive, members)
         free = (whole.astype(np.float32) @ members) > 0
         force = free * (tight[:, : len(counts)] @ counts)
@@ -254,7 +257,11 @@ def cause_form(found, literals):
     causes can return other sets. The first check is for causes of another search than
     `causes`: a table would read the literal -1 as the last one, with no error. With the
     three checks and as many causes as variables, each cause has two literals: for such a
-    cause, "open" is "each literal is alive" (`sentences.open_causes`)."""
+    cause, "open" is "each literal is alive" (`sentences.open_causes`). For a wider cause
+    it is "more than one literal is alive": the earlier code had "each literal is alive"
+    there too, so `states` and `cause_roles` give other numbers than before for such
+    causes. No lesson has them: it fails if its causes are not the pairs
+    (`inner.formula_causes`)."""
     for cause in found:
         for literal in cause:
             whole = isinstance(literal, (int, np.integer)) and not isinstance(literal, bool)
@@ -315,9 +322,10 @@ def cause_roles(alive, force, decide, undecide, found, never=None):
     (`never_together`), `falsify` is the sentence of the removal of Sudoku
     (`sentences.removed`): a literal that is **written** removes each literal that is never
     together with it. A literal is written once for each clause that forces it (`force`),
-    and once more by the guess (`guess_marks`). No line of the function is then a sum for
-    the formulas. With a table that has the pairs of the causes and no other pair, the two
-    sums give the same numbers.
+    and once more by the guess (`guess_marks`). The sum of a person for the removal is
+    then not used. What writes a literal is still said by hand, here and in `states`. With
+    a table that has the pairs of the causes and no other pair, the two sums give the same
+    numbers.
 
     The answers give which literals share a cause. That a guess makes the first literal of
     its cause true is the rule of the search of the program, as the order of the guesses is.
