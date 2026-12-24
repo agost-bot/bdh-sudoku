@@ -95,7 +95,8 @@ of a cause" and from "no answer has both". The sentences 4 and 5 are the order o
 hand-written search. A person wrote all five.
 
 The module has one more function, `inside`: a state has an answer of a table inside. It is a
-count for a mark, and no sentence.
+count for a mark, and no sentence. A later experiment, `../forced_count`, adds a second count
+that is no sentence, `forced`.
 
 ## 3. What makes each target
 
@@ -323,7 +324,8 @@ this meaning to the neuron.
   candidate, and the sentence removes none if nothing is written. And the two sentences give
   a number of causes or of written candidates, where such a count says yes or no. No run here
   uses a count for the sentences 1 and 3. If one can take the place of a sentence in a lesson
-  is open.
+  is open. A later experiment, `../forced_count`, has the first count as the target of one
+  chain of Sudoku, in states that a person made for one cell at a time.
 - **The sentences 4 and 5 do not follow from the answers.** They are the order of the tries of
   the search that a person wrote. They go only if the search itself is learned. The original
   model of the BDH papers learns the whole way from a puzzle to its answer, and no run of this

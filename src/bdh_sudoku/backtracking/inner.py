@@ -153,7 +153,10 @@ removal of candidates of Sudoku and that of SAT. With the answers of a count
 made, and no sentence then reads the state for it (`Problems.marks`): `arrived` of the maze
 is the end of a way, and `sound` of Sudoku is 1 for a state with the answer of its puzzle
 inside and 0 for an end inside the puzzle that is not its answer, as `sound` of SAT
-is. `experiments/search_sentences/README.md` has the runs.
+is. `experiments/search_sentences/README.md` has the runs. The first sentence can be a
+count too (`Problems.forced`): the target `naked` of Sudoku is then "each answer inside
+the state has this candidate" (`sentences.forced`), in states that are made for the places
+of an answer. `experiments/forced_count/README.md` has the runs.
 
 The training of a chain with gradient descent (`learn`):
 
@@ -962,6 +965,15 @@ COST_GUESS = Chain(
 # for its three chains. In its model, which has no net, `naked` stays a block of no chain,
 # as `can_branch` is.
 ANSWER_NAKED = Chain("naked", (), ("naked",), method="shared", sites="one", source="answers")
+# The chain `naked` with the places of an answer as its sites (the sites "places",
+# `_place_sites`): the causes of the answers of a lesson that are a place say which
+# candidates are one site, and the weights of each place are then the same ones. A lesson
+# with the count of the forced candidates (`Problems.forced`) has one state with a target
+# of 1 for each neuron of the chain, among the states of each place
+# (`experiments/forced_count/README.md` has the runs with these sites and with one site).
+# `ANSWER_NAKED` keeps the one site: the logs of the earlier experiments are from
+# trainings with it.
+PLACE_NAKED = dataclasses.replace(ANSWER_NAKED, sites="places")
 # The chains of SAT with the source "answers": formulas and their answers give each target
 # (`_formula_lesson`). `values` and `conflict` are the chains of `SHARED_CHAINS`. The
 # target of `conflict` says what an answer is: a state with an answer of its formula inside
@@ -2562,6 +2574,48 @@ def _counted_sites(layout, count, repeat):
         site[name] = index % count if repeat else index // each
         kind[name] = index // count if repeat else index % each
     return Sites(np.arange(count)[:, None], site, kind)
+
+
+def _place_sites(layout, causes, side):
+    """Return the sites of a chain of Sudoku from the causes of the answers of a lesson
+    that are a place of an answer (`sentences.one_place`), and None: or None and the
+    reason why these causes give no sites. An answer is a text of one digit for each cell,
+    and the candidate of a digit in a place has the number place * `side` + digit: this is
+    the form of an answer, and no rule of the puzzle.
+
+    A site is such a cause, in the order of its smallest candidate. A given group or a
+    group with a target that has a neuron for each candidate has the sites: the neuron
+    number i is the candidate number i, its site is the cause of this candidate, and its
+    kind is the place of the candidate in the cause, the smallest candidate first. Each
+    other group has no sites. With the cells of a Sudoku as these causes, the sites are
+    the sites "cells" of `_counted_sites` for such a group.
+
+    The causes give no sites if none is a place, if those that are a place do not have
+    the same number of candidates, or if a candidate is not in exactly one of them.
+    """
+    candidates = side**3
+    place = sentences.one_place(causes, np.arange(candidates) // side)
+    found = sorted(
+        sorted(int(k) for k in cause) for cause, here in zip(causes, place, strict=True) if here
+    )
+    if not found:
+        return None, "No cause of the answers is a place of an answer."
+    if len({len(cause) for cause in found}) != 1:
+        return None, "The causes that are a place do not have the same number of candidates."
+    members = np.array(found)
+    if members.size != candidates or len(np.unique(members)) != candidates:
+        return None, "A candidate is not in exactly one cause that is a place."
+    of_site = np.zeros(candidates, dtype=np.int64)
+    of_kind = np.zeros(candidates, dtype=np.int64)
+    for number, cause in enumerate(found):
+        of_site[cause] = number
+        of_kind[cause] = np.arange(len(cause))
+    taught = [n for b in layout.blocks if b.name not in layout.inner for n in b.targets]
+    site, kind = {}, {}
+    for name in (*layout.given, *taught):
+        if layout.width[name] == candidates:
+            site[name], kind[name] = of_site, of_kind
+    return Sites(np.arange(len(found))[:, None], site, kind), None
 
 
 def _unit_form(layout):
@@ -5215,6 +5269,10 @@ def sites_of(
       candidates of one unit only: a set of cells that `causes` has as a cause for each
       digit (`_unit_sites`). Causes with no such units give no sites: the sites are None
       and the fact `failed` says why. With no `causes`, a `ValueError`.
+    - "places", for Sudoku: a site is a cause of `causes` that is a place of an answer
+      (`_place_sites`): the answers of a lesson give which candidates are one site, and
+      no order of the neurons does. Causes with no such sites give none: the sites are
+      None and the fact `failed` says why. With no `causes`, a `ValueError`.
     - "one": the chain is one site. Each neuron is then a kind of its own, and no two
       weights are shared: the training is gradient descent with the options of the method.
       A chain with blocks of `loose` has no such training: a `ValueError`.
@@ -5243,6 +5301,13 @@ def sites_of(
             text = "The sites `units` of Sudoku come from the causes of the answers of a"
             raise ValueError(f"{text} lesson, and none are given.")
         sites, reason = _unit_sites(layout, size.order**2, causes)
+        if sites is None:
+            return None, given, targets, {"failed": reason}
+    elif (task, name) == ("sudoku", "places"):
+        if causes is None:
+            text = "The sites `places` of Sudoku come from the causes of the answers of a"
+            raise ValueError(f"{text} lesson, and none are given.")
+        sites, reason = _place_sites(layout, causes, size.order**2)
         if sites is None:
             return None, given, targets, {"failed": reason}
     elif (task, name) in COUNTED:
@@ -5420,7 +5485,7 @@ def _answer_form(task, chain, sizes, spare):
         if name not in ANSWER_ROLES + GUESS_ROLES:
             raise ValueError(f"{start}: the answers do not give the role `{name}`.")
     # The errors of `sites_of` for the name of the sites, before a lesson is made.
-    named = chain.sites in ("causes", "one") or (task, chain.sites) == ("sudoku", "units")
+    named = chain.sites in ("causes", "one", "units", "places")
     if not named and (task, chain.sites) not in COUNTED:
         raise ValueError(f"The task {task} has no sites `{chain.sites}` for the method `shared`.")
     if chain.sites == "one" and chain.loose:
@@ -5521,6 +5586,10 @@ class Problems:
       a mark only.
     - `alone`, for Sudoku with `marks`: False if the states with one cause alone do not
       join the examples of a chain with the causes as its sites (`_answer_sites`).
+    - `forced`, for Sudoku: True if the target `naked` is a count of the answers
+      (`sentences.forced`) in states that are made for the places of an answer
+      (`_forced_states`), and not the sentence that reads the causes. A chain that learns
+      `naked` then has these states only.
 
     No function of these is the teacher: none says what a neuron must give in a state.
     """
@@ -5537,6 +5606,7 @@ class Problems:
     together: object = None
     marks: bool = False
     alone: bool = True
+    forced: bool = False
 
 
 def _pairs_form(causes, size):
@@ -5636,6 +5706,49 @@ def found_of(problems, size, count, seed):
     return result | {"found": found, "facts": facts, "check": check}
 
 
+def _forced_states(order, causes, grids, others):
+    """Return the lesson of a chain that learns `naked` from a count (`Problems.forced`):
+    `roles` and `fresh`, the roles `cand` and `naked` in the states of the training and of
+    its test, and `facts`, those of both. Or `failed` only, the reason, if no cause is a
+    place of an answer or if the causes that are a place have no states
+    (`answers.subset_states`).
+
+    The states are made for the places of an answer: for each cause that is a place
+    (`sentences.one_place`) and each subset of its candidates, the state with this subset
+    of the cause and each candidate that is not of the cause. No state comes from a
+    puzzle or from a search. The target of a candidate is a count (`sentences.forced`)
+    over the answers `grids` of the lesson: the candidate is alive, an answer is inside
+    the state, and each answer inside has the candidate. No cause and no sentence goes
+    into a target: the causes say only for which sets of candidates the states are made.
+
+    The states of the test are the states of the training, with the count of the answers
+    of other puzzles (`others`) as their targets. So the test says if other answers give
+    the same count, and not what the chain does in other states.
+
+    The facts of each: `places` (the causes that are a place), `states`, `on` (the
+    targets that are 1) and `answers` (the number of the different answers of the count).
+    """
+    side = order * order
+    place = sentences.one_place(causes, np.arange(side**3) // side)
+    places = sorted(
+        sorted(int(k) for k in cause) for cause, here in zip(causes, place, strict=True) if here
+    )
+    if not places:
+        return {"failed": "No cause of the answers is a place of an answer."}
+    try:
+        states = answers.subset_states(places, side**3)
+    except ValueError as error:
+        return {"failed": str(error)}
+    result, facts = {}, []
+    for name, some in (("roles", grids), ("fresh", others)):
+        used = answers.one_hot(np.asarray(some), side).reshape(len(some), -1).astype(bool)
+        target = sentences.forced(states, used)
+        result[name] = trained._named({"cand": states, "naked": target})
+        counts = {"places": len(places), "states": len(states), "on": int(target.sum())}
+        facts.append(counts | {"answers": len(np.unique(used, axis=0))})
+    return result | {"facts": facts}
+
+
 def _answer_lesson(size, puzzles, random, few, seed, most=None, guess=False, problems=None):
     """Return the examples of the chains of Sudoku with the source "answers", for `train`:
     `roles` (the roles of the states of the training), `fresh` (those of its test), `causes`
@@ -5707,6 +5820,10 @@ def _answer_lesson(size, puzzles, random, few, seed, most=None, guess=False, pro
     a chain add (`_answer_sites`): `answers`, the answers of the lesson as a table
     (answers, candidates), and `alone`, that of the problems. The test then has three
     random states or more, if the lesson has that many: of three, two have a mark.
+
+    With `forced` of the problems, the result has `forced`: the lesson of a chain that
+    learns `naked` from a count of the answers (`_forced_states`), or its `failed`. The
+    facts have its facts under `forced`. Each other chain has the lesson of before.
     """
     order = size.order
     given = problems or PROBLEMS["sudoku"]
@@ -5787,6 +5904,11 @@ def _answer_lesson(size, puzzles, random, few, seed, most=None, guess=False, pro
         facts["marked"], check["marked"] = len(roles["sound"]), len(fresh["sound"])
         used = answers.one_hot(np.asarray(grids), order * order).reshape(len(grids), -1)
         more = more | {"marks": {"answers": used, "alone": given.alone}}
+    if given.forced:
+        made = _forced_states(order, causes, grids, other_grids)
+        if "failed" not in made:
+            facts["forced"], check["forced"] = made.pop("facts")
+        more = more | {"forced": made}
     if first is not None:
         facts["guess"]["choice_states"], facts["guess"]["check"]["choice_states"] = choice
     result = {"roles": roles, "fresh": fresh, "causes": causes, "facts": facts | {"check": check}}
@@ -6099,7 +6221,27 @@ def _lesson_of(whole, layout, needs=False):
     - The maze: each chain has each state. With the marks of the ends of the ways
       (`Problems.marks`), a chain that reads or learns `arrived` has the states of the
       ways (`marked` of the facts), which come first.
+
+    With the count of the forced candidates (`Problems.forced`), a chain of Sudoku that
+    learns `naked` has the states that are made for the places only (`_forced_states`),
+    or the reason why there are none as its `failed`. Such a chain reads `cand` and
+    learns `naked`, and no other role: else a `ValueError`. A chain that reads `naked`
+    and does not learn it has the lesson of before: the role is an input there.
     """
+    learns = [
+        block.value or name
+        for block in layout.blocks
+        if block.name not in layout.inner
+        for name in block.targets
+    ]
+    if layout.task == "sudoku" and "forced" in whole and "naked" in learns:
+        if sorted(_needed(layout)) != ["cand", "naked"]:
+            text = f"The chain {layout.chain.name} learns `naked` and has other roles"
+            raise ValueError(f"{text}: the states of the count of the answers have none.")
+        made = whole["forced"]
+        if "failed" in made:
+            return {"failed": made["failed"], "facts": whole["facts"]}
+        return whole | made
     marked = "roles" in whole and "marked" in whole["facts"] and "sound" in _needed(layout)
     if needs and marked and layout.task == "sudoku":
         text = f"The chain {layout.chain.name} needs the roles of the guess and reads `sound`"

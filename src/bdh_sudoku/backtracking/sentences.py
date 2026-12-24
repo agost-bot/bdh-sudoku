@@ -40,6 +40,10 @@ the candidate gives. A person wrote this number, as before this module.
 `inside` is no sentence of the search. It is a count for a **mark**: a state with an answer
 of a table inside is sound, whatever the neurons of the state say. A lesson with marks has
 such targets in the place of the second sentence (`inner.Problems.marks`).
+
+`forced` is no sentence of the search either. It is a count for the first sentence: a
+candidate that each answer inside a state has. No cause goes into it. In a state that is
+made for one cause, it says what `single` says (`inner.Problems.forced`).
 """
 
 import numpy as np
@@ -104,6 +108,36 @@ def inside(alive, used):
     for begin in range(0, len(gone), part):
         some = gone[begin : begin + part].astype(np.float32)
         out[begin : begin + part] = ((some @ used.T) == 0).any(axis=1)
+    return out
+
+
+def forced(alive, used, part=None):
+    """Return for each candidate of each state if the answers of the table `used` (answers,
+    candidates) force it (states, candidates): the candidate is alive, an answer of the
+    table is inside the state, and each answer inside has the candidate. This is a count
+    of answers, and no sentence of the search: no cause goes into it. The first of the
+    three follows from the other two: each candidate of an answer inside is alive.
+
+    It is not the sentence `single`. In a state with one answer of the table inside, each
+    candidate of that answer is forced, and `single` can say this of none. In a state with
+    no answer of the table inside, no candidate is forced, and `single` can still say it
+    of some. In a state that is made for one cause, with a part of the candidates of the
+    cause and each candidate of each other cause, it says what `single` says for that
+    cause if the table has enough answers. With too few, it differs: a candidate that no
+    answer has is never forced, and a candidate that each answer with another one has is
+    forced with it.
+
+    The states are counted `part` at a time, which changes no number. With no `part`, a
+    table (states, answers) of a part has `INSIDE_CELLS` numbers at most."""
+    used = np.asarray(used, dtype=np.float32)
+    alive = np.asarray(alive) > 0
+    out = np.zeros(alive.shape, dtype=bool)
+    part = part or max(1, INSIDE_CELLS // max(1, len(used)))
+    for begin in range(0, len(alive), part):
+        some = alive[begin : begin + part]
+        within = (((~some).astype(np.float32) @ used.T) == 0).astype(np.float32)
+        count = within.sum(axis=1, keepdims=True)
+        out[begin : begin + part] = some & (count > 0) & ((within @ used) == count)
     return out
 
 

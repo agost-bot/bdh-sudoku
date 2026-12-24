@@ -12,6 +12,8 @@ answers, and no function here calls that rule function.
 - `random_states` makes random states from puzzles and their answers. A state says which
   digits are still candidates of each cell. `kinds` has the kind of each of them: a mark of
   how the state was made, which says of two kinds if the state has an answer inside.
+- `subset_states` makes the states with a part of one cause: a lesson counts in them which
+  candidate the answers force (`sentences.forced`, `inner.Problems.forced`).
 - `cause_roles` gives the roles of rule neurons in a state from the causes: `sound` is 0 if
   each candidate of a cause is 0, and the neurons that remove candidates count the causes
   in which another candidate is the last one. The answers give which candidates share a
@@ -392,6 +394,34 @@ def alone_states(found, width):
     off = np.zeros((len(members), 1 + members.shape[1]), dtype=bool)
     off[:, 0] = True
     return alone.reshape(-1, width), off.reshape(-1)
+
+
+# The most candidates of a cause for the states with a part of one cause
+# (`subset_states`): a cause with n candidates gives 2 ** n states.
+SUBSET_MOST = 12
+
+
+def subset_states(found, width):
+    """Return the states with a part of one cause (causes * 2 ** n, width), n the number of
+    the candidates of a cause: for each cause and each subset of its candidates, the state
+    with the candidates of the subset at 1, each other candidate of the cause at 0, and
+    each candidate that is not of the cause at 1. The subsets of a cause are in the order
+    of `itertools.product` over False and True: the first state of a cause has none of its
+    candidates, and the last one has each. No cause, causes with other numbers of
+    candidates, and a cause with more than `SUBSET_MOST` candidates are a `ValueError`."""
+    found = [list(cause) for cause in found]
+    if not found or len({len(cause) for cause in found}) != 1:
+        text = "The states with a part of a cause need one cause or more, and the same"
+        raise ValueError(f"{text} number of candidates in each.")
+    members = np.array(found)
+    if members.shape[1] > SUBSET_MOST:
+        text = f"A cause has {members.shape[1]} candidates: the states with a part of a cause"
+        raise ValueError(f"{text} are for {SUBSET_MOST} at most.")
+    subsets = np.array(list(itertools.product([False, True], repeat=members.shape[1])))
+    states = np.ones((len(members), len(subsets), width), dtype=bool)
+    first, second = np.arange(len(members))[:, None, None], np.arange(len(subsets))[None, :, None]
+    states[first, second, members[:, None, :]] = subsets[None, :, :]
+    return states.reshape(-1, width)
 
 
 def cause_roles(cand, recall, decide, found, order, part=20_000, never=None, sound=True):

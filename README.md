@@ -1385,7 +1385,7 @@ still pass. None of this happened with the 2,000 mazes of a lesson, in 40 draws 
 
 The first half of a lesson with no teacher is now one function for the three tasks
 (`inner.found_of`): draw problems with their answers, find what the answers have in common, and
-check it with other problems. A task gives it a record of 12 fields (`inner.Problems`), and
+check it with other problems. A task gives it a record of 13 fields (`inner.Problems`), and
 `inner.train` takes a table from a task to such a record (`problems`), so the lessons of a task can
 have other problems than those of the module. The guess of Sudoku that learns from the cost of a
 search is not part of this: it draws its puzzles itself. The second half, the states and their
@@ -1670,6 +1670,31 @@ task. A **mark** says how a state was made, for example "the answer is inside".
 
 `experiments/search_sentences/README.md` has the runs.
 
+### The forced digit of a cell from a count of the answers
+
+`experiments/forced_count` takes the first sentence out of one target of Sudoku: the target of
+the neurons `naked`, which say that a digit is the only one that is left in its cell.
+
+- **The target.** With the option `forced`, it is a count of the answers of the lesson: the
+  candidate is alive, an answer is inside the state, and each answer inside has the candidate.
+  No cause and no sentence goes into it.
+- **The lesson.** It has no state of a puzzle or of a search. A person wrote a recipe for its
+  states: for each cell, each subset of the candidates of the cell, with each candidate of each
+  other cell. In these states the count names the candidate that is alone in its cell. In a
+  state of a search it gives other numbers than the sentence.
+- **The runs.** With the cells as the sites of the chain, 24 of 24 runs, 12 seeds at each of
+  two sizes, give the hand-written table in the first training, and the teacher finds 0 wrong
+  of 27,088,182 states. With weights of its own for each cell, the count solves 3 of 6 seeds at
+  the small size and 0 of 6 at the full size.
+- **The limits.** Limit 1, the targets: one more target is a count and not a sentence. The
+  first sentence is still in the lessons of Sudoku: it gives the input `naked` of the lesson
+  of the chain `writes`, and it says what is written for the removal. Limit 2, the layout: it
+  grew, by the recipe of the states and by the sites. A site reads one cell, and the lesson
+  has each set of candidates that a cell can have: the check of the teacher has no input of a
+  site that is new.
+
+`experiments/forced_count/README.md` has the runs.
+
 ## Tests
 
 Most tests use made-up data. Some tests read real files. One test reads the real results in
@@ -1696,6 +1721,7 @@ Six tests read the logs, the notes or the text of `experiments/never_both/`.
 Seven tests read the logs, the notes or the text of `experiments/removal_rule/`.
 Seven tests read the logs, the notes or the text of `experiments/never_both_learned/`.
 Ten tests read the logs or the text of `experiments/search_sentences/`.
+Nine tests read the logs or the text of `experiments/forced_count/`.
 A last test reads two
 files of `results/inner/` with the saved outputs of the notebook of the inner neurons. This
 command does the tests that use only the CPU:

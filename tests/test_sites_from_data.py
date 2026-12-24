@@ -356,25 +356,30 @@ def test_the_texts_of_the_experiment_and_the_logs():
     assert maze_answers.grid_of(links)[6].tolist() == [1, 2]
     assert "(3 - 2 + 3) / 2 = 2 steps along the line from 0 to 3, and (3 + 2 - 3) / 2 = 1" in flat
     assert "step away from it: the row 1 and the column 2." in flat
-    # The record of a task has 12 fields, the ninth since `experiments/other_regions`, the
-    # tenth since `experiments/removal_rule` and the last two since
-    # `experiments/search_sentences`, and the chains have the sites that the text names.
-    assert len(dataclasses.fields(inner.Problems)) == 12
+    # The record of a task has 13 fields, the ninth since `experiments/other_regions`, the
+    # tenth since `experiments/removal_rule`, two since `experiments/search_sentences` and
+    # the last one since `experiments/forced_count`, and the chains have the sites that
+    # the text names.
+    assert len(dataclasses.fields(inner.Problems)) == 13
     assert [field.name for field in dataclasses.fields(inner.Problems)][8:] == [
         "teacher",
         "together",
         "marks",
         "alone",
+        "forced",
     ]
-    assert "a record of 12 fields" in flat and "with 12 fields:" in flat
-    text_of = "A third one, `experiments/search_sentences`, added the last two for Sudoku: if the"
+    assert "a record of 13 fields" in flat and "with 13 fields:" in flat
+    text_of = "A fourth one, `experiments/forced_count`, added the last one for Sudoku: if the"
+    assert f"{text_of} target of a forced candidate of a cell is a count of the answers." in flat
+    assert inner.PROBLEMS["sudoku"].forced is False
+    text_of = "A third one, `experiments/search_sentences`, added two more for Sudoku: if the"
     assert f"{text_of} target of a dead state comes from how a state was made, and if a" in flat
     old = inner.PROBLEMS["sudoku"]
     assert (old.marks, old.alone) == (False, True)
     assert "A later experiment, `experiments/other_regions`, added the ninth" in flat
     assert "Another one, `experiments/removal_rule`, added the tenth: more answers" in flat
     assert "`experiments/other_regions` does this for a Sudoku with other regions." in flat
-    assert "a record of 12 fields (`inner.Problems`)" in main
+    assert "a record of 13 fields (`inner.Problems`)" in main
     sites = {
         (task, chain.name): chain.sites
         for task, chains in inner.COST_CHAINS.items()
