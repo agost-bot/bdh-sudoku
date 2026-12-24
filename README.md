@@ -1464,6 +1464,7 @@ again, with a change of the training.
 
 `experiments/shared_cells` looks at what the trainings of the chain `writes` make for the 2 layouts
 of the part above for which they gave no whole numbers, changes the training, and runs it again.
+Then it runs the training with the change and without it for 12 layouts that a draw chose.
 A rule neuron of a unit, a cell and a digit is the neuron that says "the digit has only this cell
 left in the unit".
 
@@ -1480,11 +1481,22 @@ left in the unit".
   numbers the weights have each rule neuron of each unit.
 - **The learned models.** With the two other chains of the rules trained too, the model ends each
   of 16,000 runs on other puzzles as the hand-written model with the units of the answers does.
+- **A draw of 12 other layouts.** A script drew 12 layouts at random from the 95 others of the
+  count that the pool adds to the model, and each ran once with the repair and once without it,
+  with one seed. With the repair each of the 12 is solved, and the learned model ends each of
+  48,000 runs on other puzzles as the hand-written model with the units of the answers does.
+  Without the repair 5 of the 12 trainings are solved. One of the 7 others is of a layout whose
+  units share 6 cells at most: the failure is not one of 7 common cells only. Each of the 5 layouts
+  whose training of `writes` is solved without the repair has a solved one with it.
 - **The limits.** No teacher runs, as before. The repair removes no choice of a person and adds
   one: a rule for what a neuron may read, written for the form of the rules of Sudoku and filled
-  from the answers. I wrote it with sight of these 2 layouts, so they are no fair measure of it,
-  and they do not show that a layout whose units share 7 cells can now be trained in general. No
-  run shows that it does no harm to a layout whose training was solved before.
+  from the answers. I wrote it with sight of the 2 first layouts, so they are no fair measure of
+  it. The draw is a measure of 12 layouts with one seed each: 12 solved layouts of 12 do not show
+  that each of the 95 is solved, and 5 layouts do not show that the repair harms no layout. Three
+  more limits of the draw: 2 of the 95 names are the same layout, so the 95 are 94 layouts. The
+  count that made the set of the draw read 120 answers of the lesson of each layout. And with the
+  repair the code gives an inner neuron first weights 3 times as large, so the two runs of a
+  layout differ in this too, and no run has the one without the other.
 
 `experiments/shared_cells/README.md` has the runs.
 
@@ -1715,7 +1727,8 @@ One test reads the logs in `experiments/formula_answers/logs/`.
 Two tests read the logs in `experiments/maze_ways/logs/` or the text of its folder.
 Four tests read the logs in `experiments/other_regions/logs/` or the text of its folder.
 Six tests read the logs, the notes or the text of `experiments/spare_places/`.
-Five tests read the logs, the notes or the text of `experiments/shared_cells/`.
+Ten tests read the logs, the notes or the text of `experiments/shared_cells/`, and two more read
+a log of `experiments/spare_places/` for the script of the draw.
 Two tests read the logs in `experiments/formula_guess/logs/`, and one of them reads the text of
 its folder.
 Two tests read the logs in `experiments/formula_marks/logs/` or the text of its folder.

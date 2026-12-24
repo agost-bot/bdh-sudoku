@@ -680,12 +680,26 @@ def read_run(name):
     return read_pool_run(name, FOLDER, RUNS, "cells.py")
 
 
-def test_the_logs_are_the_runs_of_the_script():
-    """The logs of the folder are the runs of `runs.sh`, each with its whole command and in
-    the order of the script, and each run has its notes. The script takes away the four
-    files of notes of its runs before them, and no other file."""
+def lines_of_the_runs():
+    """Return the text of `runs.sh`, its lines with one command on a line, and the number
+    of the line of the draw: the runs of the two layouts of the repair come before it,
+    and the runs of the layouts of the draw after it (`test_drawn_layouts.py`)."""
     text = (FOLDER / "runs.sh").read_text()
     lines = [" ".join(line.split()) for line in text.replace("\\\n", " ").splitlines()]
+    assert "*" not in text and lines[0] == "#!/usr/bin/env bash"
+    # The draw has one run, with no argument.
+    assert lines.count("./run.sh draw draw.py") == 1
+    assert len([line for line in lines if line.startswith("./run.sh draw ")]) == 1
+    return text, lines, lines.index("./run.sh draw draw.py")
+
+
+def test_the_logs_are_the_runs_of_the_script():
+    """The logs of the two layouts of the repair are the first runs of `runs.sh`, each with
+    its whole command and in the order of the script, and each run has its notes. The
+    script takes away the four files of notes of these runs before them, and no other
+    file. Each other log of the folder is a run of the draw."""
+    _, lines, draw = lines_of_the_runs()
+    lines = lines[:draw]
     # The arguments of the graphics card are those of the first line of each log.
     assert [line for line in lines if line.startswith("card=")] == [f'card="{CARD}"']
     commands = [line for line in lines if line.startswith("./run.sh ")]
@@ -696,9 +710,10 @@ def test_the_logs_are_the_runs_of_the_script():
         "rm -f notes/full_2_30_digits.txt notes/full_4_4_digits.txt",
         "rm -f notes/full_2_30_units.txt notes/full_4_4_units.txt",
     ]
-    assert "*" not in text and lines[0] == "#!/usr/bin/env bash"
-    assert {path.stem for path in (FOLDER / "logs").glob("*.log")} == set(RUNS)
-    assert {path.stem for path in (FOLDER / "notes").glob("*.txt")} == set(RUNS)
+    logs = {path.stem for path in (FOLDER / "logs").glob("*.log")}
+    notes = {path.stem for path in (FOLDER / "notes").glob("*.txt")}
+    assert {name for name in logs if not name.startswith("draw")} == set(RUNS)
+    assert {name for name in notes if not name.startswith("draw")} == set(RUNS)
     # The two runs of a layout, and its run of `../spare_places`, have the same regions
     # and the same count of the answers of the check.
     for digits, units, earlier in zip(DIGITS, UNITS, ALONE, strict=True):
@@ -708,25 +723,27 @@ def test_the_logs_are_the_runs_of_the_script():
         assert first["check"] == second["check"] == before["check"]
 
 
-def looks_of(scripts, name):
+def looks_of(scripts, name, read=None, more=None, seeds=(0, 1)):
     """Return the log of a run, the units of its layout, and for each of its two seeds
     the training of the chain `writes` of its notes, with the lines `kinds` and `shared`.
+    `read`, `more` and `seeds` are those of other runs of the folder: the function that
+    reads a log, the units more of each layout, and the seeds of a run.
     The regions of the log are those of the layout of its name. The notes have a training
     for each training of each chain of the log, under its seed and in the order of the
     log, and the facts of a chain in the notes are those of its line of the log. The
     numbers of a line `kinds` add up."""
-    log = read_run(name)
+    log = (read or read_run)(name)
     drawn = scripts["pool"].layout_of("full", log["layout"])
     assert log["regions"] == [list(region) for region in drawn]
     units = units_of_log(scripts, log)
-    assert len(units) == 27 + MORE_UNITS[log["layout"]]
+    assert len(units) == 27 + (MORE_UNITS if more is None else more)[log["layout"]]
     wanted = [
         (seed, chain, number, lines[place])
         for place, seed in enumerate(log["seeds"])
         for chain, lines in log["chains"].items()
         for number in range(lines[place]["trainings"])
     ]
-    trainings = read_notes(name, FOLDER, (0, 1))
+    trainings = read_notes(name, FOLDER, tuple(seeds))
     assert [(one["seed"], one["chain"]) for one in trainings] == [one[:2] for one in wanted]
     found = {}
     for one, (seed, chain, number, line) in zip(trainings, wanted, strict=True):
@@ -758,7 +775,7 @@ def looks_of(scripts, name):
             assert "shared" in one
         else:
             assert "kinds" not in one and "shared" not in one
-    assert sorted(found) == [0, 1]
+    assert sorted(found) == list(seeds)
     return log, units, found
 
 
@@ -1077,7 +1094,8 @@ def test_the_numbers_of_the_text(scripts):
     text_of = f"Of the {partial['4:4', 0]} of the seed 0, {some(both['4:4', 0])} read both units"
     text_of = f"{text_of} of their pair, and of the {partial['4:4', 1]} of the seed 1,"
     assert f"{text_of} {some(both['4:4', 1])}: a neuron of a third unit can." in flat
-    assert "such pairs (the layout 4:4, the seed 1): none of them reads both units." in flat
+    text_of = "The count agrees for the neurons that it finds for such pairs, 9 for the layout"
+    assert f"{text_of} 4:4 with the seed 1 and 9 for the layout 133:20 of the draw: none of" in flat
     # The inner neurons of a training for a digit, and the units that get them in turn.
     assert dealt == {"2:30": {36: 32}, "4:4": {37: 26, 38: 5}}
     text_of = f"A training has {of_a_digit:,} inner neurons of the chain for each digit: 36 for"
@@ -1090,7 +1108,8 @@ def test_the_numbers_of_the_text(scripts):
     text_of = f"{text_of} and a unit that the answers give share, the cell 25, which only that"
     assert f"{text_of} row has of the two, and the cells 15 and 33, which only that unit" in flat
     assert {layout: len(found) for layout, found in cases.items()} == {"2:30": 17, "4:4": 17}
-    assert "Each layout has 17 such cases of a unit and a pair of other units." in flat
+    text_of = "Each of the two layouts of sections 2 to 4 has 17 such cases of a unit and a"
+    assert f"{text_of} pair of other units." in flat
     text_of = "has as many inner neurons in use as its layout has rule neurons,"
     assert f"{text_of} {used['2:30']:,} and {used['4:4']:,}." in flat
     assert used == {"2:30": 81 * 32, "4:4": 81 * 31}
@@ -1099,8 +1118,9 @@ def test_the_numbers_of_the_text(scripts):
     shares = (totals["layouts"], totals["units"], totals["mixed"], totals["over"])
     assert shares == (1050, 213, 699, 135)
     assert "for 213 of the 1,050 random layouts of `experiments/spare_places`." in flat
-    text_of = f"`../spare_places` counted {totals['fits_by_shared']['7']} such layouts among the"
-    assert f"{text_of} {totals['fits']} that its pool adds, and the runs here have 2 of" in flat
+    text_of = f"`../spare_places` counted {totals['fits_by_shared']['7']} layouts with two units"
+    text_of = f"{text_of} that share 7 cells among the {totals['fits']} that its pool adds. The"
+    assert f"{text_of} runs of sections 2 to 4 have 2 of them" in flat
     assert (totals["fits_by_shared"]["7"], totals["fits"], len(UNITS)) == (72, 99, 2)
     # The neurons of one unit that the count takes for neurons between two rules.
     assert AFTER["full_4_4_units", 0] == {"4": (9, 9)}
@@ -1147,13 +1167,14 @@ def test_the_part_of_the_main_text(scripts):
     assert f"{text_of} {none[0]}, {none[1]}, {none[2]} and {none[3]} places." in flat
     text_of = "This is a count of weights, and no run of such a neuron says what it does in a"
     assert f"{text_of} state. Why a training makes these neurons is a guess that no run" in flat
-    text_of = "so they are no fair measure of it, and they do not show that a layout whose units"
-    assert f"{text_of} share 7 cells can now be trained in general." in flat
+    text_of = "I wrote it with sight of the 2 first layouts, so they are no fair measure of"
+    assert f"{text_of} it. The draw is a measure of 12 layouts with one seed each" in flat
     assert "none of the 4 trainings is solved. Each rule neuron that a training does" in flat
     assert "With it, each of the 4 trainings is solved with its one training" in flat
     assert f"the model ends each of {runs:,} runs on other puzzles as the hand-written" in flat
     text_of = "The next part trains `writes` for the 2 layouts again, with a change of the"
     assert f"{text_of} training." in flat
-    text_of = "Five tests read the logs, the notes or the text of `experiments/shared_cells/`."
-    assert text_of in flat
+    text_of = "Ten tests read the logs, the notes or the text of `experiments/shared_cells/`,"
+    text_of = f"{text_of} and two more read a log of `experiments/spare_places/` for the script"
+    assert f"{text_of} of the draw." in flat
 
