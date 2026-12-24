@@ -1,0 +1,14 @@
+$ OMP_NUM_THREADS=1 PYTHONPATH=../../src python draw.py 
+{"fit": 99, "skipped": 4, "from": 95, "count": 12, "seed": 0}
+{"layout": "57:8", "units": 4, "shared": 7}
+{"layout": "133:20", "units": 5, "shared": 7}
+{"layout": "14:6", "units": 4, "shared": 7}
+{"layout": "29:8", "units": 5, "shared": 7}
+{"layout": "75:30", "units": 5, "shared": 6}
+{"layout": "38:10", "units": 2, "shared": 7}
+{"layout": "146:20", "units": 2, "shared": 6}
+{"layout": "57:4", "units": 4, "shared": 7}
+{"layout": "73:30", "units": 4, "shared": 6}
+{"layout": "48:20", "units": 3, "shared": 6}
+{"layout": "30:30", "units": 4, "shared": 6}
+{"layout": "146:30", "units": 5, "shared": 7}

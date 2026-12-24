@@ -41,6 +41,15 @@ not more clauses than the model has. `tokens_of` and `streams` make such streams
 `dpll` is a normal program with the same search. The tests compare the two: the model makes the
 same guesses and takes the same guesses back, in the same order.
 
+**A learned guess.** `build` with `guess` gives the model another guess: the first literal of
+the best class of a score with whole numbers (`sat_marked.Marked`), which a training learns
+from searches of formulas (`sat_marked.learned_marks`). The model then computes the guess with
+neurons of its own (`_guess`): the formula is in the synapses a third time, so that each
+literal gets the number of its clauses with exactly 2, exactly 3, and 4 or more alive
+literals, and neurons with the weights of the score make marks, a number and a class for each
+literal. The normal program with this search is `sat_costed.search` with the score as its
+rule, and `sat_marked.agreement` compares the two.
+
 As a script, the module compares the model with the program on many random formulas and writes
 the counts to `results/sat/summary.json`.
 """
@@ -82,6 +91,29 @@ BEGIN, CLOSE, END, FIRST = 0, 1, 2, 3
 # the window is 5: with a shorter one, `quiet` is 1 at s + 6 and the search guesses too early.
 # The conflict needs no longer window: `empty` has the new facts at s + 4 and `sound` at s + 5.
 WINDOW = 5
+# The window of a model with a learned guess (`build` with `guess`). After a write of `false`
+# in a round t, `guess` of such a model is settled at t + 9 and `can_branch`, which the
+# control reads, at t + 10 (see `_guess`): `can_branch` of `pick` takes 5 rounds.
+#
+# The argument for the window 8. The delay line of the search has each write of `false` and
+# each pulse that starts something: `begin[0]`, `push[0]` and `pop[0]`. `quiet` in a round s
+# says that none of them was in the rounds from s - window - 1 to s - 2, and a pulse in
+# the round s - 1 holds `quiet` at 0 by itself. Each write of `false` has one of them 5
+# rounds or fewer before it: a forced write follows the write, or the start, that made
+# its clause tight, and the write of a guess and of a step back is 4 rounds after its
+# pulse. So a write in the round s - 1 or s would have one of them in the rounds of
+# `quiet`, or would follow a write in the round s - 1, which is ruled out first. The last
+# write was then in the round s - window - 2 or before: 10 rounds before s with the
+# window 8, and `can_branch` is settled when the control reads it.
+#
+# This is an argument, and tests check its parts for the runs that they have
+# (`tests/test_sat_guess.py`): each write has a write or a pulse 5 rounds or fewer before
+# it, a rest comes 10 rounds or more after the last of them, and with the window 7 the
+# neuron `done` is active in the middle of a search.
+GUESS_WINDOW = 8
+# The sizes of the clauses that a learned guess counts for a literal: exactly 2, exactly 3,
+# and 4 or more alive literals.
+SIZES = (2, 3, 4)
 
 # The largest table of tokens of one call of the kernel, as a number of tokens (see `_groups`).
 TABLE_TOKENS = 1 << 26
@@ -110,6 +142,18 @@ ROLES = parts.ROLES | {
     "free": "1 if a variable has no value: its two literals are alive.",
     "force": "Positive if the literal is the last alive literal of a clause.",
     "pick": "1 for the first variable with no value: the next guess.",
+    "seen_size": "Three copies of `seen`: values for the clauses of each of three sizes.",
+    "size_key": "A key. Reading: the clause of the token before. Search: clauses of a size.",
+    "there": "1 for a clause of the formula.",
+    "short": "How many alive literals a clause has less than 3, and than 4.",
+    "near": "For a literal of a variable with no value: its clauses of each of three sizes.",
+    "mark": "A mark of a literal: a sum of its counts and of those of its opposite.",
+    "above": "The level and 1, less the number of the literal: 0 if the number is above.",
+    "below": "The level, less the number of the literal. `above` less `below` is 0 or 1.",
+    "absent": "1 if no literal of a variable with no value has a number up to the level.",
+    "best": "1 or more for each literal of the best class among the variables with no value.",
+    "over": "`best` less 1. `best` less `over` is 0 or 1 in each round.",
+    "guess": "1 for the first literal of `best`: the next guess.",
     "can_branch": "1 if there is a next guess.",
     "done": "1 if the search is at rest with a value for each variable and no conflict.",
     "failed": "1 if the search is at rest with a conflict at the level 0: no solution.",
@@ -119,18 +163,28 @@ ROLES = parts.ROLES | {
 }
 
 
-def build(variables, clauses):
-    """Return the model for formulas with up to `variables` variables and `clauses` clauses."""
+def build(variables, clauses, guess=None):
+    """Return the model for formulas with up to `variables` variables and `clauses` clauses.
+
+    With `guess`, a score with whole numbers (`sat_marked.Marked`), the model guesses the
+    first literal of the best class of the score among the variables with no value
+    (`_guess`). With none, it guesses that the first variable with no value is true.
+    """
     if variables < 1 or clauses < 1 or FIRST + 2 * variables > 256:
         raise ValueError("A model needs from 1 to 126 variables and 1 or more clauses.")
     c = Circuit(FIRST + 2 * variables, 1)
-    rules(c, *read_tokens(c, variables, clauses))
+    if guess is None:
+        rules(c, *read_tokens(c, variables, clauses))
+    else:
+        *reading, sizes = read_tokens(c, variables, clauses, sizes=True)
+        rules(c, *reading, guess=guess, seen_size=sizes)
     return c.model()
 
 
-def read_tokens(c, variables, clauses):
+def read_tokens(c, variables, clauses, sizes=False):
     """Give a circuit the reading of a formula from a stream of tokens. Return the neurons
-    `seen`, `clause` and `shut` (see `rules`)."""
+    `seen`, `clause` and `shut` (see `rules`), and with `sizes` the neurons `seen_size` of a
+    learned guess too."""
     literals = 2 * variables
     vocab = FIRST + literals
     g = c.g
@@ -163,6 +217,10 @@ def read_tokens(c, variables, clauses):
     g.excite(awake, tokens)
     seen = reader("seen", literals)
     g.excite(seen, literal)
+    if sizes:
+        # Copies of `seen`: each is the value neuron of the synapses of one size of clauses.
+        seen_size = reader("seen_size", len(SIZES), literals)
+        g.excite(seen_size, literal)
     # `clause[j]` at t: the token of the round t is in the clause j. `shut[j]` at t: the token
     # of the round t is the CLOSE token of the clause j. The clause of a token is the clause of
     # the token before, or the next clause if the token before was a CLOSE token.
@@ -182,10 +240,132 @@ def read_tokens(c, variables, clauses):
     # `shut` needs a CLOSE token too. The sum of the token neurons is its threshold.
     g.excite(shut, close)
     g.excite(shut[:, None], tokens[None, :], -1)
-    return seen, clause, shut
+    return (seen, clause, shut, seen_size) if sizes else (seen, clause, shut)
 
 
-def rules(c, seen, clause, shut, search=None):
+def _guess(c, score, seen_size, clause, shut, tight, free):
+    """Give a circuit the neurons of a learned guess and return `guess` (literals,): 1 for
+    the literal of the next guess, at a rest of the search.
+
+    `score` has the whole numbers of a `sat_marked.Marked`: the tables `marks` (marks, 6),
+    `bias`, `out` and `levels`. The guess is the guess of the score in a plain search: the
+    first literal of a variable with no value in the best class that such a literal has.
+
+    What a literal reads is three counts: its clauses with exactly 2, exactly 3, and 4 or
+    more alive literals. The formula is in the synapses a third time for them, on the keys
+    `size_key`: (`seen_size[k, l]`, `size_key[k, j]`) for a literal l of the clause j. In
+    the search, the key of a clause is 1 if the clause has the size k. The attention then
+    gives the value neuron of a literal the number of its clauses of this size.
+
+    The rounds after a write of `false` in the round t:
+
+    - t + 3: `tight`, `short` and `there` have the size of each clause, and `free` is new.
+    - t + 4: `near[k, l]` is the count k of the literal l, if its variable has no value.
+    - t + 5: `mark[m, l]` is the mark m of the literal: a sum of its three counts and of
+      the three of its opposite, with a threshold at 0. The weights are those of the score.
+    - t + 6: `above[i, l]` and `below[i, l]` compare the number of the literal, a sum of its
+      marks, with the level i. Their difference is 1 if the number is not above the level.
+    - t + 7: `absent[i]` is 1 if no literal has a number up to the level i.
+    - t + 8: `best[l]` less `over[l]` is 1 for a literal of the best class that is there.
+    - t + 9: `guess[l]` is 1 for the first of them. The neuron `can_branch` of `rules`
+      reads it: t + 10.
+
+    A sum of these neurons must stay under 2**52 in a kernel that counts with floats. The
+    builder does not know what a literal can read: `sat_marked.Marked.most` gives the
+    bound for the formulas of a run, and `sat_marked.agreement` asks it. A weight or a
+    level of the score that does not fit into 32 bits is an error of the C kernel
+    (`fast.FastKernel`).
+    """
+    g, one, plain = c.g, c.one, c.plain
+    literals, clauses = seen_size.shape[1], len(clause)
+    variable, opposite = np.arange(literals) // 2, np.arange(literals) ^ 1
+    marks = np.asarray(score.marks, dtype=np.int64).reshape(-1, 2 * len(SIZES))
+    bias, out = (np.asarray(table, dtype=np.int64) for table in (score.bias, score.out))
+    levels = np.asarray(score.levels, dtype=np.int64)
+
+    # --- The size of a clause ---------------------------------------------------------------
+    # The gate of `tight[j]` is 2 less the number n of the alive literals of the clause j,
+    # or 0 if n is more. `short` has the same with 3 and with 4, and `there` is 1 for a
+    # clause of the formula.
+    running = g.groups["running"]
+    there = g.neurons("there", clauses)
+    short = g.neurons("short", 2, clauses)
+    g.excite([there, *short], running)
+    g.gate(there, shut)
+    g.gate(short, shut[None, :], np.array([3, 4])[:, None])
+    g.gate(short, clause[None, :], -1)
+    # In the reading, the key of a clause is active with the clause of the token before, as
+    # `clause_key` is. In the search it is 1 for a clause of its size. With u(m) for m less
+    # n, or 0 if n is more: u(m + 1) - 2 u(m) is 1 if n is m, and 0 or less if not. So a
+    # clause has exactly 2 alive literals if u(3) - 2 u(2) is 1, exactly 3 if
+    # u(4) - 2 u(3) is 1, and 4 or more if 1 - u(4) is 1.
+    size_key = g.neurons("size_key", len(SIZES), clauses)
+    g.excite(size_key, clause[None, :])
+    g.synapses(seen_size[:, :, None], size_key[:, None, :])
+    for size, (more, less) in enumerate(((short[0], tight), (short[1], short[0]))):
+        g.excite(size_key[size], more)
+        g.excite(size_key[size], less, -2)
+    g.excite(size_key[2], there)
+    g.excite(size_key[2], short[1], -1)
+
+    # --- What a literal reads ---------------------------------------------------------------
+    # The input of `near[k, l]` is `free` of the variable of the literal, and its gate is the
+    # attention of `seen_size[k, l]`: the number of the clauses of the size k that have the
+    # literal. A literal of a variable with a value reads nothing.
+    near = g.neurons("near", len(SIZES), literals)
+    g.excite(near, free[variable][None, :])
+    g.gate(near, seen_size)
+
+    # --- The marks and the number of a literal ----------------------------------------------
+    mark = plain("mark", len(marks), literals)
+    for number, line in enumerate(marks):
+        for size in range(len(SIZES)):
+            g.excite(mark[number], near[size], line[size])
+            g.excite(mark[number], near[size][opposite], line[len(SIZES) + size])
+        g.excite(mark[number], free[variable], bias[number])
+
+    # --- The class of a literal -------------------------------------------------------------
+    # The number of a literal is a sum of its marks. For a level, `above` is the level and 1
+    # less the number, and `below` is the level less the number, each with a threshold at 0.
+    # The numbers are whole: the difference is 1 if the number is not above the level, and 0
+    # if it is. The input of `free` gives the level, so a literal of a variable with a value
+    # has the difference 0.
+    above = plain("above", len(levels), literals)
+    below = plain("below", len(levels), literals)
+    for neurons, more in ((above, 1), (below, 0)):
+        g.excite(neurons, free[variable][None, :], (levels + more)[:, None])
+        for number, weight in enumerate(out):
+            g.excite(neurons, mark[number][None, :], -weight)
+    # `absent[i]`: no literal of a variable with no value has a number up to the level i.
+    absent = plain("absent", len(levels))
+    g.excite(absent, one)
+    g.excite(absent[:, None], above, -1)
+    g.excite(absent[:, None], below)
+    # The class of a literal is the number of the levels that its number is above. With c
+    # levels that no literal is under (`absent`), the best class that is there is c. The sum
+    # of the differences of a literal is the number of the levels less its class. So the sum
+    # of `best` is 1 for a literal of the class c, and 0 or less for each other literal: its
+    # class is higher.
+    #
+    # Before the neurons are settled, the sum can be more than 1. `over` is the sum less 1,
+    # so `best` less `over` is 0 or 1 in each round. The control of the search needs that:
+    # a condition of a rest is a sum of neurons that are 0 or 1 (`parts.Circuit.all_of`).
+    best = plain("best", literals)
+    over = plain("over", literals)
+    for neurons, less in ((best, 0), (over, 1)):
+        g.excite(neurons, free[variable])
+        g.excite(neurons, one, -len(levels) - less)
+        g.excite(neurons[None, :], above)
+        g.excite(neurons[None, :], below, -1)
+        g.excite(neurons[:, None], absent[None, :])
+    guess = plain("guess", literals)
+    first = parts.first_of(literals)
+    g.excite_matrix(guess, best, first)
+    g.excite_matrix(guess, over, -first)
+    return guess
+
+
+def rules(c, seen, clause, shut, search=None, guess=None, seen_size=None):
     """Give a circuit the formula in the synapses, the rule of SAT and the search.
 
     `c` is a `parts.Circuit` or a `parts.Task`. The caller gives the neurons of the reading and
@@ -198,6 +378,11 @@ def rules(c, seen, clause, shut, search=None):
 
     With `search`, the task uses this search of a circuit with more than one task, and makes
     no search of its own.
+
+    With `guess`, a score with whole numbers, the guess of the search is a literal of the
+    best class of the score (`_guess`), and `decide` and `undecide` have a neuron for each
+    literal. The caller then gives `seen_size` (3, literals) too: each line has the outputs
+    of `seen`, in the same rounds.
     """
     literals, clauses = len(seen), len(clause)
     variables = literals // 2
@@ -272,8 +457,15 @@ def rules(c, seen, clause, shut, search=None):
     g.excite(sound, empty, -1)
 
     # --- The choice of the next guess -------------------------------------------------------
-    pick = plain("pick", variables)
-    g.excite_matrix(pick, free, parts.first_of(variables))
+    # `pick` has a neuron for each variable: the guess makes the variable true. A learned
+    # guess has a neuron for each literal: the guess makes the literal true.
+    if guess is None:
+        pick = plain("pick", variables)
+        g.excite_matrix(pick, free, parts.first_of(variables))
+        window = WINDOW
+    else:
+        pick = _guess(c, guess, seen_size, clause, shut, tight, free)
+        window = GUESS_WINDOW
     can_branch = plain("can_branch")
     g.excite(can_branch, pick)
 
@@ -283,7 +475,7 @@ def rules(c, seen, clause, shut, search=None):
     # - a guess, if there is no conflict and a variable has no value,
     # - a step back, if there is a conflict,
     # - a stop, if there is no conflict and each variable has a value.
-    search = parts.search_for(c, levels, begin, WINDOW, search)
+    search = parts.search_for(c, levels, begin, window, search)
     search.writes(false)
     search.guess_if(yes=[can_branch, sound])
     search.back_if(no=[sound])
@@ -291,8 +483,8 @@ def rules(c, seen, clause, shut, search=None):
     push, pop = search.push, search.pop
 
     # --- The guesses in memory --------------------------------------------------------------
-    decide = plain("decide", variables)
-    undecide = g.neurons("undecide", variables)
+    decide = plain("decide", len(pick))
+    undecide = g.neurons("undecide", len(pick))
     for entry in (decide, undecide, trail, untrail):
         search.keep(entry)
     # Push at t: `decide` fires at t + 3 for the variable of the guess. Its entry goes to the
@@ -317,10 +509,17 @@ def rules(c, seen, clause, shut, search=None):
     # - a guess for its variable failed: this is for the variable itself (`undecide`). It
     #   fires at t + 3 after a pop at t, and the write at t + 4 goes to the level below, which
     #   is the key from t + 5.
+    #
+    # With a learned guess, `decide` and `undecide` have the literal of the guess: its
+    # opposite becomes false with the guess, and the literal itself when the guess failed.
     for writer in (false, trail):
         g.excite(writer, force[opposite])
-        g.excite(writer[1::2], decide)
-        g.excite(writer[0::2], undecide)
+        if guess is None:
+            g.excite(writer[1::2], decide)
+            g.excite(writer[0::2], undecide)
+        else:
+            g.excite(writer[opposite], decide)
+            g.excite(writer, undecide)
 
     # --- The answer -------------------------------------------------------------------------
     # A literal is true if its opposite is false.
@@ -573,32 +772,38 @@ def model_events(fast, formula, rounds, wipe=False):
     with another output, gives the event ("error", round). Such a list is not equal to a list
     of `dpll`. With `wipe`, the run sets the y of all neurons to 0 at each rest of the search,
     as in `solve`.
+
+    A model with a learned guess (`build` with `guess`) has a `decide` neuron for each
+    literal: the number of an event is then the literal of the guess, as in the list
+    `events` of `sat_costed.search`.
     """
     model = fast.model
-    variables, _ = sizes(model)
     tokens = _lines(model, [formula])[0]
     numbers = [model.groups[name] for name in ("decide", "undecide")]
     wipe = model.groups["quiet"] if wipe else None
     # The list of the outputs that are not 0 is short. A table with the y of each round is
     # large for a long run.
     lines = fast.firings(tokens, rounds, np.concatenate(numbers), wipe=wipe)
-    return firing_events(variables, lines)
+    return firing_events(len(numbers[0]), lines)
 
 
 def read_events(model, y):
-    """Return the events of `model_events` from the outputs y (rounds, 2 * variables) of the
-    `decide` neurons and the `undecide` neurons in each round of a run."""
-    variables, _ = sizes(model)
+    """Return the events of `model_events` from the outputs y of the `decide` neurons and
+    the `undecide` neurons in each round of a run: (rounds, 2 * variables), or
+    (rounds, 4 * variables) for a model with a learned guess."""
+    count = len(model.groups["decide"])
     y = np.asarray(y)
-    if y.ndim != 2 or y.shape[1] != 2 * variables:
-        raise ValueError(f"The outputs must have {2 * variables} neurons in each round.")
+    if y.ndim != 2 or y.shape[1] != 2 * count:
+        raise ValueError(f"The outputs must have {2 * count} neurons in each round.")
     rounds, neurons = np.nonzero(y)
-    return firing_events(variables, np.stack([rounds, neurons, y[rounds, neurons]], axis=1))
+    return firing_events(count, np.stack([rounds, neurons, y[rounds, neurons]], axis=1))
 
 
 def firing_events(variables, lines):
     """Return the events from the outputs that are not 0 of the `decide` neurons and the
-    `undecide` neurons: a line (round from 0, neuron, y) for each, in the order of the rounds."""
+    `undecide` neurons: a line (round from 0, neuron, y) for each, in the order of the rounds.
+    `variables` is the number of the `decide` neurons: for a model with a learned guess, the
+    number of the literals."""
     events = []
     if not len(lines):
         return events

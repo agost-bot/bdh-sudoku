@@ -1,0 +1,20 @@
+$ OMP_NUM_THREADS=1 PYTHONPATH=../../src python measure.py task=consecutive seed=0 shares=0.2,0.3,0.4,0.5,0.6,0.7 workers=32 threads=16
+full size, task consecutive, seed 0, answers 16000, lesson 2000, test 4000, puzzles 500, shares 0.2,0.3,0.4,0.5,0.6,0.7
+{"pairs": 2304, "inside": 0, "new": 2304}
+{"answers": 16000, "different": 15752, "test": 4000, "test_seen": 115, "seconds": 4720.3}
+{"causes": {"answers": 2000, "found": 324, "named": 324}}
+{"count": 50, "found": 137512, "task": 2304, "other": 135208, "misfits": 4000, "in_test": 135208, "possible": 0, "never": 0, "unsure": 0, "seconds": 2.2}
+{"count": 100, "found": 75570, "task": 2304, "other": 73266, "misfits": 3999, "in_test": 73266, "possible": 0, "never": 0, "unsure": 0, "seconds": 1.0}
+{"count": 200, "found": 25355, "task": 2304, "other": 23051, "misfits": 3999, "in_test": 23051, "possible": 0, "never": 0, "unsure": 0, "seconds": 0.3}
+{"count": 500, "found": 3489, "task": 2304, "other": 1185, "misfits": 3987, "in_test": 1185, "possible": 0, "never": 0, "unsure": 0, "seconds": 0.1}
+{"count": 1000, "found": 2350, "task": 2304, "other": 46, "misfits": 816, "in_test": 46, "possible": 0, "never": 0, "unsure": 0, "seconds": 0.0}
+{"count": 2000, "found": 2305, "task": 2304, "other": 1, "misfits": 7, "in_test": 1, "possible": 0, "never": 0, "unsure": 0, "seconds": 0.0}
+{"count": 4000, "found": 2304, "task": 2304, "other": 0, "misfits": 0, "in_test": 0, "possible": 0, "never": 0, "unsure": 0, "seconds": 0.1}
+{"count": 8000, "found": 2304, "task": 2304, "other": 0, "misfits": 0, "in_test": 0, "possible": 0, "never": 0, "unsure": 0, "seconds": 0.1}
+{"count": 16000, "found": 2304, "task": 2304, "other": 0, "misfits": 0, "in_test": 0, "possible": 0, "never": 0, "unsure": 0, "seconds": 0.1}
+{"share": 0.2, "puzzles": 500, "clues": 16.0, "fewest": 16, "most": 16, "one_sudoku": 0, "stopped": 500, "grid": 500, "answer": 0, "wrong": 500, "guesses": 22.57, "cut": 3, "seconds": 143.8}
+{"share": 0.3, "puzzles": 500, "clues": 24.0, "fewest": 24, "most": 24, "one_sudoku": 0, "stopped": 500, "grid": 500, "answer": 1, "wrong": 499, "guesses": 11.19, "cut": 3, "seconds": 130.7}
+{"share": 0.4, "puzzles": 500, "clues": 32.0, "fewest": 32, "most": 32, "one_sudoku": 17, "stopped": 500, "grid": 500, "answer": 65, "wrong": 435, "guesses": 3.57, "cut": 4, "seconds": 138.0}
+{"share": 0.5, "puzzles": 500, "clues": 40.0, "fewest": 40, "most": 40, "one_sudoku": 156, "stopped": 500, "grid": 500, "answer": 263, "wrong": 237, "guesses": 1.2, "cut": 3, "seconds": 120.4}
+{"share": 0.6, "puzzles": 500, "clues": 49.0, "fewest": 49, "most": 49, "one_sudoku": 393, "stopped": 500, "grid": 500, "answer": 444, "wrong": 56, "guesses": 0.24, "cut": 1, "seconds": 104.6}
+{"share": 0.7, "puzzles": 500, "clues": 57.0, "fewest": 57, "most": 57, "one_sudoku": 479, "stopped": 500, "grid": 500, "answer": 487, "wrong": 13, "guesses": 0.04, "cut": 2, "seconds": 90.1}

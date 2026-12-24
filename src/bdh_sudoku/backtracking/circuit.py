@@ -9,6 +9,16 @@ of three things. If a cell or a unit has no place for a digit, it goes back one 
 is open, it guesses a digit and goes down one level. If not, the grid is solved and the model
 stops changing.
 
+The guess is the smallest digit of the first cell with 2 candidates, or of the first open cell
+if no cell has 2. With an order of the classes of `choice.py`, `build` gives a second form of
+the model: the neurons of `choice.wire` choose the guess, with a rule that reads the four causes
+of each candidate. With a score of `scored.py`, the neurons of `scored.wire` choose the guess:
+the first candidate of the best class of a learned cost. With a rule of `relayed.py`, the
+neurons of `relayed.wire` choose it: the layout of that net comes from the graph of the causes.
+With a form of `relayed.py`, the model has the neurons of that net with no score: a training
+then gives it weights, and no neuron (`trained.wire`).
+The search and its memory are the same, but for the rounds that the search waits for a rest.
+
 The model reads the puzzle as a sequence of tokens, one token in each round: the digit of each
 cell, 0 for an empty cell. Two embedding tables and an encoder make neuron activity from a token
 (see `parts.read_grid`). A token with a digit makes one `clue` neuron active, and the Hebbian
@@ -90,40 +100,133 @@ def units(order):
     return np.concatenate([cells, cells.T, boxes])
 
 
-def build(order=3):
-    """Return the model for a Sudoku whose boxes have the side `order`."""
+def build(order=3, classes=None, score=None, form=None):
+    """Return the model for a Sudoku whose boxes have the side `order`. With `classes`, an
+    order of the classes of `choice.py`, the model chooses its guess with the four causes of
+    a candidate. With `score`, a `scored.Score` or a `relayed.Rule`, it chooses the guess
+    with a learned cost of each candidate. With `form`, a `relayed.Form`, it has the neurons
+    of the net of `relayed.py` for this form (`rules`)."""
     side = order * order
     cells = side * side
     c = Circuit(side + 1, cells)
     # The start neuron is active only in the round that reads the token of the last cell. Then
     # the bias neuron has an output, and `begin` gives three pulses, one after the other.
     begin = parts.begin(c, 3)
-    clue = rules(c, begin, order)
+    clue = rules(c, begin, order, classes=classes, score=score, form=form)
     # A clue neuron is active only in the round that reads the token of its cell, if the token
     # has its digit.
     parts.read_grid(c, clue, side, side)
     return c.model()
 
 
-def rules(c, begin, order=3, search=None):
+def rules(
+    c, begin, order=3, search=None, classes=None, score=None, form=None, pool=0, more=()
+):
     """Give a circuit the rules of Sudoku and the search. Return the `clue` neurons.
 
     `c` is a `parts.Circuit` or a `parts.Task`, and `begin` has its three pulses of
     `parts.begin`. The caller must make the neuron `clue[cell, digit - 1]` active for one round
     for each clue of the puzzle, before the start neuron of `c` is active. With `search`, the
     task uses this search of a circuit with more than one task, and makes no search of its own.
+    With `classes`, an order of the classes of `choice.py`, the neurons of `choice.wire` choose
+    the guess, and the circuit has no group `pair`, `open`, `pick_pair` and `pick_open`.
+    With `score`, a `scored.Score`, the neurons of `scored.wire` choose it, and the circuit
+    has no group `two_up` and `three_up` either. With a `relayed.Rule` as `score`, the neurons
+    of `relayed.wire` choose it, and the search waits `relayed.MORE` rounds longer for a rest:
+    a search that some tasks share must wait as long (`parts.Search.window`), and a shorter
+    one is a `ValueError`. So is a rule whose graph does not have the causes of the Sudoku of
+    this order, in the order of the candidates of the model. A circuit has one rule of the
+    guess: `classes` and `score` together are a `ValueError`.
+
+    With `form`, a `relayed.Form`, the circuit has the neurons of the net of `relayed.py`
+    for this form, and not only those that a score needs. With no score, its weights are
+    those of the rule with no weight for the causes of the Sudoku (`relayed.flat`,
+    `answers.known_causes`): the guess is the first open candidate. A form with `classes`,
+    or with a score that is no `relayed.Rule`, is a `ValueError`.
+
+    With `pool`, the circuit has places for the rule neurons of this number of units more
+    than the rows, the columns and the boxes: `pool` lines at the end of the group
+    `no_place`, and `pool * side` lines at the end of the group `hidden_box`. A neuron of
+    such a place has no weight, so the model runs as the model with no pool does: the places
+    are for weights that a training finds (`trained.wire`). With `more`, units of `side`
+    cells each, the rules have these units too, with their neurons in the first places of
+    the pool: a unit has no place for a digit, a candidate is the only place of its digit
+    in the unit, and the cells of a unit are peers. This is the hand-written model of a
+    puzzle whose answers have each digit once in more sets of cells than its rules name. A
+    pool below 0, more units than the pool has places, a unit that does not have `side`
+    different cells of the grid, and a unit of `more` that is there twice or is a unit of
+    `units` are a `ValueError`.
+
+    A unit of `units` that is there twice has its rule neurons once: those of the later
+    one have no weight. The boxes of Sudoku are no rows and no columns, so this is for
+    other regions only (`units` of a check): a region that is a row gives no new rule.
     """
+    if classes is not None and score is not None:
+        raise ValueError("A model has an order of the classes or a score, and not both.")
+    window, graph_rule = WINDOW, False
+    if score is not None or form is not None:
+        # `scored` and `relayed` read this module.
+        from bdh_sudoku.backtracking import relayed, scored
+
+        graph_rule = score is None or isinstance(score, relayed.Rule)
+        if form is not None and (classes is not None or not graph_rule):
+            raise ValueError("A form is for a model with the net of `relayed.py`.")
+        if graph_rule and search is not None and search.window < WINDOW + relayed.MORE:
+            raise ValueError("A rule of `relayed.py` needs a search that waits longer.")
+        if graph_rule:
+            # The search reads `can_branch` as "a cell has 2 or more candidates": that is
+            # an open candidate only with the causes of the Sudoku of this model.
+            from bdh_sudoku.backtracking import answers  # `answers` reads this module.
+
+            known = answers.known_causes(order)
+            if score is None:
+                score = relayed.flat(relayed.Graph(known, (order * order) ** 3))
+            # Each cause one time: a graph with a cause two times has more neurons.
+            mine = sorted(sorted(cause) for cause in score.graph.found)
+            if mine != sorted(sorted(cause) for cause in known):
+                raise ValueError("A rule of `relayed.py` needs the causes of this Sudoku.")
     side = order * order
     cells = side * side
     levels = cells + 1
     unit_cells = units(order)
-    # member[u, c] is 1 if the cell c is in the unit u.
+    more = [sorted(int(cell) for cell in unit) for unit in more]
+    if pool < 0 or len(more) > pool:
+        raise ValueError("A pool has 0 places or more, and a place for each unit of `more`.")
+    if any(
+        len(set(unit)) != side or len(unit) != side or not 0 <= unit[0] <= unit[-1] < cells
+        for unit in more
+    ):
+        raise ValueError(f"A unit of `more` has {side} different cells of the grid.")
+    named = [sorted(int(cell) for cell in unit) for unit in np.asarray(unit_cells)]
+    if any(unit in named or more.count(unit) > 1 for unit in more):
+        raise ValueError("A unit of `more` is there once, and it is no unit of `units`.")
+    # once[u] is False for a unit that an earlier unit has the cells of.
+    once = np.array([named.index(unit) == number for number, unit in enumerate(named)])
+    # member[u, c] is 1 if the cell c is in the unit u: 0 for a unit that is there twice.
     member = np.zeros((3 * side, cells), dtype=np.int64)
     member[np.arange(3 * side)[:, None], unit_cells] = 1
+    member[~once] = 0
     # together[k][c, e] is 1 if the cells c and e are in the same row (k = 0), column or box.
     kinds = member.reshape(3, side, cells)
     together = [kinds[k].T @ kinds[k] for k in range(3)]
-    peer = (sum(together) > 0).astype(np.int64) - np.eye(cells, dtype=np.int64)
+    # own[k][c, c] is 1 if the cell c has a unit of the kind k.
+    own = [np.diag(kinds[k].sum(axis=0)) for k in range(3)]
+    # The pool. extra[u, c] is 1 if the cell c is in the unit u of `more`: a place with no
+    # unit has a line of 0. home[n] is the cell of the hidden neuron n of the pool: the unit
+    # n // side has one such neuron for each of its cells. -1 is a place with no unit.
+    extra = np.zeros((pool, cells), dtype=np.int64)
+    home = np.full(pool * side, -1, dtype=np.int64)
+    for number, unit in enumerate(more):
+        extra[number, unit] = 1
+        home[number * side : (number + 1) * side] = unit
+    filled = np.flatnonzero(home >= 0)
+    # alone[n, c]: 1 for the own cell of the hidden neuron n of the pool, and -1 for each
+    # other cell of its unit.
+    alone = np.zeros((pool * side, cells), dtype=np.int64)
+    alone[filled] = -extra[filled // side]
+    alone[filled, home[filled]] = 1
+    peer = sum(together) + extra.T @ extra
+    peer = (peer > 0).astype(np.int64) - np.eye(cells, dtype=np.int64)
     same_cell = np.eye(cells, dtype=np.int64)
     same_digit = np.eye(side, dtype=np.int64)
     other_digit = 1 - same_digit
@@ -158,50 +261,68 @@ def rules(c, begin, order=3, search=None):
     g.excite_matrix(naked, cand, np.kron(same_cell, same_digit - other_digit))
     hidden = []
     for k, name in enumerate(("hidden_row", "hidden_column", "hidden_box")):
-        rule = plain(name, cells, side)
-        g.excite_matrix(rule, cand, np.kron(2 * same_cell - together[k], same_digit))
+        # The places of the pool are the last lines of the last group.
+        spare = pool * side if k == 2 else 0
+        rule = plain(name, cells + spare, side)
+        single = 2 * own[k] - together[k]
+        if spare:
+            single = np.concatenate([single, alone])
+        g.excite_matrix(rule, cand, np.kron(single, same_digit))
         hidden.append(rule)
 
     # --- The conflicts ----------------------------------------------------------------------
     empty_cell = plain("empty_cell", cells)
     g.excite(empty_cell, one)
     g.excite(empty_cell[:, None], cand, -1)
-    no_place = plain("no_place", 3 * side, side)
-    g.excite(no_place, one)
-    g.excite_matrix(no_place, cand, -np.kron(member, same_digit))
+    no_place = plain("no_place", 3 * side + pool, side)
+    # A place of the pool with no unit has no threshold: its neuron never fires. A unit
+    # that is there twice has none in its second place.
+    used = np.concatenate([once, np.arange(pool) < len(more)])
+    g.excite(no_place[used], one)
+    g.excite_matrix(no_place, cand, -np.kron(np.concatenate([member, extra]), same_digit))
     sound = plain("sound")
     g.excite(sound, one)
     g.excite(sound, empty_cell, -1)
-    g.excite(sound, no_place, -1)
+    g.excite(sound, no_place[used], -1)
 
     # --- The choice of the next guess -------------------------------------------------------
-    # `two_up` is positive if a cell has 2 or more candidates, `three_up` if it has 3 or more.
-    two_up = plain("two_up", cells)
-    three_up = plain("three_up", cells)
-    for counter, least in ((two_up, 2), (three_up, 3)):
-        g.excite(counter[:, None], cand)
-        g.excite(counter, one, 1 - least)
-    pair = plain("pair", cells)  # The cell has exactly 2 candidates.
-    opened = plain("open", cells)  # The cell has 2 or more candidates.
-    g.excite(pair, two_up)
-    g.excite(pair, three_up, -side)
-    g.excite(opened, two_up)
-    g.excite(opened, three_up, -1)
-    # The first cell with 2 candidates wins. If there is none, the first open cell wins. A cell
-    # with a smaller number inhibits each later cell.
-    pick_pair = plain("pick_pair", cells)
-    pick_open = plain("pick_open", cells)
-    g.excite_matrix(pick_pair, pair, parts.first_of(cells))
-    g.excite_matrix(pick_open, opened, parts.first_of(cells))
-    g.excite(pick_open[:, None], pair[None, :], -1)
-    # The guess is the smallest alive digit of the cell that won.
-    branch = plain("branch", cells, side)
-    g.excite_matrix(branch, cand, np.kron(same_cell, parts.first_of(side)))
-    g.excite(branch, pick_pair[:, None])
-    g.excite(branch, pick_open[:, None])
-    g.excite(branch, one, -1)
-    can_branch = plain("can_branch")
-    g.excite(can_branch, branch)
+    if graph_rule:
+        branch, can_branch = relayed.wire(c, cand, score, form)
+        window += relayed.MORE
+    elif score is not None:
+        branch, can_branch = scored.wire(c, cand, order, score)
+    elif classes is not None:
+        from bdh_sudoku.backtracking import choice  # `choice` reads this module.
+
+        branch, can_branch = choice.wire(c, cand, order, classes)
+    else:
+        # `two_up` is positive if a cell has 2 or more candidates, `three_up` if it has 3 or more.
+        two_up = plain("two_up", cells)
+        three_up = plain("three_up", cells)
+        for counter, least in ((two_up, 2), (three_up, 3)):
+            g.excite(counter[:, None], cand)
+            g.excite(counter, one, 1 - least)
+        pair = plain("pair", cells)  # The cell has exactly 2 candidates.
+        opened = plain("open", cells)  # The cell has 2 or more candidates.
+        g.excite(pair, two_up)
+        g.excite(pair, three_up, -side)
+        g.excite(opened, two_up)
+        g.excite(opened, three_up, -1)
+        # The first cell with 2 candidates wins. If there is none, the first open cell wins. A cell
+        # with a smaller number inhibits each later cell.
+        pick_pair = plain("pick_pair", cells)
+        pick_open = plain("pick_open", cells)
+        g.excite_matrix(pick_pair, pair, parts.first_of(cells))
+        g.excite_matrix(pick_open, opened, parts.first_of(cells))
+        g.excite(pick_open[:, None], pair[None, :], -1)
+        # The guess is the smallest alive digit of the cell that won.
+        branch = plain("branch", cells, side)
+        g.excite_matrix(branch, cand, np.kron(same_cell, parts.first_of(side)))
+        g.excite(branch, pick_pair[:, None])
+        g.excite(branch, pick_open[:, None])
+        g.excite(branch, one, -1)
+        can_branch = plain("can_branch")
+        g.excite(can_branch, branch)
 
     # --- The control ------------------------------------------------------------------------
     # `parts.Search` has the stack of levels and the detector of a rest. A write of `elim` is
@@ -210,7 +331,7 @@ def rules(c, begin, order=3, search=None):
     # - a guess, if the grid has no conflict and a cell is open,
     # - a step back, if the grid has a conflict,
     # - a stop, if the grid has no conflict and no open cell.
-    search = parts.search_for(c, levels, begin, WINDOW, search)
+    search = parts.search_for(c, levels, begin, window, search)
     search.writes(elim)
     search.guess_if(yes=[can_branch, sound])
     search.back_if(no=[sound])
@@ -249,8 +370,18 @@ def rules(c, begin, order=3, search=None):
     to_cell = np.kron(same_cell, other_digit)
     for writer in (elim, trail):
         g.excite_matrix(writer, naked, to_peers)
-        for rule in hidden:
-            g.excite_matrix(writer, rule, to_peers + to_cell)
+        for k, rule in enumerate(hidden):
+            both = to_peers + to_cell
+            # A hidden neuron whose unit is there twice has no rule: it writes nothing.
+            placed = both * np.repeat(np.diag(own[k]), side)
+            if rule.shape[0] > cells:
+                # A hidden neuron of the pool writes as the neuron of its cell does.
+                wider = np.zeros((cells * side, pool * side * side), dtype=np.int64)
+                columns = (home[filled, None] * side + np.arange(side)).ravel()
+                lines = (filled[:, None] * side + np.arange(side)).ravel()
+                wider[:, lines] = both[:, columns]
+                placed = np.concatenate([placed, wider], axis=1)
+            g.excite_matrix(writer, rule, placed)
         g.excite_matrix(writer, recall, to_cell)
         g.excite_matrix(writer, decide, to_cell)
         # A write needs an alive candidate. This keeps the x of the writers sparse.
