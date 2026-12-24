@@ -618,6 +618,7 @@ def test_the_numbers_of_the_text():
     text_of = f"in at most {max(only)} of the {number(dead.pop())} dead states of a seed the"
     assert f"{text_of} causes with no candidate are of one kind only" in flat and not dead
     assert f"`logs/`: the {len(RUNS)} logs." in flat
+    assert f"`runs.sh`: the commands that make the {len(RUNS)} logs again." in flat
 
 
 def test_the_part_of_the_main_text():

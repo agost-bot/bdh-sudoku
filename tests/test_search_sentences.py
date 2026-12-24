@@ -479,10 +479,20 @@ def test_the_numbers_of_a_lesson_of_sudoku_with_marks(model, monkeypatch):
         inner.train(SIZE, plain, ("sudoku",), {"sudoku": (both,)}, problems=record, **more)
     with pytest.raises(AssertionError, match="A lesson was made."):
         inner.train(SIZE, plain, ("sudoku",), {"sudoku": (both,)}, **more)
-    monkeypatch.undo()
     # The puzzles of 81 cells are those of the first half of the data: a record with the
-    # draw of the module keeps this limit, and a record with another draw has none.
+    # draw of the module keeps this limit, and a training stops for it before a lesson is
+    # made. A record with another draw has no such limit.
     most = answers.most_puzzles(3)
+    large = shared.build(FULL.rows, FULL.columns, FULL.variables, FULL.clauses, 3)
+    conflict = (FULL, large, ("sudoku",), {"sudoku": (chains["conflict"],)})
+    with pytest.raises(ValueError, match="puzzles at most for this size"):
+        inner.train(*conflict, problems=record, searches=most + 1, random=9, few=9)
+    monkeypatch.undo()
+
+    def no_puzzle(*given, **named):
+        raise AssertionError("The lesson drew a puzzle of the data.")
+
+    monkeypatch.setattr(answers, "puzzles_of", no_puzzle)
     with pytest.raises(ValueError, match="puzzles at most for this size"):
         inner._answer_lesson(FULL, most + 1, 5, 5, 0, problems=record["sudoku"])
 
@@ -490,12 +500,12 @@ def test_the_numbers_of_a_lesson_of_sudoku_with_marks(model, monkeypatch):
         raise AssertionError("The other draw ran.")
 
     other = dataclasses.replace(record["sudoku"], draw=other_draw)
-    with pytest.raises(AssertionError, match="The other draw ran."):
+    try:
         inner._answer_lesson(FULL, most + 1, 5, 5, 0, problems=other)
-    large = shared.build(FULL.rows, FULL.columns, FULL.variables, FULL.clauses, 3)
-    conflict = (FULL, large, ("sudoku",), {"sudoku": (chains["conflict"],)})
-    with pytest.raises(ValueError, match="puzzles at most for this size"):
-        inner.train(*conflict, problems=record, searches=most + 1, random=9, few=9)
+        reached = "no error"
+    except (AssertionError, ValueError) as error:
+        reached = str(error)
+    assert reached == "The other draw ran."
 
 
 def test_the_chain_conflict_of_sudoku_learns_from_marks(model, monkeypatch):
@@ -925,6 +935,14 @@ def test_the_mazes_of_a_test_are_mazes_of_another_seed():
             np.array_equal(np.asarray(one), np.asarray(two))
             for one, two in zip(fresh, own, strict=True)
         )
+    # The made-up puzzles of the small Sudoku repeat in the same way. Those of 81 cells do
+    # not: a lesson has puzzles of the first half of the data, and its test of the second.
+    record = inner.PROBLEMS["sudoku"]
+    for seed in (0, 100):
+        fresh, later = record.fresh(400, SIZE, seed), record.draw(2000, SIZE, seed + 5)
+        assert all(np.array_equal(one, two[:400]) for one, two in zip(fresh, later, strict=True))
+        assert len(fresh[0]) == 400 and len(later[0]) == 2000
+        assert not np.array_equal(fresh[1], record.draw(400, SIZE, seed)[1])
 
 
 @pytest.mark.parametrize("sites", ["one", "links"])

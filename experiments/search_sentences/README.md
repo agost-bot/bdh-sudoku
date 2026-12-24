@@ -393,7 +393,9 @@ states that were made in a known way. The layout must make up for that.
   more, and a draw makes its mazes one after the other. So the 400 mazes of the test of the
   seed 0 are the first 400 mazes of the lesson of the seed 5, and those of the seed 100 are
   the first 400 of the seed 105. The answers of the formulas of a test repeat in the same
-  way, with other formulas. The six seeds of a log are not six draws that share nothing.
+  way, with other formulas, and so do the made-up puzzles of the small Sudoku. The puzzles
+  of 81 cells do not: a lesson has puzzles of the first half of the data, and its test of
+  the second half. The six seeds of a log are not six draws that share nothing.
 - **The model was not run with the learned blocks of Sudoku.** `marks.py` trains one chain. Its
   blocks give the rule of the hand-written model (`reference_rule`), and no run of a model
   with them checks this again.
