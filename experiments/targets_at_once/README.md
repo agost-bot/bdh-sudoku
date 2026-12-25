@@ -27,13 +27,20 @@ committed before the first run of the full size. The results come after the runs
 - The **teacher** is a normal search program that gives targets. No training of this
   experiment reads it.
 
-The three new targets, each from an earlier experiment:
+The three new targets, each from an earlier experiment. An answer is **inside** a state if
+each candidate of the answer is left in the state.
 
-| Argument | Chain | Before: a sentence that a person wrote | Now |
-| --- | --- | --- | --- |
-| `together` | `writes` | A written candidate removes the other candidates of each of its causes. | A written candidate removes each candidate that is never together with it in an answer. A count over answers fills the table "never together" (`../removal_rule`). |
-| `marks` | `conflict` | A state has a conflict if a cause has no candidate left. | A state has a mark that says how it was made: with an answer inside, or with a cause emptied. States with one cause alone get their target from a count of the answers inside (`../search_sentences`). |
-| `forced` | `naked` | A candidate is forced if it is the one candidate left of its cell. | A candidate is forced if each answer inside the state has it: a count, in states that are made for one cell at a time (`../forced_count`). |
+- **`together`, for the chain `writes`** (`../removal_rule`). Before, a sum that a person
+  wrote for Sudoku said which candidates a written candidate removes. Now: a written
+  candidate removes each candidate that is never together with it in an answer, and a count
+  over answers fills the table "never together".
+- **`marks`, for the chain `conflict`** (`../search_sentences`). Before: a state has a
+  conflict if a cause has no candidate left. Now a state has a mark that says how it was
+  made: with an answer inside, or as an end with no answer. States with one cause alone get
+  their target from a count of the answers inside.
+- **`forced`, for the chain `naked`** (`../forced_count`). Before: a candidate is forced if
+  it is the one candidate left of its cell. Now: a candidate is forced if each answer inside
+  the state has it. This is a count, in states that are made for one cell at a time.
 
 ## 2. The plan and its bars
 
@@ -55,7 +62,14 @@ model on 500 other puzzles with as few clues as a search finds (`share=0.0`).
   and `corners` of `../never_both_learned`. The count of `together` gets 16,000 answers more,
   as for the task `knight`: nobody looked at answers of `king` to choose this number.
 
-**The bars**, for each of the two tasks:
+- **Plain Sudoku at the small size** of 4 by 4 cells, the seeds 200 to 205, on the
+  processor, with 2,000 other puzzles each. These six runs were added to the plan after the
+  first run of the full size had started and before any run had a result. The small size
+  is a weak check: it has 288 answers, and a lesson has each of them. The task `king` has
+  no answer at this size.
+
+**The bars**, for each of the two tasks at the full size, and for the plain Sudoku at the
+small size with 2,000 puzzles in the place of 500:
 
 1. Each of the 18 chains (3 chains, 6 seeds) is solved.
 2. Each of the 6 learned models gives the answer of each of its 500 puzzles: 3,000 runs with
