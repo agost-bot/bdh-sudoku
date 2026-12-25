@@ -95,6 +95,13 @@ Nothing in this experiment changes that.
 **Each run is made once.** If a run stops for a reason of the script (an error of the code),
 the script is repaired and the run is made again, and section 3 says so.
 
-**A count with no bar.** `removal_count.py` was written after this plan. It trains nothing:
-it counts what the answers give in the place of the one sentence that is left in the
-targets of the three chains. The last section has it.
+**Two counts with no bar.** Both scripts were written after this plan, and they train
+nothing.
+
+- `removal_count.py` counts what the answers give in the place of the one sentence that is
+  left in the targets of the three chains. Section 5 has it.
+- `stop_count.py` counts where a rule that reads only the answers stops the draw of the
+  answers of the count of `together`, in the place of the number that a person gave for a
+  task. Section 6 has it. The script was tried with answers of the plain Sudoku and of the
+  tasks `corners` and `knight`, and it was committed before its six runs for the task
+  `king`: no value of the script was chosen with answers of `king`.

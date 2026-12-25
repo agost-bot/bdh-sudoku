@@ -57,3 +57,17 @@ CUDA_VISIBLE_DEVICES= ./run.sh removal_sudoku removal_count.py size=full task=su
     together=6000 workers=8
 CUDA_VISIBLE_DEVICES= ./run.sh removal_king removal_count.py size=full task=king seed=200 \
     together=16000 workers=8
+# Where does a rule that reads only the answers stop the draw of the answers of the count
+# of the pairs? Counts with no graphics card and no training. The script was committed
+# before its six runs for the task `king`.
+stop="orders=100 workers=24"
+CUDA_VISIBLE_DEVICES= ./run.sh stop_corners stop_count.py size=small task=corners seed=200 \
+    answers=8000 step=10 $stop
+CUDA_VISIBLE_DEVICES= ./run.sh stop_sudoku stop_count.py size=full task=sudoku seed=200 \
+    answers=40000 $stop
+CUDA_VISIBLE_DEVICES= ./run.sh stop_knight stop_count.py size=full task=knight seed=0 \
+    answers=20000 $stop
+for seed in 200 201 202 203 204 205; do
+    CUDA_VISIBLE_DEVICES= ./run.sh "stop_king_$seed" stop_count.py size=full task=king \
+        "seed=$seed" answers=40000 $stop
+done

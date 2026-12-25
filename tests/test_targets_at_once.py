@@ -20,13 +20,13 @@ PAIRS = REPO_DIR / "experiments" / "never_both"
 POOL = REPO_DIR / "experiments" / "spare_places"
 OTHER = REPO_DIR / "experiments" / "other_regions"
 SCRIPTS = ("regions", "layouts", "train", "pool", "fit", "tasks", "measure", "learn")
-SCRIPTS = (*SCRIPTS, "removal_count")
+SCRIPTS = (*SCRIPTS, "removal_count", "stop_count")
 
 
 @pytest.fixture(scope="module")
 def scripts():
     """The scripts of `experiments/never_both`, those of `experiments/other_regions` and
-    of `experiments/spare_places`, which they read, and the count of this experiment, as
+    of `experiments/spare_places`, which they read, and the counts of this experiment, as
     modules. They import each other by their names, so the four folders are on the path
     while the tests of this file run. A module that another test loaded with one of these
     names is set aside, and it comes back at the end."""
@@ -390,4 +390,95 @@ def test_the_count_against_the_sentence_at_the_small_size(scripts, monkeypatch, 
     ):
         with pytest.raises(SystemExit) as error:
             run(removal, monkeypatch, capsys, "workers=1", *wrong)
+        assert reason in str(error.value)
+
+
+def test_the_rule_that_stops_the_draw_of_the_answers(scripts, monkeypatch, capsys):
+    """The rule of `stop_count.py` stops the draw when the answers are `times` times the
+    answers at the last change of the table of the pairs. An order that has a pair late
+    stops with that pair by chance, and a larger `times` does not stop there."""
+    stop, tasks, regions = scripts["stop_count"], scripts["tasks"], scripts["regions"]
+    # Made-up answers with two of four candidates: the candidates 0 and 1, 2 and 3, 0 and 2.
+    first, second, third = [1, 1, 0, 0], [0, 0, 1, 1], [1, 0, 1, 0]
+    table = stop.together([first, second])
+    assert table.tolist() == [
+        [True, True, False, False], [True, True, False, False],
+        [False, False, True, True], [False, False, True, True],
+    ]
+    # The third answer comes as the seventh one. The table changes at the answers 1, 2
+    # and 7. With `times` 2 the draw stops at 4 answers, and with 3 at 6: one pair is
+    # there by chance. With 4, the stop would be at 8 answers, and the change at the
+    # answer 7 moves it to 28: no stop.
+    late = [first, second, first, first, first, first, third, first]
+    assert stop.stops_of(late, (2, 3, 4), 1) == ({2: (4, 1), 3: (6, 1), 4: (None, None)}, 7)
+    # The third answer comes as the third one: the last change. No pair is left.
+    early = [first, second, third, first, first, first, first, first]
+    assert stop.stops_of(early, (2, 3), 1) == ({2: (6, 0), 3: (None, None)}, 3)
+    # A stop at the last answer is no stop: the table there is the table of all answers.
+    assert stop.stops_of(early[:6], (2,), 1) == ({2: (None, None)}, 3)
+    assert stop.stops_of(early[:7], (2,), 1) == ({2: (6, 0)}, 3)
+    # The rule looks at the table after each `step` answers: with a step of 4, the last
+    # change of the late order is at 8 answers.
+    assert stop.stops_of(late + [first] * 9, (2,), 4) == ({2: (16, 0)}, 8)
+    # The lines of the script for answers of the task `corners` of the small size.
+    boxes = regions.boxes(4)
+    grids = tasks.puzzles(boxes, "corners", 600, 0, "count", 1.0, 1.0)[1]
+    causes, pairs = regions.rules(boxes), tasks.corners(4)
+    lines = stop.lines_of(grids, causes, pairs, 4, 5, 10, 0)
+    never = answers.never_together(grids, 2)
+    # The rule of the task has 4 pairs, and 4 more follow from it and the rules of Sudoku.
+    used = answers.one_hot(grids, 4).reshape(600, -1)
+    in_order, last = stop.stops_of(used, stop.TIMES, 10)
+    spread = lines[0].pop("last_orders")
+    assert len(pairs) == 4 and lines[0] == {
+        "answers": 600, "different": len(np.unique(grids, axis=0)),
+        "pairs": int(never.sum()) // 2, "outside": 8, "task": 4, "last": last, "orders": 5,
+    }
+    # The table of these answers is right from the answer `last` on, in their order.
+    assert 0 < last < 600 and last % 10 == 0
+    assert int(answers.never_together(grids[:last], 2).sum()) // 2 == 328
+    assert int(answers.never_together(grids[: last - 10], 2).sum()) // 2 > 328
+    assert spread == sorted(spread) and 0 < spread[0] and spread[2] < 600
+    # The 600 answers are 192 of the 216 answers of the task, and their table is right.
+    assert lines[0]["pairs"] == 328 and lines[0]["different"] == 192
+    assert stop.TIMES == (2, 3, 4, 8) and [line["times"] for line in lines[1:]] == [2, 3, 4, 8]
+    for line in lines[1:]:
+        assert (line["stop"], line["left"]) == in_order[line["times"]]
+        assert 0 <= line["stops"] <= 5
+        if line["stops"]:
+            assert line["least"] <= line["median"] <= line["most"] < 600
+            assert line["least"] % 10 == 0 and line["wrong"] <= line["stops"]
+            assert (line["wrong"] > 0) == (line["most_left"] > 0)
+        else:
+            assert set(line) == {"times", "stop", "left", "stops"}
+    # A larger `times` stops later, and so with fewer pairs by chance or as many.
+    stops = [line["stop"] for line in lines[1:] if line["stop"] is not None]
+    assert stops == sorted(stops) and len(stops) >= 2
+    # The script.
+    given = ("size=small", "task=corners", "seed=0", "answers=600", "orders=5", "step=10")
+    head, *printed = run(stop, monkeypatch, capsys, *given, "workers=1")
+    assert head == "small size, task corners, seed 0, answers 600, orders 5, step 10"
+    printed = [json.loads(line) for line in printed]
+    assert printed[0].pop("draw_seconds") >= 0 and printed[-1].pop("seconds") >= 0
+    assert printed == [lines[0] | {"last_orders": spread}, *lines[1:]]
+    # With no random order, the first line has no `last_orders`, and no rule has a stop
+    # of an order.
+    none = stop.lines_of(grids, causes, pairs, 4, 0, 10, 0)
+    assert none[0] == lines[0] | {"orders": 0}
+    assert none[1:] == [
+        {key: line[key] for key in ("times", "stop", "left")} | {"stops": 0}
+        for line in lines[1:]
+    ]
+    for wrong, reason in (
+        (("size=large",), "The argument `size` is small or full."),
+        (("size=small", "task=queen"), "There is no task `queen`."),
+        (("size=small", "task=king"), "The task `king` has no answer at the small size."),
+        (("size=small", "seeds=3"), "There is no argument `seeds`."),
+        (("size=small", "orders=-1"), "The argument `orders` is a whole number of 0 or more."),
+        (("size=small", "step=0"), "The argument `step` is 1 or more."),
+        (("size=small", "size=full"), "The argument `size` is there twice."),
+        (("size",), "The argument `size` is not key=value."),
+    ):
+        with pytest.raises(SystemExit) as error:
+            run(stop, monkeypatch, capsys, "workers=1", *wrong)
         assert reason in str(error.value)
