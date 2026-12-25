@@ -438,7 +438,11 @@ def test_the_rule_that_stops_the_draw_of_the_answers(scripts, monkeypatch, capsy
     assert 0 < last < 600 and last % 10 == 0
     assert int(answers.never_together(grids[:last], 2).sum()) // 2 == 328
     assert int(answers.never_together(grids[: last - 10], 2).sum()) // 2 > 328
-    assert spread == sorted(spread) and 0 < spread[0] and spread[2] < 600
+    assert spread == sorted(spread) and 0 < spread[0] < spread[2] < 600
+    # A candidate that no answer has is in no pair with itself: the count of the pairs is
+    # that of `answers.never_together`. Three answers have 48 of the 64 candidates at most.
+    few = stop.lines_of(grids[:3], causes, pairs, 4, 0, 1, 0)[0]
+    assert few["pairs"] == int(answers.never_together(grids[:3], 2).sum()) // 2 > 328
     # The 600 answers are 192 of the 216 answers of the task, and their table is right.
     assert lines[0]["pairs"] == 328 and lines[0]["different"] == 192
     assert stop.TIMES == (2, 3, 4, 8) and [line["times"] for line in lines[1:]] == [2, 3, 4, 8]
@@ -451,6 +455,8 @@ def test_the_rule_that_stops_the_draw_of_the_answers(scripts, monkeypatch, capsy
             assert (line["wrong"] > 0) == (line["most_left"] > 0)
         else:
             assert set(line) == {"times", "stop", "left", "stops"}
+    # The orders are other orders: for a rule, their stops are not all the same.
+    assert any(line["stops"] and line["least"] < line["most"] for line in lines[1:])
     # A larger `times` stops later, and so with fewer pairs by chance or as many.
     stops = [line["stop"] for line in lines[1:] if line["stop"] is not None]
     assert stops == sorted(stops) and len(stops) >= 2
