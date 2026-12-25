@@ -868,6 +868,7 @@ def read_learn(folder, name, given, script="learn.py"):
     told = f"{told}, device {options.get('device', 'cpu')}, lesson 2000, compare {count}"
     told = f"{told}, share {share}, chains writes,conflict,naked"
     told += f", together {options['together']}" if "together" in options else ""
+    told += "".join(f", {key} 1" for key in ("marks", "forced") if options.get(key) == "1")
     assert head == told + (", spread 1" if options.get("spread") == "1" else "")
     lines = [json.loads(line) for line in lines]
     seeds = [int(seed) for seed in options.get("seeds", "0").split(",")]

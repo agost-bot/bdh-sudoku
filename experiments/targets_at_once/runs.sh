@@ -30,3 +30,23 @@ for seed in 200 201 202 203 204 205; do
     CUDA_VISIBLE_DEVICES= ./run.sh "small_sudoku_$seed" $learn $small task=sudoku \
         "seeds=$seed" together=2000 "notes=notes/small_sudoku_$seed.txt"
 done
+# Are the puzzles of the runs of the full size new for their training? Counts with no
+# graphics card.
+overlap=../never_both/overlap.py
+count="compare=500 share=0.0 workers=8"
+for seed in 200 201 202 203 204 205; do
+    CUDA_VISIBLE_DEVICES= ./run.sh "overlap_sudoku_$seed" $overlap task=sudoku "seed=$seed" \
+        $count together=6000
+done
+for seed in 200 201 202 203 204 205; do
+    CUDA_VISIBLE_DEVICES= ./run.sh "overlap_king_$seed" $overlap task=king "seed=$seed" \
+        $count together=16000
+done
+# What a count of the answers gives in the place of the sentence that is left in the
+# target of the removal: counts with no graphics card and no training.
+CUDA_VISIBLE_DEVICES= ./run.sh removal_small removal_count.py size=small task=sudoku seed=200 \
+    together=2000 workers=8
+CUDA_VISIBLE_DEVICES= ./run.sh removal_sudoku removal_count.py size=full task=sudoku seed=200 \
+    together=6000 workers=8
+CUDA_VISIBLE_DEVICES= ./run.sh removal_king removal_count.py size=full task=king seed=200 \
+    together=16000 workers=8

@@ -12,24 +12,26 @@ import numpy as np
 import pytest
 from test_removal_rule import SHORT, SIZE, no_teacher, run
 
-from bdh_sudoku.backtracking import inner, shared, trained
+from bdh_sudoku.backtracking import answers, inner, sentences, shared, trained
 from bdh_sudoku.paths import REPO_DIR
 
+FOLDER = REPO_DIR / "experiments" / "targets_at_once"
 PAIRS = REPO_DIR / "experiments" / "never_both"
 POOL = REPO_DIR / "experiments" / "spare_places"
 OTHER = REPO_DIR / "experiments" / "other_regions"
 SCRIPTS = ("regions", "layouts", "train", "pool", "fit", "tasks", "measure", "learn")
+SCRIPTS = (*SCRIPTS, "removal_count")
 
 
 @pytest.fixture(scope="module")
 def scripts():
-    """The scripts of `experiments/never_both`, and those of `experiments/other_regions`
-    and of `experiments/spare_places`, which they read, as modules. They import each other
-    by their names, so the three folders are on the path while the tests of this file run.
-    A module that another test loaded with one of these names is set aside, and it comes
-    back at the end."""
+    """The scripts of `experiments/never_both`, those of `experiments/other_regions` and
+    of `experiments/spare_places`, which they read, and the count of this experiment, as
+    modules. They import each other by their names, so the four folders are on the path
+    while the tests of this file run. A module that another test loaded with one of these
+    names is set aside, and it comes back at the end."""
     kept = {name: sys.modules.pop(name) for name in SCRIPTS if name in sys.modules}
-    folders = [str(PAIRS), str(POOL), str(OTHER)]
+    folders = [str(PAIRS), str(POOL), str(OTHER), str(FOLDER)]
     sys.path[:0] = folders
     try:
         yield {name: importlib.import_module(name) for name in SCRIPTS}
@@ -287,3 +289,105 @@ def test_a_model_with_the_blocks_of_the_marks_and_of_the_count(scripts, model, m
     assert hand.failed.all() and mine.failed.all() and not mine.done.any()
     assert (line["stopped"], line["right"], line["same_run"]) == (24, 0, 24)
     assert line["guesses"] == 0
+
+
+# The count for the sentence that is left.
+
+
+def test_the_candidates_that_the_answers_rule_out(scripts):
+    """A candidate is ruled out in a state if it is alive, an answer of the table is
+    inside the state, and no answer inside has the candidate."""
+    ruled_out = scripts["removal_count"].ruled_out
+    # Three answers with two candidates each, of four candidates.
+    used = np.array([[1, 1, 0, 0], [1, 0, 1, 0], [0, 1, 0, 1]], dtype=bool)
+    states = np.array(
+        [
+            [1, 1, 1, 1],  # Each answer is inside, and each candidate is in one.
+            [1, 1, 1, 0],  # The two first answers are inside: they have each candidate left.
+            [1, 0, 1, 1],  # The second answer alone is inside, and it does not have the last.
+            [0, 1, 1, 1],  # The third answer alone is inside, and it does not have the third.
+            [0, 0, 1, 1],  # No answer is inside: nothing is ruled out.
+            [0, 0, 0, 0],
+        ],
+        dtype=bool,
+    )
+    wanted = np.zeros((6, 4), dtype=bool)
+    wanted[2, 3] = wanted[3, 2] = True
+    assert np.array_equal(ruled_out(states, used), wanted)
+    # The states are counted some at a time, which changes no number.
+    for part in (1, 2, 5, 100):
+        assert np.array_equal(ruled_out(states, used, part), wanted)
+    # Numbers in the place of truth values, and a table with no answer.
+    assert np.array_equal(ruled_out(states.astype(np.float32), used.astype(np.int64)), wanted)
+    assert not ruled_out(states, used[:0]).any()
+    # No candidate is both forced and ruled out, and a candidate that is not alive is
+    # neither. With one answer inside, each candidate left is one of the two.
+    forced = sentences.forced(states, used)
+    assert not (forced & wanted).any() and not (wanted & ~states).any()
+    assert np.array_equal((forced | wanted)[2:4], states[2:4])
+
+
+def test_the_count_against_the_sentence_at_the_small_size(scripts, monkeypatch, capsys):
+    """In the states of one cause of the small Sudoku, the count rules out what the
+    sentence removes, and more in 128 states: a digit with two places left in a row or a
+    column, both in one box, or in a box, both in one row or one column. Each has two
+    candidates more: that digit in the two other cells of the box or of the line."""
+    removal, tasks, regions = scripts["removal_count"], scripts["tasks"], scripts["regions"]
+    boxes = regions.boxes(4)
+    grids = np.unique(tasks.puzzles(boxes, "sudoku", 3000, 0, "count", 1.0, 1.0)[1], axis=0)
+    assert len(grids) == 288
+    used = answers.one_hot(grids, 4).reshape(288, -1).astype(bool)
+    never = answers.never_together(grids, 2)
+    causes = answers.known_causes(2)
+    lines = removal.lines_of(causes, used, never, 2)
+    # The parts of a cause of 4 candidates: 1, 4, 6, 4 and 1 of them, for 64 causes.
+    assert [line["part"] for line in lines] == [0, 1, 2, 3, 4, "all"]
+    assert [line["states"] for line in lines] == [64, 256, 384, 256, 64, 1024]
+    # 16 causes of each kind. A row or a column of a digit has 2 pairs of places in one
+    # box, and a box of a digit has 2 pairs in one row and 2 in one column.
+    more = 16 * 2 + 16 * 2 + 16 * 4
+    assert more == 128
+    assert [line["more"] for line in lines] == [0, 0, more, 0, 0, more]
+    assert [line["candidates_more"] for line in lines] == [0, 0, 2 * more, 0, 0, 2 * more]
+    assert all(line["other"] == 0 for line in lines)
+    assert all(line["same"] + line["more"] == line["states"] for line in lines)
+    assert lines[-1]["causes"] == 64 and lines[-1]["answers"] == 288
+    # No cell is among them: the count says of a cell what the sentence says.
+    assert lines[-1]["kinds"] == {"place": 0, "other": more}
+    # One such state: the digit 1 has the two first cells of the first row left. The
+    # sentence removes nothing, and the count rules the digit out in the two cells below.
+    states = np.ones((1, 64), dtype=bool)
+    states[0, [8, 12]] = False
+    empty = np.zeros_like(states)
+    said = answers.cause_roles(states, empty, empty, causes, 2, never=never, sound=False)
+    assert not said["causes"].any()
+    assert np.flatnonzero(removal.ruled_out(states, used)).tolist() == [16, 20]
+    # With too few answers the two differ more, and in both directions. The 40 first
+    # answers in the order of their digits have the same first digits, and 13 candidates
+    # are in none of them. With such a candidate as the one left of a cause, no answer is
+    # inside the state: the count rules out nothing, and the sentence removes what is
+    # never together with the candidate, which is each other candidate. The candidate has
+    # 4 causes.
+    few = removal.lines_of(causes, used[:40], answers.never_together(grids[:40], 2), 2)
+    absent = int((~used[:40].any(axis=0)).sum())
+    assert absent == 13 and few[-1]["other"] == few[1]["other"] == 4 * absent
+    assert few[-1]["more"] > more and few[-1]["answers"] == 40
+    assert few[-1]["same"] + few[-1]["more"] + few[-1]["other"] == 1024
+    # The script, with the answers of a lesson and of its count.
+    given = ("size=small", "task=sudoku", "seed=3", "together=2000", "workers=1")
+    head, *printed = run(removal, monkeypatch, capsys, *given)
+    assert head == "small size, task sudoku, seed 3, lesson 2000, together 2000"
+    printed = [json.loads(line) for line in printed]
+    assert printed[-1].pop("seconds") >= 0 and printed == lines
+    for wrong, reason in (
+        (("size=large",), "The argument `size` is small or full."),
+        (("size=small", "task=queen"), "There is no task `queen`."),
+        (("size=small", "task=king"), "The task `king` has no answer at the small size."),
+        (("size=small", "seeds=3"), "The script has no argument `seeds`."),
+        (("size=small", "together=-1"), "The arguments `seed` and `together` are 0 or more."),
+        (("size=small", "lesson=0"), "The arguments `lesson` and `workers` are 1 or more."),
+        (("size=small", "size=full"), "The argument `size` is there twice."),
+    ):
+        with pytest.raises(SystemExit) as error:
+            run(removal, monkeypatch, capsys, "workers=1", *wrong)
+        assert reason in str(error.value)
