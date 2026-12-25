@@ -68,8 +68,15 @@ model on 500 other puzzles with as few clues as a search finds (`share=0.0`).
   is a weak check: it has 288 answers, and a lesson has each of them. The task `king` has
   no answer at this size.
 
-**The bars**, for each of the two tasks at the full size, and for the plain Sudoku at the
-small size with 2,000 puzzles in the place of 500:
+- **The task `corners` at the small size**, the seeds 200 to 205, as the plain Sudoku of
+  that size: the first and the last cell of the grid never have the same digit
+  (`../never_both_learned`). These six runs were added to the plan after the first run of
+  the plain Sudoku of the full size had its result, and before any run of a task with a
+  pair rule had one. `../never_both_learned` trained this task with `together` alone, with
+  the seeds 0 to 2.
+
+**The bars**, for each of the two tasks at the full size, and for the two tasks at the small
+size with 2,000 puzzles in the place of 500:
 
 1. Each of the 18 chains (3 chains, 6 seeds) is solved.
 2. Each of the 6 learned models gives the answer of each of its 500 puzzles: 3,000 runs with
@@ -87,3 +94,7 @@ Nothing in this experiment changes that.
 
 **Each run is made once.** If a run stops for a reason of the script (an error of the code),
 the script is repaired and the run is made again, and section 3 says so.
+
+**A count with no bar.** `removal_count.py` was written after this plan. It trains nothing:
+it counts what the answers give in the place of the one sentence that is left in the
+targets of the three chains. The last section has it.

@@ -30,6 +30,13 @@ for seed in 200 201 202 203 204 205; do
     CUDA_VISIBLE_DEVICES= ./run.sh "small_sudoku_$seed" $learn $small task=sudoku \
         "seeds=$seed" together=2000 "notes=notes/small_sudoku_$seed.txt"
 done
+# The task `corners` of the small size: the first and the last cell never have the same
+# digit (`../never_both_learned`).
+for seed in 200 201 202 203 204 205; do
+    rm -f "notes/small_corners_$seed.txt"
+    CUDA_VISIBLE_DEVICES= ./run.sh "small_corners_$seed" $learn $small task=corners \
+        "seeds=$seed" together=2000 "notes=notes/small_corners_$seed.txt"
+done
 # Are the puzzles of the runs of the full size new for their training? Counts with no
 # graphics card.
 overlap=../never_both/overlap.py
