@@ -1,13 +1,45 @@
 # The targets of the three rule chains of Sudoku from counts and marks, in one model
 
 Three earlier experiments each replaced one target that a person wrote for Sudoku by a count
-over answers or by a mark. Each of them trained one part of the model alone. This experiment
-trains the three parts with the three new targets at once, puts them into one model, and runs
-that model on puzzles. It then does the same for a task that none of the three experiments
-read.
+over answers or by a mark. One of them ran its new target in a whole model, with the two other
+targets as a person wrote them. The two others each trained one part of the model alone. This
+experiment trains the three parts with the three new targets at once, puts them into one
+model, and runs that model on puzzles. It then does the same for a task that is new in this
+experiment.
+
+**Short result**
+
+- **What is new.** No target is new. One run of `../never_both/learn.py` trains the three
+  rule chains of Sudoku with the three targets that earlier experiments made from the
+  answers (`together`, `marks`, `forced`), puts the learned weights into one model, and runs
+  that model on other puzzles. No lesson asks a teacher. Two bars were written before the
+  runs: each chain is solved, and each learned model gives the answer of each puzzle.
+- **Plain Sudoku at 81 cells: 6 of 6 runs meet both bars.** 18 of 18 chains are solved, 17
+  in the first training and one in its second. The 6 learned models give 3,000 of 3,000
+  answers. None of these answers is an answer of a lesson or of a count.
+- **The new task `king`: KING-TODO**
+- **16 cells: 12 of 12 runs meet both bars**, 6 for the plain Sudoku and 6 for the task
+  `corners`: 24,000 of 24,000 answers. This size is a weak check, since a lesson has
+  nearly each answer of its task.
+- **What the runs on puzzles test** (section 4). In each run, the learned rules of two of
+  the three chains are the rules of the hand-written model. So a learned model differs from
+  the hand-written one by the chain `writes` only. No run has one or two of the three
+  arguments, and an argument changes more than its target.
+- **Two sentences of a person are left** in the target of the chain `writes` (section 5). A
+  count of the answers in their place gives the same removal in 162,000 of 165,888 states
+  of one cause, and more in the other 3,888: a rule that the model has no neurons for. No
+  training tried it.
+- **The number of answers of a count** (section 6). A person gave the count of the pairs of
+  `king` 16,000 answers more. In 600 random orders of answers of the task, its table is
+  complete after 1,050 to 3,150. A rule that reads only the answers stops none of 889
+  orders with a wrong table. Its one number was chosen with these same orders, and no
+  training used the rule.
+- **Against the two limits** (section 7). Limit 1, the targets: nothing moves. The three
+  earlier replacements hold together in one model, and two sentences and the hand-written
+  search are left. Limit 2, the layout: nothing moves. KING-TODO
 
 Section 1 has the words. Section 2 has the plan and its bars, which were written and
-committed before the first run of the full size. The results come after the runs.
+committed before the first run of the full size. Sections 3 to 7 have the results.
 
 ## 1. The words
 
@@ -15,13 +47,30 @@ committed before the first run of the full size. The results come after the runs
   formulas by a search inside the model. A **chain** is a set of blocks of neurons that one
   training solves together. The model has three rule chains for Sudoku: `writes`, `conflict`
   and `naked`.
+- The **hand-written model** has the weights that a person wrote for the rules of Sudoku.
+  A **learned model** has the weights of the three chains from a training in their place.
+  Each other weight of a learned model is hand-written: the guess, the taking back of a
+  guess, and the neurons that read a puzzle. A **round** is one step of a model.
 - A **candidate** is one digit in one cell that the search has not ruled out. At 9 by 9 cells
-  there are 729. A **state** says which candidates are left.
+  there are 729. A **state** says which candidates are left. A candidate is **written** if
+  the search takes it as a part of the answer.
 - A **cause** is a set of candidates of which each answer has exactly one: the 9 digits of a
   cell, or the 9 places of a digit in a row, a column or a box. A search finds the causes in
   answers, with no knowledge of the rules (`answers.causes`).
+- A **pair** is two candidates that no answer has both. Two candidates of one cause are a
+  pair. A **task with a pair rule** is Sudoku with one rule more, which gives pairs in no
+  cause: `knight` (one digit never in two cells a knight's move apart), `consecutive`,
+  `corners` and `king`, which section 2 has.
+- A run of a model on a puzzle ends with a **grid**, or it does not stop within its limit
+  of rounds. The grid is the **answer**, or it is a **wrong grid**: it fits the rules of
+  Sudoku and the clues, and it has a pair of the rule of the task. The plain Sudoku has no
+  wrong grid by this count.
 - A **target** is the value that a training asks of a neuron in a state. A **lesson** is the
   states of a training with their targets.
+- A chain has **inner neurons**, which read the state, and the neurons of its target, which
+  read the inner ones. A chain has **sites**: a small set of neurons that comes many times
+  in the chain, each time with the same weights. The chain `writes` has a site for each
+  digit, and the chain `conflict` one for each cause.
 - A chain is **solved** if its weights are whole numbers that give each target of its lesson
   and of the test of its lesson (`exact` in a log).
 - The **teacher** is a normal search program that gives targets. No training of this
@@ -34,13 +83,19 @@ each candidate of the answer is left in the state.
   wrote for Sudoku said which candidates a written candidate removes. Now: a written
   candidate removes each candidate that is never together with it in an answer, and a count
   over answers fills the table "never together".
-- **`marks`, for the chain `conflict`** (`../search_sentences`). Before: a state has a
-  conflict if a cause has no candidate left. Now a state has a mark that says how it was
-  made: with an answer inside, or as an end with no answer. States with one cause alone get
-  their target from a count of the answers inside.
+- **`marks`, for the chain `conflict`** (`../search_sentences`). The neuron `sound` of this
+  chain says that a state has no conflict. Before: a state has a conflict if a cause has no
+  candidate left. Now a state has a mark that says how it was made: from the answer of a
+  puzzle, so that the answer is inside, or as a full grid inside a puzzle that is not its
+  answer, so that no answer is inside. States with one cause alone get their target from a
+  count of the answers inside.
 - **`forced`, for the chain `naked`** (`../forced_count`). Before: a candidate is forced if
   it is the one candidate left of its cell. Now: a candidate is forced if each answer inside
-  the state has it. This is a count, in states that are made for one cell at a time.
+  the state has it. This is a count, in states that are made for one cell at a time. With
+  this argument the chain `naked` has a site for each cell, so a neuron reads the candidates
+  of its own cell only.
+
+An argument changes more than its target. Section 4 has what else each one changes.
 
 ## 2. The plan and its bars
 
@@ -60,13 +115,15 @@ model on 500 other puzzles with as few clues as a search finds (`share=0.0`).
   corner (`../never_both/tasks.py`). The task is new in this experiment. The three targets
   were made with the plain Sudoku, and `together` also with the tasks `knight`, `consecutive`
   and `corners` of `../never_both_learned`. The count of `together` gets 16,000 answers more,
-  as for the task `knight`: nobody looked at answers of `king` to choose this number.
+  as for the task `knight`: nobody looked at answers of `king` to choose this number. The
+  task `consecutive` had 8,000 there. The plan took the larger of the two numbers.
 
 - **Plain Sudoku at the small size** of 4 by 4 cells, the seeds 200 to 205, on the
   processor, with 2,000 other puzzles each. These six runs were added to the plan after the
   first run of the full size had started and before any run had a result. The small size
-  is a weak check: it has 288 answers, and a lesson has each of them. The task `king` has
-  no answer at this size.
+  is a weak check: it has 288 answers, and a lesson has nearly each of them (section 4; the
+  plan said "each of them", which the runs corrected). The task `king` has no answer at this
+  size.
 
 - **The task `corners` at the small size**, the seeds 200 to 205, as the plain Sudoku of
   that size: the first and the last cell of the grid never have the same digit
@@ -87,10 +144,10 @@ a chain that is not solved. These numbers are reported with no bar: the training
 chain takes, if a learned rule is that of the hand-written model, the guesses of the learned
 model and of the hand-written model of Sudoku, and how many runs end as its run.
 
-For the task `king` the second bar is the weaker one to expect. In `../never_both_learned`,
-the learned model of the task `knight` solved 499 of 500 puzzles and took far more guesses
-than a search needs, because the chain `conflict` sees a conflict only when a cause is empty.
-Nothing in this experiment changes that.
+The author expected that the task `king` meets the first bar, and was less sure of the
+second one. In `../never_both_learned`, the learned model of the task `knight` solved 499 of
+500 puzzles and took far more guesses than a search needs, because the chain `conflict` sees a
+conflict only when a cause is empty. Nothing in this experiment changes that.
 
 **Each run is made once.** If a run stops for a reason of the script (an error of the code),
 the script is repaired and the run is made again, and section 3 says so.
@@ -98,7 +155,7 @@ the script is repaired and the run is made again, and section 3 says so.
 **Two counts with no bar.** Both scripts were written after this plan, and they train
 nothing.
 
-- `removal_count.py` counts what the answers give in the place of the one sentence that is
+- `removal_count.py` counts what the answers give in the place of the sentences that are
   left in the targets of the three chains. Section 5 has it.
 - `stop_count.py` counts where a rule that reads only the answers stops the draw of the
   answers of the count of `together`, in the place of the number that a person gave for a
@@ -106,39 +163,59 @@ nothing.
   tasks `corners` and `knight`, and it was committed before its six runs for the task
   `king`: no value of the script was chosen with answers of `king`.
 
+**A check of the rule with other seeds.** This part of the plan was added after the first
+nine counts of `stop_count.py`, when a review of this text said that the value 4 of `times`
+was chosen and tested with the same orders (section 6). The 17 counts `stop_check_*` have
+seeds that no count of the script read before: the seeds 201 to 205 for the plain Sudoku and
+for `corners`, 206 to 211 for `king`, and 1 for `knight`. Each other argument is that of the
+first count of its task. The value 4 is fixed before them. These counts have no bar. A wrong
+stop with 4 in one of their 1,700 random orders speaks against the rule.
+
+**The order in time.** The commits of this branch have their times, and the notes of a run
+have the time of day of each of their lines. The clock of the notes is one hour behind the
+clock of the commits. By the clock of the commits: the plan was committed at 19:29:16, and
+the first note of the first run of the full size is from 19:30:23. The six small runs of
+the plain Sudoku came into the plan at 19:32:09, 21 seconds after the first note of the
+first of them, and 26 minutes before the first run had a result (19:58:21). The six runs of
+`corners` came into the plan at 20:04:13, and their first note is from 20:24:52.
+`stop_count.py` was committed at 22:03:18, and the first note of a run of `king` is from
+22:53:50. The logs have no time. What the author read before a commit is in no file.
+
 ## 3. The results
 
 `runs.sh` has the commands, and `logs/` has the output of each: one log for a run. `notes/`
-has the lines that a training wrote while it ran. In the table, a **wrong grid** is a grid
-that fits the rules of Sudoku and the clues and breaks the pair rule of the task: the plain
-Sudoku has none by this count. The hand-written model of Sudoku ran on the same puzzles.
+has the lines that a training wrote while it ran. The hand-written model of Sudoku ran on
+the same puzzles as the learned model of a run.
 
 | Logs | Task | Size | Chains solved | Trainings of a chain | Puzzles | Answers of the learned models | Wrong grids | Runs that do not stop | Mean guesses of a learned model | Wrong grids of the hand-written model of Sudoku | Its mean guesses |
 |---|---|---|---|---|---|---|---|---|---|---|---|
 KING-TODO rows
 
 - **The plain Sudoku of the full size meets both bars.** Each of the 18 chains is solved:
-  17 in the first training, and the chain `writes` of the seed 204 in its second one. The
-  module stopped its first training at the stage of the block `writes` (`tried` of the
+  17 in the first training, and the chain `writes` of the seed 204 in its second one. In
+  its first training, too many states were wrong after the weights of the block `writes`
+  became whole numbers. The code then stops a training and makes one more (`tried` of the
   log). Each of the 6 learned models gives the answer of each of its 500 puzzles. A puzzle
   has 24.4 clues as a mean. For each seed, the mean number of guesses of the learned model
-  is that of the hand-written model on the same puzzles.
+  is that of the hand-written model on the same puzzles, with the two decimals of a log.
 - KING-TODO the task `king`
 - **The small size meets both bars**, for the plain Sudoku and for the task `corners`. 36 of
   36 chains are solved in the first training, and the 12 learned models give 24,000 of
-  24,000 answers. A puzzle of the plain Sudoku of this size needs no guess. For the task
-  `corners`, the hand-written model of Sudoku gives 2,401 wrong grids for the 12,000
-  puzzles: it does not have the pair rule, and by the rules of Sudoku alone such a puzzle
-  has more than one answer. The learned models give no wrong grid.
+  24,000 answers. For the plain Sudoku of this size, the mean number of guesses of each
+  model is 0.00, with the two decimals of a log. For the task `corners`, the hand-written
+  model of Sudoku gives 2,401 wrong grids for the 12,000 puzzles: it does not have the pair
+  rule, and by the rules of Sudoku alone each of these 2,401 puzzles has more than one
+  answer. The learned models give no wrong grid.
 - **The learned rules.** KING-TODO In each of the 24 runs, the learned table of `naked` is
   the hand-written table, and the learned rule of `conflict` is that of the hand-written
-  model, with its inner neurons in other places (`reference` and `reference_rule` of a
-  log). The learned rule of `writes` is another one. With the count of the pairs, a clue or
-  a guess removes its digit from its row, its column and its box in one step, where the
-  hand-written model takes two (`../removal_rule`). So a run of a learned model has other
-  rounds than the run of the hand-written model on the same puzzle: 0 to 4 of the 500
-  runs of a seed of the plain Sudoku of the full size end with the same numbers of guesses
-  and of rounds (`same_run`).
+  model, with its inner neurons in another order (`reference` and `reference_rule` of a
+  log). With `forced`, a neuron `naked` reads its own cell only, as the hand-written table
+  does, and a training has 81 weights at the full size. The learned rule of `writes` is
+  another one. With the count of the pairs, a clue or a guess removes its digit from its
+  row, its column and its box in one round, where the hand-written model takes two
+  (`../removal_rule`). So a run of a learned model has other rounds than the run of the
+  hand-written model on the same puzzle: 0 to 4 of the 500 runs of a seed of the plain
+  Sudoku of the full size end with the same numbers of guesses and of rounds (`same_run`).
 - **The time.** The three chains of a run of the plain Sudoku of the full size take 28 to
   29 minutes on the graphics card (`seconds` of a log), and one training of the chain
   `writes` takes 27 of them. Those of the seed 204 take 56 minutes. The chains of a run of
@@ -146,10 +223,19 @@ KING-TODO rows
 
 ## 4. What the runs show, and what they do not
 
-**What they show.** The three replacements of the earlier experiments hold together. Each
-was tested alone before. Here one run trains the three chains with the three new targets,
-and the model with the three learned parts solves puzzles whose answers no lesson and no
-count had.
+**What they show.** The three replacements of the earlier experiments hold together.
+Before, `together` ran in a model whose two other chains had their targets from a person,
+and `marks` and `forced` each trained one chain that no model ran. Here one run trains the
+three chains with the three new targets, and the model with the three learned parts solves
+puzzles whose answers no lesson and no count had.
+
+- **What the runs on puzzles test.** In each run, the learned rules of `conflict` and of
+  `naked` are the rules of the hand-written model (section 3). So a learned model differs
+  from the hand-written one by its chain `writes` only, and the second bar tests that
+  chain with the two others in their place. For the plain Sudoku, `../removal_rule` had
+  such runs with 2 seeds. New for the plain Sudoku is the first bar with the three
+  arguments: from a mark and from counts, and with the puzzles of this script, the chains
+  `conflict` and `naked` come to the hand-written rule in each run.
 
 - **The puzzles of the full size are new.** For each seed, none of the 500 answers of the
   runs is an answer of the lesson, of its test or of the count (`answers_seen` of the 12
@@ -162,24 +248,41 @@ count had.
 - **The guard of the count of the pairs.** No answer of the 400 puzzles of the test of a
   lesson has two candidates that the table keeps apart (`check.together` is 0 in each run).
   At the full size none of these 400 answers is an answer of the lesson or of the count
-  (`check_seen` of the logs `overlap_*` is 0), so the guard tests the table with each.
+  (`check_seen` of the logs `overlap_*` is 0): each of them is a new answer for the table.
 
 **What they do not show.**
 
 - **That a learned chain is right in each state.** A chain is solved if it is right in the
   states of its lesson and of its test. For the chain `naked`, the test has the states of
-  the lesson, with a count over other answers. For the chain `writes`, 9,972 to 10,157 of
+  the lesson, with a count over the answers of the 400 puzzles of the test. At the full
+  size these are other answers. At the small size they are 165 to 215 different answers, and
+  the lesson has nearly each answer of the task. For the chain `writes`, 9,972 to 10,157 of
   the 180,000 states of a test of the plain Sudoku of the full size are states of the
   lesson (`test_seen`), and for the chain `conflict` 2 to 10 of 40,000. No teacher checks a
   chain here. The check of the whole is the runs on puzzles.
 - **What each of the three arguments does alone.** No run of this experiment has two of
-  the three, or one. The earlier experiments have each one alone, with other seeds.
+  the three, or one. The earlier experiments have each one alone, with other seeds. Those
+  of `marks` and `forced` also have other puzzles: the stock puzzles of the project, where
+  the runs here make their puzzles (`tasks.puzzles`). And an argument changes more than its
+  target. `marks=1` puts the random states of a lesson in another order before they get
+  their clues and their guess, so the lesson of `writes` is another one than with
+  `marks=0`. It also gives the chain `conflict` a lesson of the random states with a mark
+  only, with no state with few candidates. `forced=1` gives the chain `naked` the cells as
+  its sites. No run separates these changes from the targets.
+- **Six runs that share nothing.** The seeds are six numbers in a row, and the test of a
+  seed draws its states with the seed 5 more. So 100,000 of the 120,000 states with few
+  candidates of the test of the seed 200 are states of the lesson of the seed 205. No run
+  reads the lesson of another run, and no result of a run changes by this.
 - **More than six seeds for a task and a size.** Each run is made once, and no run was
   left out.
 - **A task with a rule of another kind.** The causes and the pairs are what a training
-  reads from answers. `king` and `corners` have rules of these two kinds only.
+  reads from answers. `king` and `corners` have rules of these two kinds only. And `king`
+  has the form of `knight`: one digit in two cells a fixed step apart. Section 7 has what
+  this means for the layout.
 - **A model that learns its search.** The guess, the taking back of a guess and the neurons
-  that read a puzzle are hand-written weights in each model of these runs.
+  that read a puzzle are hand-written weights in each model of these runs. Another
+  experiment of the project learned a score for the guess (`../guess_learned`). None of
+  these runs uses it.
 
 **What was read of the task `king` before its runs.** The author wrote the task, counted
 its pairs, saw that it has no answer at 4 by 4 cells, and timed a draw of its puzzles with
@@ -189,23 +292,25 @@ the seed 200, and `stop_count.py` (`stop_king_*`). No training and no model ran 
 task before the six runs. The commands of the six runs were fixed before these counts:
 they ran from a copy of the code that was made before the first run of the experiment.
 
-## 5. The sentence that is left, and what a count gives in its place
+## 5. The sentences that are left, and what a count gives in their place
 
-**What is left.** With the three arguments, two of the three chains have no target from a
-sentence that a person wrote. The third one has:
+**What is left.** `sentences.py` has five sentences that a person wrote for the targets of
+a lesson. With the three arguments, two of the three chains have no target from one of
+them. The third one has two:
 
 - `naked`: a count of the answers, in the states of one cell.
 - `conflict`: a mark of how a state was made, and a count of the answers inside, in the
   states of one cause.
 - `writes`: a number for each candidate, which says how many times the candidates that are
-  never together with it are written. The table "never together" is a count. "Written" is
-  not: a candidate is written if it is a clue, if it is the guess, or if it is the one
-  candidate left of a cause. The last part is a sentence that a person wrote
+  never together with it are written. This form is sentence 3 of the module: a written
+  candidate removes each candidate that is never together with it. Its table "never
+  together" is a count. "Written" is not: a candidate is written if it is a clue, if it is
+  the guess, or if it is the one candidate left of a cause. The last part is sentence 1
   (`sentences.single`), and it reads the causes. The same sentence gives the input `naked`
   of the lesson of this chain. In the model, the learned neurons `naked` give that input.
 
-**A count for it.** What the removal is for can be said with no cause and no written
-candidate: a candidate is **ruled out** in a state if it is alive, an answer is inside the
+**A count for both.** What the removal is for can be said with no cause and no written
+candidate: a candidate is **ruled out** in a state if it is left, an answer is inside the
 state, and no answer inside has the candidate. `removal_count.py` counts this over the
 answers of a lesson, and compares it with the sentence. The states are those of the lesson
 of `forced`, for each cause and not only for the cells: each part of the candidates of one
@@ -229,13 +334,13 @@ cause, with each candidate of each other cause. No state has a clue or a guess. 
   each with 6 candidates more (`tests/test_targets_at_once_logs.py` has the sum). Players of
   Sudoku know this rule as "locked candidates". The hand-written model does not have it.
 - **The pair rule of the task `king` adds such states**, also with 4 and 5 places left: a
-  candidate can be never together with each place that is left because it touches each of
-  them at a corner.
+  candidate outside the cause can be never together with each place that is left, with
+  some by a cause that the two share, and with the others by a corner at which they touch.
 - **No state of a cell is among them** (`kinds.place` of a log is 0). For the cells, the
   count says what the sentence says: this is the lesson of `forced`.
 
 **What follows for a lesson of `writes` from this count.** No training here tried one. The
-count asks for a stronger rule than the sentence in 2.3% of these states of the plain Sudoku
+count asks for a stronger rule than the sentences in 2.3% of these states of the plain Sudoku
 of the full size (3,888 of 165,888). A training of this project ends with whole numbers that
 give each target of its lesson (`exact`). So there are two ways, and each has a price:
 
@@ -246,10 +351,9 @@ give each target of its lesson (`exact`). So there are two ways, and each has a 
    `writes` has inner neurons for "the one candidate left of a cause", as the hand-written
    model has. A training would have to find the neurons for the other rule, and the model
    would then remove more than the hand-written one. For the plain Sudoku of the full size,
-   972 neurons more can hold it: one for each state with 3 places left of the table. Such
-   a neuron is on if no place of its cause is left outside one box, or outside one line.
-   It reads the candidates of one cause, as an inner neuron of the chain does now. Its
-   state with 3 places and the 3 states with 2 of these places are the 3,888 states.
+   the 3,888 states are 972 groups of 4: a state with 3 places left, and the 3 states with
+   2 of these places. No run tried such a lesson, and this text does not say which neurons
+   would hold the rule.
 
 The same holds for the target `sound`. A state can have no answer inside while each cause
 still has a candidate, and the chain `conflict` reads only if a cause is empty. This is why
@@ -259,9 +363,9 @@ a lesson with marks leaves a third of its random states with no mark (`answers.k
 
 **The number that a person gave.** With `together`, a lesson counts the answers of its 2,000
 puzzles and a number of answers more. A person gave that number: 2,000 at the small size,
-6,000 for the plain Sudoku of the full size, and 16,000 for a task with a pair rule. The
-last number was chosen for the task `knight` (`../never_both_learned`), and the runs of
-`king` took it. With too few answers the table has a pair by chance: two candidates that
+6,000 for the plain Sudoku of the full size, 16,000 for the task `knight` and 8,000 for the
+task `consecutive` (`../never_both_learned`). The runs of `king` took the number of
+`knight`. With too few answers the table has a pair by chance: two candidates that
 an answer can have both, and that no answer of the count has. The removal then rules out
 a candidate that an answer needs.
 
@@ -272,8 +376,8 @@ all the answers of the script. Then it tries a rule that reads only the answers:
 draw when the number of answers is `times` times the number at the last change. A stop is
 wrong if the table at the stop has a pair that the table of all the answers does not
 have. The script does this for the answers in the order of the draw, and for 100 random
-orders of the same answers. A cell "0 of 89" says: 89 of the 100 orders stop before the
-last answer of the script, and none of these stops is wrong.
+orders of the same answers. An entry "0 of 89" of the table says: 89 of the 100 orders stop
+before the last answer of the script, and none of these stops is wrong.
 
 | Log | Task | Answers of the script | Answers that a lesson counts | Last change of the table, order of the draw | Last change, 100 orders | Wrong stops with `times` 2 | 3 | 4 | 8 |
 |---|---|---|---|---|---|---|---|---|---|
@@ -292,27 +396,30 @@ last answer of the script, and none of these stops is wrong.
   For the plain Sudoku, `knight` and `king`, the pairs in no cause are as many as the pairs
   of the rule of the task. So the table has the pairs of the rules and no pair by chance.
 - **A table is complete far below the number of a person.** For the plain Sudoku the
-  table changes last at 900 to 1,350 answers. The 2,000 answers of a lesson are enough, and
-  a lesson counts 8,000. For `king` the table changes last at 1,050 to 3,150 answers, in
-  the orders of six seeds, and a lesson counts 18,000. For `knight` it changes last at
-  1,750 to 7,050 answers, in the orders of one seed, and its lesson counts 18,000
-  (`../never_both_learned`). So the number that was chosen for `knight` is more than 5
-  times what `king` needs in these orders. Nobody chose it for `king`: the count says this
-  after the arguments of the runs were fixed.
+  table changes last at 900 to 1,350 answers, and a lesson counts 8,000. For `king` the
+  table changes last at 1,050 to 3,150 answers, in the orders of six seeds, and a lesson
+  counts 18,000. For `knight` it changes last at 1,750 to 7,050 answers, in the orders of
+  one seed, and its lesson counts 18,000 (`../never_both_learned`). So a lesson of `king`
+  counts more than 5 times the answers that its table needs in these orders. The count
+  says this after the arguments of the runs were fixed.
 - **The rule.** With `times` 2, 19 of the 900 random orders stop with a pair by chance.
   With 3, 1 of the 899 orders that stop does. With 4 and with 8, no order stops wrong: 889
-  and 817 orders stop. A larger `times` costs answers. With 4, the stops of the plain
+  and 817 orders stop. So 4 is the smallest of the four values with no wrong stop here.
+  The same orders gave this value and tested it: no other draw checked it. A larger `times`
+  costs answers. With 4, the stops of the plain
   Sudoku and of `king` are at 3,600 to 12,600 answers, fewer than their lessons count now.
   For `knight`, 11 of 100 orders do not stop within the 20,000 answers of the script with
   4, and 83 with 8.
 
 **What this count is, and what it is not.**
 
-- No training of this experiment uses the rule. A lesson reads its count through the table
-  only (`inner.py`, the lesson of Sudoku). With the same table each target is the same, so
-  a lesson that stops its draw at a complete table is the lesson of a run here.
-- The rule has a number of a person too: `times`. It is one number for each task, where
-  the runs have a number that was chosen for a task.
+- No training of this experiment uses the rule. The targets of a lesson read the count
+  through the table only (`inner.py`, the lesson of Sudoku): with the same table each
+  target is the same. A lesson also checks its causes with the answers of the count, and
+  it fails if one of them does not have one candidate of each cause. A lesson that stops
+  its draw early has fewer answers for this check.
+- The rule has a number of a person too: `times`. It is one number for all the tasks, where
+  the runs have a number for each task.
 - The 100 orders of a log are orders of one set of answers, and not other draws. The task
   `knight` has one seed.
 - The script reads no answer of a puzzle of a lesson. A lesson of the runs counts these
@@ -332,35 +439,47 @@ arguments:
 | The teacher in a lesson | not used |
 | A candidate is forced in its cell (`naked`) | a count of the answers (`forced`) |
 | The state is dead (`sound`) | a mark of how the state was made, and a count (`marks`) |
-| Which candidates a written candidate removes | a count of the answers (`together`) |
-| Which candidates are written | a sentence of a person: a clue, the guess, and the one candidate left of a cause |
-| The input `naked` of the lesson of the chain `writes` | the same sentence |
+| That a written candidate removes the candidates that are never together with it | a sentence of a person (sentence 3 of `sentences.py`) |
+| Which candidates are never together | a count of the answers (`together`) |
+| Which candidates are written | a clue, the guess, and by a sentence of a person (sentence 1) the one candidate left of a cause |
+| The input `naked` of the lesson of the chain `writes` | the same sentence 1 |
 | The kinds of states that have a mark | a person chose them |
 | The guess, the search and the neurons that read a puzzle | hand-written weights: no training of this experiment |
 
 This experiment replaces no target. It shows that the three replacements of the earlier
 experiments hold together: the three chains learn from them in one run, and the model with
-the learned weights of the three gives the answers. One sentence is left in the targets of
-the rule chains. Section 5 has what a count gives in its place, and why no training here
-tried it. The last row is the larger part of what is left: no step of this project learns the
-search itself from puzzles and answers.
+the learned weights of the three gives the answers. Two sentences are left in the target of
+the chain `writes`. Section 5 has what a count gives in their place, and why no training
+here tried it. The last row is the larger part of what is left: the search of these models
+is hand-written. Another experiment learned a score for the guess from puzzles
+(`../guess_learned`), and none of these runs uses it.
 
 **Limit 2: people choose the layout.**
 
 | Item | In these runs |
 |---|---|
 | Which neurons learn together, and what they read | chosen by a person, as before: three chains, their blocks and their inputs |
-| The sites of a chain | found in the answers (the causes), but a person chose which chain has which sites: the digits, the causes, and with `forced` the cells |
+| The sites of a chain | `conflict`: the causes, which a search finds in the answers. `writes`: the digits, and `naked` with `forced`: the cells. The order of the neurons of the model gives these two. A person chose which chain has which sites |
+| Which candidates are one cell | the number of a candidate, which a person wrote. The states of `forced` and the sites of `naked` read it |
+| The tie of the weights of the chain `writes` | chosen by a person, as before: a learned removal is the same for each digit (`../never_both_learned`, section 5). It decides which pair rules the model can hold |
 | The states of a lesson | three recipes of a person: random states and states with few candidates, the states of one cause alone (`marks`), each part of one cell (`forced`) |
-| The settings | no new number for the plain Sudoku and for `corners`. For `king`: the 16,000 answers more of the count, taken from the task `knight`. Section 6 has what a rule gives in the place of this number |
-| The 380,000 states that one chain asks the teacher | not asked: a lesson from answers asks the teacher nothing |
+| The settings | no new number for the plain Sudoku and for `corners`. For `king`: the 16,000 answers more of the count, the larger of the two numbers of `../never_both_learned`. Section 6 has what a rule gives in the place of this number |
+| The states that a chain asks the teacher first, in a training with a teacher (380,000 for one chain) | not asked: a lesson from answers asks the teacher nothing |
 
 The runs of the task `king` measure this limit and do not move it. A person gave this task
-three things: the program that makes its puzzles (`tasks.king`, 12 lines), the number of
-answers of the count, and the choice of puzzles with as few clues as a search finds. The
-code of the trainings got nothing: no line of `src/` and no line of the training names the
-task. Each choice of the layout was made with the plain Sudoku and with the tasks `knight`,
-`consecutive` and `corners`, before the task `king` was written.
+four things: the function that says its pairs (`tasks.king`), the number of answers of the
+count, the choice of puzzles with as few clues as a search finds, and the argument
+`spread=1`, which adds numbers to a log and changes no run. The code of the trainings got
+nothing: no line of `src/` and no line of the training script names the task. Each choice
+of the layout was made with the plain Sudoku and with the tasks `knight`, `consecutive` and
+`corners`, before the task `king` was written.
+
+**The task `king` is new, and its form is not.** It has the form of `knight`: one digit in
+two cells a fixed step apart. The tie of the weights of the chain `writes` holds a pair
+rule only if the rule is the same for each digit, and `../never_both_learned` says that no
+task was tried that does not fit this tie. So these runs show that the layout holds for a
+second task of a form that it was made with. They do not show it for a task of another
+form.
 
 ## 8. The files
 

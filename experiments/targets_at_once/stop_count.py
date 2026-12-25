@@ -4,8 +4,9 @@
 
 **The question.** With `together`, a lesson gets a number of answers more for its count of
 the candidates that are never together (`../never_both/learn.py`). A person gave this
-number for each task: 2,000 at the small size, 6,000 for the plain Sudoku of the full size
-and 16,000 for a task with a pair rule. With too few answers the table has pairs by
+number for each task: 2,000 at the small size, 6,000 for the plain Sudoku of the full
+size, 16,000 for the task `knight` and 8,000 for the task `consecutive`. The runs of the
+task `king` took the number of `knight`. With too few answers the table has pairs by
 chance: two candidates that an answer can have both, and that no answer of the count has.
 This script counts what a rule that reads only the answers gives in the place of the
 number. It trains nothing, and no training reads it.

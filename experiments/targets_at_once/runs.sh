@@ -71,3 +71,19 @@ for seed in 200 201 202 203 204 205; do
     CUDA_VISIBLE_DEVICES= ./run.sh "stop_king_$seed" stop_count.py size=full task=king \
         "seed=$seed" answers=40000 $stop
 done
+# A check of the rule with seeds that no count of the script read before. It was added to
+# the plan after the nine counts above, with the value 4 of `times` fixed.
+for seed in 201 202 203 204 205; do
+    CUDA_VISIBLE_DEVICES= ./run.sh "stop_check_corners_$seed" stop_count.py size=small \
+        task=corners "seed=$seed" answers=8000 step=10 $stop
+done
+for seed in 201 202 203 204 205; do
+    CUDA_VISIBLE_DEVICES= ./run.sh "stop_check_sudoku_$seed" stop_count.py size=full \
+        task=sudoku "seed=$seed" answers=40000 $stop
+done
+for seed in 206 207 208 209 210 211; do
+    CUDA_VISIBLE_DEVICES= ./run.sh "stop_check_king_$seed" stop_count.py size=full \
+        task=king "seed=$seed" answers=40000 $stop
+done
+CUDA_VISIBLE_DEVICES= ./run.sh stop_check_knight_1 stop_count.py size=full task=knight seed=1 \
+    answers=20000 $stop

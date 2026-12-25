@@ -6,6 +6,7 @@ candidates."""
 import importlib
 import itertools
 import json
+import re
 import sys
 
 import numpy as np
@@ -268,10 +269,10 @@ def test_a_model_with_the_blocks_of_the_marks_and_of_the_count(scripts, model, m
     assert (before["stopped"], before["answer"], before["wrong"]) == (60, 60, 0)
     assert (after["stopped"], after["answer"], after["wrong"]) == (60, 60, 0)
     assert after["same_run"] == 60 and before["guesses"] == 0
-    # The plain puzzles of this size need no guess. Puzzles of the task `corners` have
-    # more than one grid for the rules of Sudoku: the models guess there and take a guess
-    # back, and each run of the model with the learned blocks ends as the run of the
-    # hand-written model does.
+    # These 60 plain puzzles need no guess. Some puzzles of the task `corners` have more
+    # than one grid for the rules of Sudoku: the models guess there and take a guess back,
+    # and each run of the model with the learned blocks ends as the run of the hand-written
+    # model does.
     pairs = tasks.corners(4)
     quiz, solved = tasks.puzzles(boxes, "corners", 60, 1000, "comparison", 0.0, 0.0)
     before, kept = measure.runs_of(model, quiz, solved, pairs, boxes, 2)
@@ -346,7 +347,6 @@ def test_the_count_against_the_sentence_at_the_small_size(scripts, monkeypatch, 
     # 16 causes of each kind. A row or a column of a digit has 2 pairs of places in one
     # box, and a box of a digit has 2 pairs in one row and 2 in one column.
     more = 16 * 2 + 16 * 2 + 16 * 4
-    assert more == 128
     assert [line["more"] for line in lines] == [0, 0, more, 0, 0, more]
     assert [line["candidates_more"] for line in lines] == [0, 0, 2 * more, 0, 0, 2 * more]
     assert all(line["other"] == 0 for line in lines)
@@ -379,6 +379,12 @@ def test_the_count_against_the_sentence_at_the_small_size(scripts, monkeypatch, 
     assert head == "small size, task sudoku, seed 3, lesson 2000, together 2000"
     printed = [json.loads(line) for line in printed]
     assert printed[-1].pop("seconds") >= 0 and printed == lines
+    # The answers of the count are in the count of the script: a lesson of 100 puzzles has
+    # 88 different answers, and with the 2,000 answers more the script counts 287.
+    for more_answers, different in (("together=0", 88), ("together=2000", 287)):
+        given = ("size=small", "task=sudoku", "seed=3", "lesson=100", more_answers, "workers=1")
+        _, *printed = run(removal, monkeypatch, capsys, *given)
+        assert json.loads(printed[-1])["answers"] == different
     for wrong, reason in (
         (("size=large",), "The argument `size` is small or full."),
         (("size=small", "task=queen"), "There is no task `queen`."),
@@ -488,3 +494,33 @@ def test_the_rule_that_stops_the_draw_of_the_answers(scripts, monkeypatch, capsy
         with pytest.raises(SystemExit) as error:
             run(stop, monkeypatch, capsys, "workers=1", *wrong)
         assert reason in str(error.value)
+
+
+def test_the_states_that_two_seeds_share():
+    """The test of a lesson of Sudoku draws its states with the seed 5 more
+    (`inner._answer_lesson`), and the states with few candidates need no puzzle: they come
+    in parts of 50,000, each from its own random numbers. So the first 100,000 of the
+    120,000 such states of the test of a seed are states of the lesson of the seed 5
+    more, and the last 20,000 are not: the text of the experiment says this of the seeds
+    200 and 205."""
+    # The lesson of the runs has 600,000 such states: its first three parts are those of
+    # a lesson with 150,000. The states do not read the size of the grid for this.
+    test = inner.sudoku_few(120_000, 2, 200 + 5 + 3)
+    lesson = inner.sudoku_few(150_000, 2, 205 + 3)
+    for key in ("alive", "recall", "decide"):
+        assert np.array_equal(test[key][:100_000], lesson[key][:100_000])
+    assert not np.array_equal(test["alive"][100_000:], lesson["alive"][100_000:120_000])
+    other = inner.sudoku_few(50_000, 2, 204 + 3)
+    assert not np.array_equal(other["alive"], lesson["alive"][:50_000])
+
+
+def test_no_code_of_a_training_names_the_task_king():
+    """The text says that the code of the trainings got nothing for the task `king`: no
+    file of `src/` and no line of the training script has the word. The task is in
+    `tasks.py`, which the script reads by the name of its argument."""
+    word = re.compile(r"\bking\b", re.IGNORECASE)
+    files = sorted((REPO_DIR / "src").rglob("*.py"))
+    assert len(files) > 20
+    assert not [path.name for path in files if word.search(path.read_text())]
+    assert not word.search((PAIRS / "learn.py").read_text())
+    assert len(word.findall((PAIRS / "tasks.py").read_text())) > 3

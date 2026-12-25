@@ -44,10 +44,14 @@ sentence reads the causes for it (`marks` of `inner.Problems`, `../search_senten
 `forced=1`, the target `naked` is a count of the answers in states that are made for one
 cell at a time, and the chain `naked` has the cells as its sites (`forced` of
 `inner.Problems`, `inner.PLACE_NAKED`, `../forced_count`). `marks=1` needs the chain
-`conflict` and `forced=1` the chain `naked`: with another list of chains they would change
-nothing. The line of the chain `conflict` then has `marked`, the states with a mark of the
-lesson and of its test, and the line of the chain `naked` has `count`, the facts of the
-lesson of the count with those of its test under `check`. Both lines have `sites`.
+`conflict` and `forced=1` the chain `naked`: the script takes neither with another list of
+chains. `marks=1` changes more than the target `sound`: the random states with a mark come
+first in a lesson, before the states get their clues and their guess, so a chain that
+reads the random states has another lesson than with `marks=0`, and the chain `conflict`
+has the states with a mark only. The line of the chain `conflict` then has `marked`, the
+states with a mark of the lesson and of its test, and `made`, its states of one cause
+alone. The line of the chain `naked` has `count`, the facts of the lesson of the count
+with those of its test under `check`. The line of each chain has `sites`.
 `../targets_at_once` has the runs with these two arguments and `together`.
 
 With `spread=1`, the runs of each model also have `spread`: how its guesses spread over
