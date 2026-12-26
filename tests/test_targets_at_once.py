@@ -502,16 +502,19 @@ def test_the_states_that_two_seeds_share():
     in parts of 50,000, each from its own random numbers. So the first 100,000 of the
     120,000 such states of the test of a seed are states of the lesson of the seed 5
     more, and the last 20,000 are not: the text of the experiment says this of the seeds
-    200 and 205."""
-    # The lesson of the runs has 600,000 such states: its first three parts are those of
-    # a lesson with 150,000. The states do not read the size of the grid for this.
-    test = inner.sudoku_few(120_000, 2, 200 + 5 + 3)
-    lesson = inner.sudoku_few(150_000, 2, 205 + 3)
-    for key in ("alive", "recall", "decide"):
-        assert np.array_equal(test[key][:100_000], lesson[key][:100_000])
-    assert not np.array_equal(test["alive"][100_000:], lesson["alive"][100_000:120_000])
-    other = inner.sudoku_few(50_000, 2, 204 + 3)
-    assert not np.array_equal(other["alive"], lesson["alive"][:50_000])
+    200 and 205. The lessons here have the small size, and the numbers of the states with
+    few candidates of a run of the full size: 600,000 for a lesson, of which a test has
+    one for each five."""
+    size, few = inner.SMALL_SIZES, 600_000
+    test = inner._answer_lesson(size, 300, 30, few, 3)["fresh"]["cand"]
+    lesson = inner._answer_lesson(size, 300, 30, few, 3 + 5)["roles"]["cand"]
+    # The random states come first: 30 of the lesson and 6 of its test.
+    assert len(test) == 6 + 120_000 and len(lesson) == 30 + few
+    assert np.array_equal(test[6:100_006], lesson[30:100_030])
+    assert not np.array_equal(test[100_006:], lesson[100_030:120_030])
+    assert not np.array_equal(test[:6], lesson[:6])
+    near = inner._answer_lesson(size, 300, 30, few, 3 + 4)["roles"]["cand"]
+    assert not np.array_equal(test[6:50_006], near[30:50_030])
 
 
 def test_no_code_of_a_training_names_the_task_king():
