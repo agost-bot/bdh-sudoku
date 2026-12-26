@@ -87,3 +87,14 @@ for seed in 206 207 208 209 210 211; do
 done
 CUDA_VISIBLE_DEVICES= ./run.sh stop_check_knight_1 stop_count.py size=full task=knight seed=1 \
     answers=20000 $stop
+# A check of the task `king` with seeds of its own. It was added to the plan after the 24
+# runs above: no run before has one of these seeds, and they are 10 apart.
+for seed in 300 310 320 330 340 350; do
+    rm -f "notes/king_$seed.txt"
+    ./run.sh "king_$seed" $learn $full task=king "seeds=$seed" together=16000 spread=1 \
+        "notes=notes/king_$seed.txt"
+done
+for seed in 300 310 320 330 340 350; do
+    CUDA_VISIBLE_DEVICES= ./run.sh "overlap_king_$seed" $overlap task=king "seed=$seed" \
+        $count together=16000
+done

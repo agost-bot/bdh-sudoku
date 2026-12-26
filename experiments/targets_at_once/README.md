@@ -190,6 +190,18 @@ for `corners`, 206 to 211 for `king`, and 1 for `knight`. Each other argument is
 first count of its task. The value 4 is fixed before them. These counts have no bar. A wrong
 stop with 4 in one of their 1,700 random orders speaks against the rule.
 
+**A check of the task `king` with seeds of its own.** This part of the plan was added after
+the 24 runs, when a review of this text said that two runs with one seed are not two
+trainings apart (section 4). The six runs `king_300`, `king_310`, `king_320`, `king_330`,
+`king_340` and `king_350` have seeds that no run of this project has. The seeds are 10
+apart, so no test of one of them draws states of the lesson of another, and no chain starts
+from the first weights of a run of the plain Sudoku. Each other argument is that of the runs
+`king_200` to `king_205`, and the code is the code of those runs. The two bars are the same:
+each of the 18 chains is solved, and each of the 6 learned models gives the answer of each
+of its 500 puzzles. The chain `naked` has the lesson of each other run again, with other
+draws of its examples. Six counts `overlap_king_*` say if the puzzles of these runs are new
+for their trainings. Each run is made once.
+
 **The order in time.** Five commits of this branch have the times of the plan: `b65c1c4`,
 `e5d5337`, `f6cd3d3`, `e0fffba` and `1584fc9`. A squash of the branch loses them. The notes
 of a run have the time of day of each of their lines, by the clock of the container of the
