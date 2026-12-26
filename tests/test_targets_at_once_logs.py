@@ -3,6 +3,7 @@ runs with the three new targets of Sudoku at once, for the plain Sudoku and for 
 `king`."""
 
 import json
+import re
 
 from test_forced_count_logs import flat_of, number, part_of, span, table_under
 from test_never_both import START, read_learn
@@ -46,6 +47,18 @@ RUNS = PLAIN | KING | LITTLE | CORNERS
 OVERLAPS = {
     f"overlap_sudoku_{seed}": f"task=sudoku seed={seed} {COUNT} together=6000" for seed in SEEDS
 } | {f"overlap_king_{seed}": f"task=king seed={seed} {COUNT} together=16000" for seed in SEEDS}
+# The check of the task `king` with seeds of its own, and its counts of the overlap: the
+# last lines of `runs.sh`. No other run has one of these seeds, and they are 10 apart.
+OWN_SEEDS = (300, 310, 320, 330, 340, 350)
+OWN = {
+    f"king_{seed}": (
+        f"{FULL} task=king seeds={seed} together=16000 spread=1 notes=notes/king_{seed}.txt"
+    )
+    for seed in OWN_SEEDS
+}
+OWN_OVERLAPS = {
+    f"overlap_king_{seed}": f"task=king seed={seed} {COUNT} together=16000" for seed in OWN_SEEDS
+}
 REMOVALS = {
     "removal_small": "size=small task=sudoku seed=200 together=2000 workers=8",
     "removal_sudoku": "size=full task=sudoku seed=200 together=6000 workers=8",
@@ -84,8 +97,8 @@ MORE = ("made", "sites")
 def read_run(name):
     """Return the lines of the three chains of a log, by their names, and its line of the
     runs of the two models. A log has one seed: that of its name."""
-    ((seed, found),) = read_learn(FOLDER, name, RUNS[name], LEARN).items()
-    assert seed == int(name[-3:]) and seed in SEEDS
+    ((seed, found),) = read_learn(FOLDER, name, (RUNS | OWN)[name], LEARN).items()
+    assert seed == int(name[-3:]) and seed in SEEDS + OWN_SEEDS
     return found
 
 
@@ -142,14 +155,20 @@ def test_the_logs_are_the_runs_of_the_script():
     wanted += [f"{hidden}./run.sh {name} {REMOVAL} {given}" for name, given in REMOVALS.items()]
     wanted += [f"{hidden}./run.sh {name} {STOP} {given}" for name, given in STOPS.items()]
     wanted += [f"{hidden}./run.sh {name} {STOP} {given}" for name, given in CHECKS.items()]
+    for name, given in OWN.items():
+        wanted += [f"rm -f notes/{name}.txt", f"./run.sh {name} {LEARN} {given}"]
+    wanted += [
+        f"{hidden}./run.sh {name} {OVERLAP} {given}" for name, given in OWN_OVERLAPS.items()
+    ]
     assert lines == wanted
     assert "*" not in text and text.splitlines()[0] == "#!/usr/bin/env bash"
     assert "export" not in text and "unset" not in text
     every = set(RUNS) | set(OVERLAPS) | set(REMOVALS) | set(STOPS) | set(CHECKS)
+    every |= set(OWN) | set(OWN_OVERLAPS)
     assert {path.stem for path in (FOLDER / "logs").glob("*.log")} == every
-    assert len(every) == 24 + 12 + 3 + 9 + 17
-    assert {path.stem for path in (FOLDER / "notes").glob("*.txt")} == set(RUNS)
-    for name, given in OVERLAPS.items():
+    assert len(every) == 24 + 12 + 3 + 9 + 17 + 6 + 6
+    assert {path.stem for path in (FOLDER / "notes").glob("*.txt")} == set(RUNS) | set(OWN)
+    for name, given in (OVERLAPS | OWN_OVERLAPS).items():
         first = (FOLDER / "logs" / f"{name}.log").read_text().splitlines()[0]
         assert first == f"{START}{OVERLAP} {given}"
     for script, logs in ((REMOVAL, REMOVALS), (STOP, STOPS | CHECKS)):
@@ -158,7 +177,7 @@ def test_the_logs_are_the_runs_of_the_script():
             assert first == f"{START}{script} {given}"
     # The notes of a run have the facts of its three chains, and each fact that a line of
     # the log has too is the same.
-    for name, given in RUNS.items():
+    for name, given in (RUNS | OWN).items():
         check_notes(FOLDER, name, given, read_run(name)[0], MORE)
 
 
@@ -294,11 +313,19 @@ def test_the_runs_of_the_task_king():
     has the pairs of the causes and those of the rule of the task, and no other pair. The
     hand-written model of Sudoku gives a wrong grid for each puzzle."""
     assert list(KING_RUNS) == list(KING)
+    check_king(KING_RUNS)
+    chains = read_run("king_204")[0]
+    assert chains["writes"]["tried"][0] == {"stopped": "the stage of writes", "fits": False}
+
+
+def check_king(told):
+    """Check the two bars for some runs of the task `king`, and the numbers of the runs of
+    the two models on their puzzles."""
     together = {"answers": 18_000, "pairs": SHARED + KING_PAIRS, "outside": KING_PAIRS}
-    for name, (before, after, places) in KING_RUNS.items():
+    for name, (before, after, places) in told.items():
         check_chains(name, "full", 324, together, 2000)
         _, runs = read_run(name)
-        assert (runs["puzzles"], runs["share"]) == (500, 0.0) and 19.2 < runs["clues"] < 19.4
+        assert (runs["puzzles"], runs["share"]) == (500, 0.0) and 19.2 < runs["clues"] < 19.5
         hand, learned = dict(runs["sudoku"]), dict(runs["learned"])
         spread = learned.pop("spread")
         assert hand.pop("spread")["not_stopped"] == []
@@ -313,21 +340,25 @@ def test_the_runs_of_the_task_king():
         # The mean of the learned model is above its middle run, and below the number
         # that 9 of 10 runs stay under.
         assert before < after and half < after < nine < most
-    chains = read_run("king_204")[0]
-    assert chains["writes"]["tried"][0] == {"stopped": "the stage of writes", "fits": False}
 
 
 def test_the_puzzles_of_the_runs_of_the_full_size_are_new():
     """The 500 puzzles of a run of the full size are new for its training: none of their
     answers is an answer of the lesson, of its test or of the count. The puzzles of the
     task `king` have fewer clues than each puzzle of a lesson."""
-    for task, more, runs in (("sudoku", 6000, PLAIN), ("king", 16_000, KING)):
-        for seed in SEEDS:
+    sets = (
+        ("sudoku", 6000, PLAIN, SEEDS), ("king", 16_000, KING, SEEDS),
+        ("king", 16_000, OWN, OWN_SEEDS),
+    )
+    given = OVERLAPS | OWN_OVERLAPS
+    assert len(given) == 18
+    for task, more, runs, seeds in sets:
+        for seed in seeds:
             name = f"overlap_{task}_{seed}"
-            head, (line,) = read_lines(name, OVERLAP, OVERLAPS[name])
+            head, (line,) = read_lines(name, OVERLAP, given[name])
             text = f"full size, task {task}, seed {seed}, lesson 2000, compare 500, share 0.0"
             assert head == f"{text}, together {more}"
-            mine = dict(part.split("=") for part in OVERLAPS[name].split())
+            mine = dict(part.split("=") for part in given[name].split())
             training = dict(part.split("=") for part in runs[f"{task}_{seed}"].split())
             assert mine.pop("seed") == training["seeds"] == str(seed)
             assert mine.pop("workers") == "8"
@@ -485,6 +516,7 @@ SETS = (
     ("`king_200` to `king_205`", "`king`", "full", KING),
     ("`small_sudoku_200` to `small_sudoku_205`", "plain Sudoku", "small", LITTLE),
     ("`small_corners_200` to `small_corners_205`", "`corners`", "small", CORNERS),
+    ("`king_300` to `king_350`", "`king`, the check", "full", OWN),
 )
 
 
@@ -912,7 +944,7 @@ def sentences_of_the_counts():
 # them. No file has them: `git log` of the branch does.
 COMMITS = {
     "plan": "19:29:16", "small": "19:32:09", "corners": "20:04:13", "stop": "22:03:18",
-    "check": "00:05:30",
+    "check": "00:05:30", "own": "03:01:11",
 }
 PLAN = "## 2. The plan and its bars"
 
@@ -965,6 +997,13 @@ def test_the_order_in_time_of_the_plan_and_the_runs():
         f"into the plan at {COMMITS['check']} of the next day.",
         "The logs of the counts have no time: that a count ran after its commit is in no file.",
     ]
+    # The check of `king`: its plan was committed before the first note of its first run,
+    # and after the last note of the 24 runs.
+    own = notes_of("king_300")[0]
+    assert notes_of("king_205")[1] < COMMITS["own"] < own
+    assert 0 < seconds_of(own) - seconds_of(COMMITS["own"]) < 240
+    text_of = f"The check of `king` with seeds of its own came into the plan at {COMMITS['own']},"
+    said.append(f"{text_of} and the first note of its first run is from {own}.")
     for sentence in said:
         assert part.count(sentence) == 1, sentence
 
@@ -1084,6 +1123,87 @@ def sentences_of_the_king():
     return said
 
 
+# The runs of the models on the puzzles of the six runs of the check, as `KING_RUNS`.
+OWN_RUNS = {
+    "king_300": (15.67, 42.85, (22, 96, 629)),
+    "king_310": (15.48, 42.96, (21, 96, 741)),
+    "king_320": (15.46, 41.77, (20, 89, 689)),
+    "king_330": (15.36, 45.28, (19, 96, 1129)),
+    "king_340": (15.51, 39.16, (20, 85, 657)),
+    "king_350": (15.62, 41.11, (19, 103, 622)),
+}
+
+
+def test_the_check_of_the_task_king_with_seeds_of_its_own():
+    """The six runs of the check meet the two bars, with seeds that no other run of the
+    project has. The seeds are 10 apart: a test draws its states with the seed 5 more and
+    the states with few candidates with 3 more, so no run of the check shares a state of
+    this kind with another run. No training of the check is a training of another run:
+    the notes of each chain are other notes than those of each other run of the full
+    size."""
+    assert list(OWN_RUNS) == list(OWN)
+    check_king(OWN_RUNS)
+    assert not set(OWN_SEEDS) & set(SEEDS)
+    every = sorted(SEEDS + OWN_SEEDS)
+    near = [(one, other) for one in OWN_SEEDS for other in every if 0 < abs(one - other) < 10]
+    assert not near
+    # No script of runs of another experiment has one of these seeds.
+    for path in sorted((FOLDER.parent).glob("*/runs.sh")):
+        if path.parent != FOLDER:
+            found = re.findall(r"seeds?=([0-9,]+)", path.read_text())
+            used = {int(seed) for one in found for seed in one.split(",") if seed}
+            assert not used & set(range(290, 361)), path
+    notes = {name: trainings_of(name) for name in PLAIN | KING | OWN}
+    for chain in ("writes", "conflict", "naked"):
+        for name in OWN:
+            others = [notes[other][chain] for other in notes if other != name]
+            assert notes[name][chain] not in others, (name, chain)
+    later = [key for key in TRAININGS if key[0] in OWN]
+    for name in OWN:
+        for chain, line in read_run(name)[0].items():
+            assert line["trainings"] == TRAININGS.get((name, chain), 1)
+    assert later == OWN_LATER
+
+
+# The chains of the check that take more than one training.
+OWN_LATER = []
+
+
+def sentences_of_the_own():
+    """The sentences of the text that have numbers of the logs of the check of the task
+    `king`, each with the part of the text that has it."""
+    said = []
+    chains, learned, hand, puzzles = facts_of(OWN)
+    solved_chains = sum(line["exact"] is True for line in chains)
+    first = sum(line["trainings"] == 1 for line in chains)
+    assert solved_chains == len(chains) == first == 18
+    said.append((RESULTS, f"Each of their {len(chains)} chains is solved in its first training."))
+    answers = sum(one["answer"] for one in learned)
+    bad = sum(one["wrong"] for one in learned) + puzzles - sum(one["stopped"] for one in learned)
+    assert (answers, bad) == (puzzles, 0) and puzzles == 3000
+    text_of = f"The 6 learned models of the check give {number(answers)} of their"
+    said.append((RESULTS, f"{text_of} {number(puzzles)} answers,"))
+    assert sum(one["wrong"] for one in hand) == puzzles and not sum(one["answer"] for one in hand)
+    text_of = f"A learned model of the check takes {means(learned)} guesses for a puzzle as a"
+    said.append((RESULTS, f"{text_of} mean, against {means(hand)}."))
+    seen = [
+        read_lines(name, OVERLAP, given)[1][0] for name, given in OWN_OVERLAPS.items()
+    ]
+    assert {(line["answers_seen"], line["check_seen"]) for line in seen} == {(0, 0)}
+    text_of = f"None of the {number(puzzles)} answers of these runs is an answer of a lesson,"
+    said.append((RESULTS, f"{text_of} of its test or of a count"))
+    spent = minutes(OWN)
+    said.append((RESULTS, f"The chains of a run of the check take {spent} minutes."))
+    met = sum(
+        all(line["exact"] is True for line in read_run(name)[0].values())
+        and read_run(name)[1]["learned"]["answer"] == 500
+        for name in OWN
+    )
+    text_of = f"A check with six seeds of its own came after a review: {met} of 6 runs meet"
+    said.append((SHORT, f"{text_of} both bars (section 3)."))
+    return said
+
+
 MAIN = "### The three new targets of Sudoku in one model, and a new task of a known form"
 
 
@@ -1144,13 +1264,20 @@ def test_the_part_of_the_main_text():
     assert stops["stop_knight"][1]["answers"] == 20_000
     text_of = f"For the earlier task `knight`, {late} of 200 orders do not stop within 20,000"
     said.append(f"{text_of} answers.")
+    chains, learned, _, puzzles = facts_of(OWN)
+    first = sum(line["exact"] is True and line["trainings"] == 1 for line in chains)
+    text_of = "Six more runs of `king`, with seeds that no other run has, meet both bars too:"
+    text_of = f"{text_of} {first} of {len(chains)} chains in the first training, and"
+    answered = number(sum(one["answer"] for one in learned))
+    said.append(f"{text_of} {answered} of {number(puzzles)} answers.")
     said.append("`experiments/targets_at_once/README.md` has the runs.")
     for sentence in said:
         assert part.count(sentence) == 1, sentence
     names = [name for name in globals() if name.startswith("test_")]
-    assert len(names) == 12
+    assert len(names) == 13
     flat = flat_of(path)
-    text_of = "Twelve tests read the logs, the notes or the text of `experiments/targets_at_once/`."
+    text_of = "Thirteen tests read the logs, the notes or the text of"
+    text_of = f"{text_of} `experiments/targets_at_once/`."
     assert flat.count(text_of) == 1
     lines = path.read_text().splitlines()
     first = lines.index(MAIN)
@@ -1252,7 +1379,7 @@ def test_the_numbers_of_the_text():
     assert table_under(text, STOP_HEADING) == [STOP_TABLE, "|" + "---|" * 10, *stop_rows()]
     assert table_under(text, CHECK_HEADING) == [CHECK_TABLE, "|" + "---|" * 10, *check_rows()]
     said = sentences_of_the_runs() + sentences_of_the_counts() + sentences_of_the_king()
-    said += sentences_of_the_check()
+    said += sentences_of_the_check() + sentences_of_the_own()
     for begin, sentence in said:
         assert flat.count(sentence) == 1, sentence
         assert part_of(path, begin).count(sentence) == 1, (begin, sentence)

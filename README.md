@@ -1730,8 +1730,9 @@ trained one part that no model ran.
   this experiment, and no line of the code of the trainings names it. 6 of 6 runs meet both bars:
   18 of 18 chains are solved, one of them in its second training, and the 6 learned models give
   3,000 of 3,000 answers with no wrong grid. The hand-written model of Sudoku gives a wrong grid
-  for each of these puzzles. The task has the form of the earlier task `knight`: one digit in two
-  cells a fixed step apart.
+  for each of these puzzles. Six more runs of `king`, with seeds that no other run has, meet both
+  bars too: 18 of 18 chains in the first training, and 3,000 of 3,000 answers. The task has the
+  form of the earlier task `knight`: one digit in two cells a fixed step apart.
 - **What the runs on puzzles test.** In each run, two of the three learned chains have the rule of
   the hand-written model. So a learned model differs from the hand-written one by the chain that
   removes candidates, and the runs on puzzles test that chain with the two others in their place.
@@ -1786,7 +1787,7 @@ Seven tests read the logs, the notes or the text of `experiments/removal_rule/`.
 Seven tests read the logs, the notes or the text of `experiments/never_both_learned/`.
 Ten tests read the logs or the text of `experiments/search_sentences/`.
 Ten tests read the logs or the text of `experiments/forced_count/`.
-Twelve tests read the logs, the notes or the text of `experiments/targets_at_once/`.
+Thirteen tests read the logs, the notes or the text of `experiments/targets_at_once/`.
 A last test reads two
 files of `results/inner/` with the saved outputs of the notebook of the inner neurons. This
 command does the tests that use only the CPU:

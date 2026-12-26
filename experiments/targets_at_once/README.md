@@ -24,8 +24,9 @@ experiment. Section 1 has the words of this text.
   one in its second. The 6 learned models give 3,000 of 3,000 answers, where the
   hand-written model of Sudoku gives none. The 6 trainings of `naked` are those of the plain
   Sudoku again, and the one second training is likely the event of the plain Sudoku again
-  (section 4). A person wrote the rule of the task into the list of the tasks, which makes
-  the puzzles, and gave the count its number of answers. No line of the code of the
+  (section 4). A check with six seeds of its own came after a review: 6 of 6 runs meet both
+  bars (section 3). A person wrote the rule of the task into the list of the tasks, which
+  makes the puzzles, and gave the count its number of answers. No line of the code of the
   trainings names the task. The task has the form of the earlier task `knight`, and the
   layout was made with `knight` among other tasks.
 - **16 cells: 12 of 12 runs meet both bars**, 6 for the plain Sudoku and 6 for the task
@@ -202,23 +203,25 @@ of its 500 puzzles. The chain `naked` has the lesson of each other run again, wi
 draws of its examples. Six counts `overlap_king_*` say if the puzzles of these runs are new
 for their trainings. Each run is made once.
 
-**The order in time.** Five commits of this branch have the times of the plan: `b65c1c4`,
-`e5d5337`, `f6cd3d3`, `e0fffba` and `1584fc9`. A squash of the branch loses them. The notes
-of a run have the time of day of each of their lines, by the clock of the container of the
-runs. That clock is one hour behind the clock of the commits: no file says so, the author
-does. The first note of a training comes at its step 250. At the full size this is less than
-a minute after the start of a run: 59 seconds lie between the last note of the first run of
-the full size and the first note of the second one. By the clock of the commits: the plan
-was committed at 19:29:16, and the first note of the first run of the full size is from
-19:30:23. The runs of the full size ran from a checkout of the commit of the plan, which is
-again a statement of the author. The six small runs of the plain Sudoku came into the plan
-at 19:32:09, 21 seconds after the first note of the first of them, and 26 minutes before the
-first run had a result (19:58:21): these six runs started before their part of the plan was
-committed. The six runs of `corners` came into the plan at 20:04:13, and their first note is
-from 20:24:52. `stop_count.py` was committed at 22:03:18, and the check of its rule came
-into the plan at 00:05:30 of the next day. The logs of the counts have no time: that a count
-ran after its commit is in no file. What the author read before a commit is in no file
-either.
+**The order in time.** Six commits of this branch have the times of the plan: `b65c1c4`,
+`e5d5337`, `f6cd3d3`, `e0fffba`, `1584fc9` and `dd55a5e`. A squash of the branch loses them.
+The notes of a run have the time of day of each of their lines, by the clock of the
+container of the runs. That clock is one hour behind the clock of the commits: no file says
+so, the author does. The first note of a training comes at its step 250. For the plain
+Sudoku of the full size this is less than a minute after the start of a run: 59 seconds lie
+between the last note of the first run of the full size and the first note of the second
+one. By the clock of the commits: the plan was committed at 19:29:16, and the first note of
+the first run of the full size is from 19:30:23. The runs of the full size ran from a
+checkout of the commit of the plan, which is again a statement of the author. The six small
+runs of the plain Sudoku came into the plan at 19:32:09, 21 seconds after the first note of
+the first of them, and 26 minutes before the first run had a result (19:58:21): these six
+runs started before their part of the plan was committed. The six runs of `corners` came
+into the plan at 20:04:13, and their first note is from 20:24:52. `stop_count.py` was
+committed at 22:03:18, and the check of its rule came into the plan at 00:05:30 of the next
+day. The logs of the counts have no time: that a count ran after its commit is in no file.
+What the author read before a commit is in no file either. The check of `king` with seeds of
+its own came into the plan at 03:01:11, and the first note of its first run is from
+03:04:00.
 
 ## 3. The results
 
@@ -232,6 +235,7 @@ the same puzzles as the learned model of a run.
 | `king_200` to `king_205` | `king` | full | 18 of 18 | 1 to 2 | 3,000 | 3,000 | 0 | 0 | 38.28 to 52.07 | 3,000 | 15.42 to 18.87 |
 | `small_sudoku_200` to `small_sudoku_205` | plain Sudoku | small | 18 of 18 | 1 | 12,000 | 12,000 | 0 | 0 | 0.00 | 0 | 0.00 |
 | `small_corners_200` to `small_corners_205` | `corners` | small | 18 of 18 | 1 | 12,000 | 12,000 | 0 | 0 | 0.00 to 0.01 | 2,401 | 0.43 to 0.47 |
+| `king_300` to `king_350` | `king`, the check | full | 18 of 18 | 1 | 3,000 | 3,000 | 0 | 0 | 39.16 to 45.28 | 3,000 | 15.36 to 15.67 |
 
 - **The plain Sudoku of the full size meets both bars.** Each of the 18 chains is solved:
   17 in the first training, and the chain `writes` of the seed 204 in its second one. In
@@ -254,6 +258,17 @@ the same puzzles as the learned model of a run.
   above its middle run: half of the 500 runs of a seed take 19 to 22 guesses or fewer, 9 of
   10 take 90 to 104 or fewer, and the longest run of the six seeds takes 2,621 guesses
   (`spread` of a log).
+- **The check of `king` with seeds of its own meets both bars** (the runs `king_300` to
+  `king_350`, section 2). Each of their 18 chains is solved in its first training. The 6
+  learned models of the check give 3,000 of their 3,000 answers, with no wrong grid and no
+  run that does not stop, and the hand-written model of Sudoku gives a wrong grid for each
+  puzzle. A learned model of the check takes 39.16 to 45.28 guesses for a puzzle as a mean,
+  against 15.36 to 15.67. None of the 3,000 answers of these runs is an answer of a lesson,
+  of its test or of a count (the six logs `overlap_king_300` to `overlap_king_350`). The
+  chains of a run of the check take 29 to 30 minutes. No training of the check starts from
+  the first weights of another run, and the notes of each of its trainings are other notes
+  than those of each other run of the full size. So the result of the task `king` does not
+  rest on what its first six runs share with the runs of the plain Sudoku.
 - **The small size meets both bars**, for the plain Sudoku and for the task `corners`. 36 of
   36 chains are solved in the first training, and the 12 learned models give 24,000 of
   24,000 answers. 6 of the 12 trainings of `naked` are repeats of the other 6 (section 4).
@@ -299,9 +314,9 @@ puzzles whose answers no lesson and no count had.
   only: its weights start at 0.
 
 - **The puzzles of the full size are new.** For each seed, none of the 500 answers of the
-  runs is an answer of the lesson, of its test or of the count (`answers_seen` of the 12
-  logs `overlap_*` is 0). The count of the overlap makes the puzzles of a run again, and
-  runs no model on them.
+  runs is an answer of the lesson, of its test or of the count (`answers_seen` of the 18
+  logs `overlap_*` is 0, the six of the check among them). The count of the overlap makes
+  the puzzles of a run again, and runs no model on them.
 - **The puzzles of the small size are not.** The size has 288 answers, and the task
   `corners` 216. A lesson has 284 to 288 of them for the plain Sudoku and 215 or 216 for
   `corners`. The small runs show that the learned parts work together in the model. They
@@ -355,6 +370,7 @@ puzzles whose answers no lesson and no count had.
     seed 5 more. So 100,000 of the 120,000 states with few candidates of the test of the
     seed 200 are states of the lesson of the seed 205. No run reads the lesson of another
     run, and no result of a run changes by this.
+  - The check of section 3 has six runs of `king` that share no seed with another run.
 - **More than six seeds for a task and a size.** Each run is made once, and no run was
   left out.
 - **A task with a rule of another kind.** The causes and the pairs are what a training
@@ -604,8 +620,8 @@ form.
 - `removal_count.py`: the count of section 5. `stop_count.py`: the count of section 6.
 - `runs.sh`: the commands that make the logs again. Their order is not the order in which
   they ran. `run.sh` writes a log with its command.
-- `logs/`: the 65 logs. 24 are runs, 12 are counts of the overlap, 3 are counts of the
+- `logs/`: the 77 logs. 30 are runs, 18 are counts of the overlap, 3 are counts of the
   removal, and 26 are counts of the rule that stops a draw: the 9 first ones and the 17 of
-  the check. `notes/` has the notes of the 24 runs.
+  the check. `notes/` has the notes of the 30 runs.
 - `tests/test_targets_at_once.py`: the tests of the code. `tests/test_targets_at_once_logs.py`:
   the tests that read the logs and this text.
