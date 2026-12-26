@@ -22,10 +22,12 @@ experiment. Section 1 has the words of this text.
 - **The new task `king` at 81 cells: 6 of 6 runs meet both bars.** In this task, equal
   digits never touch at a corner. 18 of 18 chains are solved, 17 in the first training and
   one in its second. The 6 learned models give 3,000 of 3,000 answers, where the
-  hand-written model of Sudoku gives none. A person wrote the rule of the task into the list
-  of the tasks, which makes the puzzles, and gave the count its number of answers. No line
-  of the code of the trainings names the task. The task has the form of the earlier task
-  `knight`, and the layout was made with `knight` among other tasks.
+  hand-written model of Sudoku gives none. The 6 trainings of `naked` are those of the plain
+  Sudoku again, and the one second training is likely the event of the plain Sudoku again
+  (section 4). A person wrote the rule of the task into the list of the tasks, which makes
+  the puzzles, and gave the count its number of answers. No line of the code of the
+  trainings names the task. The task has the form of the earlier task `knight`, and the
+  layout was made with `knight` among other tasks.
 - **16 cells: 12 of 12 runs meet both bars**, 6 for the plain Sudoku and 6 for the task
   `corners`: 24,000 of 24,000 answers. This size is a weak check, since a lesson has
   nearly each answer of its task.
@@ -192,18 +194,19 @@ stop with 4 in one of their 1,700 random orders speaks against the rule.
 `e5d5337`, `f6cd3d3`, `e0fffba` and `1584fc9`. A squash of the branch loses them. The notes
 of a run have the time of day of each of their lines, by the clock of the container of the
 runs. That clock is one hour behind the clock of the commits: no file says so, the author
-does. The first note of a training comes at its step 250, less than a minute after the start
-of its run: 59 seconds lie between the last note of the first run of the full size and the
-first note of the second one. By the clock of the commits: the plan was committed at
-19:29:16, and the first note of the first run of the full size is from 19:30:23. The runs of
-the full size ran from a checkout of the commit of the plan, which is again a statement of
-the author. The six small runs of the plain Sudoku came into the plan at 19:32:09, 21
-seconds after the first note of the first of them, and 26 minutes before the first run had a
-result (19:58:21): these six runs started before their part of the plan was committed. The
-six runs of `corners` came into the plan at 20:04:13, and their first note is from 20:24:52.
-`stop_count.py` was committed at 22:03:18, and the check of its rule came into the plan at
-00:05:30 of the next day. The logs of the counts have no time: that a count ran after its
-commit is in no file. What the author read before a commit is in no file either.
+does. The first note of a training comes at its step 250. At the full size this is less than
+a minute after the start of a run: 59 seconds lie between the last note of the first run of
+the full size and the first note of the second one. By the clock of the commits: the plan
+was committed at 19:29:16, and the first note of the first run of the full size is from
+19:30:23. The runs of the full size ran from a checkout of the commit of the plan, which is
+again a statement of the author. The six small runs of the plain Sudoku came into the plan
+at 19:32:09, 21 seconds after the first note of the first of them, and 26 minutes before the
+first run had a result (19:58:21): these six runs started before their part of the plan was
+committed. The six runs of `corners` came into the plan at 20:04:13, and their first note is
+from 20:24:52. `stop_count.py` was committed at 22:03:18, and the check of its rule came
+into the plan at 00:05:30 of the next day. The logs of the counts have no time: that a count
+ran after its commit is in no file. What the author read before a commit is in no file
+either.
 
 ## 3. The results
 
@@ -235,9 +238,9 @@ the same puzzles as the learned model of a run.
   the task, and by the rules of Sudoku alone each of these puzzles has more than one answer.
   A learned model takes 38.28 to 52.07 guesses for a puzzle as a mean, against 15.42 to
   18.87. These two numbers do not compare two searches for one answer: the hand-written
-  model stops at a grid that breaks the rule of the task. A few long runs carry the mean of
-  a learned model: half of the 500 runs of a seed take 19 to 22 guesses or fewer, 9 of 10
-  take 90 to 104 or fewer, and the longest run of the six seeds takes 2,621 guesses
+  model stops at a grid that breaks the rule of the task. The mean of a learned model is far
+  above its middle run: half of the 500 runs of a seed take 19 to 22 guesses or fewer, 9 of
+  10 take 90 to 104 or fewer, and the longest run of the six seeds takes 2,621 guesses
   (`spread` of a log).
 - **The small size meets both bars**, for the plain Sudoku and for the task `corners`. 36 of
   36 chains are solved in the first training, and the 12 learned models give 24,000 of
@@ -274,14 +277,14 @@ puzzles whose answers no lesson and no count had.
 
 - **What the runs on puzzles test.** In each run, the learned rules of `conflict` and of
   `naked` are the rules of the hand-written model (section 3). So a learned model differs
-  from the hand-written one by its chain `writes` only, and the second bar tests that
-  chain with the two others in their place. For the plain Sudoku, `../removal_rule` had
-  such runs with 2 seeds. New for the plain Sudoku is the first bar with the three
-  arguments: from a mark and from counts, and with the puzzles of this script, the chains
-  `conflict` and `naked` come to the hand-written rule in each run. For `naked` the new
-  part is small: its lesson has the 41,472 states and the count of the lesson of
-  `../forced_count`, which 12 other seeds solved there at this size. A seed here gives it
-  other first weights only.
+  from the hand-written one by its chain `writes` only, and the second bar tests that chain
+  with the two others in their place. For the plain Sudoku, `../removal_rule` had such runs
+  with 2 seeds. New for the plain Sudoku is the first bar with the three arguments: from a
+  mark and from counts, and with the puzzles of this script, the chains `conflict` and
+  `naked` come to the hand-written rule in each run. For `naked` the new part is small: its
+  lesson has the 41,472 states and the count of the lesson of `../forced_count`, which 12
+  other seeds solved there at this size. A seed here gives it other draws of its examples
+  only: its weights start at 0.
 
 - **The puzzles of the full size are new.** For each seed, none of the 500 answers of the
   runs is an answer of the lesson, of its test or of the count (`answers_seen` of the 12
@@ -318,20 +321,24 @@ puzzles whose answers no lesson and no count had.
 - **Runs that share nothing.** Two runs with one seed are not two trainings apart, and
   each seed has a run of two tasks at a size.
   - The chain `naked` has one training for both tasks. Its states with `forced` read
-    neither the seed nor the task, the count gives the same targets, and the seed gives
-    the same first weights. The notes of this chain are the same, line for line, in the
-    runs of the two tasks of a size with one seed. So the 24 runs have 12 trainings of
-    `naked`, one for each seed and size, and each task with a pair rule has 12 trainings
-    of its own: 6 of `writes` and 6 of `conflict`. At the small size the notes are a weak
-    sign, since a loss has four decimals there: those of the seeds 201 and 202 are the
-    same too, and those of 203 and 205. At the full size the notes of each seed are other
-    notes.
-  - The chain `writes` has the same first weights in both tasks, and the same states with
-    few candidates, which need no puzzle: 600,000 of the 900,000 states of a lesson of the
-    full size. The first training of this chain fails for the seed 204 in both tasks, and
-    at the same stage: after the weights of the block `writes` became whole numbers. With
-    the same start and two thirds of the same states, this is likely one event that the
-    runs show twice, and not two.
+    neither the seed nor the task, the count gives the same targets, its weights start at
+    0, and the seed gives the same draws of the examples of each step. The notes of this
+    chain are the same, line for line, in the runs of the two tasks of a size with one
+    seed. So the 24 runs have 12 trainings of `naked`, one for each seed and size. The
+    trainings of two seeds differ by the draws of the examples only. At the small size
+    their notes differ in one line of 68 or in none: those of the seeds 201 and 202 are
+    the same too, and those of 203 and 205. So the equal notes of two tasks are a weak
+    sign there, and the claim rests on the code. At the full size the notes of two seeds
+    differ in 17 lines or more.
+  - The chains `writes` and `conflict` have the same first weights in both tasks of a
+    seed: a training draws them from the seed before it reads an example. So the 12
+    trainings of these two chains of a task with a pair rule are trainings of their own,
+    from the starts of the runs of the plain Sudoku. `writes` also has the same states
+    with few candidates, which need no puzzle: 600,000 of the 900,000 states of a lesson
+    of the full size. The first training of this chain fails for the seed 204 in both
+    tasks, and at the same stage: after the weights of the block `writes` became whole
+    numbers. With the same start and two thirds of the same states, this is likely one
+    event that the runs show twice, and not two.
   - The seeds are six numbers in a row, and the test of a seed draws its states with the
     seed 5 more. So 100,000 of the 120,000 states with few candidates of the test of the
     seed 200 are states of the lesson of the seed 205. No run reads the lesson of another

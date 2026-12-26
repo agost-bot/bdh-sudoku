@@ -1732,11 +1732,11 @@ trained one part that no model ran.
   3,000 of 3,000 answers with no wrong grid. The hand-written model of Sudoku gives a wrong grid
   for each of these puzzles. The task has the form of the earlier task `knight`: one digit in two
   cells a fixed step apart.
-- **What the runs on puzzles test.** In each run, two of the three learned chains have the rule
-  of the hand-written model. So a learned model differs from the hand-written one by the chain
-  that removes candidates, and the runs on puzzles test that chain with the two others in their
-  place. Two runs with one seed are not two trainings apart: one of the three chains has the
-  same training for each task, and a second one has the same first weights.
+- **What the runs on puzzles test.** In each run, two of the three learned chains have the rule of
+  the hand-written model. So a learned model differs from the hand-written one by the chain that
+  removes candidates, and the runs on puzzles test that chain with the two others in their place.
+  Two runs with one seed are not two trainings apart: one of the three chains has the same training
+  for each task, and the two others have the same first weights.
 - **The sentences that are left.** Two sentences of a person are left in the target of the chain
   that removes candidates: a written candidate removes the candidates that are never together
   with it, and the one candidate left of a cause is written. A count of the answers in their

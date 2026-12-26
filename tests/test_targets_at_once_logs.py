@@ -310,7 +310,8 @@ def test_the_runs_of_the_task_king():
         assert learned == every | right
         half, nine, most = places
         assert spread == {"half": half, "nine_of_ten": nine, "most": most, "not_stopped": []}
-        # A few long runs carry the mean of the learned model: it is above the middle run.
+        # The mean of the learned model is above its middle run, and below the number
+        # that 9 of 10 runs stay under.
         assert before < after and half < after < nine < most
     chains = read_run("king_204")[0]
     assert chains["writes"]["tried"][0] == {"stopped": "the stage of writes", "fits": False}
@@ -985,10 +986,11 @@ def trainings_of(name):
 def test_the_runs_of_one_seed_share_the_training_of_naked():
     """The text says that two runs with one seed are not two trainings apart. The notes of
     the chain `naked` are the same, line for line, in the runs of the two tasks of a size
-    with one seed: its lesson with `forced` reads neither the seed nor the task, and the
-    seed gives the first weights. The notes of the two other chains are not the same, and
-    those of `naked` of two seeds are not. The first training of `writes` fails for one
-    seed, in both tasks of the full size."""
+    with one seed: its lesson with `forced` reads neither the seed nor the task, its
+    weights start at 0, and the seed gives the draws of the examples. The notes of the two
+    other chains are not the same. Those of `naked` of two seeds differ at the full size,
+    and in one line or in none at the small size. The first training of `writes` fails
+    for one seed, in both tasks of the full size."""
     notes = {name: trainings_of(name) for name in RUNS}
     for first, second in ((PLAIN, KING), (LITTLE, CORNERS)):
         for one, other in zip(first, second, strict=True):
@@ -1005,6 +1007,15 @@ def test_the_runs_of_one_seed_share_the_training_of_naked():
         alike.setdefault(notes[name]["naked"], []).append(int(name[-3:]))
     alike = [seeds for seeds in alike.values() if len(seeds) > 1]
     assert alike == [[201, 202], [203, 205]]
+    apart = {}
+    for size, runs in (("small", LITTLE), ("full", PLAIN)):
+        mine = [notes[name]["naked"] for name in runs]
+        assert {len(one) for one in mine} == {68}
+        apart[size] = [
+            sum(one != other for one, other in zip(first, second, strict=True))
+            for number, first in enumerate(mine) for second in mine[number + 1 :]
+        ]
+    assert set(apart["small"]) == {0, 1} and min(apart["full"]) == 17
     trainings = len(PLAIN) + len(LITTLE)
     assert trainings == len(RUNS) // 2 == 12
     for chain in ("writes", "conflict"):
@@ -1018,7 +1029,9 @@ def test_the_runs_of_one_seed_share_the_training_of_naked():
         "The notes of this chain are the same, line for line, in the runs of the two tasks "
         "of a size with one seed.",
         f"So the {len(RUNS)} runs have {trainings} trainings of `naked`, one for each seed and "
-        "size,",
+        "size.",
+        "their notes differ in one line of 68 or in none:",
+        f"At the full size the notes of two seeds differ in {min(apart['full'])} lines or more.",
         "those of the seeds 201 and 202 are the same too, and those of 203 and 205.",
         "The first training of this chain fails for the seed 204 in both tasks,",
     ]
