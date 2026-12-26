@@ -1,0 +1,8 @@
+$ OMP_NUM_THREADS=1 PYTHONPATH=../../src python removal_count.py size=small task=sudoku seed=200 together=2000 workers=8
+small size, task sudoku, seed 200, lesson 2000, together 2000
+{"part": 0, "states": 64, "same": 64, "more": 0, "candidates_more": 0, "other": 0}
+{"part": 1, "states": 256, "same": 256, "more": 0, "candidates_more": 0, "other": 0}
+{"part": 2, "states": 384, "same": 256, "more": 128, "candidates_more": 256, "other": 0}
+{"part": 3, "states": 256, "same": 256, "more": 0, "candidates_more": 0, "other": 0}
+{"part": 4, "states": 64, "same": 64, "more": 0, "candidates_more": 0, "other": 0}
+{"part": "all", "states": 1024, "same": 896, "more": 128, "candidates_more": 256, "other": 0, "causes": 64, "answers": 288, "kinds": {"place": 0, "other": 128}, "seconds": 1.7}

@@ -1709,6 +1709,56 @@ the neurons `naked`, which say that a digit is the only one that is left in its 
 
 `experiments/forced_count/README.md` has the runs.
 
+### The three new targets of Sudoku in one model, and a new task of a known form
+
+`experiments/targets_at_once` puts three earlier steps together. Each of them took one target
+that a person wrote for Sudoku and made it from the answers: `together` for the removal of
+candidates, `marks` for the dead state, and `forced` for the forced digit of a cell. The first
+one ran in a model whose two other parts had their targets from a person. The two others each
+trained one part that no model ran.
+
+- **The runs.** One run trains the three rule chains with the three new targets, puts the learned
+  weights into the model, and runs the model on other puzzles. The two bars were written before
+  a run had a result, and for the runs at 81 cells before they started: each chain is solved,
+  and the learned model gives the answer of each puzzle.
+- **The plain Sudoku.** 6 of 6 runs at 81 cells meet both bars. 18 of 18 chains are solved, one
+  of them in its second training, and the 6 learned models give 3,000 of 3,000 answers. For
+  each seed, the mean number of guesses is that of the hand-written model, with the two decimals
+  of a log. 12 of 12 runs at 16 cells meet both bars too, 6 of them for a task with a pair rule:
+  24,000 of 24,000 answers.
+- **A new task.** `king` is a Sudoku in which equal digits never touch at a corner. It is new in
+  this experiment, and no line of the code of the trainings names it. 6 of 6 runs meet both bars:
+  18 of 18 chains are solved, one of them in its second training, and the 6 learned models give
+  3,000 of 3,000 answers with no wrong grid. The hand-written model of Sudoku gives a wrong grid
+  for each of these puzzles. Six more runs of `king`, with seeds that no other run has, meet both
+  bars too: 18 of 18 chains in the first training, and 3,000 of 3,000 answers. The task has the
+  form of the earlier task `knight`: one digit in two cells a fixed step apart.
+- **What the runs on puzzles test.** In each run, two of the three learned chains have the rule of
+  the hand-written model. So a learned model differs from the hand-written one by the chain that
+  removes candidates, and the runs on puzzles test that chain with the two others in their place.
+  Two runs with one seed are not two trainings apart: one of the three chains has the same training
+  for each task, and the two others have the same first weights.
+- **The sentences that are left.** Two sentences of a person are left in the target of the chain
+  that removes candidates: a written candidate removes the candidates that are never together
+  with it, and the one candidate left of a cause is written. A count of the answers in their
+  place gives the same removal in 162,000 of 165,888 states of one cause, and more in the other
+  3,888: it has a rule that the model has no neurons for. No training tried it.
+- **The number of answers of a count.** A person gave the count of the pairs 16,000 answers more
+  than the 2,000 of a lesson for the task `king`, the number of an earlier task. A count of this
+  experiment says that the table of `king` is complete after 1,050 to 3,150 answers, in 600 random
+  orders of the answers of six seeds. A rule that reads only the answers stops the draw at 4 times
+  the answers of the last change of the table. It stops none of 889 orders with a wrong table. The
+  value 4 was chosen with these same orders. A check with other seeds came after the choice: none
+  of its 1,695 stops is wrong. For the earlier task `knight`, 16 of 200 orders do not stop within
+  20,000 answers. No training used the rule.
+- **The limits.** Limit 1, the targets: no target is new here. The three new targets hold together
+  in one model, and two sentences and the hand-written search are left. Limit 2, the layout: the
+  runs of `king` measure it and do not move it. The layout holds for a second task of the form of
+  `knight`, with no new choice but the number of answers of its count. The runs do not show this
+  for a task of another form.
+
+`experiments/targets_at_once/README.md` has the runs.
+
 ## Tests
 
 Most tests use made-up data. Some tests read real files. One test reads the real results in
@@ -1737,6 +1787,7 @@ Seven tests read the logs, the notes or the text of `experiments/removal_rule/`.
 Seven tests read the logs, the notes or the text of `experiments/never_both_learned/`.
 Ten tests read the logs or the text of `experiments/search_sentences/`.
 Ten tests read the logs or the text of `experiments/forced_count/`.
+Thirteen tests read the logs, the notes or the text of `experiments/targets_at_once/`.
 A last test reads two
 files of `results/inner/` with the saved outputs of the notebook of the inner neurons. This
 command does the tests that use only the CPU:

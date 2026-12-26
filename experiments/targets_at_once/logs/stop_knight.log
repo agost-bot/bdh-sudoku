@@ -1,0 +1,7 @@
+$ OMP_NUM_THREADS=1 PYTHONPATH=../../src python stop_count.py size=full task=knight seed=0 answers=20000 orders=100 workers=24
+full size, task knight, seed 0, answers 20000, orders 100, step 50
+{"answers": 20000, "different": 20000, "pairs": 11574, "outside": 1368, "task": 1368, "last": 2450, "orders": 100, "last_orders": [1750, 3250, 7050], "draw_seconds": 1770.1}
+{"times": 2, "stop": 4900, "left": 0, "stops": 100, "least": 3100, "median": 6150, "most": 13400, "wrong": 8, "most_left": 2}
+{"times": 3, "stop": 7350, "left": 0, "stops": 99, "least": 5250, "median": 9600, "most": 19950, "wrong": 1, "most_left": 1}
+{"times": 4, "stop": 9800, "left": 0, "stops": 89, "least": 7000, "median": 12600, "most": 19800, "wrong": 0, "most_left": 0}
+{"times": 8, "stop": 19600, "left": 0, "stops": 17, "least": 14000, "median": 18000, "most": 19600, "wrong": 0, "most_left": 0, "seconds": 1793.4}

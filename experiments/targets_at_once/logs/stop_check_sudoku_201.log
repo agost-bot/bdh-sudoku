@@ -1,0 +1,7 @@
+$ OMP_NUM_THREADS=1 PYTHONPATH=../../src python stop_count.py size=full task=sudoku seed=201 answers=40000 orders=100 workers=24
+full size, task sudoku, seed 201, answers 40000, orders 100, step 50
+{"answers": 40000, "different": 40000, "pairs": 10206, "outside": 0, "task": 0, "last": 1050, "orders": 100, "last_orders": [900, 1050, 1500], "draw_seconds": 6.2}
+{"times": 2, "stop": 2100, "left": 0, "stops": 100, "least": 1800, "median": 2100, "most": 3000, "wrong": 0, "most_left": 0}
+{"times": 3, "stop": 3150, "left": 0, "stops": 100, "least": 2700, "median": 3150, "most": 4500, "wrong": 0, "most_left": 0}
+{"times": 4, "stop": 4200, "left": 0, "stops": 100, "least": 3600, "median": 4200, "most": 6000, "wrong": 0, "most_left": 0}
+{"times": 8, "stop": 8400, "left": 0, "stops": 100, "least": 7200, "median": 8400, "most": 12000, "wrong": 0, "most_left": 0, "seconds": 52.3}

@@ -82,9 +82,11 @@ def test_the_pairs_of_the_tasks(scripts, every):
     apart, or two digits that differ by 1 in two cells side by side. `broken` counts the
     pairs that a grid has both candidates of."""
     tasks = scripts["tasks"]
-    assert sorted(tasks.PAIRS) == ["consecutive", "corners", "knight", "sudoku"]
+    assert sorted(tasks.PAIRS) == ["consecutive", "corners", "king", "knight", "sudoku"]
     # Each task has a number of its own for the random numbers of its puzzles.
-    assert tasks.NUMBERS == {"consecutive": 0, "knight": 1, "sudoku": 2, "corners": 3}
+    assert tasks.NUMBERS == {
+        "consecutive": 0, "knight": 1, "sudoku": 2, "corners": 3, "king": 4,
+    }
     assert tasks.PAIRS["sudoku"](9) == [] and tasks.PAIRS["sudoku"](4) == []
     for side, knights, steps in ((4, 96, 144), (9, 2016, 2304)):
         pairs = tasks.knight(side)
@@ -233,8 +235,8 @@ def test_the_puzzles_of_a_task(scripts, every):
     # The task with no pairs: puzzles of Sudoku, with one answer by its rules.
     quiz, solved = tasks.puzzles(boxes, "sudoku", 6, 0, least=0.0, most=0.0)
     assert all(regions.solutions(puzzle, boxes) == 1 for puzzle in quiz)
-    with pytest.raises(ValueError, match="There is no task `king`."):
-        tasks.puzzles(boxes, "king", 1, 0)
+    with pytest.raises(ValueError, match="There is no task `queen`."):
+        tasks.puzzles(boxes, "queen", 1, 0)
     # A task with no answer for these regions has no puzzle: the small grid has no answer
     # in which no two digits that differ by 1 are side by side.
     assert tasks.has_answer(boxes, "sudoku") and tasks.has_answer(boxes, "knight")
@@ -528,7 +530,7 @@ def test_the_lines_of_the_measurement(scripts, model, every, monkeypatch, capsys
     # The arguments.
     for wrong, text in (
         (("size=large",), "The argument `size` is small or full."),
-        (("task=king",), "There is no task `king`."),
+        (("task=queen",), "There is no task `queen`."),
         (("tasks=knight",), "The script has no argument `tasks`."),
         (("answers=0",), "The argument `answers` is 1 or more."),
         (("test=0",), "The argument `test` is 1 or more."),
@@ -702,7 +704,7 @@ def test_the_lines_of_the_training(scripts, model, monkeypatch, capsys, tmp_path
     assert calls[-1][3] == {"sudoku": (train.CHAINS["naked"],)}
     for wrong, text in (
         (("size=large",), "The argument `size` is small or full."),
-        (("task=king",), "There is no task `king`."),
+        (("task=queen",), "There is no task `queen`."),
         (("device=tpu",), "The argument `device` is cpu or cuda."),
         (("tries=2",), "The script has no argument `tries`."),
         (("seeds=-1",), "The argument `seeds` is 0 or more."),
@@ -836,7 +838,7 @@ def test_the_count_of_the_puzzles_of_the_runs(scripts, monkeypatch, capsys):
     assert calls[-1][1:] == ("consecutive", 7, 2000, 500, 0.25, 1, 0)
     for wrong, text in (
         (("size=large",), "The argument `size` is small or full."),
-        (("task=king",), "There is no task `king`."),
+        (("task=queen",), "There is no task `queen`."),
         (("seeds=0",), "The script has no argument `seeds`."),
         (("seed=-1",), "The argument `seed` is 0 or more, and under 1000."),
         (("seed=1000",), "The argument `seed` is 0 or more, and under 1000."),
@@ -868,6 +870,7 @@ def read_learn(folder, name, given, script="learn.py"):
     told = f"{told}, device {options.get('device', 'cpu')}, lesson 2000, compare {count}"
     told = f"{told}, share {share}, chains writes,conflict,naked"
     told += f", together {options['together']}" if "together" in options else ""
+    told += "".join(f", {key} 1" for key in ("marks", "forced") if options.get(key) == "1")
     assert head == told + (", spread 1" if options.get("spread") == "1" else "")
     lines = [json.loads(line) for line in lines]
     seeds = [int(seed) for seed in options.get("seeds", "0").split(",")]

@@ -1,0 +1,7 @@
+$ OMP_NUM_THREADS=1 PYTHONPATH=../../src python stop_count.py size=full task=king seed=206 answers=40000 orders=100 workers=24
+full size, task king, seed 206, answers 40000, orders 100, step 50
+{"answers": 40000, "different": 40000, "pairs": 10710, "outside": 504, "task": 504, "last": 1400, "orders": 100, "last_orders": [1050, 1400, 2950], "draw_seconds": 59.2}
+{"times": 2, "stop": 2800, "left": 0, "stops": 100, "least": 2100, "median": 2800, "most": 5600, "wrong": 3, "most_left": 1}
+{"times": 3, "stop": 4200, "left": 0, "stops": 100, "least": 3150, "median": 4200, "most": 8850, "wrong": 0, "most_left": 0}
+{"times": 4, "stop": 5600, "left": 0, "stops": 100, "least": 4200, "median": 5600, "most": 11800, "wrong": 0, "most_left": 0}
+{"times": 8, "stop": 11200, "left": 0, "stops": 100, "least": 8400, "median": 11200, "most": 23600, "wrong": 0, "most_left": 0, "seconds": 105.4}

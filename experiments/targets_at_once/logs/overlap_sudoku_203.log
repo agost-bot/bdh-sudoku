@@ -1,0 +1,3 @@
+$ OMP_NUM_THREADS=1 PYTHONPATH=../../src python ../never_both/overlap.py task=sudoku seed=203 compare=500 share=0.0 workers=8 together=6000
+full size, task sudoku, seed 203, lesson 2000, compare 500, share 0.0, together 6000
+{"puzzles": 500, "clues": 24.38, "fewest": 22, "most": 28, "lesson": 2000, "check": 400, "least": 24, "fewer": 108, "answers_seen": 0, "different": [500, 2000, 400, 6000], "together": 6000, "check_seen": 0, "seconds": 11.9}
