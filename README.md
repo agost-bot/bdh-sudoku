@@ -1740,7 +1740,8 @@ trained one part that no model ran.
   table of `king` is complete after 1,050 to 3,150 answers, in 600 random orders of the answers
   of six seeds. A rule that reads only the answers stops the draw at 4 times the answers of the
   last change of the table. It stops none of 889 orders with a wrong table. The value 4 was
-  chosen with these same orders, and for an earlier task 11 of 100 orders do not stop within
+  chosen with these same orders. A check with other seeds came after the choice: none of its
+  1,695 stops is wrong. For the earlier task `knight`, 16 of 200 orders do not stop within
   20,000 answers. No training used the rule.
 - **The limits.** Limit 1, the targets: no target is new here. The three new targets hold
   together in one model, and two sentences and the hand-written search are left. Limit 2, the
@@ -1776,7 +1777,7 @@ Seven tests read the logs, the notes or the text of `experiments/removal_rule/`.
 Seven tests read the logs, the notes or the text of `experiments/never_both_learned/`.
 Ten tests read the logs or the text of `experiments/search_sentences/`.
 Ten tests read the logs or the text of `experiments/forced_count/`.
-Ten tests read the logs, the notes or the text of `experiments/targets_at_once/`.
+Eleven tests read the logs, the notes or the text of `experiments/targets_at_once/`.
 A last test reads two
 files of `results/inner/` with the saved outputs of the notebook of the inner neurons. This
 command does the tests that use only the CPU:

@@ -5,7 +5,7 @@ over answers or by a mark. One of them ran its new target in a whole model, with
 targets as a person wrote them. The two others each trained one part of the model alone. This
 experiment trains the three parts with the three new targets at once, puts them into one
 model, and runs that model on puzzles. It then does the same for a task that is new in this
-experiment.
+experiment. Section 1 has the words of this text.
 
 **Short result**
 
@@ -16,7 +16,8 @@ experiment.
   runs: each chain is solved, and each learned model gives the answer of each puzzle.
 - **Plain Sudoku at 81 cells: 6 of 6 runs meet both bars.** 18 of 18 chains are solved, 17
   in the first training and one in its second. The 6 learned models give 3,000 of 3,000
-  answers. None of these answers is an answer of a lesson or of a count.
+  answers. No answer of a run is an answer of its lesson, of the test of its lesson or of
+  its count.
 - **The new task `king`: KING-TODO**
 - **16 cells: 12 of 12 runs meet both bars**, 6 for the plain Sudoku and 6 for the task
   `corners`: 24,000 of 24,000 answers. This size is a weak check, since a lesson has
@@ -32,14 +33,15 @@ experiment.
 - **The number of answers of a count** (section 6). A person gave the count of the pairs of
   `king` 16,000 answers more. In 600 random orders of answers of the task, its table is
   complete after 1,050 to 3,150. A rule that reads only the answers stops none of 889
-  orders with a wrong table. Its one number was chosen with these same orders, and no
-  training used the rule.
+  orders with a wrong table. Its one number was chosen with these same orders. A check
+  with other seeds came after the choice: none of its 1,695 stops is wrong. No training
+  used the rule.
 - **Against the two limits** (section 7). Limit 1, the targets: nothing moves. The three
   earlier replacements hold together in one model, and two sentences and the hand-written
   search are left. Limit 2, the layout: nothing moves. KING-TODO
 
-Section 1 has the words. Section 2 has the plan and its bars, which were written and
-committed before the first run of the full size. Sections 3 to 7 have the results.
+Section 2 has the plan and its bars, which were written and committed before the first run
+of the full size. Sections 3 to 7 have the results.
 
 ## 1. The words
 
@@ -405,13 +407,39 @@ before the last answer of the script, and none of these stops is wrong.
 - **The rule.** With `times` 2, 19 of the 900 random orders stop with a pair by chance.
   With 3, 1 of the 899 orders that stop does. With 4 and with 8, no order stops wrong: 889
   and 817 orders stop. So 4 is the smallest of the four values with no wrong stop here.
-  The same orders gave this value and tested it: no other draw checked it. A larger `times`
-  costs answers. With 4, the stops of the plain
+  The same orders gave this value and tested it. The check below has other draws. A larger
+  `times` costs answers. With 4, the stops of the plain
   Sudoku and of `king` are at 3,600 to 12,600 answers, fewer than their lessons count now.
   For `knight`, 11 of 100 orders do not stop within the 20,000 answers of the script with
   4, and 83 with 8.
 
-**What this count is, and what it is not.**
+### The check of the rule with other seeds
+
+The 17 counts `stop_check_*` ran after the text above was written, with the value 4 fixed
+(section 2). Each has 100 random orders of the answers of one seed that no count of the
+script read before. A row of the table has the counts of one task.
+
+| Logs | Task | Seeds | Random orders | Last change of the table, order of the draw | Last change, random orders | Wrong stops with `times` 2 | 3 | 4 | 8 |
+|---|---|---|---|---|---|---|---|---|---|
+| `stop_check_corners_*` | `corners`, small size | 201 to 205 | 500 | 130 to 270 | 110 to 640 | 25 of 500 | 0 of 500 | 0 of 500 | 0 of 500 |
+| `stop_check_sudoku_*` | plain Sudoku | 201 to 205 | 500 | 950 to 1,100 | 900 to 1,650 | 0 of 500 | 0 of 500 | 0 of 500 | 0 of 500 |
+| `stop_check_king_*` | `king` | 206 to 211 | 600 | 1,250 to 1,800 | 1,050 to 3,050 | 8 of 600 | 0 of 600 | 0 of 600 | 0 of 600 |
+| `stop_check_knight_*` | `knight` | 1 | 100 | 5,150 | 1,800 to 9,650 | 4 of 100 | 0 of 98 | 0 of 95 | 0 of 24 |
+
+- **No order of the check stops wrong with 4.** 1,695 of the 1,700 orders stop, and each
+  stop has the table of the task. The same holds with 3 (1,698 orders stop) and with 8
+  (1,624). With 2, 37 of 1,700 stops are wrong.
+- **The table of each count is the table of its task.** The pairs, the pairs in no cause
+  and the pairs of the rule are those of the first count of the task.
+- **In some orders the last change comes later than in the first counts.** For `corners`
+  at up to 640 answers (first counts: 490), for the plain Sudoku at up to 1,650 (1,350),
+  and for `knight` at up to 9,650 (7,050). For `king` the largest number is 3,050 (3,150).
+  A lesson of `knight` counts 18,000 answers, which is less than 2 times its number.
+- **What the check is.** The orders of a count are orders of one set of answers. The check
+  has 17 sets: 5, 5, 6 and 1. With 4, 5 of the 100 orders of `knight` do not stop within the
+  20,000 answers of the script, and its order of the draw does not stop either.
+
+### What these counts are, and what they are not
 
 - No training of this experiment uses the rule. The targets of a lesson read the count
   through the table only (`inner.py`, the lesson of Sudoku): with the same table each
@@ -421,7 +449,7 @@ before the last answer of the script, and none of these stops is wrong.
 - The rule has a number of a person too: `times`. It is one number for all the tasks, where
   the runs have a number for each task.
 - The 100 orders of a log are orders of one set of answers, and not other draws. The task
-  `knight` has one seed.
+  `knight` has one seed in the first counts and one in the check.
 - The script reads no answer of a puzzle of a lesson. A lesson of the runs counts these
   2,000 answers first.
 
@@ -488,8 +516,8 @@ form.
 - `removal_count.py`: the count of section 5. `stop_count.py`: the count of section 6.
 - `runs.sh`: the commands that make the logs again. Their order is not the order in which
   they ran. `run.sh` writes a log with its command.
-- `logs/`: the 48 logs. 24 are runs, 12 are counts of the overlap, 3 are counts of the
-  removal, and 9 are counts of the rule that stops a draw. `notes/` has the notes of the
-  24 runs.
+- `logs/`: the 65 logs. 24 are runs, 12 are counts of the overlap, 3 are counts of the
+  removal, and 26 are counts of the rule that stops a draw: the 9 first ones and the 17 of
+  the check. `notes/` has the notes of the 24 runs.
 - `tests/test_targets_at_once.py`: the tests of the code. `tests/test_targets_at_once_logs.py`:
   the tests that read the logs and this text.

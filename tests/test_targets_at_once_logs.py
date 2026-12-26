@@ -60,6 +60,23 @@ STOPS = {
     f"stop_king_{seed}": f"size=full task=king seed={seed} answers=40000 {ORDERS}"
     for seed in SEEDS
 }
+# The 17 counts of the check of the rule, in the order of `runs.sh`: seeds that no count
+# of the script read before.
+CHECK_SEEDS = {
+    "corners": (201, 202, 203, 204, 205), "sudoku": (201, 202, 203, 204, 205),
+    "king": (206, 207, 208, 209, 210, 211), "knight": (1,),
+}
+CHECK_GIVEN = {
+    "corners": "size=small task=corners seed={} answers=8000 step=10",
+    "sudoku": "size=full task=sudoku seed={} answers=40000",
+    "king": "size=full task=king seed={} answers=40000",
+    "knight": "size=full task=knight seed={} answers=20000",
+}
+CHECKS = {
+    f"stop_check_{task}_{seed}": f"{CHECK_GIVEN[task].format(seed)} {ORDERS}"
+    for task, seeds in CHECK_SEEDS.items()
+    for seed in seeds
+}
 # The facts that a line of a chain has with the arguments `marks` and `forced`.
 MORE = ("made", "sites")
 
@@ -124,17 +141,18 @@ def test_the_logs_are_the_runs_of_the_script():
     wanted += [f"{hidden}./run.sh {name} {OVERLAP} {given}" for name, given in OVERLAPS.items()]
     wanted += [f"{hidden}./run.sh {name} {REMOVAL} {given}" for name, given in REMOVALS.items()]
     wanted += [f"{hidden}./run.sh {name} {STOP} {given}" for name, given in STOPS.items()]
+    wanted += [f"{hidden}./run.sh {name} {STOP} {given}" for name, given in CHECKS.items()]
     assert lines == wanted
     assert "*" not in text and text.splitlines()[0] == "#!/usr/bin/env bash"
     assert "export" not in text and "unset" not in text
-    every = set(RUNS) | set(OVERLAPS) | set(REMOVALS) | set(STOPS)
+    every = set(RUNS) | set(OVERLAPS) | set(REMOVALS) | set(STOPS) | set(CHECKS)
     assert {path.stem for path in (FOLDER / "logs").glob("*.log")} == every
-    assert len(every) == 24 + 12 + 3 + 9
+    assert len(every) == 24 + 12 + 3 + 9 + 17
     assert {path.stem for path in (FOLDER / "notes").glob("*.txt")} == set(RUNS)
     for name, given in OVERLAPS.items():
         first = (FOLDER / "logs" / f"{name}.log").read_text().splitlines()[0]
         assert first == f"{START}{OVERLAP} {given}"
-    for script, logs in ((REMOVAL, REMOVALS), (STOP, STOPS)):
+    for script, logs in ((REMOVAL, REMOVALS), (STOP, STOPS | CHECKS)):
         for name, given in logs.items():
             first = (FOLDER / "logs" / f"{name}.log").read_text().splitlines()[0]
             assert first == f"{START}{script} {given}"
@@ -262,6 +280,8 @@ def test_the_runs_of_the_plain_sudoku_of_the_full_size():
 KING_RUNS = {
     "king_200": (15.56, 42.4, (19, 93, 1133)),
     "king_201": (15.42, 39.55, (20, 90, 655)),
+    "king_202": (18.87, 52.07, (20, 104, 2621)),
+    "king_203": (16.47, 38.55, (21, 90, 433)),
 }
 
 
@@ -527,9 +547,10 @@ PAST = REPO_DIR / "experiments" / "never_both_learned"
 def read_stop(name):
     """Return the task of a log of `stop_count.py`, the line of its table and its four
     lines of the rule."""
-    given = dict(part.split("=") for part in STOPS[name].split())
-    count, step, _ = STOPPED[name]
-    head, (table, *lines) = read_lines(name, STOP, STOPS[name])
+    command = (STOPS | CHECKS)[name]
+    given = dict(part.split("=") for part in command.split())
+    count, step, _ = (STOPPED | CHECKED)[name]
+    head, (table, *lines) = read_lines(name, STOP, command)
     text = f"{given['size']} size, task {given['task']}, seed {given['seed']}"
     assert head == f"{text}, answers {count}, orders 100, step {step}"
     assert given.get("step", "50") == str(step) and given["answers"] == str(count)
@@ -593,6 +614,104 @@ def test_the_counts_of_the_rule_that_stops_the_draw():
     assert (small["last"], small["last_orders"]) == (360, [90, 190, 490])
 
 
+# The 17 counts of the check: the answers of each count, the step of its looks at the
+# table, and for the four values of `times` the random orders that stop with a pair by
+# chance and the orders that stop before the last answer.
+CHECKED = {
+    "stop_check_corners_201": (8000, 10, [(5, 100), (0, 100), (0, 100), (0, 100)]),
+    "stop_check_corners_202": (8000, 10, [(6, 100), (0, 100), (0, 100), (0, 100)]),
+    "stop_check_corners_203": (8000, 10, [(2, 100), (0, 100), (0, 100), (0, 100)]),
+    "stop_check_corners_204": (8000, 10, [(8, 100), (0, 100), (0, 100), (0, 100)]),
+    "stop_check_corners_205": (8000, 10, [(4, 100), (0, 100), (0, 100), (0, 100)]),
+    "stop_check_sudoku_201": (40_000, 50, [(0, 100), (0, 100), (0, 100), (0, 100)]),
+    "stop_check_sudoku_202": (40_000, 50, [(0, 100), (0, 100), (0, 100), (0, 100)]),
+    "stop_check_sudoku_203": (40_000, 50, [(0, 100), (0, 100), (0, 100), (0, 100)]),
+    "stop_check_sudoku_204": (40_000, 50, [(0, 100), (0, 100), (0, 100), (0, 100)]),
+    "stop_check_sudoku_205": (40_000, 50, [(0, 100), (0, 100), (0, 100), (0, 100)]),
+    "stop_check_king_206": (40_000, 50, [(3, 100), (0, 100), (0, 100), (0, 100)]),
+    "stop_check_king_207": (40_000, 50, [(0, 100), (0, 100), (0, 100), (0, 100)]),
+    "stop_check_king_208": (40_000, 50, [(2, 100), (0, 100), (0, 100), (0, 100)]),
+    "stop_check_king_209": (40_000, 50, [(1, 100), (0, 100), (0, 100), (0, 100)]),
+    "stop_check_king_210": (40_000, 50, [(0, 100), (0, 100), (0, 100), (0, 100)]),
+    "stop_check_king_211": (40_000, 50, [(2, 100), (0, 100), (0, 100), (0, 100)]),
+    "stop_check_knight_1": (20_000, 50, [(4, 100), (0, 98), (0, 95), (0, 24)]),
+}
+# The first count of each task.
+FIRST = {
+    "corners": "stop_corners", "sudoku": "stop_sudoku", "king": "stop_king_200",
+    "knight": "stop_knight",
+}
+
+
+def test_the_check_of_the_rule_with_other_seeds():
+    """The 17 counts of the check have seeds that no count of the script read before, and
+    each other argument of the first count of their task. The table of each is the table
+    of its task. With `times` 4, the value that was fixed before them, and with 8, no
+    order stops with a pair by chance."""
+    assert list(CHECKED) == list(CHECKS) and not set(CHECKS) & set(STOPS)
+    seen = {tuple(given.split()[1:3]) for given in STOPS.values()}
+    assert len(seen) == len(STOPS) and ("task=king", "seed=205") in seen
+    totals = {times: [0, 0] for times in (2, 3, 4, 8)}
+    for name, (count, step, wrong) in CHECKED.items():
+        task, table, lines = read_stop(name)
+        given = CHECKS[name].split()
+        assert tuple(given[1:3]) not in seen
+        # But for the seed, the arguments of the first count of the task.
+        first = STOPS[FIRST[task]].split()
+        assert [*given[:2], *given[3:]] == [*first[:2], *first[3:]]
+        # The table of the task: its pairs, those in no cause, and those of its rule.
+        true = read_stop(FIRST[task])[1]
+        for key in ("answers", "pairs", "outside", "task", "orders"):
+            assert table[key] == true[key], (name, key)
+        assert table["different"] == (216 if task == "corners" else count)
+        least, middle, most = table["last_orders"]
+        assert 0 < least <= middle <= most and least <= table["last"] <= most
+        assert table["last"] % step == 0 and most < COUNTED[task]
+        # But for `knight`, the table is complete at less than half of the answers that
+        # a lesson counts. One order of `knight` needs 9,650 answers, and a lesson has
+        # 18,000.
+        assert (2 * most < COUNTED[task]) is (task != "knight")
+        assert [line["times"] for line in lines] == [2, 3, 4, 8]
+        for line, (bad, ended) in zip(lines, wrong, strict=True):
+            # In the order of the draw the rule stops at `times` times the last change,
+            # if the script has that many answers, and with no pair by chance.
+            stop = line["times"] * table["last"]
+            assert (line["stop"], line["left"]) == ((stop, 0) if stop < count else (None, None))
+            assert (line["wrong"], line["stops"]) == (bad, ended)
+            assert (line["most_left"] > 0) is (bad > 0)
+            assert line["most"] < count and (ended == 100 or task == "knight")
+            totals[line["times"]][0] += bad
+            totals[line["times"]][1] += ended
+    # No wrong stop with 3, 4 or 8, and each order of a task but `knight` stops.
+    assert [totals[times][0] for times in (3, 4, 8)] == [0, 0, 0] and totals[2][0] > 0
+    assert totals[2][1] == 1700 and totals[4][1] >= 1600
+    knight = read_stop("stop_check_knight_1")[1]
+    assert (knight["last"], knight["last_orders"]) == (5150, [1800, 2950, 9650])
+
+
+def check_rows():
+    """The rows of the table of the text on the check of the rule: one for a task."""
+    made = []
+    for task, seeds in CHECK_SEEDS.items():
+        found = [read_stop(f"stop_check_{task}_{seed}") for seed in seeds]
+        tables = [table for _, table, _ in found]
+        ends = [end for table in tables for end in table["last_orders"][::2]]
+        cells = [
+            f"`stop_check_{task}_*`", TASKS[task], span(seeds), number(100 * len(seeds)),
+            span([table["last"] for table in tables]), span(ends),
+        ]
+        for place in range(4):
+            bad = sum(lines[place]["wrong"] for _, _, lines in found)
+            ended = sum(lines[place]["stops"] for _, _, lines in found)
+            cells.append(f"{bad} of {ended}")
+        made.append("| " + " | ".join(cells) + " |")
+    return made
+
+
+CHECK_TABLE = (
+    "| Logs | Task | Seeds | Random orders | Last change of the table, order of the draw | "
+    "Last change, random orders | Wrong stops with `times` 2 | 3 | 4 | 8 |"
+)
 STOP_HEADING = "## 6. The number of answers of the count of the pairs"
 STOP_TABLE = (
     "| Log | Task | Answers of the script | Answers that a lesson counts | "
@@ -621,6 +740,7 @@ def stop_rows():
 
 
 # The parts of the text of the experiment.
+SHORT = "**Short result**"
 RESULTS, SHOWN, LEFT, LIMITS = (
     HEADING, "## 4. What the runs show, and what they do not",
     "## 5. The sentences that are left, and what a count gives in their place",
@@ -651,6 +771,11 @@ def sentences_of_the_runs():
     text_of = f"Each of the {len(chains)} chains is solved: {first} in the first training, and"
     said.append((RESULTS, f"{text_of} the chain `writes` of the seed 204 in its second one."))
     assert sum(one["answer"] for one in learned) == puzzles == 3000
+    solved_chains = sum(line["exact"] is True for line in chains)
+    text_of = f"{solved_chains} of {len(chains)} chains are solved, {first}"
+    said.append((SHORT, f"{text_of} in the first training and one in its second."))
+    text_of = f"The 6 learned models give {number(puzzles)} of {number(puzzles)} answers."
+    said.append((SHORT, text_of))
     clues = [read_run(name)[1]["clues"] for name in PLAIN]
     said.append((RESULTS, f"has {sum(clues) / 6:.1f} clues as a mean."))
     small = [facts_of(runs) for runs in (LITTLE, CORNERS)]
@@ -659,6 +784,7 @@ def sentences_of_the_runs():
     asked = sum(one[3] for one in small)
     text_of = f"{solved_first} of 36 chains are solved in the first training, and the 12 learned"
     said.append((RESULTS, f"{text_of} models give {number(answered)} of {number(asked)} answers."))
+    said.append((SHORT, f"`corners`: {number(answered)} of {number(asked)} answers."))
     wrong = sum(model["wrong"] for model in small[1][2])
     text_of = f"model of Sudoku gives {number(wrong)} wrong grids for the {number(small[1][3])}"
     said.append((RESULTS, f"{text_of} puzzles"))
@@ -717,6 +843,9 @@ def sentences_of_the_counts():
     text_of = f"count asks for a stronger rule than the sentences in {100 * more / states:.1f}% of"
     said.append((LEFT, f"{text_of} these states of the plain Sudoku"))
     said.append((LEFT, f"of the full size ({number(more)} of {number(states)})."))
+    text_of = f"gives the same removal in {number(states - more)} of {number(states)} states"
+    said.append((SHORT, f"{text_of} of one cause, and more in the other {number(more)}: a rule"))
+    assert full[-1]["same"] == states - more and full[-1]["other"] == 0
     assert [line["part"] for line in full[2:4]] == [2, 3]
     text_of = f"the numbers of these states by the rules: {number(full[2]['more'])} with 2 places"
     said.append((LEFT, f"{text_of} and {number(full[3]['more'])} with 3,"))
@@ -737,6 +866,8 @@ def sentences_of_the_counts():
     said.append((STOP_HEADING, f"For the plain Sudoku the {text_of} {number(COUNTED['sudoku'])}."))
     text_of = f"For `king` the table changes last at {last_of(kings)} answers,"
     said.append((STOP_HEADING, text_of))
+    text_of = f"In {100 * len(kings)} random orders of answers of the task, its table is"
+    said.append((SHORT, f"{text_of} complete after {last_of(kings)}."))
     said.append((STOP_HEADING, f"{last_of([knight])} answers, in the orders of one seed,"))
     most = max(one["last_orders"][2] for one in kings)
     assert 5 < COUNTED["king"] / most < 6
@@ -757,6 +888,7 @@ def sentences_of_the_counts():
     said.append((STOP_HEADING, f"With 3, {wrong[3]} of the {ended[3]} orders that stop does."))
     text_of = f"With 4 and with 8, no order stops wrong: {ended[4]} and {ended[8]} orders stop."
     said.append((STOP_HEADING, text_of))
+    said.append((SHORT, f"stops none of {ended[4]} orders with a wrong table."))
     fours = [lines[2] for name, (task, _, lines) in tables.items() if task in ("sudoku", "king")]
     stops = span([end for line in fours for end in (line["least"], line["most"])])
     assert max(line["most"] for line in fours) < COUNTED["king"]
@@ -904,22 +1036,80 @@ def test_the_part_of_the_main_text():
     assert sum(line["wrong"] for line in fours.values()) == 0
     ended = sum(line["stops"] for line in fours.values())
     said.append(f"It stops none of {ended} orders with a wrong table.")
-    late = 100 - fours["stop_knight"]["stops"]
+    checks = {name: read_stop(name)[2][2] for name in CHECKS}
+    assert {line["times"] for line in checks.values()} == {4}
+    assert sum(line["wrong"] for line in checks.values()) == 0
+    ended = sum(line["stops"] for line in checks.values())
+    said.append(f"none of its {number(ended)} stops is wrong.")
+    late = 200 - fours["stop_knight"]["stops"] - checks["stop_check_knight_1"]["stops"]
     assert stops["stop_knight"][1]["answers"] == 20_000
-    text_of = f"and for an earlier task {late} of 100 orders do not stop within 20,000 answers."
-    said.append(text_of)
+    text_of = f"For the earlier task `knight`, {late} of 200 orders do not stop within 20,000"
+    said.append(f"{text_of} answers.")
     said.append("`experiments/targets_at_once/README.md` has the runs.")
     for sentence in said:
         assert part.count(sentence) == 1, sentence
     names = [name for name in globals() if name.startswith("test_")]
-    assert len(names) == 10
+    assert len(names) == 11
     flat = flat_of(path)
-    text_of = "Ten tests read the logs, the notes or the text of `experiments/targets_at_once/`."
+    text_of = "Eleven tests read the logs, the notes or the text of `experiments/targets_at_once/`."
     assert flat.count(text_of) == 1
     lines = path.read_text().splitlines()
     first = lines.index(MAIN)
     last = lines.index("## Tests")
     assert first < last and not [line for line in lines[first:last] if len(line) > 100]
+
+
+CHECK_HEADING = "### The check of the rule with other seeds"
+
+
+def sentences_of_the_check():
+    """The sentences of the text that have numbers of the 17 counts of the check of the
+    rule, each with the part of the text that has it."""
+    said = []
+    found = {name: read_stop(name) for name in CHECKS}
+    wrong, ended = {}, {}
+    for _, _, lines in found.values():
+        for line in lines:
+            wrong[line["times"]] = wrong.get(line["times"], 0) + line["wrong"]
+            ended[line["times"]] = ended.get(line["times"], 0) + line["stops"]
+    orders = 100 * len(found)
+    assert (wrong[3], wrong[4], wrong[8]) == (0, 0, 0)
+    text_of = f"{number(ended[4])} of the {number(orders)} orders stop, and each stop has the"
+    said.append(f"{text_of} table of the task.")
+    text_of = f"The same holds with 3 ({number(ended[3])} orders stop) and with 8"
+    said.append(f"{text_of} ({number(ended[8])}).")
+    said.append(f"With 2, {wrong[2]} of {number(ended[2])} stops are wrong.")
+    sets = [len(seeds) for seeds in CHECK_SEEDS.values()]
+    assert sets == [5, 5, 6, 1]
+    said.append(f"has {sum(sets)} sets: 5, 5, 6 and 1.")
+
+    def most_of(names):
+        return max(read_stop(name)[1]["last_orders"][2] for name in names)
+
+    # The largest last change of a random order: the check, and the first counts.
+    most = {
+        task: (
+            most_of([f"stop_check_{task}_{seed}" for seed in seeds]),
+            most_of([name for name, given in STOPS.items() if f"task={task} " in given]),
+        )
+        for task, seeds in CHECK_SEEDS.items()
+    }
+    later = [task for task, (check, first) in most.items() if check > first]
+    assert later == ["corners", "sudoku", "knight"]
+    both = {task: f"{number(check)} ({number(first)})" for task, (check, first) in most.items()}
+    text_of = f"at up to {number(most['corners'][0])} answers (first counts:"
+    text_of = f"{text_of} {number(most['corners'][1])}), for the plain Sudoku at up to"
+    said.append(f"{text_of} {both['sudoku']}, and for `knight` at up to {both['knight']}.")
+    said.append(f"For `king` the largest number is {both['king']}.")
+    assert most["knight"][0] < COUNTED["knight"] < 2 * most["knight"][0]
+    text_of = f"A lesson of `knight` counts {number(COUNTED['knight'])} answers, which is less"
+    said.append(f"{text_of} than 2 times its number.")
+    four = found["stop_check_knight_1"][2][2]
+    assert four["times"] == 4 and four["stop"] is None
+    text_of = f"With 4, {100 - four['stops']} of the 100 orders of `knight` do not stop within"
+    said.append(f"{text_of} the 20,000 answers of the script,")
+    short = (SHORT, f"none of its {number(ended[4])} stops is wrong.")
+    return [*((CHECK_HEADING, sentence) for sentence in said), short]
 
 
 def removal_rows():
@@ -946,7 +1136,9 @@ def test_the_numbers_of_the_text():
     assert table_under(text, HEADING) == [TABLE, "|" + "---|" * 12, *rows()]
     assert table_under(text, LEFT) == [REMOVAL_TABLE, "|" + "---|" * 7, *removal_rows()]
     assert table_under(text, STOP_HEADING) == [STOP_TABLE, "|" + "---|" * 10, *stop_rows()]
+    assert table_under(text, CHECK_HEADING) == [CHECK_TABLE, "|" + "---|" * 10, *check_rows()]
     said = sentences_of_the_runs() + sentences_of_the_counts() + sentences_of_the_king()
+    said += sentences_of_the_check()
     for begin, sentence in said:
         assert flat.count(sentence) == 1, sentence
         assert part_of(path, begin).count(sentence) == 1, (begin, sentence)

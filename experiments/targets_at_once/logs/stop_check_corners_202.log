@@ -1,0 +1,7 @@
+$ OMP_NUM_THREADS=1 PYTHONPATH=../../src python stop_count.py size=small task=corners seed=202 answers=8000 step=10 orders=100 workers=24
+small size, task corners, seed 202, answers 8000, orders 100, step 10
+{"answers": 8000, "different": 216, "pairs": 328, "outside": 8, "task": 4, "last": 130, "orders": 100, "last_orders": [110, 190, 460], "draw_seconds": 0.3}
+{"times": 2, "stop": 260, "left": 0, "stops": 100, "least": 180, "median": 350, "most": 680, "wrong": 6, "most_left": 4}
+{"times": 3, "stop": 390, "left": 0, "stops": 100, "least": 330, "median": 570, "most": 1380, "wrong": 0, "most_left": 0}
+{"times": 4, "stop": 520, "left": 0, "stops": 100, "least": 440, "median": 760, "most": 1840, "wrong": 0, "most_left": 0}
+{"times": 8, "stop": 1040, "left": 0, "stops": 100, "least": 880, "median": 1520, "most": 3680, "wrong": 0, "most_left": 0, "seconds": 0.8}
