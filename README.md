@@ -1718,9 +1718,9 @@ one ran in a model whose two other parts had their targets from a person. The tw
 trained one part that no model ran.
 
 - **The runs.** One run trains the three rule chains with the three new targets, puts the learned
-  weights into the model, and runs the model on other puzzles. The two bars were written before
-  a run had a result, and for the runs at 81 cells before they started: each chain is solved,
-  and the learned model gives the answer of each puzzle.
+  weights into the model, and runs the model on other puzzles. The two bars were committed before
+  the first note of a run: each chain is solved, and the learned model gives the answer of each
+  puzzle. The runs at 16 cells and two checks came into the plan later, with the same bars.
 - **The plain Sudoku.** 6 of 6 runs at 81 cells meet both bars. 18 of 18 chains are solved, one
   of them in its second training, and the 6 learned models give 3,000 of 3,000 answers. For
   each seed, the mean number of guesses is that of the hand-written model, with the two decimals
@@ -1737,20 +1737,24 @@ trained one part that no model ran.
   the hand-written model. So a learned model differs from the hand-written one by the chain that
   removes candidates, and the runs on puzzles test that chain with the two others in their place.
   Two runs with one seed are not two trainings apart: one of the three chains has the same training
-  for each task, and the two others have the same first weights.
+  for each task of a size, and the two others have the same first weights. The six more runs of
+  `king` have first weights and draws of their own for these two chains. The lesson of the third
+  chain is the same in each run of a size.
 - **The sentences that are left.** Two sentences of a person are left in the target of the chain
-  that removes candidates: a written candidate removes the candidates that are never together
-  with it, and the one candidate left of a cause is written. A count of the answers in their
-  place gives the same removal in 162,000 of 165,888 states of one cause, and more in the other
-  3,888: it has a rule that the model has no neurons for. No training tried it.
+  that removes candidates: a written candidate removes the candidates that are never together with
+  it, and the one candidate left of a cause is written. A count of the answers in their place
+  removes the same candidates in 162,000 of 165,888 states of one cause of the plain Sudoku, and
+  more in the other 3,888: there it asks for a stronger rule than the sentences. No training tried
+  a lesson from the count, and no run says if the neurons of the chain can hold that rule.
 - **The number of answers of a count.** A person gave the count of the pairs 16,000 answers more
   than the 2,000 of a lesson for the task `king`, the number of an earlier task. A count of this
   experiment says that the table of `king` is complete after 1,050 to 3,150 answers, in 600 random
   orders of the answers of six seeds. A rule that reads only the answers stops the draw at 4 times
-  the answers of the last change of the table. It stops none of 889 orders with a wrong table. The
-  value 4 was chosen with these same orders. A check with other seeds came after the choice: none
-  of its 1,695 stops is wrong. For the earlier task `knight`, 16 of 200 orders do not stop within
-  20,000 answers. No training used the rule.
+  the answers of the last change of the table. 889 of 900 orders stop before the last answer of
+  their count, none with a wrong table. The value 4 was chosen with these same orders. A check with
+  other sets of answers came after the choice: none of its 1,695 stops is wrong. For the earlier
+  task `knight`, 16 of 200 orders do not stop before the last of 20,000 answers. No training used
+  the rule.
 - **The limits.** Limit 1, the targets: no target is new here. The three new targets hold together
   in one model, and two sentences and the hand-written search are left. Limit 2, the layout: the
   runs of `king` measure it and do not move it. The layout holds for a second task of the form of

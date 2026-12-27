@@ -47,11 +47,16 @@ cell at a time, and the chain `naked` has the cells as its sites (`forced` of
 `conflict` and `forced=1` the chain `naked`: the script takes neither with another list of
 chains. `marks=1` changes more than the target `sound`: the random states with a mark come
 first in a lesson, before the states get their clues and their guess, so a chain that
-reads the random states has another lesson than with `marks=0`, and the chain `conflict`
-has the states with a mark only. The line of the chain `conflict` then has `marked`, the
-states with a mark of the lesson and of its test, and `made`, its states of one cause
-alone. The line of the chain `naked` has `count`, the facts of the lesson of the count
-with those of its test under `check`. The line of each chain has `sites`.
+reads the random states has another lesson than with `marks=0`. Of the random states, the
+chain `conflict` has those with a mark only, and it has no state with few candidates. It
+also has its states of one cause alone, which have no mark: their target is a count of the
+answers inside (`sentences.inside`). The line of the chain `conflict` then has `marked`,
+the states with a mark of the lesson and of its test, and `made`, its states of one cause
+alone. `marks=1` needs 3 random states or more (`random`): with fewer, `inner.train` stops
+with an error, after the model is built. The test of a lesson with marks has 3 random
+states or more too, and not only a fifth of those of the lesson. The line of the chain
+`naked` has `count`, the facts of the lesson of the count with those of its test under
+`check`. The line of each chain has `sites`.
 `../targets_at_once` has the runs with these two arguments and `together`.
 
 With `spread=1`, the runs of each model also have `spread`: how its guesses spread over

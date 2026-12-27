@@ -49,8 +49,8 @@ for seed in 200 201 202 203 204 205; do
     CUDA_VISIBLE_DEVICES= ./run.sh "overlap_king_$seed" $overlap task=king "seed=$seed" \
         $count together=16000
 done
-# What a count of the answers gives in the place of the sentence that is left in the
-# target of the removal: counts with no graphics card and no training.
+# What a count of the answers gives in the place of the two sentences that are left in
+# the target of the removal: counts with no graphics card and no training.
 CUDA_VISIBLE_DEVICES= ./run.sh removal_small removal_count.py size=small task=sudoku seed=200 \
     together=2000 workers=8
 CUDA_VISIBLE_DEVICES= ./run.sh removal_sudoku removal_count.py size=full task=sudoku seed=200 \

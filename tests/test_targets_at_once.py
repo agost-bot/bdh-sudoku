@@ -515,11 +515,13 @@ def test_the_states_that_two_seeds_share():
     """The test of a lesson of Sudoku draws its states with the seed 5 more
     (`inner._answer_lesson`), and the states with few candidates need no puzzle: they come
     in parts of 50,000, each from its own random numbers. So the first 100,000 of the
-    120,000 such states of the test of a seed are states of the lesson of the seed 5
-    more, and the last 20,000 are not: the text of the experiment says this of the seeds
-    200 and 205. The lessons here have the small size, and the numbers of the states with
-    few candidates of a run of the full size: 600,000 for a lesson, of which a test has
-    one for each five."""
+    120,000 such states of the test of a seed are the first 100,000 of the lesson of the
+    seed 5 more, state for state: one draw. The last 20,000 are another draw: they are
+    not the next 20,000 of that lesson. The test does not say that none of them is a
+    state of that lesson: two draws of states with few candidates can have a state in
+    common. The text of the experiment says this of the seeds 200 and 205. The lessons
+    here have the small size, and the numbers of the states with few candidates of a run
+    of the full size: 600,000 for a lesson, of which a test has one for each five."""
     size, few = inner.SMALL_SIZES, 600_000
     test = inner._answer_lesson(size, 300, 30, few, 3)["fresh"]["cand"]
     lesson = inner._answer_lesson(size, 300, 30, few, 3 + 5)["roles"]["cand"]

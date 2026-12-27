@@ -179,6 +179,16 @@ def test_the_logs_are_the_runs_of_the_script():
     # the log has too is the same.
     for name, given in (RUNS | OWN).items():
         check_notes(FOLDER, name, given, read_run(name)[0], MORE)
+    # The counts of the marks and of the cells of a lesson and of its test are in the
+    # notes of each chain too, and they are those of the log.
+    for name in RUNS | OWN:
+        chains = read_run(name)[0]
+        cells = dict(chains["naked"]["count"])
+        tested = cells.pop("check")
+        for fact in facts_of_notes(name).values():
+            counted = fact["answers"]
+            assert [counted["marked"], counted["check"]["marked"]] == chains["conflict"]["marked"]
+            assert (counted["forced"], counted["check"]["forced"]) == (cells, tested)
 
 
 def solved(line, states, test, sites):
@@ -682,13 +692,21 @@ FIRST = {
 
 
 def test_the_check_of_the_rule_with_other_seeds():
-    """The 17 counts of the check have seeds that no count of the script read before, and
-    each other argument of the first count of their task. The table of each is the table
-    of its task. With `times` 4, the value that was fixed before them, and with 8, no
-    order stops with a pair by chance."""
+    """Each of the 17 counts of the check has a task and a seed that no count of the script
+    had together before, and each other argument of the first count of its task. A seed
+    alone is not new: the first counts of `king` had the seeds of the check of the plain
+    Sudoku, with as many answers, and so with the same random orders. The table of each
+    count is the table of its task. With `times` 4, the value that was fixed before them,
+    and with 8, no order stops with a pair by chance."""
     assert list(CHECKED) == list(CHECKS) and not set(CHECKS) & set(STOPS)
     seen = {tuple(given.split()[1:3]) for given in STOPS.values()}
     assert len(seen) == len(STOPS) and ("task=king", "seed=205") in seen
+    # The random orders of a count come from its seed and its number of answers alone.
+    for seed in CHECK_SEEDS["sudoku"]:
+        first = STOPS[f"stop_king_{seed}"].split()
+        check = CHECKS[f"stop_check_sudoku_{seed}"].split()
+        assert first[2:] == check[2:] and first[2] == f"seed={seed}"
+        assert (first[1], check[1]) == ("task=king", "task=sudoku")
     totals = {times: [0, 0] for times in (2, 3, 4, 8)}
     for name, (count, step, wrong) in CHECKED.items():
         task, table, lines = read_stop(name)
@@ -779,6 +797,8 @@ def stop_rows():
 
 # The parts of the text of the experiment.
 SHORT = "**Short result**"
+WORDS = "## 1. The words"
+COUNTS_ARE = "### What these counts are, and what they are not"
 RESULTS, SHOWN, LEFT, LIMITS = (
     HEADING, "## 4. What the runs show, and what they do not",
     "## 5. The sentences that are left, and what a count gives in their place",
@@ -847,6 +867,19 @@ def sentences_of_the_runs():
     said.append((RESULTS, f"Those of the seed 204 take {minutes(['sudoku_204'])} minutes."))
     text_of = f"the small size take {minutes([*LITTLE, *CORNERS])} minutes on 4 processors."
     said.append((RESULTS, text_of))
+    # `exact` of a log does not read the test of a lesson: the bar reads both.
+    every = [line for name in RUNS | OWN for line in read_run(name)[0].values()]
+    clean = sum(line["exact"] is True and line["test_wrong_examples"] == 0 for line in every)
+    assert clean == len(every) == 3 * (len(RUNS) + len(OWN))
+    text_of = f"Each of the {clean} chains of these runs has no wrong state in its test."
+    said.append((WORDS, text_of))
+    alone = {
+        size: {read_run(name)[0]["conflict"]["made"] for name in runs}
+        for size, runs in (("full", PLAIN | KING | OWN), ("small", LITTLE | CORNERS))
+    }
+    assert alone == {"full": {324 * 10}, "small": {64 * 5}}
+    text_of = "and it has the 3,240 states of one cause alone (320 at the small size, `made` of"
+    said.append((SHOWN, f"{text_of} a log),"))
     # What the runs show, and what they do not.
     lessons = [
         [read_run(name)[0]["naked"]["count"]["answers"] for name in runs]
@@ -881,8 +914,13 @@ def sentences_of_the_counts():
     text_of = f"count asks for a stronger rule than the sentences in {100 * more / states:.1f}% of"
     said.append((LEFT, f"{text_of} these states of the plain Sudoku"))
     said.append((LEFT, f"of the full size ({number(more)} of {number(states)})."))
-    text_of = f"gives the same removal in {number(states - more)} of {number(states)} states"
-    said.append((SHORT, f"{text_of} of one cause, and more in the other {number(more)}: a rule"))
+    said.append((SHORT, f"compared with them in {number(states)} states of the plain Sudoku at"))
+    text_of = f"removes the same candidates in {number(states - more)} of these states and more"
+    said.append((SHORT, f"{text_of} in the other {number(more)}:"))
+    king = read_lines("removal_king", REMOVAL, REMOVALS["removal_king"])[1][-1]
+    assert king["same"] + king["more"] == king["states"] == states and king["other"] == 0
+    text_of = f"For the task `king` the numbers are {number(king['same'])} and"
+    said.append((SHORT, f"{text_of} {number(king['more'])}."))
     assert full[-1]["same"] == states - more and full[-1]["other"] == 0
     assert [line["part"] for line in full[2:4]] == [2, 3]
     text_of = f"the numbers of these states by the rules: {number(full[2]['more'])} with 2 places"
@@ -928,23 +966,57 @@ def sentences_of_the_counts():
     said.append((STOP_HEADING, text_of))
     open_orders = 100 - STOPPED["stop_knight"][2][2][1]
     assert open_orders == 100 * len(STOPPED) - ended[4] > 0
-    text_of = f"it stops none of {ended[4]} orders with a wrong table, and {open_orders} orders"
-    said.append((SHORT, f"{text_of} of `knight` do not stop within the answers of the script."))
+    text_of = f"With this number at 4, {ended[4]} of the 900 orders stop before the last answer"
+    text_of = f"{text_of} of the script, each with the right table, and {open_orders} orders of"
+    said.append((SHORT, f"{text_of} `knight` do not stop before the last answer."))
     fours = [lines[2] for name, (task, _, lines) in tables.items() if task in ("sudoku", "king")]
     stops = span([end for line in fours for end in (line["least"], line["most"])])
-    assert max(line["most"] for line in fours) < COUNTED["king"]
+    # Each stop is below the number of answers that a lesson of its own task counts.
+    for task, _, lines in tables.values():
+        if task in ("sudoku", "king"):
+            assert lines[2]["times"] == 4 and lines[2]["most"] < COUNTED[task]
     said.append((STOP_HEADING, f"Sudoku and of `king` are at {stops} answers, fewer than"))
     late = [100 - line["stops"] for line in tables["stop_knight"][2]]
-    text_of = f"For `knight`, {late[2]} of 100 orders do not stop within the 20,000 answers of the"
-    said.append((STOP_HEADING, f"{text_of} script with 4, and {late[3]} with 8."))
+    text_of = f"For `knight`, {late[2]} of 100 orders do not stop before the last of the 20,000"
+    said.append((STOP_HEADING, f"{text_of} answers of the script with 4, and {late[3]} with 8."))
+    # The answers of the 2,000 puzzles of a lesson give the table of its count alone.
+    alone = 0
+    for name in RUNS | OWN:
+        for fact in facts_of_notes(name).values():
+            counted = fact["answers"]
+            assert counted["answers"] == 2000 < counted["together"]["answers"]
+            assert counted["pairs_apart"] >= counted["together"]["pairs"]
+            alone += counted["pairs_apart"] == counted["together"]["pairs"]
+    runs = len(RUNS) + len(OWN)
+    assert alone == 3 * runs
+    text_of = f"In each of the {runs} runs, the 2,000 answers of the lesson give the table alone:"
+    said.append((SHORT, text_of))
+    text_of = f"In each of the {runs} runs, the answers of the 2,000 puzzles give the table alone:"
+    said.append((COUNTS_ARE, text_of))
+    counts = len(STOPS) + len(CHECKS)
+    text_of = f"The script was corrected, and the {counts} counts ran again with it."
+    said.append((COUNTS_ARE, text_of))
     return said
 
 
-# The times of four commits of this branch, by the clock of the commits, as the text has
-# them. No file has them: `git log` of the branch does.
+def facts_of_notes(name):
+    """The last line of the notes of each chain of a run: the facts of its training."""
+    found = {}
+    for line in (FOLDER / "notes" / f"{name}.txt").read_text().splitlines():
+        fact = json.loads(line).get("fact", {})
+        if "chain" in fact:
+            found[fact["chain"]] = fact
+    assert list(found) == ["writes", "conflict", "naked"], name
+    return found
+
+
+# The times of seven commits of this branch, by the clock of the commits, as the text has
+# them. They are copies: no file has them, `git log` of the branch does, and a test has no
+# history of the branch. So a test can say that the text and the notes fit these times,
+# and not that a commit has its time.
 COMMITS = {
     "plan": "19:29:16", "small": "19:32:09", "corners": "20:04:13", "stop": "22:03:18",
-    "check": "00:05:30", "own": "03:01:11",
+    "counts": "23:28:13", "check": "00:05:30", "own": "03:01:11",
 }
 PLAN = "## 2. The plan and its bars"
 
@@ -987,11 +1059,12 @@ def test_the_order_in_time_of_the_plan_and_the_runs():
     assert 0 < between < 60 and seconds_of(first) - seconds_of(COMMITS["plan"]) > between
     said = [
         f"{between} seconds lie between the last note of the first run of the full size and "
-        "the first note of the second one.",
+        "the first note of the second one, with the 500 puzzles of the first run",
         f"the plan was committed at {COMMITS['plan']}, and the first note of the first run of "
         f"the full size is from {first}.",
         f"came into the plan at {COMMITS['small']}, {early} seconds after the first note of the "
-        f"first of them, and {wait} minutes before the first run had a result ({result}):",
+        f"first of them, and {wait} minutes before the last note of the first run of the full "
+        f"size ({result}), which comes before its result:",
         f"came into the plan at {COMMITS['corners']}, and their first note is from {corners}.",
         f"`stop_count.py` was committed at {COMMITS['stop']}, and the check of its rule came "
         f"into the plan at {COMMITS['check']} of the next day.",
@@ -1006,6 +1079,13 @@ def test_the_order_in_time_of_the_plan_and_the_runs():
     said.append(f"{text_of} and the first note of its first run is from {own}.")
     for sentence in said:
         assert part.count(sentence) == 1, sentence
+    # The first counts of `king` were committed after the first note of its first run: what
+    # ran before is the account of the author, and the text says so.
+    began = notes_of("king_200")[0]
+    assert COMMITS["stop"] < began < COMMITS["counts"]
+    text_of = f"their commit ({COMMITS['counts']}) is from after the first note of the first"
+    sentence = f"{text_of} run of the task ({began})."
+    assert part_of(FOLDER / "README.md", SHOWN).count(sentence) == 1, sentence
 
 
 def trainings_of(name):
@@ -1023,14 +1103,17 @@ def trainings_of(name):
 
 
 def test_the_runs_of_one_seed_share_the_training_of_naked():
-    """The text says that two runs with one seed are not two trainings apart. The notes of
-    the chain `naked` are the same, line for line, in the runs of the two tasks of a size
-    with one seed: its lesson with `forced` reads neither the seed nor the task, its
-    weights start at 0, and the seed gives the draws of the examples. The notes of the two
-    other chains are not the same. Those of `naked` of two seeds differ at the full size,
-    and in one line or in none at the small size. The first training of `writes` fails
-    for one seed, in both tasks of the full size."""
-    notes = {name: trainings_of(name) for name in RUNS}
+    """The text says that two runs with one seed are not two trainings apart. The progress
+    lines of the notes of the chain `naked` (`trainings_of`) are the same in the runs of
+    the two tasks of a size with one seed: its lesson with `forced` reads neither the seed
+    nor the task, its weights start at 0, and the seed gives the draws of the examples.
+    The lines of the two other chains are not the same. Those of `naked` of two seeds
+    differ at the full size, and in one line or in none at the small size. The first
+    training of `writes` fails for one seed, in both tasks of the full size, with other
+    numbers of wrong states."""
+    notes = {name: trainings_of(name) for name in RUNS | OWN}
+    for line in notes["sudoku_200"]["naked"]:
+        assert {"step", "loss", "mistakes"} <= set(json.loads(line)) and "time" not in line
     for first, second in ((PLAIN, KING), (LITTLE, CORNERS)):
         for one, other in zip(first, second, strict=True):
             assert one.rsplit("_", 1)[1] == other.rsplit("_", 1)[1]
@@ -1047,16 +1130,35 @@ def test_the_runs_of_one_seed_share_the_training_of_naked():
     alike = [seeds for seeds in alike.values() if len(seeds) > 1]
     assert alike == [[201, 202], [203, 205]]
     apart = {}
-    for size, runs in (("small", LITTLE), ("full", PLAIN)):
+    for size, runs in (("small", LITTLE), ("full", [*PLAIN, *OWN])):
         mine = [notes[name]["naked"] for name in runs]
         assert {len(one) for one in mine} == {68}
         apart[size] = [
             sum(one != other for one, other in zip(first, second, strict=True))
             for number, first in enumerate(mine) for second in mine[number + 1 :]
         ]
-    assert set(apart["small"]) == {0, 1} and min(apart["full"]) == 17
+    seeds = len(PLAIN) + len(OWN)
+    assert set(apart["small"]) == {0, 1} and len(apart["full"]) == seeds * (seeds - 1) // 2
+    assert 0 < min(apart["full"]) < 17 and seeds == 12
     trainings = len(PLAIN) + len(LITTLE)
     assert trainings == len(RUNS) // 2 == 12
+    # The last line of the notes of a chain has more than the progress: its time, for one.
+    one, other = facts_of_notes("sudoku_200")["naked"], facts_of_notes("king_200")["naked"]
+    assert one != other and one["answers"]["forced"] == other["answers"]["forced"]
+    # The first training of `writes` of the seed 204 ends when the weights of the block
+    # `writes` are whole numbers: its last progress line, before the steps start again.
+    wrong = []
+    for name in again_names():
+        states = [json.loads(line) for line in notes[name]["writes"]]
+        ends = [
+            one for one, other in zip(states, states[1:], strict=False)
+            if other["step"] < one["step"]
+        ]
+        assert len(ends) == 1 and ends[0]["part"] == "round" and ends[0]["weights"] == ["writes"]
+        wrong.append(ends[0]["mistakes"])
+    assert wrong[0] != wrong[1]
+    pairs = [read_run(name)[0]["writes"]["together"]["pairs"] for name in again_names()]
+    assert pairs[0] != pairs[1]
     for chain in ("writes", "conflict"):
         assert len({notes[name][chain] for name in RUNS}) == len(RUNS)
     again = [name for name in RUNS if read_run(name)[0]["writes"]["trainings"] > 1]
@@ -1065,14 +1167,19 @@ def test_the_runs_of_one_seed_share_the_training_of_naked():
     assert again == ["sudoku_204", "king_204"]
     part = part_of(FOLDER / "README.md", SHOWN)
     said = [
-        "The notes of this chain are the same, line for line, in the runs of the two tasks "
-        "of a size with one seed.",
-        f"So the {len(RUNS)} runs have {trainings} trainings of `naked`, one for each seed and "
-        "size.",
-        "their notes differ in one line of 68 or in none:",
-        f"At the full size the notes of two seeds differ in {min(apart['full'])} lines or more.",
+        "The 68 progress lines of this chain in the notes (a step, a loss and a number of "
+        "mistakes, with no time of day) are the same in the runs of the two tasks of a size "
+        "with one seed.",
+        f"So the {len(RUNS)} runs with the seeds 200 to 205 have {trainings} trainings of "
+        f"`naked`, one for each seed and size, and the {len(RUNS) + len(OWN)} runs have "
+        f"{trainings + len(OWN)}.",
+        "their progress lines differ in one line of 68 or in none:",
+        f"At the full size the progress lines of two of the {seeds} seeds differ in "
+        f"{min(apart['full'])} lines or more.",
         "those of the seeds 201 and 202 are the same too, and those of 203 and 205.",
-        "The first training of this chain fails for the seed 204 in both tasks,",
+        "The first training of the chain `writes` fails for the seed 204 in both tasks,",
+        f"{number(wrong[0])} states are wrong at that stage for the plain Sudoku and "
+        f"{number(wrong[1])} for `king`,",
     ]
     for sentence in said:
         assert part.count(sentence) == 1, sentence
@@ -1080,6 +1187,17 @@ def test_the_runs_of_one_seed_share_the_training_of_naked():
     half = len(LITTLE)
     sentence = f"{half} of the {2 * half} trainings of `naked` are repeats of the other {half}"
     assert part.count(sentence) == 1, sentence
+    runs = len(RUNS) + len(OWN)
+    text_of = f"In each of the {runs} runs, the learned table of `naked` is the hand-written"
+    sentence = f"{text_of} table ({trainings + len(OWN)} trainings, not {runs}: section 4)"
+    assert part.count(sentence) == 1, sentence
+    for name in RUNS | OWN:
+        assert read_run(name)[0]["naked"]["reference"] == {"naked": True}
+
+
+def again_names():
+    """The runs whose chain `writes` takes a second training."""
+    return [name for name, chain in TRAININGS if chain == "writes"]
 
 
 def sentences_of_the_king():
@@ -1135,34 +1253,48 @@ OWN_RUNS = {
 
 
 def test_the_check_of_the_task_king_with_seeds_of_its_own():
-    """The six runs of the check meet the two bars, with seeds that no other run of the
+    """The six runs of the check meet the two bars, with seeds that no earlier run of the
     project has. The seeds are 10 apart: a test draws its states with the seed 5 more and
-    the states with few candidates with 3 more, so no run of the check shares a state of
-    this kind with another run. No training of the check is a training of another run:
-    the notes of each chain are other notes than those of each other run of the full
-    size."""
+    the states with few candidates with 3 more, so no run of the check repeats a draw of
+    another run. Two draws can still have a state in common. No training of the check is
+    a training of another run: the progress lines of each chain are other lines than
+    those of each other run of the full size. The lesson of `naked` and the states of one
+    cause alone are those of each run of the full size."""
     assert list(OWN_RUNS) == list(OWN)
     check_king(OWN_RUNS)
     assert not set(OWN_SEEDS) & set(SEEDS)
     every = sorted(SEEDS + OWN_SEEDS)
     near = [(one, other) for one in OWN_SEEDS for other in every if 0 < abs(one - other) < 10]
     assert not near
-    # No script of runs of another experiment has one of these seeds.
-    for path in sorted((FOLDER.parent).glob("*/runs.sh")):
-        if path.parent != FOLDER:
-            found = re.findall(r"seeds?=([0-9,]+)", path.read_text())
+    # No log of another experiment has a command with one of these seeds. A log starts
+    # with its command, so this reads what ran, also from a loop of a script of runs.
+    commands = 0
+    for path in sorted((FOLDER.parent).glob("*/logs/*.log")):
+        if path.parent.parent != FOLDER:
+            with path.open() as lines:
+                first = lines.readline()
+            commands += first.startswith("$ ")
+            found = re.findall(r"\bseeds?=([0-9,]+)", first)
             used = {int(seed) for one in found for seed in one.split(",") if seed}
-            assert not used & set(range(290, 361)), path
+            assert not used & set(OWN_SEEDS), path
+    assert commands > 100
+    # What each run of the full size has again: the lesson of `naked`, and the states of
+    # one cause alone of `conflict`.
+    lessons = {
+        json.dumps(read_run(name)[0]["naked"]["count"], sort_keys=True) for name in PLAIN | OWN
+    }
+    assert len(lessons) == 1
+    assert {read_run(name)[0]["conflict"]["made"] for name in PLAIN | KING | OWN} == {3240}
     notes = {name: trainings_of(name) for name in PLAIN | KING | OWN}
     for chain in ("writes", "conflict", "naked"):
         for name in OWN:
             others = [notes[other][chain] for other in notes if other != name]
             assert notes[name][chain] not in others, (name, chain)
-    later = [key for key in TRAININGS if key[0] in OWN]
-    for name in OWN:
-        for chain, line in read_run(name)[0].items():
-            assert line["trainings"] == TRAININGS.get((name, chain), 1)
-    assert later == OWN_LATER
+    later = [
+        (name, chain) for name in OWN for chain, line in read_run(name)[0].items()
+        if line["trainings"] > 1
+    ]
+    assert later == OWN_LATER == [key for key in TRAININGS if key[0] in OWN]
 
 
 # The chains of the check that take more than one training.
@@ -1190,8 +1322,10 @@ def sentences_of_the_own():
         read_lines(name, OVERLAP, given)[1][0] for name, given in OWN_OVERLAPS.items()
     ]
     assert {(line["answers_seen"], line["check_seen"]) for line in seen} == {(0, 0)}
-    text_of = f"None of the {number(puzzles)} answers of these runs is an answer of a lesson,"
-    said.append((RESULTS, f"{text_of} of its test or of a count"))
+    # A count of the overlap reads the lesson, the test and the count of its own run.
+    assert {line["different"][0] for line in seen} == {500} and len(seen) == 6
+    text_of = "None of the 500 answers of a run is an answer of the lesson of that run, of its"
+    said.append((RESULTS, f"{text_of} test or of its count"))
     spent = minutes(OWN)
     said.append((RESULTS, f"The chains of a run of the check take {spent} minutes."))
     met = sum(
@@ -1213,10 +1347,12 @@ def test_the_part_of_the_main_text():
     path = FOLDER.parents[1] / "README.md"
     part = part_of(path, MAIN)
     said = []
-    for runs, cells in ((PLAIN, 81), (KING, 81)):
+    for runs in (PLAIN, KING):
         chains, learned, _, puzzles = facts_of(runs)
         assert sum(line["exact"] is True for line in chains) == len(chains) == 18
-        assert sum(one["answer"] for one in learned) == puzzles == 3000 and cells == 81
+        assert sum(one["answer"] for one in learned) == puzzles == 3000
+        # The size of a run: the cells of the count of its chain `naked`.
+        assert {read_run(name)[0]["naked"]["count"]["places"] for name in runs} == {81}
     later = [key for key, count in TRAININGS.items() if count == 2]
     assert later == [("sudoku_204", "writes"), ("king_204", "writes")] and len(TRAININGS) == 2
     text_of = "6 of 6 runs at 81 cells meet both bars. 18 of 18 chains are solved, one"
@@ -1241,8 +1377,9 @@ def test_the_part_of_the_main_text():
     said.append(f"{text_of} of {number(puzzles)} answers with no wrong grid.")
     last = read_lines("removal_sudoku", REMOVAL, REMOVALS["removal_sudoku"])[1][-1]
     assert last["same"] + last["more"] == last["states"] and last["other"] == 0
-    text_of = f"gives the same removal in {number(last['same'])} of {number(last['states'])}"
-    said.append(f"{text_of} states of one cause, and more in the other {number(last['more'])}")
+    text_of = f"removes the same candidates in {number(last['same'])} of"
+    text_of = f"{text_of} {number(last['states'])} states of one cause of the plain Sudoku, and"
+    said.append(f"{text_of} more in the other {number(last['more'])}:")
     stops = {name: read_stop(name) for name in STOPS}
     kings = [stops[f"stop_king_{seed}"][1]["last_orders"] for seed in SEEDS]
     ends = span([end for one in kings for end in (one[0], one[2])])
@@ -1254,7 +1391,9 @@ def test_the_part_of_the_main_text():
     assert {line["times"] for line in fours.values()} == {4}
     assert sum(line["wrong"] for line in fours.values()) == 0
     ended = sum(line["stops"] for line in fours.values())
-    said.append(f"It stops none of {ended} orders with a wrong table.")
+    orders = 100 * len(fours)
+    text_of = f"{ended} of {orders} orders stop before the last answer of their count, none"
+    said.append(f"{text_of} with a wrong table.")
     checks = {name: read_stop(name)[2][2] for name in CHECKS}
     assert {line["times"] for line in checks.values()} == {4}
     assert sum(line["wrong"] for line in checks.values()) == 0
@@ -1262,8 +1401,8 @@ def test_the_part_of_the_main_text():
     said.append(f"none of its {number(ended)} stops is wrong.")
     late = 200 - fours["stop_knight"]["stops"] - checks["stop_check_knight_1"]["stops"]
     assert stops["stop_knight"][1]["answers"] == 20_000
-    text_of = f"For the earlier task `knight`, {late} of 200 orders do not stop within 20,000"
-    said.append(f"{text_of} answers.")
+    text_of = f"For the earlier task `knight`, {late} of 200 orders do not stop before the last"
+    said.append(f"{text_of} of 20,000 answers.")
     chains, learned, _, puzzles = facts_of(OWN)
     first = sum(line["exact"] is True and line["trainings"] == 1 for line in chains)
     text_of = "Six more runs of `king`, with seeds that no other run has, meet both bars too:"
@@ -1300,8 +1439,8 @@ def sentences_of_the_check():
             ended[line["times"]] = ended.get(line["times"], 0) + line["stops"]
     orders = 100 * len(found)
     assert (wrong[3], wrong[4], wrong[8]) == (0, 0, 0)
-    text_of = f"{number(ended[4])} of the {number(orders)} orders stop, and each stop has the"
-    said.append(f"{text_of} table of the task.")
+    text_of = f"{number(ended[4])} of the {number(orders)} orders stop before the last answer,"
+    said.append(f"{text_of} and each stop has the table of the task.")
     text_of = f"The same holds with 3 ({number(ended[3])} orders stop) and with 8"
     said.append(f"{text_of} ({number(ended[8])}).")
     said.append(f"With 2, {wrong[2]} of {number(ended[2])} stops are wrong.")
@@ -1332,8 +1471,8 @@ def sentences_of_the_check():
     said.append(f"{text_of} than 2 times {number(most['knight'][0])}.")
     four = found["stop_check_knight_1"][2][2]
     assert four["times"] == 4 and four["stop"] is None
-    text_of = f"With 4, {100 - four['stops']} of the 100 orders of `knight` do not stop within"
-    said.append(f"{text_of} the 20,000 answers of the script,")
+    text_of = f"With 4, {100 - four['stops']} of the 100 orders of `knight` do not stop before"
+    said.append(f"{text_of} the last of the 20,000 answers of the script,")
     last = found["stop_check_knight_1"][1]["last"]
     assert 4 * last > 20_000 > COUNTED["knight"]
     said.append(f"4 times its last change is {number(4 * last)} answers.")
@@ -1348,8 +1487,9 @@ def sentences_of_the_check():
     assert set(CHECK_SEEDS["sudoku"]) | set(CHECK_SEEDS["corners"]) <= set(SEEDS)
     assert not (set(CHECK_SEEDS["king"]) | set(CHECK_SEEDS["knight"])) & set(SEEDS)
     said.append(f"their first {more[0]} and {more[1]} answers are the answers")
-    text_of = f"none of its {number(ended[4])} stops is wrong, and {orders - ended[4]} orders of"
-    short = (SHORT, f"{text_of} `knight` do not stop.")
+    text_of = f"{number(ended[4])} of its {number(orders)} orders stop, none with a wrong table,"
+    text_of = f"{text_of} and {orders - ended[4]} orders of `knight` do not stop before the last"
+    short = (SHORT, f"{text_of} answer.")
     return [*((CHECK_HEADING, sentence) for sentence in said), short]
 
 

@@ -3,11 +3,11 @@ the states that are made for one cause at a time. No training reads this script.
 
     python removal_count.py size=full task=sudoku seed=200 together=6000
 
-**The question.** With the three arguments of `README.md`, one sentence that a person
-wrote is left in the targets of the rule chains of Sudoku: a candidate is written if it is
+**The question.** With the three arguments of `README.md`, two sentences that a person
+wrote are left in the targets of the rule chains of Sudoku: a candidate is written if it is
 the one candidate left of a cause (`sentences.single`), and what is written removes each
-candidate that is never together with it. Can a count of the answers take the place of
-this sentence too, as it does for the chain `naked` (`../forced_count`)?
+candidate that is never together with it (`sentences.removed`). Can a count of the answers
+take the place of both, as it does for the chain `naked` (`../forced_count`)?
 
 **The count.** A candidate is **ruled out** in a state if it is alive, an answer of the
 table is inside the state, and no answer inside has the candidate (`ruled_out`). This
@@ -20,8 +20,9 @@ state with this part of the cause and each candidate that is not of the cause
 with the seed: the answers of its puzzles and the answers of its count (`together`).
 
 **The comparison.** In each state, the candidates that the count rules out against the
-candidates that the sentence removes (`answers.cause_roles` with the table of the
-candidates that are never together). No state has a clue or a guess.
+candidates that the sentences remove one time or more (`answers.cause_roles` with the
+table of the candidates that are never together). The target of a training is the number
+of times, which this script does not compare. No state has a clue or a guess.
 
 The arguments are key=value: `size` (small or full: full), `task` (a task of
 `tasks.PAIRS`: sudoku), `seed` (200), `lesson` (2000), `together` (6000) and `workers`.
