@@ -426,6 +426,21 @@ def test_the_rule_that_stops_the_draw_of_the_answers(scripts, monkeypatch, capsy
     # The rule looks at the table after each `step` answers: with a step of 4, the last
     # change of the late order is at 8 answers.
     assert stop.stops_of(late + [first] * 9, (2,), 4) == ({2: (16, 0)}, 8)
+    # The pairs that are left are pairs of two different candidates. With the answers 0
+    # and 1, 0 and 1, 2 and 3, the rule stops at 2 answers with `times` 2, and the one
+    # pair of the candidates 2 and 3 is left: the two candidates that no answer has yet
+    # are no pairs with themselves.
+    assert stop.stops_of([first, first, second], (2,), 1) == ({2: (2, 1)}, 3)
+    # The last look comes after the last answer, also after fewer than `step` answers:
+    # `last` is then the number of all the answers, and no multiple of `step`.
+    assert stop.stops_of([first, first, second], (2,), 2) == ({2: (None, None)}, 3)
+    # `last` is the number of answers at the look that finds the change, and not the
+    # number of the answer with the new pair: the third answer of five, with a step of 5.
+    assert stop.stops_of([first, first, second, first, first, first], (2,), 5)[1] == 5
+    # The middle of an even number of stops can have a half.
+    assert stop.middle([126, 247]) == 186.5 and stop.middle([378, 741]) == 559.5
+    assert stop.middle([100, 150]) == 125 and isinstance(stop.middle([100, 150]), int)
+    assert stop.middle([50, 100, 400]) == 100 and isinstance(stop.middle([50, 100, 400]), int)
     # The lines of the script for answers of the task `corners` of the small size.
     boxes = regions.boxes(4)
     grids = tasks.puzzles(boxes, "corners", 600, 0, "count", 1.0, 1.0)[1]

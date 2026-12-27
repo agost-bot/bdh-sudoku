@@ -11,11 +11,15 @@ chance: two candidates that an answer can have both, and that no answer of the c
 This script counts what a rule that reads only the answers gives in the place of the
 number. It trains nothing, and no training reads it.
 
-**The rule.** The answers come one after the other. `last` is the number of answers at the
-last change of the table: the last answer with two candidates that no answer before it
-has both. The draw stops when the number of answers is `times` * `last` or more. The
-script looks at the table after each `step` answers, so `last` and a stop are multiples of
-`step`.
+**The rule.** The answers come one after the other, and the script looks at the table after
+each `step` answers. The last look comes after the last answer: after fewer than `step`
+answers, if `step` does not divide their number. A look finds a change if one of its
+answers has two candidates that no answer before these answers has both. `last` is the
+number of answers at the last look that finds a change: it is not the number of the answer
+with the new pair, which can be up to `step` - 1 smaller. The draw stops at the first look
+at which the number of answers is `times` * `last` or more. So `last` and a stop are
+multiples of `step`, or the number of all the answers. `step` is a number of a person, as
+`times` is: with a larger `step`, `last` is as large or larger, and so is a stop.
 
 **The count.** The script draws `answers` answers of the kind `count` of the seed
 (`tasks.puzzles`): the first of them are the answers more of a lesson of that seed. A
@@ -39,12 +43,15 @@ Then one line for each value of `times` (`TIMES`):
 
 - `stop`: the number of answers at which the rule stops, for the answers in the order of
   the draw, and `left`: the pairs of the table at the stop that the table of all the
-  answers does not have. These are pairs by chance. Without a stop before the last answer,
-  both are null.
+  answers does not have. These are pairs by chance, of two different candidates. Without a
+  stop before the last answer, both are null. A stop at the last answer does not count: the
+  table there is the table of all the answers for sure, so such a stop says nothing of the
+  rule. An order with no stop is thus an order that does not stop before the last answer.
 - `stops`: the random orders in which the rule stops before the last answer. `least`,
   `median` and `most` are the smallest, the middle and the largest stop of these, `wrong`
   is how many of them stop with one pair left or more, and `most_left` is the most pairs
-  that one of them has left.
+  that one of them has left. The middle of an even number of stops is the mean of the two
+  middle ones (`middle`).
 
 The random orders say how much a stop depends on the order of the answers. They are
 orders of one set of answers, and not other draws.
@@ -80,12 +87,19 @@ def together(used):
     return (used.T @ used) > 0
 
 
+def middle(numbers):
+    """Return the middle one of some numbers (`np.median`): a whole number as an int, and
+    a number with a half as it is."""
+    value = float(np.median(numbers))
+    return int(value) if value.is_integer() else value
+
+
 def stops_of(used, times, step):
     """Return where the rule stops for each value of `times`, for the answers `used` in
-    their order: the number of answers at the stop, and the pairs of candidates that no
-    answer up to the stop has both and an answer after it has. A value with no stop before
-    the last answer has (None, None). Return also the number of answers at the last change
-    of the table."""
+    their order: the number of answers at the stop, and the pairs of two different
+    candidates that no answer up to the stop has both and an answer after it has. A value
+    with no stop before the last answer has (None, None). Return also the number of answers
+    at the last look that finds a change of the table."""
     used = np.asarray(used, dtype=np.float32)
     every = together(used)
     seen = np.zeros_like(every)
@@ -99,7 +113,8 @@ def stops_of(used, times, step):
         seen = new
         for value in list(open_ones):
             if count >= value * last and count < len(used):
-                found[value] = (count, int((seen != every).sum()) // 2)
+                # A candidate that no answer has yet is no pair with itself.
+                found[value] = (count, int(np.triu(seen != every, 1).sum()))
                 open_ones.remove(value)
     return {value: found.get(value, (None, None)) for value in times}, last
 
@@ -128,7 +143,7 @@ def lines_of(grids, causes, pairs, side, orders, step, seed):
         }
     ]
     if orders:
-        lines[0]["last_orders"] = [int(lasts.min()), int(np.median(lasts)), int(lasts.max())]
+        lines[0]["last_orders"] = [int(lasts.min()), middle(lasts), int(lasts.max())]
     for value in TIMES:
         ended = [one[0][value] for one in tried if one[0][value][0] is not None]
         stops = np.array([stop for stop, _ in ended])
@@ -136,7 +151,7 @@ def lines_of(grids, causes, pairs, side, orders, step, seed):
         line |= {"stops": len(ended)}
         if ended:
             line |= {
-                "least": int(stops.min()), "median": int(np.median(stops)),
+                "least": int(stops.min()), "median": middle(stops),
                 "most": int(stops.max()), "wrong": sum(left > 0 for _, left in ended),
                 "most_left": max(left for _, left in ended),
             }
