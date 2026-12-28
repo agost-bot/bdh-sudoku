@@ -1787,8 +1787,11 @@ can remove more: players call that rule "locked candidates".
   and 4 times the steps. With the earlier ones, 0 of 6 runs solve the chain. With no spare unit,
   0 of 2 runs solve it: 5 of 16 trainings give whole numbers that are right in each state of the
   lesson, with more inner neurons in use than the model has places.
-- **The search.** Neither model guesses on these puzzles. A learned model stops after a mean of
-  58.68 to 58.78 rounds, and the hand-written model after 62.54 to 62.66.
+- **The search.** The hand-written model guesses on none of these puzzles, and a learned model
+  has 9 guesses at most in its 2,000 runs: a mean of 0.0 in its log. A learned model stops after a
+  mean of 58.68 to 58.78 rounds, and the hand-written model after 62.54 to 62.66. The stronger rule
+  does not save these rounds: a rule of whole numbers for the two sentences stops after the same
+  number of rounds as one for the count, on each of the 12,000 puzzles.
 - **What the runs do not show.** No training has 81 cells. A count in one lesson of that size says
   that the stronger rule has work there: the count removes more than the sentences in 160,343 of
   1,065,888 states. A lesson of 16 cells has each of the 288 answers, so no puzzle of these runs
@@ -1830,7 +1833,7 @@ Seven tests read the logs, the notes or the text of `experiments/never_both_lear
 Ten tests read the logs or the text of `experiments/search_sentences/`.
 Ten tests read the logs or the text of `experiments/forced_count/`.
 Thirteen tests read the logs, the notes or the text of `experiments/targets_at_once/`.
-Nine tests read the logs, the notes, the script of the runs or the text of
+Ten tests read the logs, the notes, the script of the runs or the text of
 `experiments/removal_from_count/`.
 A last test reads two
 files of `results/inner/` with the saved outputs of the notebook of the inner neurons. This

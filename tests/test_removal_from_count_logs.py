@@ -6,10 +6,15 @@ import os
 import shutil
 import subprocess
 
+import numpy as np
+import pytest
 from test_forced_count_logs import flat_of, number, part_of, table_under
 from test_never_both import START
-from test_removal_rule import check_notes
+from test_removal_from_count import ORDER, SIDE, WIDTH, causes_of, every, whole_rule  # noqa: F401
+from test_removal_rule import SIZE, check_notes
+from test_targets_at_once import scripts  # noqa: F401
 
+from bdh_sudoku.backtracking import answers, inner, shared
 from bdh_sudoku.paths import REPO_DIR
 
 FOLDER = REPO_DIR / "experiments" / "removal_from_count"
@@ -314,6 +319,9 @@ def test_the_runs_of_the_two_bars():
     assert f"{told} {span(hand, two)}." in text
     same = [found["learned"]["same_run"] for found in facts.values()]
     assert f"and {span(same)} of its 2,000 runs end as the run of the hand-written" in text
+    # The mean number of guesses of a log has two decimals: 0.0 is 9 guesses at most.
+    assert round(9 / 2000, 2) == 0.0 < round(10 / 2000, 2)
+    assert "For each learned model it is 0.0, which is 9 guesses at most in 2,000 runs." in text
     clues = [chains_of(name)[1]["clues"] for name in BARS]
     assert f"The puzzles have a mean of {span(clues, two)} clues." in text
     # The two runs of a seed have the same puzzles, and their learned models the same runs.
@@ -487,8 +495,108 @@ def test_the_count_in_a_lesson_of_the_full_size():
     assert f"{told} leave, in {number(more['states'])} of 1,065,888 states." in text
     drawn = more["states"] - more["made"]
     told = f"{number(more['made'])} of these states are among the 165,888 that are made"
-    assert f"{told} for one cause, and {number(drawn)} are among the 900,000 states" in text
-    assert f"in {drawn / 900_000:.0%} of the states that a lesson draws from its puzzles" in text
+    assert f"{told} for one cause, and {number(drawn)} are among the 900,000 other" in text
+    # The other states are of two kinds, and only the random states are states of puzzles.
+    head = (FOLDER / "logs" / "harder_full_400.log").read_text().splitlines()[1]
+    assert head.startswith(FULL_HEAD) and lesson["states"] - lesson["made"] == 900_000
+    told = "Of these, 300,000 are random states of the puzzles of the lesson, and 600,000"
+    assert f"{told} are states with few candidates, which no puzzle goes into" in text
+    told = f"in {drawn / 900_000:.0%} of the states of a lesson that are not made for one"
+    assert f"{told} cause, against" in text
+    assert HEAD.endswith("{'random': 200000, 'few': 100000}")
+    told = "300,000 of 900,000 are random states at 81 cells, and 200,000 of 300,000 at 16"
+    assert f"{told} cells. No log counts the two kinds apart." in text
+
+
+# The rounds of the two rules.
+
+
+@pytest.fixture(scope="module")
+def models(every):  # noqa: F811
+    """Three models of the small size with 8 spare units: the hand-written one, and two
+    with a rule of whole numbers in the place of the learned rule of the removal, one for
+    the two sentences and one for the count (`whole_rule` of the tests of the count). The
+    rule of the two sentences has the 192 inner neurons of a candidate that is single in a
+    cause, and each one sends the line of its candidate in the table of the candidates
+    that are never together. A candidate that is single in its cell, a clue and a guess
+    send this line too. The block of the removal reads the candidates that are single in
+    their cell, the inner neurons, the clues and the guesses, in this order, and its two
+    groups have the same weights."""
+    reads, sends, peers, never = whole_rule(True)
+    single = (reads == -1).sum(axis=1) == 3
+    assert reads.shape == (320, WIDTH) and int(single.sum()) == 192
+    old_reads = np.where(single[:, None], reads, 0)
+    old_sends = np.zeros_like(sends)
+    old_sends[single] = never[reads[single].argmax(axis=1)]
+    # The rule of the two sentences gives their sum, in random states with clues and
+    # guesses and in the states that are made for one cause.
+    rng = np.random.default_rng(3)
+    alive = rng.random((4000, WIDTH)) < rng.choice([0.4, 0.6, 0.8, 0.95], (4000, 1))
+    alive = np.concatenate([alive, answers.subset_states(causes_of(), WIDTH) > 0])
+    recall, decide = np.zeros(alive.shape, dtype=int), np.zeros(alive.shape, dtype=int)
+    for state in range(0, 4000, 2):
+        recall[state, rng.integers(0, WIDTH, 2)] += 1
+        decide[state + 1, rng.integers(0, WIDTH)] += 1
+    table = answers.never_together(every, ORDER)
+    assert np.array_equal(table, never > 0)
+    found = answers.known_causes(ORDER)
+    said = answers.cause_roles(alive, recall, decide, found, ORDER, never=table, sound=False)
+    written = np.asarray(said["naked"]) + recall + decide
+    given = np.maximum(alive @ old_reads.T, 0) @ old_sends + written @ never
+    assert np.array_equal(given, np.asarray(said["causes"])) and given.max() > 5
+    hand = shared.build(SIZE.rows, SIZE.columns, SIZE.variables, SIZE.clauses, SIZE.order, pool=8)
+
+    def wired(ins, outs, first):
+        weights = np.concatenate([first, outs, never, never]).T
+        tables = {("sudoku", "hidden"): ins.astype(int)}
+        tables["sudoku", "writes"] = np.tile(weights, (2, 1)).astype(int)
+        return inner.wire(hand, tables, SIZE)
+
+    return {
+        "hand": hand,
+        "sentences": wired(old_reads, old_sends, never),
+        "count": wired(reads, sends, peers),
+    }
+
+
+@pytest.mark.parametrize("seed", SEEDS)
+def test_the_two_sentences_save_the_rounds_of_the_count(seed, models, scripts):  # noqa: F811
+    """The 2,000 puzzles of the comparison of a seed again, with the three models. The
+    hand-written model has the numbers of the log, and it guesses on no puzzle. The model
+    with the rule of the count has each number that the log has for the learned models
+    of the seed. The model with the rule of the two sentences stops after the same number
+    of rounds, with the same grid, on each puzzle: the stronger rule saves no round here.
+    The logs do not keep the learned weights, so a rule of whole numbers is in their place."""
+    tasks, measure, regions = scripts["tasks"], scripts["measure"], scripts["regions"]
+    boxes, pairs = regions.boxes(SIDE), tasks.PAIRS["sudoku"](SIDE)
+    quiz, solved = tasks.puzzles(boxes, "sudoku", 2000, seed + 1000, "comparison", 0.0, 0.0, 1)
+    logged = [chains_of(f"{group}_{seed}")[1] for group in ("pool8", "pool16")]
+    assert all(line["puzzles"] == 2000 and line["share"] == 0.0 for line in logged)
+    clues = round(float((quiz > 0).sum(axis=1).mean()), 2)
+    assert all(line["clues"] == clues for line in logged)
+    facts, hand = measure.runs_of(models["hand"], quiz, solved, pairs, boxes, 1, rounds=True)
+    assert all(line["sudoku"] == facts for line in logged)
+    assert int(hand.pushes.sum()) == 0
+    runs = {}
+    for name in ("sentences", "count"):
+        facts, runs[name] = measure.runs_of(
+            models[name], quiz, solved, pairs, boxes, 1, hand, rounds=True
+        )
+        assert all(line["learned"] == facts for line in logged), name
+        assert int(runs[name].pushes.sum()) == 0
+    assert np.array_equal(runs["sentences"].rounds, runs["count"].rounds)
+    assert np.array_equal(runs["sentences"].digits, runs["count"].digits)
+    saved = hand.rounds - runs["count"].rounds
+    assert sorted(set(saved.tolist())) == [0, 4]
+    assert int((saved == 0).sum()) == logged[0]["learned"]["same_run"]
+    text = flat_of(TEXT)
+    told = "The model with the rule of the two sentences stops after the same number of"
+    told = f"{told} rounds, with the same grid, on each of the"
+    assert f"{told} {number(2000 * len(SEEDS))} puzzles." in text
+    assert "A run of the hand-written model has 4 rounds more, or the same number." in text
+    assert "The hand-written model guesses on none of the 12,000 puzzles" in text
+    told = "rule of whole numbers for them stops after the same number of rounds as one for the"
+    assert f"{told} count, on each of the 12,000 puzzles (section 3)." in text
 
 
 MAIN = "### A count in the place of the two sentences of the removal, at 16 cells"
@@ -525,6 +633,10 @@ def test_the_main_text_of_the_removal_from_a_count():
     hand = [found["hand"] for found in facts.values()]
     told = f"a mean of {span(learned, two)} rounds, and the hand-written model after"
     said.append(f"{told} {span(hand, two)}.")
+    told = "a learned model has 9 guesses at most in its 2,000 runs: a mean of 0.0 in its"
+    said.append(f"{told} log.")
+    told = "a rule of whole numbers for the two sentences stops after the same number of rounds"
+    said.append(f"{told} as one for the count, on each of the 12,000 puzzles.")
     full = read("harder_full_400")[0]
     told = f"in {number(full['more']['states'])} of {number(full['states'])} states."
     said.append(f"the count removes more than the sentences {told}")
@@ -532,8 +644,8 @@ def test_the_main_text_of_the_removal_from_a_count():
     for sentence in said:
         assert part.count(sentence) == 1, sentence
     names = [name for name in globals() if name.startswith("test_")]
-    assert len(names) == 9
-    told = "Nine tests read the logs, the notes, the script of the runs or the text of"
+    assert len(names) == 10
+    told = "Ten tests read the logs, the notes, the script of the runs or the text of"
     assert flat_of(path).count(f"{told} `experiments/removal_from_count/`.") == 1
     lines = path.read_text().splitlines()
     first, last = lines.index(MAIN), lines.index("## Tests")

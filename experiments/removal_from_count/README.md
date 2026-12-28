@@ -27,9 +27,11 @@ the words of this text.
   chain: 48 of 48 trainings fail at the rounding. With no spare unit, 0 of 2 runs solve
   it: 5 of 16 trainings give whole numbers that are right in each state of the lesson, and
   these have more inner neurons in use than the model has places.
-- **The search changes little at this size.** Neither model guesses on these puzzles. A
-  learned model stops after a mean of 58.68 to 58.78 rounds, and the hand-written model
-  after 62.54 to 62.66.
+- **The stronger rule saves no round at this size.** The hand-written model guesses on
+  none of these puzzles. A learned model stops after a mean of 58.68 to 58.78 rounds, and
+  the hand-written model after 62.54 to 62.66. The two sentences save the same rounds: a
+  rule of whole numbers for them stops after the same number of rounds as one for the
+  count, on each of the 12,000 puzzles (section 3).
 - **What the runs do not show.** No training has 81 cells. A lesson of 16 cells has each
   of the 288 answers, so no puzzle of these runs has a new answer. More settings are by
   hand than before: the spare units, the cost, the steps and the way to count (section 5).
@@ -180,8 +182,17 @@ runs. The pilot chose four things by hand:
 `marks` and `forced`: its first form made its lesson without the marks, which is not the
 lesson of the runs. The group `full`, a count in a lesson of 81 cells, is new. After the
 last training, `harder.py` got the count `seen`: the states of a test that its lesson has
-too. The seven logs of the groups `harder` and `full` are from the last form of the
+too. The seven logs of the groups `harder` and `full` are from that form of the
 script. No training reads `harder.py`, and no training ran again.
+
+**After the review of the pull request**, the code changed again, and no log did.
+`harder.py` got two checks of its arguments: a seed is under 1000, and `marks` needs 3
+random states or more, as in a training. `sentences.ruled_times` got checks of its causes
+and of its written candidates, whole numbers of 64 bits for a sum above 32,767, and a
+faster product for the written candidates. `inner.Problems` refuses the count together
+with the teacher. No run of the logs has such arguments or such numbers. With this code,
+the seven runs of the groups `harder` and `full` print each number of their logs again,
+and only the seconds are others. No training ran again.
 
 ## 3. The results
 
@@ -220,10 +231,26 @@ Each run meets both bars.
   two or three runs at a time on one graphics card.
 - **The places.** A solved chain has 256 inner neurons in use in 11 runs and 260 in one.
   The hand-written model has 192.
-- **The rounds.** Neither model guesses on these puzzles (the mean is 0.0 in each log). A
-  learned model stops after fewer rounds in the mean, and 60 to 85 of its 2,000 runs end
-  as the run of the hand-written model does, with the same number of rounds. The two
-  learned models of one seed have the same numbers in the log.
+- **The guesses.** The hand-written model guesses on none of the 12,000 puzzles: a test
+  runs it on them again. A log has the mean number of guesses of a model with two
+  decimals. For each learned model it is 0.0, which is 9 guesses at most in 2,000 runs.
+  The logs do not keep the learned weights, so they have no exact count of the guesses of
+  a learned model.
+- **The rounds.** A learned model stops after fewer rounds in the mean, and 60 to 85 of
+  its 2,000 runs end as the run of the hand-written model does, with the same number of
+  rounds. The two learned models of one seed have the same numbers in the log.
+- **The stronger rule does not save these rounds.** A test runs three models on the 2,000
+  puzzles of each seed again: the hand-written model, and two models with a rule of whole
+  numbers in the place of the learned rule, one for the two sentences and one for the
+  count (`tests/test_removal_from_count_logs.py`). The model with the rule of the count
+  has each number that the log has for the learned models of the seed. The model with
+  the rule of the two sentences stops after the same number of rounds, with the same
+  grid, on each of the 12,000 puzzles. A run of the hand-written model has 4 rounds more,
+  or the same number. So the two sentences save these rounds already. Their sum is not
+  the sum of the hand-written model: with the sentences, a clue removes each candidate
+  that is never together with it, and in the hand-written model it removes the other
+  candidates of its cell only (`answers.cause_roles`). A rule of whole numbers is not the
+  learned rule of a run: the logs do not keep the learned weights.
 
 ### The states in which the count removes more
 
@@ -273,8 +300,10 @@ weights. The two other chains of these runs are solved, and a run has no learned
 The group `full` came after the plan. In the lesson of the seed 400 at 81 cells, the
 count removes 652,555 candidates that the two sentences leave, in 160,343 of 1,065,888
 states. 3,888 of these states are among the 165,888 that are made for one cause, and
-156,455 are among the 900,000 states that the lesson draws from its puzzles. `less` is 0.
-The count of this lesson has 8,000 answers. In the draws of `../targets_at_once`
+156,455 are among the 900,000 other states of the lesson. Of these, 300,000 are random
+states of the puzzles of the lesson, and 600,000 are states with few candidates, which
+no puzzle goes into (`inner.sudoku_few`). The log does not count the two kinds apart.
+`less` is 0. The count of this lesson has 8,000 answers. In the draws of `../targets_at_once`
 (section 6), the table of the pairs of candidates that no answer has together changes
 last after 900 to 1,350 answers.
 
@@ -297,10 +326,13 @@ has the 400 answers of the puzzles of the test, fewer than these 900.
   The 1,024 states that are made for one cause are in both. Of the states of a test in
   which the count removes more, 2,525 to 2,753 are new, and 176 to 179 are not.
 - **No run at 81 cells.** The count of the group `full` says that the stronger rule has
-  work there: in 17% of the states that a lesson draws from its puzzles, against 4.4% to
-  4.5% at 16 cells. The two lessons draw other shares of their kinds of states, so the two
-  shares are no exact comparison. The count does not say that a training finds the rule at
-  81 cells, or how many spare units it needs.
+  work there: in 17% of the states of a lesson that are not made for one cause, against
+  4.4% to 4.5% at 16 cells. These states are of two kinds: random states of the puzzles,
+  and states with few candidates, which no puzzle goes into. 300,000 of 900,000 are
+  random states at 81 cells, and 200,000 of 300,000 at 16 cells. No log counts the two
+  kinds apart. So the two shares are no exact comparison, and neither is a share of the
+  states of puzzles. The count does not say that a training finds the rule at 81 cells,
+  or how many spare units it needs.
 - **The rounding fails often.** 9 of 21 trainings stop after the rounding of the output
   weights, though each had no wrong state before its first rounding. The runs do not say
   why. In the pilot, a failed training had neurons that do one work in parts.
@@ -319,7 +351,8 @@ has the 400 answers of the puzzles of the test, fewer than these 900.
   the 192 of the hand-written model. 8 spare units are 128 places more. No run has a
   number of spare units between 0 and 8.
 - **The search.** The puzzles of these runs need no guess with the hand-written rule, so
-  the stronger rule saves rounds and no guess. No run has puzzles that need guesses.
+  the stronger rule can save no guess here. It saves no round either: the two sentences
+  save the same rounds (section 3). No run has puzzles that need guesses.
 
 ## 5. Against the two limits
 
@@ -355,4 +388,5 @@ The blocks of the chain and what they read are those of the earlier experiments
 - `../never_both/learn.py`: the training script, with the arguments `ruled` and `pool`.
 - `sentences.ruled_times` and `inner._ruled_states`: the count and its lesson.
 - `tests/test_removal_from_count.py`: the tests of the count, of the lesson and of the
-  scripts. `tests/test_removal_from_count_logs.py`: the tests of the logs and of this text.
+  scripts. `tests/test_removal_from_count_logs.py`: the tests of the logs and of this text,
+  and the puzzles of the runs again with two rules of whole numbers.
