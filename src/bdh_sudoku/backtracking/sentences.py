@@ -219,6 +219,9 @@ def ruled_out(alive, used, written=None, part=None):
 RULED_MOST = 12
 # The largest number of a table of `ruled_times` with whole numbers of 16 bits.
 RULED_TOP = int(np.iinfo(np.int16).max)
+# Real numbers of 64 bits have each whole number below this one: a sum of the written
+# candidates of a state (`_add_written`) is below it.
+EXACT = 2**53
 
 
 def _add_written(out, marks, table, most):
@@ -227,10 +230,11 @@ def _add_written(out, marks, table, most):
     and 1: for each state, the sum of the lines of the table of its written candidates.
     `most` is a number that no sum is above. The product is one of real numbers, and it
     is exact: real numbers of 32 bits are exact below `FORCED_MOST`, and those of 64 bits
-    take their place from there. A product of whole numbers of 16 bits gives the same
-    numbers, and it took about 30 times as long for states of 729 candidates with one
-    thread. The states go in parts, so that a table of real numbers has a quarter of
-    `INSIDE_CELLS` numbers at most: this changes no number."""
+    take their place from there, up to `EXACT`: the caller refuses larger sums. A product
+    of whole numbers of 16 bits gives the same numbers, and it took about 30 times as long
+    for states of 729 candidates with one thread. The states go in parts, so that a table
+    of real numbers has a quarter of `INSIDE_CELLS` numbers at most: this changes no
+    number."""
     real = np.float32 if most < FORCED_MOST else np.float64
     lines = np.asarray(table).astype(real)
     part = max(1, INSIDE_CELLS // (4 * max(1, marks.shape[1])))
@@ -274,7 +278,9 @@ def ruled_times(alive, causes, used, written=None, part=None, each=False):
     candidate twice, and a candidate that is no whole number from 0 to the number of the
     candidates - 1 (`members`): a table would take -1 as the last candidate and 1.9 as 1,
     and a candidate that is there twice would count twice. A number of `written` that is
-    no whole number of 0 or more is a `ValueError` too. `part` is that of `ruled_out`."""
+    no whole number of 0 or more is a `ValueError` too, and so is a table of `written`
+    with a number so large that the sum of a state can be `EXACT` or more. `part` is that
+    of `ruled_out`."""
     alive = np.asarray(alive) > 0
     width = alive.shape[1]
     out = np.zeros(alive.shape, dtype=np.int16)
@@ -314,7 +320,12 @@ def ruled_times(alive, causes, used, written=None, part=None, each=False):
             raise ValueError(f"{text} of 0 or more.")
         full = np.ones((width, width), dtype=bool)
         table = ruled_out(full, used, np.eye(width, dtype=bool), part)
-        most += int(marks.sum(axis=1).max()) if marks.size else 0
+        # The sums of the states are sums of whole numbers: a sum of real numbers of 16
+        # bits rounds 32,752 + 7 to 32,752, and the bound would be too low.
+        if marks.size and int(marks.max()) * width >= EXACT:
+            text = "A number of the table of the written candidates is too large"
+            raise ValueError(f"{text}: the sum of a state can be 2^53 or more.")
+        most += int(marks.astype(np.int64).sum(axis=1).max()) if marks.size else 0
         if most > RULED_TOP and out.dtype == np.int16:
             out = out.astype(np.int64)
         _add_written(out, marks, table, most)
