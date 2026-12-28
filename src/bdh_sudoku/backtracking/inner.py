@@ -5612,7 +5612,9 @@ class Problems:
       never together. A cause counts once for each of its candidates that is alive
       (`RULED_EACH`). A chain that learns `causes` then has the states of the lesson
       with these targets, and the states of the subsets of each cause. With `together`,
-      the answers more are answers of this count too.
+      the answers more are answers of this count too. The teacher gives another sum, as
+      with `together`: a record of Sudoku with `ruled` and `teacher` is a `ValueError` of
+      a lesson.
 
     No function of these is the teacher: none says what a neuron must give in a state.
     """
@@ -5960,7 +5962,9 @@ def _answer_lesson(size, puzzles, random, few, seed, most=None, guess=False, pro
     cause (`misfits` of the problems). The answers more are a check of the causes too,
     and the sum reads the causes for "single". The result of a lesson that fails has no
     facts: the reason has the number. Such problems with the teacher are a `ValueError`:
-    the teacher gives the other sum.
+    the teacher gives the other sum. So are problems with `ruled` and the teacher: the
+    check with the teacher would count each target of the count that is not the sum of
+    the teacher as a wrong example.
 
     With `marks` of the problems, the target `sound` is a mark of how a state was made
     (`_answer_roles`), and only the random states of two kinds have it: `marked` of the
@@ -5978,7 +5982,7 @@ def _answer_lesson(size, puzzles, random, few, seed, most=None, guess=False, pro
     # The data has a number of puzzles: problems with another draw do not have this limit.
     stock = given.draw is PROBLEMS["sudoku"].draw
     _answer_numbers(random, few, order if stock else None, puzzles)
-    if given.together is not None and given.teacher:
+    if (given.together is not None or given.ruled) and given.teacher:
         text = "The removal of candidates from a count of the answers is not the sum of"
         raise ValueError(f"{text} the teacher: such problems have no check with the teacher.")
     found = found_of(given, size, puzzles, seed)

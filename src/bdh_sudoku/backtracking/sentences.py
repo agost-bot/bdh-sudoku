@@ -57,6 +57,16 @@ number of times that a candidate is removed (`inner.Problems.ruled`).
 import numpy as np
 
 
+def _whole(cause, width):
+    """Raise a `ValueError` if a candidate of a cause is no whole number from 0 to
+    `width` - 1: a table would take -1 as the last candidate, with no error."""
+    for candidate in cause:
+        whole = isinstance(candidate, (int, np.integer)) and not isinstance(candidate, bool)
+        if not whole or not 0 <= candidate < width:
+            text = f"The candidate {candidate!r} of a cause is no whole number"
+            raise ValueError(f"{text} from 0 to {width - 1}.")
+
+
 def members(found, width):
     """Return the causes as a table (causes, candidates) of 0 and 1: 1 for a candidate of
     the cause. `found` is a list of causes, and a cause is a list of the numbers of its
@@ -64,11 +74,7 @@ def members(found, width):
     table would take -1 as the last candidate, with no error."""
     table = np.zeros((len(found), width), dtype=np.float32)
     for number, cause in enumerate(found):
-        for candidate in cause:
-            whole = isinstance(candidate, (int, np.integer)) and not isinstance(candidate, bool)
-            if not whole or not 0 <= candidate < width:
-                text = f"The candidate {candidate!r} of a cause is no whole number"
-                raise ValueError(f"{text} from 0 to {width - 1}.")
+        _whole(cause, width)
         table[number, list(cause)] = 1
     return table
 
@@ -211,6 +217,26 @@ def ruled_out(alive, used, written=None, part=None):
 
 
 RULED_MOST = 12
+# The largest number of a table of `ruled_times` with whole numbers of 16 bits.
+RULED_TOP = int(np.iinfo(np.int16).max)
+
+
+def _add_written(out, marks, table, most):
+    """Add to `out` (states, candidates) the product of the table of the written
+    candidates `marks` (states, candidates) and `table` (candidates, candidates) of 0
+    and 1: for each state, the sum of the lines of the table of its written candidates.
+    `most` is a number that no sum is above. The product is one of real numbers, and it
+    is exact: real numbers of 32 bits are exact below `FORCED_MOST`, and those of 64 bits
+    take their place from there. A product of whole numbers of 16 bits gives the same
+    numbers, and it took about 30 times as long for states of 729 candidates with one
+    thread. The states go in parts, so that a table of real numbers has a quarter of
+    `INSIDE_CELLS` numbers at most: this changes no number."""
+    real = np.float32 if most < FORCED_MOST else np.float64
+    lines = np.asarray(table).astype(real)
+    part = max(1, INSIDE_CELLS // (4 * max(1, marks.shape[1])))
+    for begin in range(0, len(marks), part):
+        some = marks[begin : begin + part].astype(real)
+        out[begin : begin + part] += (some @ lines).astype(out.dtype)
 
 
 def ruled_times(alive, causes, used, written=None, part=None, each=False):
@@ -239,30 +265,61 @@ def ruled_times(alive, causes, used, written=None, part=None, each=False):
     state, and not once: a cause with two candidates left that rules a candidate out
     adds 2. The candidates with a number above 0 are the same.
 
+    The numbers are whole numbers of 16 bits. If a number can be above `RULED_TOP`, the
+    sum is one of whole numbers of 64 bits, and the result has that type if a number is
+    above `RULED_TOP`: no number wraps around.
+
     A cause with more than `RULED_MOST` candidates is a `ValueError`: a cause has a count
-    for each subset of its candidates. `part` is that of `ruled_out`."""
+    for each subset of its candidates. So is a cause with no candidate, a cause with a
+    candidate twice, and a candidate that is no whole number from 0 to the number of the
+    candidates - 1 (`members`): a table would take -1 as the last candidate and 1.9 as 1,
+    and a candidate that is there twice would count twice. A number of `written` that is
+    no whole number of 0 or more is a `ValueError` too. `part` is that of `ruled_out`."""
     alive = np.asarray(alive) > 0
     width = alive.shape[1]
     out = np.zeros(alive.shape, dtype=np.int16)
+    # No number of the sum is above `most`: while it is `RULED_TOP` at most, 16 bits do.
+    most = 0
     for cause in causes:
-        cause = np.asarray(sorted(int(k) for k in cause))
+        cause = list(cause)
+        _whole(cause, width)
+        cause = [int(candidate) for candidate in cause]
+        if len(set(cause)) < len(cause) or not cause:
+            text = "has a candidate twice" if cause else "has no candidate"
+            raise ValueError(f"A cause {text}: {cause}.")
         if len(cause) > RULED_MOST:
             text = f"A cause has {len(cause)} candidates: the counts of the subsets of a cause"
             raise ValueError(f"{text} are for {RULED_MOST} at most.")
+        cause = np.asarray(sorted(cause), dtype=np.intp)
         bits = 1 << np.arange(len(cause))
         states = np.ones((2 ** len(cause), width), dtype=bool)
         states[:, cause] = (np.arange(len(states))[:, None] & bits) > 0
         table = ruled_out(states, used, part=part).astype(np.int16)
         if each:
             table = table * states[:, cause].sum(axis=1, keepdims=True).astype(np.int16)
+        most += int(table.max())
+        if most > RULED_TOP and out.dtype == np.int16:
+            out = out.astype(np.int64)
         out += table[alive[:, cause] @ bits]
     if written is not None:
         if np.shape(written) != alive.shape:
             text = f"The table of the written candidates has the form {np.shape(written)}"
             raise ValueError(f"{text}, and not {alive.shape}.")
+        marks = np.asarray(written)
+        whole = marks.dtype.kind in "biu"
+        if marks.dtype.kind == "f":
+            whole = bool(np.isfinite(marks).all() and (marks == np.floor(marks)).all())
+        if not whole or (marks.size and marks.min() < 0):
+            text = "A number of the table of the written candidates is no whole number"
+            raise ValueError(f"{text} of 0 or more.")
         full = np.ones((width, width), dtype=bool)
-        table = ruled_out(full, used, np.eye(width, dtype=bool), part).astype(np.int16)
-        out += np.asarray(written).astype(np.int16) @ table
+        table = ruled_out(full, used, np.eye(width, dtype=bool), part)
+        most += int(marks.sum(axis=1).max()) if marks.size else 0
+        if most > RULED_TOP and out.dtype == np.int16:
+            out = out.astype(np.int64)
+        _add_written(out, marks, table, most)
+    if out.dtype != np.int16 and (not out.size or out.max() <= RULED_TOP):
+        out = out.astype(np.int16)
     return out
 
 

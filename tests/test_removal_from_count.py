@@ -19,7 +19,8 @@ from test_targets_at_once import scripts  # noqa: F401
 from bdh_sudoku.backtracking import answers, inner, sentences, shared, trained
 
 ORDER, SIDE, WIDTH = 2, 4, 64
-RECORD = dataclasses.replace(inner.PROBLEMS["sudoku"], ruled=True)
+# A record with the count has no teacher: the teacher gives another sum.
+RECORD = dataclasses.replace(inner.PROBLEMS["sudoku"], ruled=True, teacher=False)
 FOLDER = Path(__file__).resolve().parent.parent / "experiments" / "removal_from_count"
 
 
@@ -336,6 +337,128 @@ def test_the_sum_of_the_count_in_states_of_the_small_sudoku(every):
     reached = error_of(sentences.ruled_times, states, [list(range(13))], used)
     assert reached == f"{text} for 12 at most."
     assert sentences.RULED_MOST == answers.SUBSET_MOST == 12
+
+
+def test_the_sum_of_the_count_checks_its_causes_and_its_written_candidates(every):
+    """A candidate of a cause that is no whole number of the table is an error, and so is
+    a candidate that a cause has twice: a table would take -3 as a candidate from the end
+    and 1.9 as 1, and a candidate that is there twice would count twice. A number of the
+    table of the written candidates that is no whole number of 0 or more is an error."""
+    used, causes = table_of(every, SIDE), causes_of()
+    full = np.ones((1, WIDTH), dtype=bool)
+    two = full.copy()
+    two[0, [number(0, 2, 1), number(0, 3, 1)]] = False
+    wanted = sentences.ruled_times(two, causes, used, each=True)
+    assert wanted.max() == 4
+    # Whole numbers of numpy are candidates, in any order and in any kind of list.
+    turned = [np.array(cause[::-1], dtype=np.int32) for cause in causes]
+    assert np.array_equal(sentences.ruled_times(two, turned, used, each=True), wanted)
+    sets = [frozenset(cause) for cause in causes]
+    assert np.array_equal(sentences.ruled_times(two, sets, used, each=True), wanted)
+    cause = causes[0]
+    text = "ValueError: The candidate {} of a cause is no whole number from 0 to 63."
+    for bad in (-3, 1.9, 64, True, "1", None, np.float64(2.0)):
+        reached = error_of(sentences.ruled_times, two, [[*cause[:3], bad]], used)
+        assert reached == text.format(repr(bad)), bad
+    twice = [cause[0], cause[1], cause[0]]
+    reached = error_of(sentences.ruled_times, two, [twice], used)
+    assert reached == f"ValueError: A cause has a candidate twice: {twice}."
+    reached = error_of(sentences.ruled_times, two, [cause, []], used)
+    assert reached == "ValueError: A cause has no candidate: []."
+    # The table of the causes has the same check of a candidate.
+    reached = error_of(sentences.members, [[0, 1.9]], WIDTH)
+    assert reached == text.format("1.9")
+    # The written candidates: a number of times is a whole number of 0 or more.
+    written = np.zeros((1, WIDTH))
+    written[0, number(2, 1, 3)] = 2.0
+    marks = written.astype(int)
+    wanted = sentences.ruled_times(full, causes, used, marks)
+    assert wanted.sum() == 20
+    assert np.array_equal(sentences.ruled_times(full, causes, used, written), wanted)
+    assert np.array_equal(sentences.ruled_times(full, causes, used, marks.astype(np.uint8)), wanted)
+    assert np.array_equal(sentences.ruled_times(full, causes, used, marks > 0), wanted // 2)
+    text = "ValueError: A number of the table of the written candidates is no whole number"
+    for bad in (-1, 0.5, np.nan, np.inf):
+        wrong = written.copy()
+        wrong[0, 5] = bad
+        reached = error_of(sentences.ruled_times, full, causes, used, wrong)
+        assert reached == f"{text} of 0 or more.", bad
+    reached = error_of(sentences.ruled_times, full, causes, used, -marks)
+    assert reached == f"{text} of 0 or more."
+    reached = error_of(sentences.ruled_times, full, causes, used, written.astype(str))
+    assert reached == f"{text} of 0 or more."
+
+
+def test_the_sum_of_the_count_does_not_wrap_around(every, monkeypatch):
+    """The numbers are whole numbers of 16 bits while they fit. A sum above 32,767 is
+    one of whole numbers of 64 bits: with 16 bits, 32,768 would be -32,768, and a target
+    above 0 would be one below 0."""
+    used = table_of(every, SIDE)
+    assert sentences.RULED_TOP == 32_767
+    full = np.ones((2, WIDTH), dtype=bool)
+    full[1, [number(0, 2, 1), number(0, 3, 1)]] = False
+    cause = causes_of()[0]
+    row = [number(0, column, 1) for column in range(4)]
+    one = sentences.ruled_times(full, [row], used, each=True)
+    assert one.dtype == np.int16 and one.max() == 2 and one[0].max() == 0
+    # The same cause 16,383 times: 32,766 fits 16 bits.
+    fits = sentences.ruled_times(full, [row] * 16_383, used, each=True)
+    assert fits.dtype == np.int16 and np.array_equal(fits, 16_383 * one.astype(int))
+    # One time more: 32,768 does not.
+    wide = sentences.ruled_times(full, [row] * 16_384, used, each=True)
+    assert wide.dtype == np.int64 and np.array_equal(wide, 16_384 * one.astype(int))
+    assert wide.max() == 32_768 and wide.min() == 0
+    # The bound of a number counts the largest number of each cause. A sum that stays
+    # under the bound keeps its 16 bits: 4 times the 4 candidates of a cause that rules
+    # nothing out in these states, and the row.
+    monkeypatch.setattr(sentences, "RULED_TOP", 5)
+    other = sentences.ruled_times(full, [cause], used, each=True)
+    assert other.max() == 0
+    low = sentences.ruled_times(full, [row, row, row, cause], used, each=True)
+    assert low.dtype == np.int64 and np.array_equal(low, 3 * one.astype(int))
+    monkeypatch.setattr(sentences, "RULED_TOP", 6)
+    low = sentences.ruled_times(full, [row, row, row, cause], used, each=True)
+    assert low.dtype == np.int16 and np.array_equal(low, 3 * one.astype(int))
+    monkeypatch.setattr(sentences, "RULED_TOP", 32_767)
+    # A candidate that is written 40,000 times.
+    written = np.zeros((2, WIDTH), dtype=np.int64)
+    written[0, number(2, 1, 3)] = 1
+    once = sentences.ruled_times(full, [], used, written)
+    assert once.dtype == np.int16 and once.sum() == 10
+    wide = sentences.ruled_times(full, [], used, 40_000 * written)
+    assert wide.dtype == np.int64 and np.array_equal(wide, 40_000 * once.astype(int))
+    # The causes and the written candidates together: the bound is 32,800, each number
+    # fits, and the result has 16 bits again.
+    both = sentences.ruled_times(full, [row] * 16_000, used, 800 * written, each=True)
+    wanted = 16_000 * one.astype(int) + 800 * once.astype(int)
+    assert both.dtype == np.int16 and np.array_equal(both, wanted)
+    assert wanted.max() == 32_000
+
+
+@pytest.mark.parametrize("most", [100, 2**24])
+def test_the_sum_of_the_written_candidates_is_a_product_of_whole_numbers(most, monkeypatch):
+    """The sum of the written candidates is the product of their table and the table of
+    what a written candidate rules out. The product of real numbers gives each number of
+    the product of whole numbers, in parts of the states too. From `FORCED_MOST` on, the
+    real numbers have 64 bits."""
+    rng = np.random.default_rng(5)
+    marks = rng.integers(0, 4, (700, 12)) * (rng.random((700, 12)) < 0.2)
+    marks[3] = most // 12
+    table = rng.random((12, 12)) < 0.4
+    wanted = marks.astype(np.int64) @ table.astype(np.int64)
+    assert wanted.max() > most // 2
+    for cells in (2**26, 4 * 12 * 7, 4):
+        monkeypatch.setattr(sentences, "INSIDE_CELLS", cells)
+        out = np.ones(marks.shape, dtype=np.int64)
+        sentences._add_written(out, marks, table, most)
+        assert np.array_equal(out, wanted + 1)
+    # Real numbers of 32 bits are not exact from `FORCED_MOST` on: the sum has 64 bits.
+    assert sentences.FORCED_MOST == 2**24
+    odd = np.array([[2**24 + 1, 0]])
+    out = np.zeros((1, 2), dtype=np.int64)
+    sentences._add_written(out, odd, np.eye(2, dtype=bool), 2**24 + 1)
+    assert out.tolist() == [[2**24 + 1, 0]]
+    assert int(np.float32(2**24 + 1)) == 2**24
 
 
 def test_the_grid_of_the_text_of_the_experiment(every):
@@ -668,6 +791,13 @@ def test_a_lesson_of_sudoku_with_the_count_of_the_removal(model, monkeypatch):
     assert inner._lesson_of(failed, layout) == {"failed": "made up", "facts": whole["facts"]}
     other = inner.Layout("sudoku", chains["conflict"], sizes, 4)
     assert len(inner._lesson_of(failed, other)) > 2
+    # The teacher gives the hand-written sum, which is not the count: a record with the
+    # count and with the teacher is an error, as one with the table of the pairs.
+    known = dataclasses.replace(RECORD, teacher=True)
+    assert inner.PROBLEMS["sudoku"].teacher and not RECORD.teacher
+    reached = error_of(inner._answer_lesson, SIZE, 300, 900, 60, 2, problems=known)
+    text = "ValueError: The removal of candidates from a count of the answers is not the sum"
+    assert reached == f"{text} of the teacher: such problems have no check with the teacher."
     # With the answers more of the table of the pairs, the count has them too.
     more = answers.puzzles_of(ORDER, 500, 9)[1]
     both = dataclasses.replace(RECORD, teacher=False, together=lambda size, seed: more)
@@ -911,10 +1041,35 @@ def test_the_states_in_which_the_count_removes_more_than_the_two_sentences(
         (("seed=-1",), "The argument `seed` is 0 or more."),
         (("few=-1",), "The argument `few` is 0 or more."),
         (("lesson=0",), "The arguments `lesson` and `workers` are 1 or more."),
+        # What a training refuses: the script counts in no lesson that no training has.
+        (
+            ("seed=1000", "lesson=60", "random=200", "few=100", "workers=1"),
+            "The argument `seed` is under 1000, as a seed of a training.",
+        ),
+        (
+            ("seed=3", "lesson=60", "random=2", "few=100", "workers=1", "marks=1"),
+            "The argument `marks` needs 3 random states or more (`random`).",
+        ),
     ):
         with pytest.raises(SystemExit) as error:
             run(harder, monkeypatch, capsys, *given)
         assert str(error.value) == reason
+    # The training script refuses both too: the seed by its arguments, and the random
+    # states when the training of the chain `conflict` starts.
+    learn = scripts["learn"]
+    with pytest.raises(SystemExit) as error:
+        run(learn, monkeypatch, capsys, "size=small", "task=sudoku", "seeds=1000")
+    assert str(error.value) == "The argument `seeds` has numbers under 1000."
+    given = ("size=small", "task=sudoku", "seeds=3", "lesson=60", "few=100", "workers=1")
+    reached = error_of(run, learn, monkeypatch, capsys, *given, "marks=1", "random=2")
+    text = "ValueError: The chain conflict of sudoku has the marks of the states for `sound`:"
+    text = f"{text} only random states have a mark, and its lesson needs three of them or"
+    assert reached == f"{text} more."
+    assert capsys.readouterr().out.startswith("small size, task sudoku, {'random': 2, 'few': 100}")
+    # With 3 random states, the script has its lines.
+    given = ("size=small", "seed=999", "lesson=60", "random=3", "few=100", "workers=1")
+    lines = run(harder, monkeypatch, capsys, *given, "marks=1")
+    assert len(lines) == 3 and json.loads(lines[1])["seed"] == 999
 
 
 def test_the_script_with_another_cost_and_other_steps(
