@@ -20,6 +20,10 @@ It trains nothing. Its lines, one for the lesson and one for the test:
 - `count` and `sentences`: the alive candidates that each target removes.
 - `more`: the alive candidates that only the count removes, the `states` with one or
   more of them, and how many of these states are among `made`.
+- `seen`, in the line of the test: the `states` of the test whose input values a state
+  of the lesson has too, and how many of them are among `made`. The first number is the
+  `test_seen` of the chain `writes` of a training. `more` then has `seen` too: how many
+  of its states are among these.
 - `less`: the alive candidates that only the sentences remove. If each candidate is in
   an answer of the count, this number is 0: the count of a cause with one candidate left
   is then the table of the sentences. A candidate that is in no answer of the count has
@@ -74,6 +78,11 @@ def compare(roles, causes, grids, order):
     }, more.any(axis=1)
 
 
+# The roles of the lesson of the count that a training gives to the chain `writes`. The
+# role `causes` is its target.
+GIVEN = ("cand", "recall", "decide", "naked")
+
+
 def lines_of(size, record, lesson, random, few, seed):
     """Return the two lines of a seed: the lesson and its test."""
     whole = inner._answer_lesson(size, lesson, random, few, seed, problems=record)
@@ -88,10 +97,21 @@ def lines_of(size, record, lesson, random, few, seed):
     causes = [sorted(int(k) for k in cause) for cause in whole["causes"]]
     facts = whole["facts"]["ruled"], whole["facts"]["check"]["ruled"]
     kinds = ("lesson", "roles", grids), ("test", "fresh", np.asarray(found["fresh_answers"]))
-    lines = []
+    lines, known = [], None
     for (kind, name, some), told in zip(kinds, facts, strict=True):
-        numbers, where = compare(whole["ruled"][name], causes, some, size.order)
+        roles = whole["ruled"][name]
+        if sorted(roles) != sorted((*GIVEN, "causes")):
+            raise SystemExit("The lesson of the count has other roles than this script.")
+        numbers, where = compare(roles, causes, some, size.order)
         numbers["more"]["made"] = int(where[len(where) - told["made"] :].sum())
+        keys = inner._keys({role: roles[role] for role in GIVEN})
+        if known is None:
+            known = set(keys)
+        else:
+            seen = np.array([key in known for key in keys])
+            made = int(seen[len(seen) - told["made"] :].sum())
+            numbers["seen"] = {"states": int(seen.sum()), "made": made}
+            numbers["more"]["seen"] = int((where & seen).sum())
         head = {"seed": seed, "states_of": kind, "states": told["states"], "made": told["made"]}
         lines.append(head | numbers | {"ruled": told})
     return lines

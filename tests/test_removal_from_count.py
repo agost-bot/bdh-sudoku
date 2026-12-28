@@ -857,6 +857,36 @@ def test_the_states_in_which_the_count_removes_more_than_the_two_sentences(
     assert lesson["ruled"] == whole["facts"]["ruled"]
     assert test["ruled"] == whole["facts"]["check"]["ruled"]
     assert "seconds" in test and "seconds" not in lesson
+    # The states of the test that the lesson has too, by their input values, and how many
+    # of the states in which the count removes more are among them. A state that is made
+    # for one cause has the same candidates in the lesson and in the test. One of its
+    # inputs is a count of the answers, so not each one is a state of the lesson here.
+    given = {
+        name: {role: np.asarray(whole["ruled"][name][role]) for role in harder.GIVEN}
+        for name in ("roles", "fresh")
+    }
+    assert sorted(whole["ruled"]["roles"]) == sorted((*harder.GIVEN, "causes"))
+    rows = {
+        name: [tuple(np.concatenate([some[role][state] for role in harder.GIVEN]).tolist())
+               for state in range(len(some["cand"]))]
+        for name, some in given.items()
+    }
+    known = set(rows["roles"])
+    seen = np.array([row in known for row in rows["fresh"]])
+    fresh = whole["ruled"]["fresh"]
+    alive = np.asarray(fresh["cand"]) > 0
+    count = (np.asarray(fresh["causes"]) > 0) & alive
+    never = answers.never_together(np.asarray(found["fresh_answers"]), ORDER)
+    said = answers.cause_roles(
+        fresh["cand"], fresh["recall"], fresh["decide"], causes, ORDER, never=never, sound=False
+    )
+    where = (count & ~((np.asarray(said["causes"]) > 0) & alive)).any(axis=1)
+    assert test["seen"] == {"states": int(seen.sum()), "made": int(seen[-1024:].sum())}
+    assert 0 < test["seen"]["made"] <= 1024
+    assert (fresh["cand"][-1024:] == whole["ruled"]["roles"]["cand"][-1024:]).all()
+    assert test["more"]["seen"] == int((where & seen).sum()) > 0
+    assert test["more"]["states"] == int(where.sum()) > test["more"]["seen"]
+    assert "seen" not in lesson and "seen" not in lesson["more"]
     # With answers more of the count, the head says so and the count has them.
     lines = run(harder, monkeypatch, capsys, *arguments, "workers=1", "together=40")
     assert lines[0] == f"{text}, together 40"
