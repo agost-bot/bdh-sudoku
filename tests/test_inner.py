@@ -6251,7 +6251,15 @@ def test_the_units_from_the_outputs_in_parts(written, monkeypatch):
 
     def watch(layout, tables, block, sample):
         asked.append((block.name, len(sample[1])))
-        return in_parts(layout, tables, block, sample)
+        parts = in_parts(layout, tables, block, sample)
+        # The parts are the outputs of each example, in the order of the examples.
+        with torch.no_grad():
+            outputs = inner._forward(layout, tables, *sample)[0]
+        whole = torch.cat([outputs[name] for name in block.targets], dim=1)
+        pieces = list(parts())
+        assert all(len(piece) <= 7 for piece in pieces) and len(pieces) > 1
+        assert torch.equal(torch.cat(pieces), whole)
+        return parts
 
     monkeypatch.setattr(inner, "_in_parts", watch)
     one, facts = inner.learn(layout, given, targets, **options)
@@ -6309,6 +6317,29 @@ def test_the_mistakes_that_come_back_have_a_limit(written, monkeypatch):
     for wrong in (-1, 1.5, "1"):
         with pytest.raises(ValueError, match="`returns` is None or a whole number from 0."):
             inner.learn(layout, given, targets, **options | {"returns": wrong})
+    # A training gives the mistakes this number of places. With `returns` 0 they have no
+    # place: the examples of its batches are those of a training that finds no mistake at
+    # its checks. A training with a half of each batch for its mistakes has other examples.
+    monkeypatch.setattr(inner, "_returning", places)
+    drawn, batch_of, found = [], inner._batch, inner._mistakes
+
+    def keep(given, targets, index, *more):
+        # The batch of a step has its examples by their numbers.
+        if torch.is_tensor(index) and len(index) == options["batch"]:
+            drawn[-1].append(index.clone())
+        return batch_of(given, targets, index, *more)
+
+    monkeypatch.setattr(inner, "_batch", keep)
+    for returns in (0, None, None):
+        if len(drawn) == 2:
+            none = lambda *given, **named: torch.zeros_like(found(*given, **named))  # noqa: E731
+            monkeypatch.setattr(inner, "_mistakes", none)
+        drawn.append([])
+        inner.learn(layout, given, targets, **options | {"returns": returns})
+    no_place, half, no_mistake = (batches[: options["steps"]] for batches in drawn)
+    assert len(no_place) == len(half) == len(no_mistake) == options["steps"]
+    assert all(torch.equal(one, two) for one, two in zip(no_place, no_mistake))
+    assert not all(torch.equal(one, two) for one, two in zip(half, no_mistake))
 
 
 def test_a_limit_from_minus_one_and_a_cost_for_each_weight(written, monkeypatch):
