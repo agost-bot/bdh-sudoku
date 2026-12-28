@@ -1838,7 +1838,7 @@ def test_a_weight_from_a_given_neuron_stays_at_zero_or_below(
     from the first weights on, and also when an idle neuron gets new weights."""
     layout, (sites, given, targets, _) = conflict.layout, conflict.found
     names = inspect.signature(inner.learn).parameters
-    assert list(names)[-4:] == ["inhibit", "per_weight", "below", "keep"]
+    assert list(names)[-5:] == ["inhibit", "per_weight", "below", "keep", "returns"]
     assert names["below"].default is False and names["keep"].default is None
     assert dict(shared_chain("sudoku", "conflict").options)["below"] is True
     options = {name: value for name, value in inner.SHARED.items() if name != "tries"}
@@ -6208,6 +6208,7 @@ def test_the_mistakes_that_come_back_have_a_limit(written, monkeypatch):
     """With `returns`, the mistakes of a check have a number of places up to the next
     check: nearly the same number in each batch, and no more than a half of a batch. With
     None, they have a half of each batch."""
+    assert inspect.signature(inner.learn).parameters["returns"].default is None
     assert {inner._returning(done, 9, 2048, 250, None) for done in range(250)} == {2048}
     # 9 mistakes that come back 8 times: 72 places in 250 batches, one in a batch at most.
     few = [inner._returning(done, 9, 2048, 250, 8) for done in range(250)]
