@@ -196,15 +196,17 @@ def causes_of():
     return [sorted(int(k) for k in cause) for cause in answers.known_causes(ORDER)]
 
 
-def slow_times(alive, causes, used, written):
-    """The sum as a loop: the count of each cause alone, and of each written candidate."""
+def slow_times(alive, causes, used, written, each=False):
+    """The sum as a loop: the count of each cause alone, and of each written candidate.
+    With `each`, a cause counts once for each of its candidates that is alive."""
     out = np.zeros(alive.shape, dtype=int)
     none = np.zeros((1, WIDTH), dtype=bool)
     for state, (some, marks) in enumerate(zip(alive, written, strict=True)):
         for cause in causes:
             alone = np.ones((1, WIDTH), dtype=bool)
             alone[0, cause] = some[cause]
-            out[state] += slow_ruled(alone, used, none)[0]
+            times = int(some[cause].sum()) if each else 1
+            out[state] += times * slow_ruled(alone, used, none)[0]
         for mark in np.flatnonzero(marks):
             one = np.zeros((1, WIDTH), dtype=bool)
             one[0, mark] = True
@@ -229,6 +231,12 @@ def test_the_sum_of_the_count_in_states_of_the_small_sudoku(every):
     }
     said, _ = said_of(two[None], none, none, every)
     assert not said.any()
+    # With `each`, a cause counts once for each of its candidates that is alive: the row
+    # has two, and so has the other box.
+    times = sentences.ruled_times(two[None], causes, used, each=True)[0]
+    assert {int(k): int(times[k]) for k in np.flatnonzero(times)} == {
+        number(1, 0, 1): 4, number(1, 1, 1): 4,
+    }
     # One place left: the row rules out the 7 candidates of the two sentences, and the box
     # next to it rules out two of them again.
     one = two.copy()
@@ -240,6 +248,11 @@ def test_the_sum_of_the_count_in_states_of_the_small_sudoku(every):
     assert {int(k): int(times[k]) for k in np.flatnonzero(times)} == wanted
     said, most = said_of(one[None], none, none, every)
     assert np.array_equal(said[0], times > 0) and most == 1
+    # With `each`: the row has one candidate left, and the box next to it has two.
+    more = sentences.ruled_times(one[None], causes, used, each=True)[0]
+    assert {int(k): int(more[k]) for k in np.flatnonzero(more)} == wanted | {
+        number(1, 0, 1): 3, number(1, 1, 1): 3,
+    }
     # No place left in the row: the row has no answer and no count, and each of the two
     # boxes still has its count, for the other box. The count of the whole state says
     # nothing here.
@@ -277,6 +290,12 @@ def test_the_sum_of_the_count_in_states_of_the_small_sudoku(every):
     assert np.array_equal(sentences.ruled_times(states, causes, used, part=3), wanted)
     turned = [cause[::-1] for cause in causes]
     assert np.array_equal(sentences.ruled_times(states, turned, used), wanted)
+    # `each` changes the numbers above 0, and not which candidates have one. It does not
+    # change what a written candidate adds.
+    more = sentences.ruled_times(states, causes, used, each=True)
+    assert np.array_equal(more > 0, wanted > 0) and (more > wanted).any()
+    clue_only = sentences.ruled_times(full[None], causes, used, written, each=True)[0]
+    assert np.array_equal(clue_only, never[number(2, 1, 3)].astype(int))
     # The errors.
     text = "ValueError: The table of the written candidates has the form (1, 64), and not"
     assert error_of(sentences.ruled_times, states, causes, used, written) == f"{text} (4, 64)."
@@ -302,18 +321,25 @@ def test_the_sum_of_the_count_is_its_loop(seed, every):
     plain = slow_times(alive, causes, used, np.zeros_like(written))
     assert np.array_equal(sentences.ruled_times(alive, causes, used), plain)
     assert wanted.max() > 2 and plain.any() and not np.array_equal(wanted, plain)
+    more = slow_times(alive, causes, used, written, each=True)
+    assert np.array_equal(sentences.ruled_times(alive, causes, used, written, each=True), more)
+    assert np.array_equal(more > 0, wanted > 0) and (more > wanted).any()
 
 
-def whole_rule():
+def whole_rule(each):
     """A rule of whole numbers for the sum of the count at 16 cells, as a check of the
     number of the places that it needs: for each inner neuron its weights from the
     candidates and its weights to the removals, then the weights from `naked` and from a
-    written candidate. An inner neuron has 1 from one candidate, -1 from two or three
-    others and no bias, and each weight to a removal is 1.
+    written candidate. An inner neuron has no bias, and each weight to a removal is 1.
 
     A row has 6 neurons for a digit: one for each cell, the digit is single there, and
     one for each half, the digit has no place in the other half. So has a column. A box
-    has 8: one for each cell, and one for each of its two rows and two columns."""
+    has 8: one for each cell, and one for each of its two rows and two columns.
+
+    With `each`, the neuron of a half reads its two cells with 1 and the two other cells
+    with -2: it gives the number of the places that are left. Without it, the neuron
+    reads one of its two cells with 1 and the two other cells with -1, and the neuron
+    of the digit that is single in the second cell gives the rest."""
     def number_of(row, column, digit):
         return (row * SIDE + column) * SIDE + digit
 
@@ -323,9 +349,9 @@ def whole_rule():
 
     reads, sends = [], []
 
-    def neuron(one, others, removed):
+    def neuron(ones, others, removed):
         weights, out = np.zeros(WIDTH), np.zeros(WIDTH)
-        weights[one], weights[others], out[removed] = 1, -1, 1
+        weights[ones], weights[others], out[removed] = 1, -len(ones), 1
         reads.append(weights)
         sends.append(out)
 
@@ -341,34 +367,43 @@ def whole_rule():
         far_down = [number_of(r, column, digit) for r in range(SIDE) if r // 2 != row // 2]
         under = [number_of(r, c, digit) for r, c in box_of(row, column) if r != row]
         beside = [number_of(r, c, digit) for r, c in box_of(row, column) if c != column]
+        # The second cell of a half gives what the neuron of the half does not, if that
+        # neuron reads the first cell only.
+        second = (not each and column % 2 == 1, not each and row % 2 == 1)
+        first = [me] if not each else None
+        in_line = first or [me, number_of(row, column ^ 1, digit)]
+        in_down = first or [me, number_of(row ^ 1, column, digit)]
         # Single in its row, and for the first cell of a half: no place in the other half.
-        neuron(me, line, cell + far_down + (under if column % 2 else []))
+        neuron([me], line, cell + far_down + (under if second[0] else []))
         if column % 2 == 0:
-            neuron(me, far_line, under)
-        neuron(me, down, cell + far_line + (beside if row % 2 else []))
+            neuron(in_line, far_line, under)
+        neuron([me], down, cell + far_line + (beside if second[1] else []))
         if row % 2 == 0:
-            neuron(me, far_down, beside)
+            neuron(in_down, far_down, beside)
         # Single in its box, and for the first cell of a row or a column of the box: no
         # place in the other one.
-        neuron(me, box, cell + (far_line if column % 2 else []) + (far_down if row % 2 else []))
+        rest = (far_line if second[0] else []) + (far_down if second[1] else [])
+        neuron([me], box, cell + rest)
         if column % 2 == 0:
-            neuron(me, under, far_line)
+            neuron(in_line, under, far_line)
         if row % 2 == 0:
-            neuron(me, beside, far_down)
+            neuron(in_down, beside, far_down)
         peers[me, sorted(set(line + down + box))] = 1
         never[me, sorted(set(line + down + box + cell))] = 1
     return np.array(reads), np.array(sends), peers, never
 
 
-def test_a_rule_of_whole_numbers_with_320_inner_neurons_gives_the_sum(every):
+@pytest.mark.parametrize("each", [False, True])
+def test_a_rule_of_whole_numbers_with_320_inner_neurons_gives_the_sum(each, every):
     """The sum of the count is a rule that the block of the removal can hold: inner
     neurons with whole numbers and no bias, and a sum of them. The rule of this test has
     320 inner neurons. The hand-written model has places for 192, three for each
     candidate, so the rule needs 8 spare units of 16 places."""
-    reads, sends, peers, never = whole_rule()
+    reads, sends, peers, never = whole_rule(each)
     assert reads.shape == sends.shape == (320, WIDTH)
-    assert set(np.unique(reads).tolist()) == {-1, 0, 1}
-    assert (reads == 1).sum(axis=1).tolist() == [1] * 320
+    single = (reads == 1).sum(axis=1) == 1
+    assert sorted(set(np.unique(reads).tolist())) == ([-2, -1, 0, 1] if each else [-1, 0, 1])
+    assert int(single.sum()) == (192 if each else 320)
     rng = np.random.default_rng(3)
     used, causes = table_of(every, SIDE), causes_of()
     parts = answers.subset_states(causes, WIDTH) > 0
@@ -377,19 +412,18 @@ def test_a_rule_of_whole_numbers_with_320_inner_neurons_gives_the_sum(every):
     written = np.zeros(alive.shape, dtype=int)
     for state in range(0, 4000, 2):
         written[state, rng.integers(0, WIDTH, 2)] += 1
-    target = sentences.ruled_times(alive, causes, used, written)
+    target = sentences.ruled_times(alive, causes, used, written, each=each)
     cells = cells_of(answers.known_causes(ORDER), SIDE)
     naked = inner._place_singles(alive, cells, used)
     fire = np.maximum(alive @ reads.T, 0)
     given = fire @ sends + naked @ peers + written @ never
     assert np.array_equal(given, target) and target.max() > 5
-    # Without the 128 neurons of the halves, the rule is that of the two sentences for
-    # the candidates that are alive, and it is not the sum.
-    single = (reads == -1).sum(axis=1) == 3
-    assert int(single.sum()) == 192
-    fewer = np.maximum(alive @ reads[single].T, 0) @ sends[single]
+    # Without the 128 neurons of the halves, the rule is not the sum: it removes less.
+    whole = (reads < 0).sum(axis=1) == 3
+    assert int(whole.sum()) == 192
+    fewer = np.maximum(alive @ reads[whole].T, 0) @ sends[whole]
     fewer = fewer + naked @ peers + written @ never
-    assert (fewer <= target).all() and (fewer < target).any()
+    assert (fewer <= target).all() and ((fewer > 0) != (target > 0)).any()
 
 
 # The lesson.
@@ -468,8 +502,11 @@ def test_the_states_and_the_targets_of_the_lesson_of_the_count(every, monkeypatc
         assert not roles["recall"][count:].any() and not roles["decide"][count:].any()
         used = table_of(some, SIDE)
         marks = np.asarray(roles["recall"] + roles["decide"]).astype(int)
-        wanted = sentences.ruled_times(roles["cand"], causes, used, marks)
+        # A cause counts once for each of its candidates that is alive.
+        wanted = sentences.ruled_times(roles["cand"], causes, used, marks, each=True)
         assert (roles["causes"] == wanted).all() and wanted.max() > 3
+        once = sentences.ruled_times(roles["cand"], causes, used, marks)
+        assert (wanted > once).any() and inner.RULED_EACH is True
         assert (roles["naked"] == inner._place_singles(roles["cand"], cells, used)).all()
     roles = made["roles"]
     # Against the two sentences, with each answer: the count removes each candidate that
