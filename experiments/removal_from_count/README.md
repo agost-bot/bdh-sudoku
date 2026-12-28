@@ -189,10 +189,10 @@ script. No training reads `harder.py`, and no training ran again.
 `harder.py` got two checks of its arguments: a seed is under 1000, and `marks` needs 3
 random states or more, as in a training. `sentences.ruled_times` got checks of its causes
 and of its written candidates, whole numbers of 64 bits for a sum above 32,767, and a
-faster product for the written candidates. `inner.Problems` refuses the count together
-with the teacher. No run of the logs has such arguments or such numbers. With this code,
-the seven runs of the groups `harder` and `full` print each number of their logs again,
-and only the seconds are others. No training ran again.
+faster product for the written candidates. A lesson refuses problems with the count and
+the teacher (`inner.Problems`). No run of the logs has such arguments or such numbers.
+With this code, the seven runs of the groups `harder` and `full` print each number of
+their logs again, and only the seconds are others. No training ran again.
 
 ## 3. The results
 
