@@ -265,7 +265,7 @@ runs test the neurons. They say little of the rule.
 - **The classes are chosen by hand.** The count chooses among the 24 orders of four given
   classes. It does not find the classes, and it does not say if other classes are better. The
   tries that led to the classes are not in the logs: what part 1 says of them, and of their
-  puzzles, is from notes. Two later experiments have no classes of a person: in
+  puzzles, is from notes. Two later experiments have no classes chosen by hand: in
   `experiments/guess_turns` a count makes the classes, and in `experiments/guess_learned`
   gradient descent learns a score of a candidate.
 - **The count is a search program too.** Its plain search is written by hand, and so is the form

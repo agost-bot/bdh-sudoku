@@ -112,7 +112,7 @@ def test_the_rules_of_a_guess():
     # A random literal of a free variable: each of them comes, and no other.
     drawn = {sat_costed.random_rule(state_of(4, 0, 3), table, rng) for _ in range(200)}
     assert drawn == {4, 5, 6, 7}
-    # The rule of a person: a clause of 2 weighs 4 and one of 3 weighs 2. The literal of
+    # The hand-written rule: a clause of 2 weighs 4 and one of 3 weighs 2. The literal of
     # not x2 is in one clause of 2 and one of 3: 6. That of x2 has 2 + 4 too, and it is
     # the first of the two.
     weights = sat_costed.reads(state_of(4), table)[:, :3] @ np.array([4, 2, 1])
@@ -219,7 +219,7 @@ def test_a_search_with_another_rule_finds_an_answer_if_there_is_one():
             runs[rule] = run
         first = sat_costed.search(table, sat_costed.first_rule, rng, 10**6)
         fewer += runs[sat_costed.short_rule].guesses - first.guesses
-    # The rule of a person makes fewer guesses than the rule of the model, in the sum.
+    # The hand-written rule makes fewer guesses than the rule of the model, in the sum.
     assert fewer < 0
 
 

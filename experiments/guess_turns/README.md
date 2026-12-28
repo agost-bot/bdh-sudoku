@@ -1,7 +1,7 @@
 # The classes of the guess from a count in turns
 
 **Short result.** The model that chooses its guess with the four causes of a candidate
-(`experiments/guess_causes`) has four classes of candidates, and a person chose them. Here a count
+(`experiments/guess_causes`) has four classes of candidates, chosen by hand. Here a count
 makes the classes. It gives each candidate a pattern: the number of the candidates of each of its
 four causes. It measures what a first guess with each pattern costs, and it puts the patterns in the
 order of this cost. A pattern starts a new class if the count is sure that it costs more than a
@@ -10,7 +10,7 @@ the classes of the turn before.
 
 On 19,955 puzzles of the second half of `data/train.csv`, which no count and no check of this
 experiment read, the classes of the last turn take back 595,859, 571,942 and 586,392 guesses: three
-counts, each with other puzzles. The four classes that a person chose take back 565,560, and the
+counts, each with other puzzles. The four classes chosen by hand take back 565,560, and the
 rule of the present model 1,087,032. So the counted classes take back 1.1% to 5.4% more guesses than
 the four classes, and 45.2% to 47.4% fewer than the rule of the present model. They do not beat the
 four classes.
@@ -53,7 +53,7 @@ no training by gradient descent ran here.
   first cell with more if no cell has 2. As classes: each pattern of a cell with 2 candidates, then
   each other pattern.
 - The **four classes** are those of `choice.py`, in the order that the count of
-  `experiments/guess_causes` gave: `both`, `cell`, `place`, `open`. A person chose them.
+  `experiments/guess_causes` gave: `both`, `cell`, `place`, `open`. They were chosen by hand.
 - A **teacher** is the rule function of the normal search program. No count of this folder reads it.
 
 ## 1. The count
@@ -222,7 +222,7 @@ are in the best class of the last turn.
   means in the least squares answer, with the mean of the values at 0. A rule is measured by the sum
   of its guesses taken back, where a long search counts more than in such a mean. No count of this
   folder has another mean.
-- **The count does not beat the choice of a person at the cap 4.** At 81 cells it gives classes that
+- **The count does not beat the choice by hand at the cap 4.** At 81 cells it gives classes that
   are a few percent behind, with no class given to it. A score that gradient descent learns, with no
   cap, is in `experiments/guess_learned`.
 

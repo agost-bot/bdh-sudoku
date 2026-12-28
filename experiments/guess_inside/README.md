@@ -61,8 +61,8 @@ Three bars and one comparison were stated before the runs of 81 cells ran. Each 
 The cost is the size of the model: 89,139 neurons, against 21,145 for the present model. 67,554 of
 them are in the seven blocks that learn.
 
-This step changes where the weights of the guess come from. It does not change what a person still
-chooses: the form of the net, the numbers of its neurons, and the numbers and the loss of the
+This step changes where the weights of the guess come from. It does not change what is still chosen
+by hand: the form of the net, the numbers of its neurons, and the numbers and the loss of the
 training are those of `guess_relayed`. Section 7 has the list.
 
 One more run, which no bar asked for: one run of the module trains each chain of the Sudoku of the
@@ -262,7 +262,7 @@ the tables of the seed in the place of the weights of the seven blocks. For the 
   the rule with no weight.
 - Each of the 16,000 runs ends with a correct grid that has the clues.
 - The present model takes back 111,320 guesses: the number of the plain search with its rule in
-  `guess_relayed`. The plain search with the four classes that a person chose takes back 58,567 on
+  `guess_relayed`. The plain search with the four classes chosen by hand takes back 58,567 on
   these puzzles there.
 - In a round of a run of the trained model, 4.59% to 5.37% of the neurons have an input above 0, and
   3.92% to 4.70% an output above 0.
@@ -451,10 +451,11 @@ One run of the module for each of the four chains, as in section 5, for the seed
 
 ## 7. What this changes, and what is still by hand
 
-The goal of this work is one training method that gives a model the rules of a task from examples,
-with no step that a person designs for the task. Two limits stand in the way. The step of the guess
-moves neither of them: it changes where the weights of one rule come from. The later step of the
-chain `naked` ends the first limit for the Sudoku of the model with the net.
+The goal of this work is one training method that gives a model the rules of a task from
+examples, with no step that is designed by hand for the task. Two limits stand in the way.
+The step of the guess moves neither of them: it changes where the weights of one rule come
+from. The later step of the chain `naked` ends the first limit for the Sudoku of the model
+with the net.
 
 **The first limit: a teacher gives the targets.** For the guess of Sudoku this limit fell before:
 since `experiments/guess_learned` the target is a cost that plain searches measure, and the causes
@@ -467,7 +468,7 @@ came from trainings with the teacher. A later experiment, `experiments/formula_a
 chains of the formulas from formulas and their answers: the search for the causes finds the two
 literals of each variable there, and no clause.
 
-**The second limit: people choose the layout.** By hand, as in `guess_relayed`:
+**The second limit: the layout is chosen by hand.** As in `guess_relayed`:
 
 - the form of the net: counters, numbers to send, marks, a weighted sum, levels;
 - the numbers of its neurons (16, 48, 15), which are now also the numbers of the neurons of the

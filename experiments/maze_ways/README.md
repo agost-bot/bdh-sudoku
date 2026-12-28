@@ -52,7 +52,7 @@ The results:
 
 What this does not do:
 
-- **The targets are sums that a person wrote.** The ways give the links. The sum that makes the
+- **The targets are hand-written sums.** The ways give the links. The sum that makes the
   targets from the links is written by hand: the search enters the first free cell that a link from
   its place enters. It is the rule of the teacher, with the links in the place of the rows and the
   columns. That the search enters a free cell only, and that it takes the first one, is not learned
@@ -60,9 +60,9 @@ What this does not do:
   `free` of the cell of a move must be on. What this neuron says is still written, and so is the
   first cell.
 - **The order of the search is a convention.** The ways do not say which neighbor comes first. The
-  order of the cells is the order of the neurons of the model: a person chose to take it.
+  order of the cells is the order of the neurons of the model, a choice by hand.
 - **The layout is by hand, and it knows the grid.** Which blocks there are, what each reads, which
-  neurons are inner, the states and the settings are chosen by a person. The larger chain shares its
+  neurons are inner, the states and the settings are chosen by hand. The larger chain shares its
   weights between the cells of the grid, and the classes of the shared weights come from the rows
   and the columns of the cells: this part still gets the grid by hand (section 7). A later
   experiment, `experiments/sites_from_data`, reads the rows and the columns from the links.
@@ -98,7 +98,7 @@ What this does not do:
   state it says what each rule neuron must give. It finds the neighbors of a cell from its row and
   its column.
 - A **link** is a pair of two cells of which the second follows the first in a way.
-- The **hand-written** weights are the weights that a person wrote for the model before any
+- The **hand-written** weights are the weights written by hand for the model before any
   training. They are the reference here.
 - A chain is **solved** if a training gives whole numbers that give each target of each example. A
   **seed** sets the random numbers of a run: the mazes, the states and the batches. A **training**
@@ -167,8 +167,8 @@ functions that fail, and the lesson is still made.
   cell free with a random chance. The function that draws them is the one of the trainings with the
   teacher (`trained.maze_random`); it gives no target. At the full size the lesson of the first seed
   has 343,995 states, and its test 68,869.
-- **The targets.** The function `maze_answers.link_roles` makes them with three sums that a person
-  wrote. Two of them read the links. `enters`: the first free cell, in the order of the cells, that
+- **The targets.** The function `maze_answers.link_roles` makes them with three hand-written
+  sums. Two of them read the links. `enters`: the first free cell, in the order of the cells, that
   a link from the place of the search enters. `can_move`: there is such a cell. The third reads no
   link. `arrived`: the search is in the goal. The state says where the goal is (`arrive`): in a
   state of a way it is the last cell of the way, and in a random state it is a random draw. So the
@@ -437,7 +437,7 @@ it adds no seed to this count. This is a count of these seeds, and no promise fo
 
 ## 7. What this changes, and what is still by hand
 
-The project asks for a training method with no step that a person designs for a task. Two limits
+The project asks for a training method with no step that is designed by hand for a task. Two limits
 measure the distance.
 
 **Limit 1: a teacher gives the targets.**
@@ -445,19 +445,21 @@ measure the distance.
 - **Gone for the maze:** no state and no target of a training comes from the rule function of the
   search program. With the earlier steps, this holds for each learned weight of each of the three
   tasks of a model with the net: Sudoku, the formulas and the maze.
-- **Still by hand:** the three sums that make the targets. Two of them read the links: they say that
-  the search goes along a link, to a free cell, to the first one, and the ways give the first of
-  these three things only. A later experiment, `experiments/fewer_targets`, takes the second one
-  from the ways too, with the neuron `free` of a cell as a person wrote it down. The third sum says
-  that the search is done in the goal. It reads no link: the goal of a state of a way is the last
-  cell of the way, and that of a random state is a random draw.
-- **Still by hand:** the order of the search. It is the order of the neurons, which a person chose
-  to take. The formulas have the same choice for their guess.
-- **Still by hand:** the states. A person chose that a state is a cell of a way with the cells
-  before it, that a random part of the grid counts as entered too with a chance of a half, which
-  gives states that a search need not reach, and that 300,000 random states come with them.
+- **Still by hand:** the three sums that make the targets. Two of them read the links: they
+  say that the search goes along a link, to a free cell, to the first one, and the ways give
+  the first of these three things only. A later experiment, `experiments/fewer_targets`,
+  takes the second one from the ways too, with the neuron `free` of a cell as it is written
+  down by hand. The third sum says that the search is done in the goal. It reads no link:
+  the goal of a state of a way is the last cell of the way, and that of a random state is a
+  random draw.
+- **Still by hand:** the order of the search. It is the order of the neurons, a choice
+  by hand. The formulas have the same choice for their guess.
+- **Still by hand:** the states. It was chosen by hand that a state is a cell of a way with
+  the cells before it, that a random part of the grid counts as entered too with a chance of
+  a half, which gives states that a search need not reach, and that 300,000 random states
+  come with them.
 
-**Limit 2: people choose the layout.**
+**Limit 2: the layout is chosen by hand.**
 
 - **Not moved:** the blocks, what each reads, and which neurons are inner are those of the
   hand-written model.
@@ -470,7 +472,7 @@ measure the distance.
   neither the rule function of the teacher nor the normal program gives an example. But the function
   that makes the mazes walks the rows and the columns, and the fact `known` of a lesson compares the
   links with the grid: it is a report, which chooses no target and stops no training.
-- **Not moved:** the settings of the chain `moves` are those that a person chose for the training
+- **Not moved:** the settings of the chain `moves` are those chosen by hand for the training
   with the teacher, and the smaller grid of its training too.
 - **New, and by hand:** the settings of the chain `arrived`. Until now this block had a training of
   its own with the teacher (`trained.py`: 3,000 steps, and a cost of 0.0001 for the size of a

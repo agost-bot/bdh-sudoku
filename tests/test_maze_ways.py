@@ -989,7 +989,7 @@ def test_the_texts_of_the_experiment_and_the_logs(scripts):
     assert "The chain of the maze had it then: the next part is for it." in main
     # What is still by hand, against the two limits.
     assert "**Limit 1: a teacher gives the targets.**" in text
-    assert "**Limit 2: people choose the layout.**" in text
+    assert "**Limit 2: the layout is chosen by hand.**" in text
     assert "the classes of its shared weights come from the rows and the columns" in flat
     assert "**The lesson is not free of the grid either.**" in text
     assert "**New, and by hand:** the settings of the chain `arrived`." in flat

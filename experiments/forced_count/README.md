@@ -1,18 +1,19 @@
 # The forced digit of a cell of Sudoku, from a count of the answers
 
-A training of this project with no teacher makes the **target** of a neuron from the answers of
-the problems of a lesson. Until now a person wrote this step as a **sentence**: a short rule that
-reads the causes of the answers. `../search_sentences` has the five sentences in one module. This
-experiment takes the first sentence out of one target: the target of the neurons `naked` of
-Sudoku. Such a neuron says that a digit is the only one that is left in its cell.
+A training of this project with no teacher makes the **target** of a neuron from the answers
+of the problems of a lesson. Until now this step was written by hand as a **sentence**: a
+short rule that reads the causes of the answers. `../search_sentences` has the five
+sentences in one module. This experiment takes the first sentence out of one target: the
+target of the neurons `naked` of Sudoku. Such a neuron says that a digit is the only one
+that is left in its cell.
 
 **Short result**
 
 - **What is new.** With the option `forced`, the target of a neuron `naked` is a **count** of the
   answers of the lesson: the candidate is alive, an answer of the lesson is inside the state, and
   each answer inside has the candidate (`sentences.forced`). No cause and no sentence goes into
-  the target. No state of the lesson is made from a puzzle or by a search. A person wrote a
-  recipe for the states: for each cell, each subset of the candidates of the cell, with each
+  the target. No state of the lesson is made from a puzzle or by a search. The states come
+  from a hand-written recipe: for each cell, each subset of the candidates of the cell, with each
   candidate of each other cell. These are 256 states for 16 cells, and 41,472 states for 81
   cells.
 - **Result: 24 of 24 runs.** For 12 seeds at each of two sizes, the first training gives the
@@ -38,8 +39,8 @@ Sudoku. Such a neuron says that a digit is the only one that is left in its cell
   search it can give other numbers. With one answer of the lesson inside the state, it names each
   candidate of that answer. With no answer of the lesson inside, it names none. The two also
   agree in some states that the recipe does not have: in a state that is an answer of the lesson,
-  the count and the sentence name each candidate of the state. But a person chose the states of
-  the lesson, and the count is the rule in each of them. So the recipe has a part of what the
+  the count and the sentence name each candidate of the state. But the states of the lesson were
+  chosen by hand, and the count is the rule in each of them. So the recipe has a part of what the
   sentence had.
 - **With the cells as the sites, the check of the teacher has no input that a site did not see.**
   A neuron of a site reads the candidates of one cell, and the lesson has each of the 16 sets of
@@ -59,7 +60,7 @@ Sudoku. Such a neuron says that a digit is the only one that is left in its cell
 ## 1. The words
 
 - The **model** is one net of neurons of the BDH family. It solves a Sudoku by a search inside
-  the model, and a person wrote the search. A **small** model has a grid of 16 cells with the
+  the model, and the search is hand-written. A **small** model has a grid of 16 cells with the
   digits 1 to 4. A **full** model has 81 cells and the digits 1 to 9.
 - A **candidate** is one digit in one cell. The small grid has 64 candidates, and the full grid
   729. A **state** of the search says which candidates are **alive**: the search did not remove
@@ -70,8 +71,8 @@ Sudoku. Such a neuron says that a digit is the only one that is left in its cell
   answers of a lesson finds the causes, with no rule of the puzzle (`answers.causes`). For
   Sudoku they are the cells, and the digits of each row, column and box.
 - A cause is a **place** if its candidates are one cell. The lesson is given the cell of each
-  candidate: the candidate of a digit in a cell has the number cell * side + digit, and a
-  person wrote this number. No search finds the cells.
+  candidate: the candidate of a digit in a cell has the number cell * side + digit, and
+  this number is hand-written. No search finds the cells.
 - A **target** is the value that a neuron must have in a state of a lesson. The **teacher** is
   the rule function of a normal search program. It gives no target here. It is a check after
   a training.
@@ -81,8 +82,8 @@ Sudoku. Such a neuron says that a digit is the only one that is left in its cell
 - A **site** is a place where the same work is done. The weights of the sites of a chain are
   tied: a training has one set of weights for all sites. A chain with **one site** has no tied
   weights.
-- The **hand-written table** is the table of weights of the block in the model that a person
-  wrote. In it, a neuron of `naked` reads the candidates of its own cell only.
+- The **hand-written table** is the table of weights of the block in the hand-written
+  model. In it, a neuron of `naked` reads the candidates of its own cell only.
 
 ## 2. The count
 
@@ -258,18 +259,18 @@ of the searches and in the random states of the teacher.
 
 ## 6. Against the two limits
 
-The project has two limits on the way to a general training method. Limit 1: a teacher or a
-person gives the targets. Limit 2: a person chooses the layout, which is the chains, what they
-read, the examples and the settings.
+The project has two limits on the way to a general training method. Limit 1: the targets
+come from a teacher or are written by hand. Limit 2: the layout, which is the chains, what
+they read, the examples and the settings, is chosen by hand.
 
 Limit 1, the targets of the rule neurons of Sudoku:
 
 | Target | Before this experiment | Now |
 |---|---|---|
 | A candidate is forced in its cell (`naked`) | sentence 1, for the cause of the cell | a count of the answers, with `forced` |
-| A candidate is removed (`causes`) | a sum that a person wrote, or with `together` sentence 3 with a count (`../removal_rule`); what is written is sentence 1, a clue and a guess | no change |
+| A candidate is removed (`causes`) | a hand-written sum, or with `together` sentence 3 with a count (`../removal_rule`); what is written is sentence 1, a clue and a guess | no change |
 | The state is dead (`sound`) | sentence 2, or with `marks` a mark and a count (`../search_sentences`) | no change |
-| The kinds of states that have a mark, with `marks` | a person chose them (`../search_sentences`) | no change |
+| The kinds of states that have a mark, with `marks` | chosen by hand (`../search_sentences`) | no change |
 | The guess (`branch`) | the cells of a class, the smallest digit | no change |
 | The input `naked` of the lesson of the chain `writes` | sentence 1 | no change |
 | Which candidates are one cell | the number of a candidate | no change |
@@ -281,13 +282,13 @@ Limit 2, the layout:
 
 | Item | Change |
 |---|---|
-| The states of a lesson | one recipe more, by a person: a part of one cell, and all of each other cell |
+| The states of a lesson | one hand-written recipe more: a part of one cell, and all of each other cell |
 | The sites of the chain `naked` | one choice more: the cells as the sites. A neuron then reads its own cell only, as in the hand-written table, and a training has 16 or 81 weights. With one site and the settings as they are, no seed of the full size is solved |
 | The settings | no new number: the lesson has the 2,000 puzzles of a seed |
 | The 380,000 states that one chain asks the teacher | no change: a lesson from answers asks the teacher nothing |
 
 The recipe of the states is the cost of this step. A count of the answers can take the place of
-the sentence because a person chose states in which the count sees one cell. The knowledge that
+the sentence because states in which the count sees one cell were chosen by hand. The knowledge that
 a forced digit of a cell depends on that cell alone moved from the target to the states, and
 the sites say it once more: they give a neuron the candidates of its cell as its only inputs.
 

@@ -609,8 +609,8 @@ def read_stop(name):
 
 def test_the_counts_of_the_rule_that_stops_the_draw():
     """The logs of `stop_count.py`. The table of all the answers of a count is the table
-    of the runs of its task. It changes last at far fewer answers than a person gave the
-    count of a lesson, in the order of the draw and in each of 100 random orders. The
+    of the runs of its task. It changes last at far fewer answers than the number set by hand
+    for the count of a lesson, in the order of the draw and in each of 100 random orders. The
     rule stops some orders with a pair by chance for `times` 2 or 3, and none for 4 or 8."""
     assert list(STOPPED) == list(STOPS)
     given = COUNTED

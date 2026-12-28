@@ -1,8 +1,8 @@
 # A learned score for the guess
 
-**Short result.** The model of `experiments/guess_causes` chooses its guess with four classes of
-candidates, and a person chose them. The count of `experiments/guess_turns` makes classes from
-patterns, and a person chose the form of a pattern and its cap. Here gradient descent learns a
+**Short result.** The model of `experiments/guess_causes` chooses its guess with four classes
+of candidates, chosen by hand. The count of `experiments/guess_turns` makes classes from
+patterns, and the form of a pattern and its cap were chosen by hand. Here gradient descent learns a
 **score**: a small net that reads how many candidates each of the four causes of a candidate has,
 and gives the candidate a cost. No class is given, and no cap. 15 levels cut the cost into 16
 classes, and the guess is the first candidate of the best class that a candidate of the state has. A
@@ -12,7 +12,7 @@ A training reads puzzles of the first half of `data/train.csv`, and each measure
 its second half. Six trainings, each with other puzzles, are measured on 19,645 puzzles that no
 training and no check of this experiment read, and with which no choice of it was made. A plain
 search with the score of the last turn takes back 501,573, 529,130, 533,944, 492,501, 543,961 and
-495,907 guesses. The four classes that a person chose take back 553,396, and the rule of the present
+495,907 guesses. The four classes chosen by hand take back 553,396, and the rule of the present
 model 1,079,043. So the learned scores take back 1.7% to 11.0% fewer guesses than the four classes,
 and 49.6% to 54.4% fewer than the rule of the present model. Each of the 6 trainings is ahead of the
 four classes. The scores of two trainings differ by several percent, so one training does not say
@@ -34,8 +34,8 @@ guess by guess, the guesses of the plain search with its score.
 At 16 cells, on puzzles with few clues, the learned scores need 32.1% to 33.4% fewer guesses than
 the four classes.
 
-A person still chose what the net reads: the number of the candidates of each of the four causes.
-Section 9 has the list.
+What the net reads was still chosen by hand: the number of the candidates of each of the
+four causes. Section 9 has the list.
 
 ## The words
 
@@ -62,7 +62,7 @@ Section 9 has the list.
 - The **rule of the present model** (`circuit.build(3)`): the first cell with 2 candidates, or the
   first cell with more if no cell has 2.
 - The **four classes** are those of `choice.py`, in the order that the count of
-  `experiments/guess_causes` gave. A person chose them.
+  `experiments/guess_causes` gave. They were chosen by hand.
 - A **teacher** is the rule function of the normal search program. No training of this folder reads
   it.
 

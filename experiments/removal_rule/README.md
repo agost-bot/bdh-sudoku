@@ -1,7 +1,7 @@
 # One rule for the removal of candidates, from a count of the answers
 
-A training of this project with no teacher makes the target of a neuron from answers, by a sum that
-a person wrote for the task. This experiment replaces one of these sums of Sudoku, the one for the
+A training of this project with no teacher makes the target of a neuron from answers, by a
+hand-written sum for the task. This experiment replaces one of these sums of Sudoku, the one for the
 removal of candidates, by a sentence that names no cell, no row and no kind of rule, and a table
 that a count over the answers fills.
 
@@ -10,9 +10,9 @@ that a count over the answers fills.
 **written** when the search takes it as a part of the answer: a clue, a guess, or the one candidate
 left of a cause.
 
-- **Before.** A person wrote which written candidate removes which other candidate, in two parts
-  with different rules: one for the candidates of the same cell, one for the candidates of the same
-  row, column or box. The answers gave only the causes.
+- **Before.** Which written candidate removes which other candidate was written by hand, in
+  two parts with different rules: one for the candidates of the same cell, one for the
+  candidates of the same row, column or box. The answers gave only the causes.
 - **Now, with the argument `together`.** One sentence: *a written candidate removes each candidate
   that is never together with it in an answer.* "Never together" is a table that a count fills: for
   each two candidates, whether an answer of the count has both (`answers.never_together`).
@@ -37,10 +37,11 @@ left of a cause.
   of its test has two candidates that the table keeps apart. At the full size none of these 400
   answers is an answer of the count. At the small size each of them is, and this check says
   nothing there.
-- **Against the two limits of the project** (section 6). Limit 1, the targets: one of the sums that
-  a person wrote for Sudoku is gone, and the sentence in its place does not name the task. The sums
-  for a candidate that is single in a cause, and for a state with no answer, are as before, and so
-  is each sum of the mazes and of the formulas. Limit 2, the layout: nothing moved.
+- **Against the two limits of the project** (section 6). Limit 1, the targets: one of the
+  hand-written sums of Sudoku is gone, and the sentence in its place does not name the task.
+  The sums for a candidate that is single in a cause, and for a state with no answer, are as
+  before, and so is each sum of the mazes and of the formulas. Limit 2, the layout: nothing
+  moved.
 
 ## 1. The words
 
@@ -66,12 +67,12 @@ left of a cause.
   function of a normal search program: no step here runs one.
 - Two candidates are **never together** if no answer of a count has both.
 
-## 2. The sum that a person wrote, and the sentence in its place
+## 2. The hand-written sum, and the sentence in its place
 
 Both make the target of the removal from the same things: the state, the causes of the answers, the
 clues and the guess. `answers.cause_roles` has both.
 
-**The sum that a person wrote** has two parts, and the parts treat the causes in two ways.
+**The hand-written sum** has two parts, and the parts treat the causes in two ways.
 
 1. A candidate that is single in a cause removes each candidate that shares a cause with it, *but
    for the causes that are a cell*.
@@ -98,7 +99,7 @@ table, the sentence removes what the two parts of the sum remove, and more:
 - a candidate that is the last one of its cell also removes the other digits of its cell (they are
   gone already: this changes a number and no candidate);
 - a clue or a guess also removes its digit from its row, its column and its box at once. With the
-  sum of the person this took two steps: the clue removed the other digits of its cell, and the
+  hand-written sum this took two steps: the clue removed the other digits of its cell, and the
   digit, then single in its cell, removed the rest.
 
 So a search with the rule of the sentence is not the search of the hand-written model. With a
@@ -137,7 +138,7 @@ lesson fails with the reason.
 - `answers.never_together(grids, order)` is the count, and `answers.both(grids, never, order)` the
   number of answers that have two candidates which the table keeps apart.
 - `answers.cause_roles(..., never=table)` makes the target of the removal with the sentence. Without
-  `never` it is the sum that a person wrote.
+  `never` it is the hand-written sum.
 - `inner.Problems` has a field more, `together`: a function that gives more answers for the count.
   With it, a lesson counts the answers of its puzzles and these answers, and its states have the
   targets of the sentence (`inner._answer_lesson`). The lesson fails if an answer more does not
@@ -164,7 +165,7 @@ candidates that are never together, and each of the 320 has a cause with both ca
 
 | Run | Removal | Chains with exact whole numbers | Trainings of a chain | Rule of `writes` |
 | --- | --- | ---: | ---: | --- |
-| `small_sums_0` | the sum of a person | 3 of 3 | 1 | that of the hand-written model |
+| `small_sums_0` | the hand-written sum | 3 of 3 | 1 | that of the hand-written model |
 | `small_count_0` | the count | 3 of 3 | 1 | another |
 | `small_count_1` | the count | 3 of 3 | 1 | another |
 | `small_count_2` | the count | 3 of 3 | 1 | another |
@@ -191,7 +192,7 @@ finds (4.3 clues of 16 as a mean), next to the hand-written model of Sudoku:
 "Same run" counts the puzzles for which the run of the learned model ends as the run of the
 hand-written model does, with its last grid, and has its numbers of guesses, of guesses taken back
 and of rounds. It is one number for all of these: a log does not say in which of them a run is
-another. With the sum of a person the learned rule is that of the hand-written model, and each of
+another. With the hand-written sum the learned rule is that of the hand-written model, and each of
 the 2,000 runs is the same run. With the count the answers are the same, and about 65 of 2,000 runs
 only: by the sentence a clue removes more in a step (section 2), so a run can have fewer rounds.
 The mean number of guesses of a puzzle is 0.0 for each model. A log has this mean with two
@@ -233,7 +234,7 @@ same given values as a state of the lesson, for the seeds 0 and 1.
 
 - **A second training.** With the seed 1, the first training of `writes` ends with whole numbers
   that are wrong in 521,652 of the 900,000 states of its lesson, and a second one, with other
-  random weights and the same lesson, is exact. This happens with the sum of a person too: the
+  random weights and the same lesson, is exact. This happens with the hand-written sum too: the
   training of `../never_both` on puzzles of the knight has it. With the seed 0, the first training
   of `naked` stops in its first part, and the second one is exact.
 
@@ -263,16 +264,16 @@ A run takes about half an hour with one graphics card if each chain has one trai
 an hour with a second training of `writes`: one training of `writes` takes 1,612 seconds, and the
 two of the seed 1 take 3,278.
 
-## 6. What a person chose, and the two limits of the project
+## 6. What was chosen by hand, and the two limits of the project
 
 The project asks for one training method that gives a model the rules of a task from examples, with
-no step that a person designs for the task. Two limits stand in the way: a teacher gives the
-targets, and people choose the layout of the model and of the training.
+no step that is designed by hand for the task. Two limits stand in the way: a teacher gives the
+targets, and the layout of the model and of the training is chosen by hand.
 
-**What a person chose here.**
+**What was chosen by hand here.**
 
 1. **The sentence.** "A written candidate removes each candidate that is never together with it" is
-   still a rule that a person wrote. It is a rule about search, and not about Sudoku: it holds for
+   still a hand-written rule. It is a rule about search, and not about Sudoku: it holds for
    each task whose state is a set of candidates and whose answers have some of them.
 2. **What "written" means:** single in a cause, a clue, or the guess. These are the three ways of
    the model of Sudoku to take a candidate as a part of the answer, and they are as before.
@@ -291,9 +292,9 @@ targets, and people choose the layout of the model and of the training.
   `conflict`). These two also name no rule of Sudoku, but the first still tells a cell from each
   other cause. The sums of the mazes and of the formulas are untouched: a formula has its rules in
   its clauses and not in what its answers have in common, so this count does not apply to them.
-- **Limit 2, people choose the layout.** Nothing moved. Which neurons learn together, what a block
-  reads, the examples and the settings are as before. The number of the answers of the count is one
-  setting more.
+- **Limit 2, the layout is chosen by hand.** Nothing moved. Which neurons learn together,
+  what a block reads, the examples and the settings are as before. The number of the answers
+  of the count is one setting more.
 
 ## 7. What this does not show
 
@@ -309,15 +310,15 @@ targets, and people choose the layout of the model and of the training.
 - **That the search with the learned rule gives the answer of each puzzle.** It does for 2,000
   puzzles of each of 3 seeds at the small size, and for 500 of each of 2 seeds at the full size.
 - **That the learned weights are the rule of the sentence in each state.** A chain is exact in the
-  states of its lesson and of its test. No check here compares its weights with weights that a
-  person would write for the sentence.
-- **The other sums that a person wrote.** A candidate that is single in a cause, and a state with
+  states of its lesson and of its test. No check here compares its weights with weights
+  written by hand for the sentence.
+- **The other hand-written sums.** A candidate that is single in a cause, and a state with
   no answer, are as before, and so is each sum of the mazes and of the formulas.
 ## 8. The files
 
 - `run.sh` writes a log, whose first line is its command. `runs.sh` has the runs of the logs in
   their order. The script of each run is `../never_both/learn.py`.
-- `logs/` and `notes/`: `small_sums_0` is a run with the sum that a person wrote, for the
+- `logs/` and `notes/`: `small_sums_0` is a run with the hand-written sum, for the
   comparison. `small_count_0`, `small_count_1` and `small_count_2` are the runs of section 4, and
   `full_count_0` and `full_count_1` those of section 5. The notes have the states of the
   trainings. `overlap_0` and `overlap_1` are the counts of the puzzles of the runs of section 5,

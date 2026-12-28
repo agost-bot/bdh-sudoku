@@ -4,7 +4,7 @@ The trainings of this repository give a model the rules of three tasks: Sudoku, 
 (SAT). Since the last experiments, their lessons come from problems and their answers, with no
 teacher. This experiment measures how far that is from a method for a task that nobody prepared the
 code for. It gives the training a fourth task, for which no file of `src/` was written, and lists
-what a person had to add.
+what had to be added by hand.
 
 **The short result.**
 
@@ -24,10 +24,10 @@ what a person had to add.
   answer, and 24,000 of 24,000 runs on puzzles with few clues end with a right grid. Each run ends
   with the grid of the run of the hand-written model of the regions, after as many guesses, guesses
   taken back and rounds.
-- **What a person had to add: four things** (section 8). A program that makes puzzles and answers of
-  the task, with the settings of its puzzles; a record of the task, which is the record of Sudoku
-  with three other functions and one switch; that switch in the module, which is not about this
-  task; and the choice of regions that the model has places for.
+- **What had to be added by hand: four things** (section 8). A program that makes puzzles
+  and answers of the task, with the settings of its puzzles; a record of the task, which is
+  the record of Sudoku with three other functions and one switch; that switch in the module,
+  which is not about this task; and the choice of regions that the model has places for.
 - **The limit that this found: the places.** The chain `conflict` of the model of Sudoku has exactly
   as many places for inner neurons as Sudoku has rules: 324. The search finds each set of candidates
   of which each answer has exactly one, also a set that no rule names. With more sets than places,
@@ -200,10 +200,10 @@ no layout gives the sets of its rules only, and 6 give more than 2,000 sets, wit
 with 1,000. So for these 70 layouts, more answers do not take the other sets away. The other 980
 layouts have one count only, with 120 answers, and the 2 of the paragraph before with 480.
 
-So a person chose the regions of the task with the search of the module, so that the lesson fits the
-model and the hand-written model of the check has the rules that a lesson can find. The result of
-this experiment is thus: the method works for a task of this family that the model has the places
-for. It is not: the method works for any regions.
+So the regions of the task were chosen by hand with the search of the module, so that the
+lesson fits the model and the hand-written model of the check has the rules that a lesson
+can find. The result of this experiment is thus: the method works for a task of this family
+that the model has the places for. It is not: the method works for any regions.
 
 ## 5. The trainings
 
@@ -387,16 +387,16 @@ puzzles of the same program (`logs/boxes_small.log`, the small size, the seeds 0
 its 4,000 runs with a right grid, as the model of Sudoku does. So the regions of a lesson, and
 nothing else, decide which rules a training learns.
 
-## 8. What a person had to add
+## 8. What had to be added by hand
 
 The project asks for one training method that gives a model the rules of a task from examples, with
-no step that a person designs for the task. This is the list for this task.
+no step that is designed by hand for the task. This is the list for this task.
 
 **Added for the task:**
 
 1. **The data** (`regions.py`, 332 lines): a program that makes answers and puzzles of the task.
-   With a file of puzzles and answers it would be a reader of the file. Its settings are choices of
-   a person too. A puzzle of a training keeps the clues of 30% to 60% of its cells, and more if a
+   With a file of puzzles and answers it would be a reader of the file. Its settings are chosen
+   by hand too. A puzzle of a training keeps the clues of 30% to 60% of its cells, and more if a
    clue cannot go while the puzzle has one answer. A search for an answer starts again after 2,000
    steps.
 2. **The record of the task** (`problems_of` in `train.py`): the record of Sudoku with 4 other
@@ -412,7 +412,7 @@ no step that a person designs for the task. This is the list for this task.
 
 For the checks only, and read by no training: the hand-written model of the regions, the comparison
 of two rules, the runs with their two sets of puzzles, and the counts of the puzzles and the states
-that are there more than once. The settings of the two sets are choices of a person too: 2,000
+that are there more than once. The settings of the two sets are chosen by hand too: 2,000
 puzzles of each for a seed, and the share of the clues of the set `few clues`, 25% to 45%, which
 trials chose (section 5).
 
@@ -430,12 +430,12 @@ trials chose (section 5).
 **Against the two limits of the project.**
 
 - **Limit 1, a teacher gives the targets.** No teacher runs here, also not as a check. But the sums
-  that make a target from a cause are those that a person wrote for Sudoku. They fit the task
+  that make a target from a cause are those written by hand for Sudoku. They fit the task
   because its rules have the form of the rules of Sudoku: each digit once in a set of cells. A rule
   of another form, as a sum of the digits of a region, is no cause, and the search would not find
   it.
-- **Limit 2, people choose the layout.** Nothing moved. The layout of Sudoku fits the task because
-  the task was chosen to fit it, down to the number of the places.
+- **Limit 2, the layout is chosen by hand.** Nothing moved. The layout of Sudoku fits the
+  task because the task was chosen to fit it, down to the number of the places.
 
 **What a next step can be.**
 

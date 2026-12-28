@@ -1,8 +1,8 @@
-# Fewer targets that a person wrote
+# Fewer hand-written targets
 
-This experiment asks how a lesson with no teacher can have fewer targets that a person wrote down as
-a rule. It has two parts: a count that ends one way to get there, and a search that finds a part of
-the rule of the maze in the ways out of mazes.
+This experiment asks how a lesson with no teacher can have fewer targets that are written
+down by hand as a rule. It has two parts: a count that ends one way to get there, and a
+search that finds a part of the rule of the maze in the ways out of mazes.
 
 **The short result.**
 
@@ -16,12 +16,12 @@ the rule of the maze in the ways out of mazes.
   of 14, and the rule of this target would stay in the lesson. No training ran for this way
   (sections 1 and 2).
 - **A count finds two conditions of a move in the ways.** The lesson of the maze had its targets
-  from a sum that a person wrote: the search enters the first free cell that a link from its place
+  from a hand-written sum: the search enters the first free cell that a link from its place
   enters. A count over the steps of the ways now finds what the steps into a cell have in common:
   the search was in a neighbor of the cell, and the cell was free. The count gets the state of a
   search as the model has it: the neuron `here` of the place of the search, and the neuron `free` of
-  each cell that is no wall and that the search did not enter. A person wrote down what these
-  neurons say. The count is not told which cells are neighbors, and not which neurons matter for a
+  each cell that is no wall and that the search did not enter. What these neurons say was written
+  down by hand. The count is not told which cells are neighbors, and not which neurons matter for a
   step into a cell: it finds that (sections 3 and 4).
 - **The targets are the same numbers.** With the 2,000 mazes of a lesson, each of 40 draws at each
   size gives these two things and nothing more. So does the lesson of each of the 24 trainings of
@@ -29,7 +29,7 @@ the rule of the maze in the ways out of mazes.
   is the number of the sum before in each state: a test compares them. The six trainings of each log
   of `experiments/maze_ways` ran again with this lesson, and each of the 76 lines is the line of the
   log there but for its seconds (section 5).
-- **What a person still writes for the targets of the maze.** What the neurons `here` and `free`
+- **What is still hand-written for the targets of the maze.** What the neurons `here` and `free`
   say. That the search takes the first of the cells that it can enter, in the order of the cells.
   That it can move if there is such a cell, and that it has arrived if it is in the goal. That the
   cell of a move must be free and next to the place is no longer written down (section 6).
@@ -53,8 +53,8 @@ the rule of the maze in the ways out of mazes.
 - The **teacher** is the rule function of a normal search program. In the first trainings it gave
   each target. Since `experiments/answer_targets`, `experiments/formula_answers` and
   `experiments/maze_ways`, a **lesson** has no teacher: its targets come from puzzles and their
-  answers. But a person wrote the sums that make a target from an answer, with knowledge of the
-  rule.
+  answers. But the sums that make a target from an answer were written by hand, with knowledge of
+  the rule.
 - A **maze** is a grid of cells. A cell is free or a wall, one free cell is the start and one is the
   goal. A **way** is the answer of a maze: cells from the start to the goal, each one a neighbor of
   the cell before it, none a wall and none two times. A **step** of a way goes from a cell of the
@@ -136,7 +136,7 @@ against a training of this chain.
   the literal has no value. The block `writes` gets the target `falsify`, and the sum of that target
   reads which literals a clause forces. The lesson makes these values with the same rule: a clause
   forces a literal only while its variable has no value (`sat_answers.states`,
-  `sat_answers.cause_roles`). A person would write one sum less, and the same knowledge.
+  `sat_answers.cause_roles`). So there would be one hand-written sum less, with the same knowledge.
 - **The neuron has a gate.** The count of the attention opens the gate of a neuron of `force`. A
   training of a chain has no gate inside the chain: its inner neurons are sums with a threshold. So
   this chain needs a new kind of training first.
@@ -151,12 +151,12 @@ example, as the fit of the costs does for the guess of Sudoku.
 The other way is to find a condition of a target in the answers, in place of writing it down. For
 the maze this works with a count.
 
-A way is a list of steps, and each step enters a cell. Take each step of each way of a lesson, with
-the state of the search before the step (`maze_answers.steps`): where the search is, and which cells
-are free. A person wrote down this form of a state, which is the one of the model: one neuron `here`
-is on, that of the place of the search, and the neuron `free` of a cell is on if the cell is no wall
-and no cell of the way so far. `maze_answers.common` counts, for each cell, over the steps that
-enter it:
+A way is a list of steps, and each step enters a cell. Take each step of each way of a
+lesson, with the state of the search before the step (`maze_answers.steps`): where the
+search is, and which cells are free. This form of a state, which is the one of the model,
+was written down by hand: one neuron `here` is on, that of the place of the search, and the
+neuron `free` of a cell is on if the cell is no wall and no cell of the way so far.
+`maze_answers.common` counts, for each cell, over the steps that enter it:
 
 - the neurons that were on in each of these steps (`always`),
 - the neurons that were on in none of them (`never`).
@@ -186,7 +186,7 @@ on in each state.
 
 The lesson of the maze takes its targets from this (`maze_answers.move_roles`): the search enters
 the first cell, in the order of the cells, that the state allows, and it can move if there is such a
-cell. A person wrote these two things. The sum that a person wrote for the same target stays in the
+cell. These two things were written by hand. The hand-written sum for the same target stays in the
 module as a check (`maze_answers.link_roles`): the first free cell that a link from the place
 enters.
 
@@ -265,7 +265,7 @@ The full size, 16 rows and 16 columns (`logs/steps_full.log`):
 Two things are behind this heading, and they are not the same thing.
 
 - **With the rule of the grid, the targets are equal.** The targets of the count are then the
-  targets of the sum that a person wrote, in each state: a test compares the two in random states at
+  targets of the hand-written sum, in each state: a test compares the two in random states at
   both sizes, with the rule of the grid as it is written down (`tests/test_maze_answers.py`). And
   the lesson of each training of the logs has this rule, by the count of section 4. So a training
   with the new lesson gets the same examples as before.
@@ -291,32 +291,33 @@ them changes a training of these two sizes.
 ## 6. What this changes, and what is still by hand
 
 The project asks for one training method that gives a model the rules of a task from examples, with
-no step that a person designs for the task. Two limits stand in the way.
+no step that is designed by hand for the task. Two limits stand in the way.
 
 **Limit 1: a teacher gives the targets.**
 
 - **Moved a little, for the maze.** Two conditions of a move come from the ways and no longer from a
   sum: that the search goes to a neighbor, and that the cell is free. The first was already found as
   the links.
-- **Still written by a person for the maze:** what the neurons `here` and `free` of a state say, and
+- **Still hand-written for the maze:** what the neurons `here` and `free` of a state say, and
   with it what a free cell is: no wall, and not entered. That the search takes the first cell that
   it can enter, in the order of the cells. That it can move if there is such a cell. And that it has
   arrived if it is in the goal. A way gives no order of the neighbors of a cell.
 - **The count finds conditions of one form only:** a neuron that is on each time, or off each time,
   for one choice. It cannot find "one of these neurons is on" but through the neurons that are off
   each time, and it finds no number, as "two clauses force this literal".
-- **Sudoku and the formulas are as they were.** A person wrote each sum of their targets. For most
-  chains it is a sum over the causes of the answers. Two have another source: the chain of the guess
-  of Sudoku has a fit of measured costs and no target of an example, and `sound` of the formulas
-  says what an answer is, with no cause: a state is sound if an answer of its formula is inside it
-  (`sat_answers.states`). No count of this kind ran for these tasks: their states are made by hand
-  from an answer, and not by the steps of an answer.
+- **Sudoku and the formulas are as they were.** Each sum of their targets was written by
+  hand. For most chains it is a sum over the causes of the answers. Two have another source:
+  the chain of the guess of Sudoku has a fit of measured costs and no target of an example,
+  and `sound` of the formulas says what an answer is, with no cause: a state is sound if an
+  answer of its formula is inside it (`sat_answers.states`). No count of this kind ran for
+  these tasks: their states are made by hand from an answer, and not by the steps of an
+  answer.
 - **A grid of one row or one column has no lesson.** The cell at an end has one neighbor, and each
   step into it has this neighbor as the place of the search, which is thus never free. A search
   never has a free place, and a random state of a lesson can have one: the targets would differ
   there. A lesson refuses such a grid with a reason. No model here is such a grid.
 
-**Limit 2: people choose the layout.**
+**Limit 2: the layout is chosen by hand.**
 
 - **Not moved.** Which neurons a rule may read is still chosen by hand: the count gets the groups
   `here` and `free`, which are the groups that the chain `moves` reads. With the group of the goal
@@ -324,7 +325,7 @@ no step that a person designs for the task. Two limits stand in the way.
   chain cannot read that.
 - **The grid still gives the shared weights of the chain `moves`.** A weight between two cells
   depends on their offset only, in rows and in columns, and it is 0 for an offset above 1
-  (`inner._grid_sites`, `Chain.reach`). A person gives the rows and the columns for that. A
+  (`inner._grid_sites`, `Chain.reach`). The rows and the columns for that are given by hand. A
   later experiment, `experiments/sites_from_data`, reads them from the links.
 - The states of the count are made by hand from a way: the search goes along the way with no step
   back. And the mazes are made up with knowledge of the grid.

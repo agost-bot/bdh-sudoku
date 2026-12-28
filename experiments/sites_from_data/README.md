@@ -1,6 +1,6 @@
 # The sites of a chain from the data, and one first half of a lesson
 
-This experiment takes two things that a person told a training out of the lesson of a chain: the
+This experiment takes two things that a training was told by hand out of the lesson of a chain: the
 rows and the columns of the maze, and which neurons of a formula belong to one variable. Both now
 come from the answers of the problems of the lesson. It also gives the three tasks one function for
 the first half of a lesson.
@@ -15,7 +15,7 @@ the first half of a lesson.
   them, and a check can only refuse a lesson (section 2).
 - **Which literals are one variable comes from the answers.** Two chains of the formulas took it
   from the order of the neurons. Now they take it from the causes that the search finds in the
-  answers of the lesson. This is a narrow step: the form in which a person wrote an answer has the
+  answers of the lesson. This is a narrow step: the hand-written form of an answer has the
   two literals of a variable as a pair with one true member, so the pairs are there for the search
   to find (section 4).
 - **The logs of the trainings came out the same.** Four logs of trainings ran again with the new
@@ -64,7 +64,7 @@ the first half of a lesson.
 With ways enough, the links of a lesson are the pairs of two neighbors of the grid: this is the
 result of `experiments/maze_ways`. `maze_answers.grid_of` now reads a row and a column for each cell
 from the links alone. It is not told the rows and the columns of the grid. It gets the number of the
-cells, as the size of the table of the links. Two things in it are from a person: it looks for a
+cells, as the size of the table of the links. Two things in it are chosen by hand: it looks for a
 grid of rows and columns and for nothing else, and it takes the first corner by the numbers of the
 cells.
 
@@ -96,12 +96,13 @@ position. Two checks read them (`inner._link_sites`): the links are for as many 
 has, and the grid of the links has as many rows and as many columns as the model. Each check can
 only refuse a lesson: the chain then has no training, and its line has the reason.
 
-The second check is there because links with some missing can be a grid of another form. A way that
-goes through each of the 12 cells of the small size, with no other link, is one line of 12 cells.
-`grid_of` reads it as a grid of one row, and the weights of such sites would be shared between the
-wrong cells. The check has a cost for the claim of this text: a person still gives the rows and the
-columns, for a refusal. With ways that step between neighbors of the grid of the model, the two
-checks pass only with each link of the grid: a grid of as many rows and columns has as many links.
+The second check is there because links with some missing can be a grid of another form. A
+way that goes through each of the 12 cells of the small size, with no other link, is one
+line of 12 cells. `grid_of` reads it as a grid of one row, and the weights of such sites
+would be shared between the wrong cells. The check has a cost for the claim of this text:
+the rows and the columns are still given by hand, for a refusal. With ways that step between
+neighbors of the grid of the model, the two checks pass only with each link of the grid: a
+grid of as many rows and columns has as many links.
 
 ## 3. How often the links give the grid
 
@@ -178,13 +179,13 @@ as the model has variables.
 **What the search is given, and what it finds.** An answer of a formula is a value for each
 variable. A lesson writes it as literals (`sat_answers.true_literals`): two numbers for each
 variable, side by side, one for the variable and one for its opposite, and exactly one of the two is
-true. A person wrote this form, and in it the two literals of a variable are a cause by
+true. This form was written by hand, and in it the two literals of a variable are a cause by
 construction. The search does not read the order of the numbers. It finds the pairs among all sets
 of literals, and with few answers it finds other sets too, which the checks of a lesson refuse. So
 the step is narrow: the sites of the two chains now read the found pairs, and no longer the order of
 the neurons.
 
-Four things about these sites are still from a person. The form of an answer as literals. The order
+Four things about these sites are still given by hand. The form of an answer as literals. The order
 of the sites, which is that of the smallest literal of each cause, and the order of the two literals
 of a site, the smaller one first. The two lists of the groups that have a neuron for each literal or
 for each cause (`inner.LITERAL_GROUPS`, `inner.CAUSE_GROUPS`): a group gets its sites by its name,
@@ -281,14 +282,14 @@ One chain with no teacher does not use this function: the chain of the guess of 
 method "cost". It has no lesson of states. It draws its puzzles from the data itself
 (`inner._cost_chain`), and `problems` does not reach it.
 
-The second half is still a function of its own for each task: which states a lesson has, and the
-sums that make a target from the found things. This is where most of the knowledge of a person about
-a task still is.
+The second half is still a function of its own for each task: which states a lesson has, and
+the sums that make a target from the found things. This is where most of the hand-written
+knowledge about a task still is.
 
 ## 7. What this changes, and what is still by hand
 
 The project asks for one training method that gives a model the rules of a task from examples, with
-no step that a person designs for the task. Two limits stand in the way.
+no step that is designed by hand for the task. Two limits stand in the way.
 
 **Limit 1: a teacher gives the targets.**
 
@@ -297,12 +298,12 @@ no step that a person designs for the task. Two limits stand in the way.
   checks of a lesson, now gives no training of the chain `moves`. The check reads the links, and the
   rows and the columns of the model.
 
-**Limit 2: people choose the layout.**
+**Limit 2: the layout is chosen by hand.**
 
 - **Moved, for two things, and narrowly.** The positions of the cells of the maze, and which
   literals are one site, are read from the answers of a lesson, and no longer from the sizes of the
   model or the order of the neurons.
-- **What a person still gives for these two things.** For the maze: that the cells make a grid of
+- **What is still given by hand for these two things.** For the maze: that the cells make a grid of
   rows and columns, the numbers of the cells for the choice of the first corner, and the rows and
   the columns of the model for two checks of the sites, which can only refuse a lesson. For the
   formulas: the form of an answer as literals, which has the pairs in it, the order of the sites,
@@ -317,7 +318,7 @@ no step that a person designs for the task. Two limits stand in the way.
   In a group with a neuron for each candidate, the neuron number i is of the cell number i divided
   by the number of the digits, and its digit is the rest of this division. In a group with a neuron
   for each clause, the neuron number i is of the clause number i.
-- **Still chosen by a person for each chain:** which blocks train together, which groups a block may
+- **Still chosen by hand for each chain:** which blocks train together, which groups a block may
   read, that a chain has sites at all and of which kind, the states of a lesson, and the settings of
   a training.
 - **The form of the positions is chosen too.** `grid_of` looks for a grid of rows and columns, and

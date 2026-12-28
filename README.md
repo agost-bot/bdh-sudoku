@@ -455,7 +455,7 @@ and the models of the later sections (the maze, SAT and the three tasks) use the
 
 ### Classes of the guess from a count in turns
 
-A person chose the four classes of the rule above. `bdh_sudoku.backtracking.patterns` lets a
+The four classes of the rule above were chosen by hand. `bdh_sudoku.backtracking.patterns` lets a
 count make the classes. It gives each candidate a pattern: the number of the candidates of each
 of its four causes, up to a cap of 4. It measures what a first guess with each pattern costs,
 and it puts the patterns in the order of this cost: a pattern starts a new class if the count is
@@ -470,25 +470,24 @@ ran. `experiments/guess_turns/README.md` has the count and the runs.
 
 ### A learned score for the guess
 
-The classes above come from a person, or from a count of patterns whose form a person chose.
-`bdh_sudoku.backtracking.scored` has a small net that gives each candidate a cost. The net reads
-how many candidates each of the four causes of the candidate has: no class is given, and no cap.
-`bdh_sudoku.backtracking.learned` sets its weights by gradient descent, in turns, from the costs
-of first guesses that plain searches measure. It reads puzzles and their answers, and no
-teacher. `circuit.build(3, score=...)` writes the net into the model as neurons, so the model
-makes the guess itself. On 19,645 puzzles of the second half of `train.csv` that no training and
-no check of this part read, and with which no choice of it was made, plain searches with the
-last scores of six trainings take back 1.7% to 11.0% fewer guesses than the four classes: each
-of the six is ahead, and the scores of two trainings differ by several percent. The model was
-run with the scores of three of the trainings, and has 44,351 to 49,454 neurons with them. On
-199,391 puzzles that no training read, each of its runs ends with a correct grid that has the
-clues, and it takes back 4.4% to 10.6% fewer guesses than the model with the four classes. A
-person still chose what the net reads. `experiments/guess_learned/README.md` has the training
-and the runs.
+The classes above were chosen by hand, or come from a count of patterns whose form was chosen by
+hand. `bdh_sudoku.backtracking.scored` has a small net that gives each candidate a cost. The net
+reads how many candidates each of the four causes of the candidate has: no class is given, and no
+cap. `bdh_sudoku.backtracking.learned` sets its weights by gradient descent, in turns, from the
+costs of first guesses that plain searches measure. It reads puzzles and their answers, and no
+teacher. `circuit.build(3, score=...)` writes the net into the model as neurons, so the model makes
+the guess itself. On 19,645 puzzles of the second half of `train.csv` that no training and no check
+of this part read, and with which no choice of it was made, plain searches with the last scores of
+six trainings take back 1.7% to 11.0% fewer guesses than the four classes: each of the six is
+ahead, and the scores of two trainings differ by several percent. The model was run with the scores
+of three of the trainings, and has 44,351 to 49,454 neurons with them. On 199,391 puzzles that no
+training read, each of its runs ends with a correct grid that has the clues, and it takes back 4.4%
+to 10.6% fewer guesses than the model with the four classes. What the net reads was still chosen by
+hand. `experiments/guess_learned/README.md` has the training and the runs.
 
 ### A layout of the net from the graph of the causes
 
-A person chose what the net above reads, and which causes share their weights.
+What the net above reads, and which causes share their weights, were chosen by hand.
 `bdh_sudoku.backtracking.relayed` takes this layout from the graph of the causes: the candidates,
 the causes, and which candidate is in which cause. A rule that knows no cell, no row and no box says
 which causes are of one kind, and the causes of one kind share their weights: for Sudoku it finds
@@ -509,38 +508,38 @@ searches with the six nets that also hear take back 52.1% to 57.7% fewer guesses
 classes, and 45.9% to 55.8% fewer than the learned score above of the same seed. `circuit.build(3,
 score=...)` writes such a net into the model as neurons. The model was run with three of the nets
 and has 80,172 neurons. On the same puzzles, each of its runs ends with a correct grid that has the
-clues, and it takes back 53.5% to 57.7% fewer guesses than the model with the four classes. A person
-still chooses the form of the net and of the training, and the training runs outside the model: the
+clues, and it takes back 53.5% to 57.7% fewer guesses than the model with the four classes. The form
+of the net and of the training is still chosen by hand, and the training runs outside the model: the
 next part moves it into the module of the inner neurons. `experiments/guess_relayed/README.md` has
 the layout, the training and the runs.
 
 ### The guess as a chain of the module of the inner neurons
 
-The training of the net above ran outside the model, and a program built a model around each trained
-net. Now the model for three tasks has the neurons of the net before a training, in a fixed form:
-for each candidate 16 numbers to send, 48 marks and 15 levels. It has 89,139 neurons, against 21,145
-with no net, and with no score its guess is the first open candidate. The module of the inner
-neurons (below) trains the guess as one more chain of Sudoku, with a new method `cost`. The method
-runs the training of `costed` with the puzzles and the answers of the chain, makes a table of
-weights for each of the seven blocks of the net (`relayed.tables`), and checks in states of searches
-that each neuron of these blocks has, with its table, the output of the learned rule. `inner.wire`
-then puts the tables into the model: a training changes weights of the model, and no neuron. Three
-bars and one comparison were stated before the runs. For each of six seeds, the training in the
-module gives the score of the training above with the same seed, number for number: these are the
-same trainings, and no new measure of the rule. No state of a check is wrong (0 of 3,600). On the
-2,000 puzzles of the check of each seed, the model with the tables ends each run with a correct grid
-that has the clues, and for each puzzle it makes, guess by guess, the guesses of the plain search
-with the learned rule: it takes back 25,658 guesses as a mean of the six seeds. For the seed 0, the
-model with the net takes back 162,796 guesses before its training and 27,300 after it, and the model
-with no net takes back 111,320. The same counts hold with the learned weights of a saved run for the
-other chains. One more run of the module trains the chains of Sudoku together, from 2,000
-puzzles and their answers, for the seed 0: the model with its tables takes back the same 27,300
-guesses. The search of a model with the net waits 3 rounds longer at each rest. On 3,000 mazes and
-1,000 formulas, each model with the net still has the answer and each move or guess of the normal
-programs, and the mean of the rounds of a run of a set is 5.0% to 19.4% higher. This part changes
-where the weights of the guess come from. A person still chooses the form of the net, the numbers of
-its neurons, and the numbers and the loss of the training. `experiments/guess_inside/README.md` has
-the trainings and the runs.
+The training of the net above ran outside the model, and a program built a model around each
+trained net. Now the model for three tasks has the neurons of the net before a training, in a fixed
+form: for each candidate 16 numbers to send, 48 marks and 15 levels. It has 89,139 neurons, against
+21,145 with no net, and with no score its guess is the first open candidate. The module of the
+inner neurons (below) trains the guess as one more chain of Sudoku, with a new method `cost`. The
+method runs the training of `costed` with the puzzles and the answers of the chain, makes a table
+of weights for each of the seven blocks of the net (`relayed.tables`), and checks in states of
+searches that each neuron of these blocks has, with its table, the output of the learned rule.
+`inner.wire` then puts the tables into the model: a training changes weights of the model, and no
+neuron. Three bars and one comparison were stated before the runs. For each of six seeds, the
+training in the module gives the score of the training above with the same seed, number for number:
+these are the same trainings, and no new measure of the rule. No state of a check is wrong (0 of
+3,600). On the 2,000 puzzles of the check of each seed, the model with the tables ends each run
+with a correct grid that has the clues, and for each puzzle it makes, guess by guess, the guesses
+of the plain search with the learned rule: it takes back 25,658 guesses as a mean of the six seeds.
+For the seed 0, the model with the net takes back 162,796 guesses before its training and 27,300
+after it, and the model with no net takes back 111,320. The same counts hold with the learned
+weights of a saved run for the other chains. One more run of the module trains the chains of Sudoku
+together, from 2,000 puzzles and their answers, for the seed 0: the model with its tables takes
+back the same 27,300 guesses. The search of a model with the net waits 3 rounds longer at each
+rest. On 3,000 mazes and 1,000 formulas, each model with the net still has the answer and each move
+or guess of the normal programs, and the mean of the rounds of a run of a set is 5.0% to 19.4%
+higher. This part changes where the weights of the guess come from. The form of the net, the
+numbers of its neurons, and the numbers and the loss of the training are still chosen by hand.
+`experiments/guess_inside/README.md` has the trainings and the runs.
 
 ### The block `naked` of Sudoku from puzzles and answers
 
@@ -1127,8 +1126,8 @@ of the rule neurons gets no target (`bdh_sudoku.backtracking.inner`).
   more than the examples: it asks the teacher for the targets of states that it makes. Its
   324 neurons that count the candidates of a cell at the full size are not learned weight by
   weight: they come from a list of settings, under the assumption that each cell has the
-  same counters. The methods `build` and `derive` are each for one form of rule, and a
-  person chose them for their chains with knowledge of the rules. Which blocks are inner,
+  same counters. The methods `build` and `derive` are each for one form of rule, and
+  they were chosen by hand for their chains with knowledge of the rules. Which blocks are inner,
   the groups that a block can read and the number of places are chosen by hand too. The
   examples are designed with knowledge of the rules, and the settings come from tries. Exact
   on examples is no proof, and the comparison runs a sample of the problems. The model of
@@ -1216,8 +1215,8 @@ no program solves a formula. Two things come from the answers.
 - **Which literals belong together.** The search that finds the causes in the answers of Sudoku
   reads these answers too. A cause is a set of literals of which each answer has exactly one true
   literal, and the search is not told what a variable is. It finds the two literals of each
-  variable. The targets of `values`, of `writes` and of `can_branch` are sums over these pairs. A
-  person wrote the sums: they are the rule of the teacher, with the causes in the place of the
+  variable. The targets of `values`, of `writes` and of `can_branch` are sums over these pairs. The
+  sums are hand-written: they are the rule of the teacher, with the causes in the place of the
   variables.
 - **What an answer is.** The chain `conflict` has no such sum. Its lesson has states of two kinds
   with a mark. A state with the answer of its formula inside is sound. A state with a value for each
@@ -1253,7 +1252,7 @@ formulas: the clauses
 are not learned, a hand-written attention reads them from the synapses. For three of the four
 chains, the answers give only which two literals are one variable, and the sums that make the
 targets hold the rest of the rule. The blocks, what they read, the sites of the shared weights, the
-two kinds of states and the settings of each chain are chosen by a person. The settings of `writes`
+two kinds of states and the settings of each chain are chosen by hand. The settings of `writes`
 and `can_branch` as chains are new choices of this step, and no run compared them with others. And
 the learned tables give the outputs of the hand-written ones, so the search is the same search: the
 model guesses the first variable with no value. `experiments/formula_answers/README.md` has the
@@ -1272,11 +1271,11 @@ random, so no program solves a maze. One thing comes from the ways.
 
 - **Which cells are next to each other.** A link is a pair of two cells of which the second follows
   the first in a way. What reads the ways gets the numbers of the cells only, and no row and no
-  column. With the 2,000 mazes of a lesson, the links are the 960 pairs of two neighbors of the grid
-  of 16 by 16 cells, for each of 40 draws. The targets of the chain `moves` are sums over the links.
-  A person wrote the sums: the search enters the first free cell that a link from its place enters.
-  The target of `arrived` reads no link: it says that the search is in the goal, which is the last
-  cell of the way in a state of a way.
+  column. With the 2,000 mazes of a lesson, the links are the 960 pairs of two neighbors of the
+  grid of 16 by 16 cells, for each of 40 draws. The targets of the chain `moves` are sums over the
+  links. The sums are hand-written: the search enters the first free cell that a link from its
+  place enters. The target of `arrived` reads no link: it says that the search is in the goal,
+  which is the last cell of the way in a state of a way.
 
 A way gives no order of the neighbors of a cell: a search may try each free neighbor that it did not
 enter, and a way does not say which one first. The targets take the order of the cells, which is the
@@ -1314,9 +1313,9 @@ check: with 500 mazes at the full size, 4 of 40 lessons do. A fact of the lesson
 links with the grid says so, and no step of the method reads it. `experiments/maze_ways/README.md`
 has the runs.
 
-### Fewer targets that a person wrote
+### Fewer hand-written targets
 
-A lesson with no teacher still has its targets from sums that a person wrote, with knowledge of the
+A lesson with no teacher still has its targets from hand-written sums, with knowledge of the
 rule. `experiments/fewer_targets` asks how a lesson can have fewer of them. It has two parts.
 
 - **Longer chains do not get there, with the present training.** A group of neurons with a target
@@ -1331,17 +1330,17 @@ rule. `experiments/fewer_targets` asks how a lesson can have fewer of them. It h
 - **A count finds two conditions of a move of the maze in the ways.** The lesson of the maze took
   its targets from a sum: the search enters the first free cell that a link from its place enters.
   `maze_answers.moves` now counts, for each cell, which neurons were on in each step of a way into
-  the cell, and which in none. It gets the state of a search as the model has it, which a person
-  wrote down: the neuron `here` of the place, and the neuron `free` of each cell that is no wall and
-  was not entered. It is not told which cells are neighbors, and not which neurons matter for a step
+  the cell, and which in none. It gets the state of a search as the model has it, written down by
+  hand: the neuron `here` of the place, and the neuron `free` of each cell that is no wall and was
+  not entered. It is not told which cells are neighbors, and not which neurons matter for a step
   into a cell. With the 2,000 mazes of a lesson, each of 40 draws at each size gives two things and
   nothing more: the search was in a neighbor of the cell, and the cell was free. So does the lesson
   of each training of the logs. The lesson takes its targets from them (`maze_answers.move_roles`),
   and with them a target is the number of the sum before in each state. The four logs of the
-  trainings of `experiments/maze_ways` ran again, and each of the 76 lines is the line there but for
-  its seconds.
+  trainings of `experiments/maze_ways` ran again, and each of the 76 lines is the line there but
+  for its seconds.
 
-Still written by a person for the targets of the maze: what the neurons `here` and `free` say, that
+Still hand-written for the targets of the maze: what the neurons `here` and `free` say, that
 the search takes the first of the cells that it can enter, in the order of the cells, that it can
 move if there is such a cell, and that it has arrived if it is in the goal. The grid still gives the
 shared weights of the chain. The count finds conditions of one form only: a neuron that is on in
@@ -1355,8 +1354,8 @@ wrong rule, however many they are. `experiments/fewer_targets/README.md` has the
 
 A chain with sites learns one set of weights, and each site uses it: a cell of the maze, or a
 variable of a formula. A training must then know which neuron belongs to which site, and where each
-site is. A person told it. `experiments/sites_from_data` takes two of these things from the answers
-of the problems of a lesson.
+site is. It was given by hand. `experiments/sites_from_data` takes two of these things from the
+answers of the problems of a lesson.
 
 - **The rows and the columns of the maze.** `maze_answers.grid_of` reads a row and a column for
   each cell from the links of the ways alone: from the numbers of the links between the cell and two
@@ -1397,7 +1396,7 @@ digits and the cells of Sudoku, and the clauses of a formula.
 
 The lessons with no teacher were written for three tasks. `experiments/other_regions` measures how
 far they are from a method for a task that nobody prepared the code for. It gives the training a
-fourth task, and lists what a person had to add.
+fourth task, and lists what had to be added by hand.
 
 - **The task.** A Sudoku whose regions are not the boxes: an answer has each digit once in each row,
   each column and each region. No file of `src/` knows the regions. The model is the model of
@@ -1412,7 +1411,7 @@ fourth task, and lists what a person had to add.
   puzzles with one answer with the answer, and each run ends with the grid of the run of the
   hand-written model of the regions, after as many guesses and rounds. The small grid has 288
   answers, so its tests are a weak check: the full size is the measure.
-- **What a person had to add.** A program that makes puzzles and answers of the task, with the
+- **What had to be added by hand.** A program that makes puzzles and answers of the task, with the
   settings of its puzzles; the record of the task, with 4 fields other than those of Sudoku; one
   switch of the module, which is not about this task; and the choice of the regions.
 - **The limit that this found.** The model has as many places for the rule neurons of a conflict as
@@ -1429,9 +1428,9 @@ fourth task, and lists what a person had to add.
 ### Spare places: regions that give more sets than the model has rules
 
 The fourth task found a limit: the model has exactly as many places for rule neurons as Sudoku has
-rules, so a person chose regions that fit. `experiments/spare_places` gives the model spare places,
-changes the training so that it can leave places with no work, counts the layouts of regions that
-fit then, and trains four of them.
+rules, so regions that fit were chosen by hand. `experiments/spare_places` gives the model spare
+places, changes the training so that it can leave places with no work, counts the layouts of
+regions that fit then, and trains four of them.
 
 - **The pool.** `shared.build` has an argument `pool`: places for the rule neurons of this many
   units more, where a unit is a set of cells that holds each digit once, as a row does. The pool of
@@ -1452,10 +1451,10 @@ fit then, and trains four of them.
   cells, and before the whole numbers of a training some rule neurons of the shared cells are
   missing. That the shared cells are the reason is a guess that no change of the training tested. 72
   of the 99 layouts that the pool adds have such a pair.
-- **The limits.** No teacher runs, as in the fourth task. A person no longer chooses regions that
-  give exactly as many sets as the model has places: a count chose the layouts of the runs, because
-  they fit the pool. The size of the pool and the form of its places, for one digit, are new choices
-  of a person.
+- **The limits.** No teacher runs, as in the fourth task. Regions that give exactly as many sets as
+  the model has places are no longer chosen by hand: a count chose the layouts of the runs, because
+  they fit the pool. The size of the pool and the form of its places, for one digit, are new
+  choices by hand.
 
 `experiments/spare_places/README.md` has the runs. The next part trains `writes` for the 2 layouts
 again, with a change of the training.
@@ -1488,7 +1487,7 @@ left in the unit".
   Without the repair 5 of the 12 trainings are solved. One of the 7 others is of a layout whose
   units share 6 cells at most: the failure is not one of 7 common cells only. Each of the 5 layouts
   whose training of `writes` is solved without the repair has a solved one with it.
-- **The limits.** No teacher runs, as before. The repair removes no choice of a person and adds
+- **The limits.** No teacher runs, as before. The repair removes no choice by hand and adds
   one: a rule for what a neuron may read, written for the form of the rules of Sudoku and filled
   from the answers. I wrote it with sight of the 2 first layouts, so they are no fair measure of
   it. The draw is a measure of 12 layouts with one seed each: 12 solved layouts of 12 do not show
@@ -1517,13 +1516,13 @@ program of the model with another rule for its guess. The next part gives the mo
   processes.
 - **The result.** In searches of 2,000 formulas with 50 variables that no training read, the scores
   of the first turn of the six trainings make 22.55 to 24.91 guesses for a formula, the present rule
-  240.20, and the rule of Jeroslow and Wang, which a person wrote, 35.62. Each number is a mean of
+  240.20, and the rule of Jeroslow and Wang, which is hand-written, 35.62. Each number is a mean of
   the 2,000 formulas, and a range is the lowest and the highest of the six trainings. The scores of
   the second turn make 23.95 to 25.82. The six scores that read the counts of the literal only make
   36.27 to 44.69, and those that read the counts of its opposite only 38.51 to 42.14: for these
   formulas, both halves give fewer guesses than one.
-- **The limits.** The runs remove no step that a person designs: a person chose what a literal
-  reads, the net and the cost. No model can have this net as it is: it has numbers with a point
+- **The limits.** The runs remove no step that is designed by hand: what a literal reads, the net
+  and the cost were chosen by hand. No model can have this net as it is: it has numbers with a point
   and reads logarithms. That a formula has no answer is checked only by the agreement of the rules,
   which all run in one search program.
 
@@ -1555,8 +1554,8 @@ gives it to the model for formulas: the model then makes the learned guess with 
   its search waits 8 rounds before a guess and not 5. For the 2,000 formulas with 50 variables
   together its runs still take 6.9 to 7.6 times fewer rounds. For the 2,000 mixed formulas with 12
   variables together they take 6.0% to 6.6% more.
-- **The limits.** No teacher runs and no answer of a formula is read, as before. No choice of a
-  person is gone: a person chose what a literal reads and the form of the score, and I wrote the
+- **The limits.** No teacher runs and no answer of a formula is read, as before. No choice by
+  hand is gone: what a literal reads and the form of the score were chosen by hand, and I wrote the
   neurons that carry the score by hand. The training runs outside the model, and the model for
   three tasks does not have the guess.
 
@@ -1583,14 +1582,14 @@ rule of the form "these two candidates are never both true" is no cause.
   has both, outside the causes of 2,000 answers, have each pair of the task from 50 answers on. They
   also have pairs by chance, which an answer can have both: 4 with 2,000 answers of the knight, 1
   with 4,000, and none with 8,000 and with 16,000, with each of two seeds.
-- **The limits.** Nothing moved: no teacher runs, as before, and no choice of a person is gone. The
+- **The limits.** Nothing moved: no teacher runs, as before, and no choice by hand is gone. The
   measurement adds that the form of what a training reads from answers is such a choice.
 
 `experiments/never_both/README.md` has the runs.
 
 ### The removal of candidates from a count of the answers
 
-`experiments/removal_rule` takes away one of the sums that a person wrote for Sudoku. A training
+`experiments/removal_rule` takes away one of the hand-written sums of Sudoku. A training
 with no teacher makes the target of a neuron from answers by such a sum. The one for the removal of
 candidates had two parts, with one rule for the candidates of a cell and another for those of a
 row, a column or a box.
@@ -1640,9 +1639,9 @@ has the pairs of both kinds.
   either: its puzzles have about 13 clues, and no target teaches the model to reason with a pair.
   For digits that differ by 1, half of the runs have 3 guesses or fewer.
 - **The limits.** Limit 1, the targets: a rule of the task that is no cause now reaches the
-  targets, with no sum for it by a person. Limit 2, the layout: nothing moved. The weights that
-  the model ties decide which such rules it can hold, and a person chose the number of the
-  answers of the count.
+  targets, with no hand-written sum for it. Limit 2, the layout: nothing moved. The weights that
+  the model ties decide which such rules it can hold, and the number of the answers of the
+  count was chosen by hand.
 
 `experiments/never_both_learned/README.md` has the runs.
 
@@ -1672,12 +1671,12 @@ task. A **mark** says how a state was made, for example "the answer is inside".
   two sizes, learn the rule of the hand-written model in the first training, and the teacher
   finds 0 wrong of 9,223,488 states.
   With the marks and without the made-up states, none of 3 runs is solved.
-- **The limits.** Limit 1, the targets: three targets that a person wrote for one task come
-  from the answers now. It is not at zero. A person still writes the five sentences, what
+- **The limits.** Limit 1, the targets: three hand-written targets of one task come
+  from the answers now. It is not at zero. Still hand-written: the five sentences, what
   writes a candidate and the order of the tries of each task, the check of an answer of a
   formula against its clauses, which candidates of Sudoku are one cell, and the target of the
   guess of Sudoku. One of the sentences has a count of the answers in its place here. Two are
-  the order of the tries, and they stay while a person writes the search. Limit 2, the
+  the order of the tries, and they stay while the search is hand-written. Limit 2, the
   layout: it grew, by the shared weight of the maze and by the made-up states of Sudoku.
 
 `experiments/search_sentences/README.md` has the runs.
@@ -1690,8 +1689,8 @@ the neurons `naked`, which say that a digit is the only one that is left in its 
 - **The target.** With the option `forced`, it is a count of the answers of the lesson: the
   candidate is alive, an answer is inside the state, and each answer inside has the candidate.
   No cause and no sentence goes into it.
-- **The lesson.** No state of it is made from a puzzle or by a search. A person wrote a recipe
-  for its states: for each cell, each subset of the candidates of the cell, with each candidate
+- **The lesson.** No state of it is made from a puzzle or by a search. Its states come from a
+  hand-written recipe: for each cell, each subset of the candidates of the cell, with each candidate
   of each other cell. In these states the count names the candidate that is alone in its cell. In
   a state of a search it can give other numbers than the sentence.
 - **The runs.** With the cells as the sites of the chain, 24 of 24 runs, 12 seeds at each of two
@@ -1711,10 +1710,10 @@ the neurons `naked`, which say that a digit is the only one that is left in its 
 
 ### The three new targets of Sudoku in one model, and a new task of a known form
 
-`experiments/targets_at_once` puts three earlier steps together. Each of them took one target
-that a person wrote for Sudoku and made it from the answers: `together` for the removal of
+`experiments/targets_at_once` puts three earlier steps together. Each of them took one
+hand-written target of Sudoku and made it from the answers: `together` for the removal of
 candidates, `marks` for the dead state, and `forced` for the forced digit of a cell. The first
-one ran in a model whose two other parts had their targets from a person. The two others each
+one ran in a model whose two other parts had hand-written targets. The two others each
 trained one part that no model ran.
 
 - **The runs.** One run trains the three rule chains with the three new targets, puts the learned
@@ -1740,21 +1739,21 @@ trained one part that no model ran.
   for each task of a size, and the two others have the same first weights. The six more runs of
   `king` have first weights and draws of their own for these two chains. The lesson of the third
   chain is the same in each run of a size.
-- **The sentences that are left.** Two sentences of a person are left in the target of the chain
+- **The sentences that are left.** Two hand-written sentences are left in the target of the chain
   that removes candidates: a written candidate removes the candidates that are never together with
   it, and the one candidate left of a cause is written. A count of the answers in their place
   removes the same candidates in 162,000 of 165,888 states of one cause of the plain Sudoku, and
   more in the other 3,888: there it asks for a stronger rule than the sentences. No training tried
   a lesson from the count, and no run says if the neurons of the chain can hold that rule.
-- **The number of answers of a count.** A person gave the count of the pairs 16,000 answers more
-  than the 2,000 of a lesson for the task `king`, the number of an earlier task. A count of this
-  experiment says that the table of `king` is complete after 1,050 to 3,150 answers, in 600 random
-  orders of the answers of six seeds. A rule that reads only the answers stops the draw at 4 times
-  the answers of the last change of the table. 889 of 900 orders stop before the last answer of
-  their count, none with a wrong table. The value 4 was chosen with these same orders. A check with
-  other sets of answers came after the choice: none of its 1,695 stops is wrong. For the earlier
-  task `knight`, 16 of 200 orders do not stop before the last of 20,000 answers. No training used
-  the rule.
+- **The number of answers of a count.** The count of the pairs had 16,000 answers more than the
+  2,000 of a lesson for the task `king`, set by hand from the number of an earlier task. A count of
+  this experiment says that the table of `king` is complete after 1,050 to 3,150 answers, in 600
+  random orders of the answers of six seeds. A rule that reads only the answers stops the draw at 4
+  times the answers of the last change of the table. 889 of 900 orders stop before the last answer
+  of their count, none with a wrong table. The value 4 was chosen with these same orders. A check
+  with other sets of answers came after the choice: none of its 1,695 stops is wrong. For the
+  earlier task `knight`, 16 of 200 orders do not stop before the last of 20,000 answers. No
+  training used the rule.
 - **The limits.** Limit 1, the targets: no target is new here. The three new targets hold together
   in one model, and two sentences and the hand-written search are left. Limit 2, the layout: the
   runs of `king` measure it and do not move it. The layout holds for a second task of the form of

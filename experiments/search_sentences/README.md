@@ -1,10 +1,11 @@
 # One set of sentences for the targets of each task, and marks for two targets
 
-A training of this project with no teacher makes the target of a neuron from the answers of its
-problems. Until now a person wrote the step from the answers to a target for each task: a sum for
-Sudoku, another for the formulas (SAT), another for the maze. This experiment takes a part of
-the knowledge of a task out of these steps, for the **rule neurons**: the neurons that say what
-follows from a state of the search, or that a state is wrong.
+A training of this project with no teacher makes the target of a neuron from the answers of
+its problems. Until now the step from the answers to a target was written by hand for each
+task: a sum for Sudoku, another for the formulas (SAT), another for the maze. This
+experiment takes a part of the knowledge of a task out of these steps, for the **rule
+neurons**: the neurons that say what follows from a state of the search, or that a state is
+wrong.
 
 **The short result.** Section 1 has the words. In short: a **candidate** is one digit in one cell,
 or one literal of a formula. A **cause** is a set of candidates of which each answer has exactly
@@ -16,7 +17,7 @@ training.
   search. Its code names no task: it has no cell, no clause and no maze, and it imports no
   module of a task. The lessons of Sudoku, of the formulas and of the maze call it. Without a
   new argument, the targets of a lesson are the numbers of before.
-- **Three targets that a person wrote for one task now come from the answers.** Each is behind
+- **Three hand-written targets of one task now come from the answers.** Each is behind
   an argument, so a run without the argument is the run of before: a run of the maze with no
   new argument gives 19 of 19 lines of the earlier log again, but for their seconds.
   - *Formulas, the removal of a literal:* a count over the answers, as for Sudoku in
@@ -43,14 +44,14 @@ training.
   states that are made for each cause. With the marks and without these states, none of 3
   runs is solved, with 8 trainings each: the seeds 0 and 1 at the small size, and the seed 0
   at the full size (section 4.3).
-- **What a person still writes.** The five sentences. For each task, what writes a candidate
+- **What is still hand-written.** The five sentences. For each task, what writes a candidate
   and the order in which a guess is tried. For the formulas, the check of a value for each
   variable against the clauses. For Sudoku, which candidates are one cell, and the target of
   the guess. One of the sentences has a count of the answers in its place in this experiment.
-  Two are the order of the tries of the search, and they stay while a person writes the
-  search (section 5).
-- **Against the two limits of the project** (section 6). Limit 1, the targets: three targets
-  that a person wrote for one task come from the answers now. It is not at zero, and what is
+  Two are the order of the tries of the search, and they stay while the search is
+  hand-written (section 5).
+- **Against the two limits of the project** (section 6). Limit 1, the targets: three
+  hand-written targets of one task come from the answers now. It is not at zero, and what is
   left is not the same for each task. Limit 2, the layout: it grew. The marks need a shared
   weight in the maze, and states that are made for the causes in Sudoku.
 
@@ -92,7 +93,7 @@ training.
 
 The sentences 1 to 3 are steps of logic. They follow from "each answer has exactly one candidate
 of a cause" and from "no answer has both". The sentences 4 and 5 are the order of the tries of the
-hand-written search. A person wrote all five.
+hand-written search. All five were written by hand.
 
 The module has one more function, `inside`: a state has an answer of a table inside. It is a
 count for a mark, and no sentence. A later experiment, `../forced_count`, adds a second count
@@ -106,10 +107,10 @@ the new form on. Without the argument, a lesson is the lesson of the earlier log
 | Task | Target | Before | Now | Argument |
 |---|---|---|---|---|
 | Sudoku | a candidate is forced | sentence 1, with the cell of a candidate from its number | the same, with the cell through one helper | none |
-| Sudoku | a candidate is removed | sentence 3 with a count (`../removal_rule`), or a sum of a person | the same | `together` |
+| Sudoku | a candidate is removed | sentence 3 with a count (`../removal_rule`), or a hand-written sum | the same | `together` |
 | Sudoku | the state is dead | sentence 2 | a mark, and a count of the answers inside | `marks` |
 | Formulas | a variable has no value, the guess | sentences 4 and 5 | the same | none |
-| Formulas | a literal is removed | a sum of a person over the two literals of a variable | sentence 3 with a count | `together` |
+| Formulas | a literal is removed | a hand-written sum over the two literals of a variable | sentence 3 with a count | `together` |
 | Formulas | the state is dead | a mark, and for a value of each variable a check of the clauses | the same | none |
 | Maze | the search can enter a cell | a count over the steps of the ways, and sentence 5 | the same | none |
 | Maze | the search arrived | the neurons of the goal of the state | the mark of the end of a way | `marks` |
@@ -131,8 +132,8 @@ Six notes on this table.
 - **A dead state of the formulas.** A lesson of the formulas has two kinds of states. A state
   with the answer of its formula inside is sound: this is a mark. A state with a value for
   each variable is sound if the values are an answer, and the lesson checks this with the
-  clauses of the formula (`sat_answers.states`). This check knows what a formula is. A person
-  wrote it, and this experiment does not change it.
+  clauses of the formula (`sat_answers.states`). This check knows what a formula is. It is
+  hand-written, and this experiment does not change it.
 - **An open cause.** The sentence 4 says that a cause is open if more than one of its
   candidates is alive. The sums of the formulas of the earlier runs had "each candidate of
   the cause is alive". For the two literals of a variable this is the same. For a wider cause
@@ -169,7 +170,7 @@ seeds 0 to 5, with 2,000 answers more for the count (`together=2000`).
 | full | 6 | 24 of 24 | 4,000 | 50 | 0 | 31 of 31 |
 
 - The count finds the two literals of each variable, and no other pair. With such a table the
-  sentence 3 gives the numbers of the sum that a person wrote: a test compares the two sums
+  sentence 3 gives the numbers of the hand-written sum: a test compares the two sums
   (`tests/test_search_sentences.py`). So a training is the training of
   `../formula_answers/logs/train_small.log` and `train_full.log` again: same seed, same device,
   same numbers. A line here is the line there but for `seconds` and for the two facts of the
@@ -239,7 +240,7 @@ earlier lesson of a seed had 300,000 random states more, and its test 60,000 mor
   of `../maze_ways/logs/fresh_small.log` and `fresh_full.log`, where they ran with the earlier
   target. This order of the trials is the account of the author. No log shows it: `runs.sh`
   has the commands in another order.
-- **The shared weight is a choice of a person.** It says that the rule is the same in each cell.
+- **The shared weight is chosen by hand.** It says that the rule is the same in each cell.
   The sites come from the ways of the lesson, as for the chain `moves` (`../maze_ways`).
 - **A run with no new argument.** `logs/maze_before_small.log` is the run of
   `../maze_ways/logs/train_small.log` again, with the code of this experiment: 19 of 19 lines
@@ -288,7 +289,7 @@ of the teacher are those of its lesson and of its test, over the seeds of the lo
   which cause makes a state dead. No run tests this reason alone: the made-up states also have
   another source of their targets, the count.
 
-## 5. What a person still writes, and why
+## 5. What is still hand-written, and why
 
 For the targets of the rule neurons of the three tasks:
 
@@ -306,11 +307,11 @@ For the targets of the rule neurons of the three tasks:
 
 One target is outside this experiment, and it knows its task: **the guess of Sudoku**. Its target
 is the first cell of a class of cells, and the smallest digit of this cell
-(`answers.guess_roles`). A count of the cost of a search gives the order of the classes, and a
-person chose the classes (`../answer_targets`).
+(`answers.guess_roles`). A count of the cost of a search gives the order of the classes, and
+the classes were chosen by hand (`../answer_targets`).
 
-Why the sentences are there. The neurons that learn here are read by a search that a person
-wrote. That search needs each neuron to mean one fixed thing: "this candidate is forced", "this
+Why the sentences are there. The neurons that learn here are read by a hand-written
+search. That search needs each neuron to mean one fixed thing: "this candidate is forced", "this
 candidate is removed", "this state is dead", "the search can choose here". A lesson must say
 this meaning to the neuron.
 
@@ -325,9 +326,9 @@ this meaning to the neuron.
   a number of causes or of written candidates, where such a count says yes or no. No run here
   uses a count for the sentences 1 and 3. If one can take the place of a sentence in a lesson
   is open. A later experiment, `../forced_count`, has the first count as the target of one
-  chain of Sudoku, in states that a person made for one cell at a time.
-- **The sentences 4 and 5 do not follow from the answers.** They are the order of the tries of
-  the search that a person wrote. They go only if the search itself is learned. The original
+  chain of Sudoku, in states made by hand for one cell at a time.
+- **The sentences 4 and 5 do not follow from the answers.** They are the order of the tries
+  of the hand-written search. They go only if the search itself is learned. The original
   model of the BDH papers learns the whole way from a puzzle to its answer, and no run of this
   project does that for a search.
 
@@ -340,7 +341,7 @@ The two limits of the project, with each item.
 | Item | Before this experiment | Now |
 |---|---|---|
 | The teacher in a lesson | not used, in each task | the same |
-| Formulas: the removal of a literal | a sum that a person wrote for the formulas | sentence 3 with a count, with `together` |
+| Formulas: the removal of a literal | a hand-written sum of the formulas | sentence 3 with a count, with `together` |
 | Maze: "arrived" | the neurons of the goal | the mark of the end of a way, with `marks` |
 | Sudoku: "this state is dead" | sentence 2 | a mark and a count, with `marks` |
 | Sudoku: which candidates are one cell | the number of a candidate | no change: the same number, through one helper |
@@ -351,12 +352,12 @@ The two limits of the project, with each item.
 | Sentences that know no task | written three times, once for each task | 5, in one module |
 | Targets from marks | dead state of the formulas | also: dead state of Sudoku, arrival of the maze |
 
-So three targets that a person wrote for one task come from the answers now. Limit 1 is not at
-zero. A person wrote the five sentences, what writes a candidate, the order of the tries, the
+So three hand-written targets of one task come from the answers now. Limit 1 is not at
+zero. Written by hand: the five sentences, what writes a candidate, the order of the tries, the
 check of an answer of a formula, the cell of a candidate of Sudoku, the kinds of states with a
 mark, and the target of the guess of Sudoku. Section 5 says what a count can do for the sentences.
 
-**Limit 2: people choose the layout.**
+**Limit 2: the layout is chosen by hand.**
 
 | Item | Change |
 |---|---|

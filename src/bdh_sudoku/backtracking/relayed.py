@@ -1,6 +1,6 @@
 """The choice of a guess with a score that reads the graph of the causes.
 
-`scored.py` has a score of a candidate from a small net. A person chose what that net reads:
+`scored.py` has a score of a candidate from a small net. What that net reads was chosen by hand:
 the number of the candidates of the cell of a candidate, and those of its three other causes,
 with weights for the cell and other weights for the three. Here the layout of the net comes
 from the causes alone, with a rule that knows no cell, no row and no box.

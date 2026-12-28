@@ -25,7 +25,7 @@ method "shared"). That training has two limits:
    program (`trained.sudoku_roles`). It says what a rule neuron must give in a state of a
    search, and it knows the rows, the columns and the boxes of a Sudoku. The original model
    of the project learns from puzzles and their answers only.
-2. **People choose the layout.** The neurons that learn together, the neurons that share
+2. **The layout is chosen by hand.** The neurons that learn together, the neurons that share
    their weights, the examples and the settings are chosen by hand, with knowledge of the
    rules. The chain `conflict` of Sudoku also asks the teacher about 380,000 states before
    its training at 81 cells, to find the neurons that share weights.
@@ -343,7 +343,7 @@ The lines come from `logs/causes_small.log` and `logs/causes_full.log`.
 
 **What the search is told.** It is not told the rows, the columns and the boxes. It is told
 the form of the rule: a conflict is a set of candidates that are all 0, and each answer has
-exactly one candidate of such a set. A person chose this form. The search does not find a
+exactly one candidate of such a set. This form was chosen by hand. The search does not find a
 rule of another form, such as a sum: for a puzzle with such a rule it returns the sets of
 its own form only, the cells for example.
 
@@ -361,7 +361,7 @@ once in each region of a list. The answers are all such grids (`logs/other_rules
 - With no box in the rules, the search returns no box. With regions of another shape, it
   returns these regions.
 - A puzzle with few answers has other sets too. Each answer has exactly one candidate of
-  such a set: the set follows from the rules, and a person would not write it as a rule.
+  such a set: the set follows from the rules, and it would not be written by hand as a rule.
 - The search returns each set of its form. A set that holds in each Sudoku of 81 cells
   holds in the 2,000 answers of a seed too. So the 324 causes are all sets of this form of
   the Sudoku of 81 cells.
@@ -509,7 +509,7 @@ The answers give the causes: which candidates share one. The sums are written by
 are the rule of the teacher (`trained.sudoku_roles`), with the causes of the answers in the
 place of the rows, the columns and the boxes. A cell counts in another way than the other
 causes there, and so it does here. So the targets of `writes` need no row, no column and no
-box from a person, and they do need the rule for a single, a clue and a guess.
+box given by hand, and they do need the rule for a single, a clue and a guess.
 
 `causes.py` with `roles=1` compares these roles with the roles of the teacher in the states
 of a training of the module: states of searches with clues and guesses, random states, and
@@ -1253,7 +1253,7 @@ built.
 
 ## What these tries do not show
 
-- **The form of a cause is chosen by a person.** The search is told that a cause is a set
+- **The form of a cause is chosen by hand.** The search is told that a cause is a set
   of candidates of which each answer has exactly one. It finds the cells, the rows, the
   columns and the boxes, and it is not a search for rules of any form. It does not find a
   sum as a rule, or a clause of SAT: an answer of SAT has one or more true literals in a

@@ -30,7 +30,7 @@ formula can come again. A draw has other random numbers than another draw, and n
 here checks that its formulas are others.
 
 **The lines.** First the searches with the guess of the present model (`rule` "present":
-the first variable with no value is true) and with two rules that a person wrote: `rule`
+the first variable with no value is true) and with two hand-written rules: `rule`
 "hand" is `sat_costed.short_rule`, on what a score reads, and `rule` "open" is
 `sat_costed.open_rule`, the rule of Jeroslow and Wang, which also reads which clauses are
 already true. With `nets`, then the searches with each score of the

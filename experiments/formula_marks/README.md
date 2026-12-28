@@ -9,7 +9,7 @@ and the model had no neurons for what the net reads. Here the model itself has a
   with a threshold at 0, and classes. In plain searches of 2,000 formulas with 50 variables of a
   second draw, which are in no lesson and not among the formulas that I chose the form with, the
   six scores make 22.80 to 25.80 guesses for a formula. The present rule makes 255.92, the rule of
-  Jeroslow and Wang, a known rule that a person wrote, makes 36.07, and the six nets of
+  Jeroslow and Wang, a known hand-written rule, makes 36.07, and the six nets of
   `../formula_guess` make 24.24 to 26.09. Each number is a mean of the 2,000 formulas, and a range
   is the lowest and the highest of six trainings.
 - **The score in the model.** `sat.build` has an argument `guess` for such a score. The model then
@@ -28,8 +28,8 @@ and the model had no neurons for what the net reads. Here the model itself has a
 **What this is not.** The training does not run inside the model. Plain searches count the costs
 and gradient descent fits the weights, as for each trained part of this repository, and the model
 gets the finished whole numbers as weights of its edges. The model for three tasks (`shared.py`)
-does not have the guess: only the model for formulas alone has it. A person still chose what a
-literal reads and the form of the score (section 6).
+does not have the guess: only the model for formulas alone has it. What a literal reads and the
+form of the score were still chosen by hand (section 6).
 
 ## 1. The words
 
@@ -159,8 +159,8 @@ with 3 literals in a clause, none is in a lesson of the six trainings or in the 
 2,000 mixed formulas, 55 are also in a lesson and 51 of these also in the draw 0: formulas with
 one clause or none, which a draw makes again. The lines of the nets are the six scores of
 `../formula_guess/logs/train.log` that
-read the counts of the literal and of its opposite, searched on the same formulas. Two rules that a
-person wrote are measures: the rule of Jeroslow and Wang, which also reads which clauses are already
+read the counts of the literal and of its opposite, searched on the same formulas. Two hand-written
+rules are measures: the rule of Jeroslow and Wang, which also reads which clauses are already
 true, and the same rule on the six counts that a score reads. Guesses for a formula:
 
 | Set | Present rule | Jeroslow and Wang | The same on the six counts | Nets, first turn | Nets, second turn | Whole numbers, first turn | Whole numbers, second turn |
@@ -227,27 +227,27 @@ bound of the 30 lines of the log is 33,103,832.
   of the present model for the same formula.
 - **Larger formulas than a lesson has.** A lesson has formulas with 20 and with 12 variables. For
   each of the five sets, also those with 30 and with 50 variables, each of the six scores of the
-  second turn makes fewer guesses than the present rule and than each of the two rules of a person.
-  For the mixed formulas, the two rules of a person make more guesses than the present rule.
+  second turn makes fewer guesses than the present rule and than each of the two hand-written rules.
+  For the mixed formulas, the two hand-written rules make more guesses than the present rule.
 
 ## 6. Against the two limits of a general training
 
 The project asks for one training method that gives a model the rules of a task from examples, with
-no step that a person designs for the task. Two limits stand in the way.
+no step that is designed by hand for the task. Two limits stand in the way.
 
 - **Limit 1, a teacher gives the targets.** Not here, as in `../formula_guess`: the target of the
   fit is a cost that searches measure. No function says what a neuron must give, and no answer of a
   formula is read. What is new: the result of this training is now in the model, where before it
   was only in a plain program.
-- **Limit 2, people choose the layout.** Nothing moved forward, and the list is longer. A person
-  chose:
+- **Limit 2, the layout is chosen by hand.** Nothing moved forward, and the list is longer. Chosen
+  by hand:
   1. what a literal reads: the three sizes of a clause, for the literal and its opposite;
   2. the form of the score: marks, a number and classes, and the form 8:16;
   3. the two numbers of the step to whole numbers, 32 and 4,096;
   4. the neurons of the model for the score (section 3), which I wrote by hand for this form;
   5. the cost, the formulas of a lesson and the numbers of a training, as in `../formula_guess`.
 
-So this experiment moves a learned part into the model and removes no choice of a person. The
+So this experiment moves a learned part into the model and removes no choice by hand. The
 weights of the guess are learned, and the wiring that carries them is written by hand.
 
 ## 7. What this does not show

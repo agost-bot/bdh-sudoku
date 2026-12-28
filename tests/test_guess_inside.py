@@ -918,7 +918,7 @@ def test_the_texts_of_the_experiment_and_the_logs():
     assert f"{text_of} {fewer(after['backs'], present['backs'])} fewer than that" in flat
     four = old_rules["hand", 0]["check"]["backs"]
     assert f"The present model takes back {present['backs']:,} guesses: the number of" in flat
-    assert f"that a person chose takes back {four:,} on these puzzles there." in flat
+    assert f"chosen by hand takes back {four:,} on these puzzles there." in flat
     x_active = span([hand["trained", seed]["x_active"] for seed in seeds], "{:.2%}")
     y_active = span([hand["trained", seed]["y_active"] for seed in seeds], "{:.2%}")
     assert f"{x_active} of the neurons have an input above 0, and {y_active} an output" in flat

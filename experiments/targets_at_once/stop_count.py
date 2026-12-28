@@ -3,8 +3,8 @@
     python stop_count.py size=full task=knight seed=0 answers=20000 orders=100
 
 **The question.** With `together`, a lesson gets a number of answers more for its count of
-the candidates that are never together (`../never_both/learn.py`). A person gave this
-number for each task: 2,000 at the small size, 6,000 for the plain Sudoku of the full
+the candidates that are never together (`../never_both/learn.py`). This number is set
+by hand for each task: 2,000 at the small size, 6,000 for the plain Sudoku of the full
 size, 16,000 for the task `knight` and 8,000 for the task `consecutive`. The runs of the
 task `king` took the number of `knight`. With too few answers the table has pairs by
 chance: two candidates that an answer can have both, and that no answer of the count has.
@@ -18,7 +18,7 @@ answers has two candidates that no answer before these answers has both. `last` 
 number of answers at the last look that finds a change: it is not the number of the answer
 with the new pair, which can be up to `step` - 1 smaller. The draw stops at the first look
 at which the number of answers is `times` * `last` or more. So `last` and a stop are
-multiples of `step`, or the number of all the answers. `step` is a number of a person, as
+multiples of `step`, or the number of all the answers. `step` is a number set by hand, as
 `times` is: with a larger `step`, `last` is as large or larger, and so is a stop.
 
 **The count.** The script draws `answers` answers of the kind `count` of the seed

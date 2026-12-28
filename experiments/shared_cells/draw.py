@@ -1,5 +1,5 @@
 """Draw layouts of the full size at random from those that the pool adds, for trainings
-that no person chose a layout for.
+whose layout was not chosen by hand.
 
     python draw.py
     python draw.py count=12 seed=0

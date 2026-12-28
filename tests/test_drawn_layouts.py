@@ -1,5 +1,5 @@
 """Tests of the draw of layouts of `experiments/shared_cells` (`draw.py`): layouts of the
-full size for trainings that no person chose a layout for, and the runs of the draw of 12
+full size for trainings whose layout was not chosen by hand, and the runs of the draw of 12
 layouts with the repair of the chain `writes` and without it."""
 
 import collections

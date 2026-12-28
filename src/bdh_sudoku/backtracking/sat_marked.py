@@ -29,8 +29,8 @@ that of the present model: the first free variable is true.
 `learned_marks` runs the count of the costs (`sat_costed.costs_of`), the fit of a net with
 one layer of marks (`fit`), the step to whole numbers (`whole`) and the choice of the
 levels (`costed.levels_of`) in turns. It reads formulas only: no answer of a formula, no
-teacher, and no model. A person chose what a literal reads, the form of the net, and the
-numbers of `NUMBERS`.
+teacher, and no model. What a literal reads, the form of the net, and the
+numbers of `NUMBERS` were chosen by hand.
 """
 
 import dataclasses

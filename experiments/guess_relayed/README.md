@@ -1,19 +1,20 @@
 # A score for the guess with a layout from the graph of the causes
 
-**Short result.** `experiments/guess_learned` has a score for the guess of the search that gradient
-descent learns. A person still chose the layout of its net: what a candidate reads (the number of
-the candidates of each of its four causes), and which causes share their weights (the cell alone,
-and the row, the column and the box together). Here the layout comes from the **graph of the
-causes**: the candidates, the causes, and which candidate is in which cause. A rule that knows no
-cell, no row and no box says which causes are of one **kind**, and the causes of one kind share
-their weights. A candidate reads the causes that it is in. In a second form of the net it also
-**hears** what the other candidates of its causes send: one step further in the graph. A program
-writes the net into the model as neurons, as before.
+**Short result.** `experiments/guess_learned` has a score for the guess of the search that
+gradient descent learns. The layout of its net was still chosen by hand: what a candidate
+reads (the number of the candidates of each of its four causes), and which causes share
+their weights (the cell alone, and the row, the column and the box together). Here the
+layout comes from the **graph of the causes**: the candidates, the causes, and which
+candidate is in which cause. A rule that knows no cell, no row and no box says which causes
+are of one **kind**, and the causes of one kind share their weights. A candidate reads the
+causes that it is in. In a second form of the net it also **hears** what the other
+candidates of its causes send: one step further in the graph. A program writes the net into
+the model as neurons, as before.
 
 The measure is the number of the guesses that a plain search takes back: fewer is better. The table
 has the mean of six trainings of three turns, each on the 2,000 puzzles of its check (section 4). On
 the same puzzles, the learned score of `guess_learned` has a mean of 52,173, and the four classes
-that a person chose 55,505. A training makes one number small: its **loss**, which says how far the
+chosen by hand 55,505. A training makes one number small: its **loss**, which says how far the
 costs of the net are from the costs that searches measure. The trainings ran with two forms of the
 loss.
 
@@ -30,7 +31,7 @@ as a mean and in 5 of the 6 trainings or more.
 - **With the first loss, the first bar is missed and the second is met.** The net that reads only
   has +12.6% against the learned score, and it is behind in 6 of the 6 trainings. The net that also
   hears is below it in 6 of the 6 trainings, by 52.5% as a mean.
-- **The fault was in the loss.** The control has the layout that a person chose, with the steps of
+- **The fault was in the loss.** The control has the layout chosen by hand, with the steps of
   this training: with the first loss it has +29.5% against the learned score, which has the same
   layout. The first loss takes the logarithm of the cost of one search, and it counts each state the
   same. The second loss takes the logarithm of a mean cost, as `guess_learned` does, and it counts a
@@ -67,7 +68,7 @@ guesses of that search.
 At 16 cells, on puzzles with few clues, the nets that also hear need 36.0% to 38.2% fewer guesses
 than the four classes (section 8).
 
-A person still chooses the form of the net and of the training, and no part of this training runs
+The form of the net and of the training is still chosen by hand, and no part of this training runs
 inside the model. Section 9 has the list.
 
 ## The words
@@ -94,8 +95,8 @@ inside the model. Section 9 has the list.
 - A **turn** is one round of the training: searches, measured costs, a fit. The searches of a turn
   guess with the score of the turn before.
 - The **rule of the present model** (`circuit.build(3)`): the first cell with 2 candidates, or the
-  first cell with more if no cell has 2. The **four classes** are those of `choice.py`: a person
-  chose them. The **learned score** is that of `experiments/guess_learned`.
+  first cell with more if no cell has 2. The **four classes** are those of `choice.py`: they were
+  chosen by hand. The **learned score** is that of `experiments/guess_learned`.
 - A **teacher** is the rule function of the normal search program. No training of this folder reads
   it.
 
@@ -434,7 +435,7 @@ classes. No run has the model of 16 cells with a score of the second loss.
 ## 9. What is by hand, and what is open
 
 Two limits of the trained models of this repository are the measure here: a teacher gives the
-targets, and people choose the layout with knowledge of the rules.
+targets, and the layout is chosen by hand with knowledge of the rules.
 
 - **No teacher, as before.** The targets are costs that plain searches measure, from puzzles and
   their answers. This part is the same as in `guess_learned`.

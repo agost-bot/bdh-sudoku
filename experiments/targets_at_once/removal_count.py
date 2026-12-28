@@ -3,8 +3,8 @@ the states that are made for one cause at a time. No training reads this script.
 
     python removal_count.py size=full task=sudoku seed=200 together=6000
 
-**The question.** With the three arguments of `README.md`, two sentences that a person
-wrote are left in the targets of the rule chains of Sudoku: a candidate is written if it is
+**The question.** With the three arguments of `README.md`, two hand-written sentences
+are left in the targets of the rule chains of Sudoku: a candidate is written if it is
 the one candidate left of a cause (`sentences.single`), and what is written removes each
 candidate that is never together with it (`sentences.removed`). Can a count of the answers
 take the place of both, as it does for the chain `naked` (`../forced_count`)?
