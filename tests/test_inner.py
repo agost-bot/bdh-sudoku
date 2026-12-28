@@ -6204,6 +6204,52 @@ def test_gradient_descent_with_shared_weights(written, monkeypatch):
     assert facts["rounds"] != [inner.wrong(layout, ones, given, targets, "cpu")]
 
 
+def test_the_mistakes_that_come_back_have_a_limit(written, monkeypatch):
+    """With `returns`, the mistakes of a check have a number of places up to the next
+    check: nearly the same number in each batch, and no more than a half of a batch. With
+    None, they have a half of each batch."""
+    assert {inner._returning(done, 9, 2048, 250, None) for done in range(250)} == {2048}
+    # 9 mistakes that come back 8 times: 72 places in 250 batches, one in a batch at most.
+    few = [inner._returning(done, 9, 2048, 250, 8) for done in range(250)]
+    assert sum(few) == 72 and set(few) == {0, 1}
+    # 2,000 mistakes: 64 places in each batch, and not 2,048.
+    assert {inner._returning(done, 2000, 2048, 250, 8) for done in range(250)} == {64}
+    # A long list keeps a half of each batch, and 0 gives the mistakes no place.
+    assert {inner._returning(done, 100_000, 2048, 250, 8) for done in range(250)} == {2048}
+    assert {inner._returning(done, 500, 2048, 250, 0) for done in range(250)} == {0}
+    # A training asks for the places of each batch after a check with mistakes: with the
+    # number of the batches since that check, a half of its batch, and its `returns`.
+    layout = shared_layout(written, "maze")
+    given, targets = inner.examples(layout, inner.states_of("maze", SIZE, 30, 2000, 0, seed=3))
+    sites = inner._grid_sites(layout, SIZE.rows, SIZE.columns)
+    options = {name: value for name, value in inner.SHARED.items() if name != "tries"}
+    options |= {"steps": 60, "calm": 10, "harden": 10, "batch": 256, "check": 20}
+    options |= {"device": "cpu", "sites": sites, "give_up": 0.0}
+    asked, places = [], inner._returning
+
+    def watch(done, most, half, check, returns):
+        asked.append((done, most, half, check, returns, places(done, most, half, check, returns)))
+        return asked[-1][-1]
+
+    monkeypatch.setattr(inner, "_returning", watch)
+    inner.learn(layout, given, targets, **options)
+    assert asked and {one[2:] for one in asked} == {(128, 20, None, 128)}
+    assert {one[0] for one in asked} == set(range(20))
+    assert all(0 < one[1] <= len(given["here"]) for one in asked)
+    first = len(asked)
+    inner.learn(layout, given, targets, **options | {"returns": 1})
+    limited = asked[first:]
+    assert limited and {one[2:5] for one in limited} == {(128, 20, 1)}
+    # Each mistake has one place up to the next check: fewer places than a half of each
+    # batch has, for a list of under 2,560 mistakes.
+    for done, most, *_, got in limited:
+        assert got == min(128, most * (done + 1) // 20 - most * done // 20)
+    assert any(one[5] < 128 for one in limited)
+    for wrong in (-1, 1.5, "1"):
+        with pytest.raises(ValueError, match="`returns` is None or a whole number from 0."):
+            inner.learn(layout, given, targets, **options | {"returns": wrong})
+
+
 def test_a_limit_from_minus_one_and_a_cost_for_each_weight(written, monkeypatch):
     """With `inhibit`, the limit of a weight from an inner neuron to a neuron with a target
     is from -1 to 1, and from 0 to 1 without it. With `per_weight`, the cost of the size of

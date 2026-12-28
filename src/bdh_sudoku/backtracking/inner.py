@@ -4286,6 +4286,18 @@ def _narrow(layout, tables):
     return result, in_use
 
 
+def _returning(done, most, half, check, returns):
+    """Return how many places of a batch the wrong examples of the last check get. With
+    `returns` None: `half`, a half of the batch. With a number, the `most` wrong examples
+    have `returns * most` places in the `check` batches up to the next check, nearly the
+    same number in each batch, and no more than `half` in one. `done` is the number of the
+    batches since the check."""
+    if returns is None:
+        return half
+    places = returns * most
+    return min(half, (done + 1) * places // check - done * places // check)
+
+
 def learn(
     layout,
     given,
@@ -4324,6 +4336,7 @@ def learn(
     per_weight=False,
     below=False,
     keep=None,
+    returns=None,
 ):
     """Train the blocks of a chain. Return the tables of whole numbers in the form of the model
     (a dictionary from the name of a block to its table), and facts of the training.
@@ -4348,7 +4361,10 @@ def learn(
        cycle. There are `cycles` cycles at most.
 
     Each `check` steps the training finds its mistakes, and a half of each batch then comes
-    from them.
+    from them. With `returns`, a number, a mistake comes back this number of times at the
+    most up to the next check, in the mean (`_returning`): a short list of mistakes then
+    does not fill a half of each batch with the same few examples. With 0, no batch has
+    a part for the mistakes.
 
     With `sites` (`Sites`), the weights are shared: the method "shared". Each weight of a
     class of `_ties` has the same value. The gradient of a weight is then the mean of the
@@ -4530,6 +4546,8 @@ def learn(
     if layout.plain and fade:
         # `fade` counts the kinds of a site, and such a neuron is a kind of its own.
         raise ValueError("A chain with a block with no sites (`plain`) has no `fade`.")
+    if returns is not None and not (isinstance(returns, int) and returns >= 0):
+        raise ValueError("`returns` is None or a whole number from 0.")
     if inhibit and not excite:
         raise ValueError("`inhibit` is a limit of `excite`: the training needs `excite` too.")
     # The lowest value of a weight from an inner neuron to a neuron with a target.
@@ -4864,9 +4882,10 @@ def learn(
                     report(fact | {"mistakes": len(state["mistakes"])})
             index = torch.randint(count, (batch,), device=device, generator=generator)
             if len(state["mistakes"]):
-                size, most = (batch // 2,), len(state["mistakes"])
-                hard = torch.randint(most, size, device=device, generator=generator)
-                index[: batch // 2] = state["mistakes"][hard]
+                most = len(state["mistakes"])
+                some = _returning(state["step"] % check, most, batch // 2, check, returns)
+                hard = torch.randint(most, (some,), device=device, generator=generator)
+                index[:some] = state["mistakes"][hard]
             values, goals, ones = _batch(given, targets, index, torch.float32)
             resting = rest if part == "grow" else 0.0
             sums = _sums(layout, used, values, ones, resting, generator)
