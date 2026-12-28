@@ -36,7 +36,9 @@ The arguments are key=value: `size` (small or full), `task` (a task of `tasks.PA
 `seed`, `lesson`, `random`, `few`, `together`, `marks`, `forced` and `workers`, as those
 of the training script. `marks=1` changes the clues and the guesses of the states of a
 lesson, so a count for a training with this argument needs it too: the `ruled` of a line
-is then the `ruled` of the line of the chain `writes` of that training.
+is then the `ruled` of the line of the chain `writes` of that training. The script
+refuses what a training refuses: a seed of 1000 or more, and `marks=1` with fewer than 3
+random states (`random`). So it counts in no lesson that a training cannot have.
 """
 
 import json
@@ -139,8 +141,13 @@ def main():
     for key, number in ({"seed": seed, "together": together} | states).items():
         if number < 0:
             raise SystemExit(f"The argument `{key}` is 0 or more.")
+    if seed >= 1000:
+        raise SystemExit("The argument `seed` is under 1000, as a seed of a training.")
     if lesson < 1 or workers < 1:
         raise SystemExit("The arguments `lesson` and `workers` are 1 or more.")
+    if marks and states["random"] < 3:
+        # The error of `inner.train` for a chain that reads the marks, before a lesson.
+        raise SystemExit("The argument `marks` needs 3 random states or more (`random`).")
     size = inner.SMALL_SIZES if size_name == "small" else shared.Sizes(3, **shared.BASE)
     boxes = plain.boxes(size.order**2)
     if not learn.tasks.has_answer(boxes, name):

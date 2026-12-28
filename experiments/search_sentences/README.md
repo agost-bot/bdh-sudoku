@@ -17,9 +17,9 @@ training.
   search. Its code names no task: it has no cell, no clause and no maze, and it imports no
   module of a task. The lessons of Sudoku, of the formulas and of the maze call it. Without a
   new argument, the targets of a lesson are the numbers of before.
-- **Three hand-written targets of one task now come from the answers.** Each is behind
-  an argument, so a run without the argument is the run of before: a run of the maze with no
-  new argument gives 19 of 19 lines of the earlier log again, but for their seconds.
+- **Three hand-written targets, each for one task, now come from the answers.** Each is
+  behind an argument, so a run without the argument is the run of before: a run of the maze
+  with no new argument gives 19 of 19 lines of the earlier log again, but for their seconds.
   - *Formulas, the removal of a literal:* a count over the answers, as for Sudoku in
     `../removal_rule`. The count finds 50 pairs of literals that are never together at the full
     size, the two literals of each variable, and no other pair.
@@ -51,9 +51,9 @@ training.
   Two are the order of the tries of the search, and they stay while the search is
   hand-written (section 5).
 - **Against the two limits of the project** (section 6). Limit 1, the targets: three
-  hand-written targets of one task come from the answers now. It is not at zero, and what is
-  left is not the same for each task. Limit 2, the layout: it grew. The marks need a shared
-  weight in the maze, and states that are made for the causes in Sudoku.
+  hand-written targets, each for one task, come from the answers now. It is not at zero, and
+  what is left is not the same for each task. Limit 2, the layout: it grew. The marks need a
+  shared weight in the maze, and states that are made for the causes in Sudoku.
 
 ## 1. The words
 
@@ -352,8 +352,8 @@ The two limits of the project, with each item.
 | Sentences that know no task | written three times, once for each task | 5, in one module |
 | Targets from marks | dead state of the formulas | also: dead state of Sudoku, arrival of the maze |
 
-So three hand-written targets of one task come from the answers now. Limit 1 is not at
-zero. Written by hand: the five sentences, what writes a candidate, the order of the tries, the
+So three hand-written targets, each for one task, come from the answers now. Limit 1 is not
+at zero. Written by hand: the five sentences, what writes a candidate, the order of the tries, the
 check of an answer of a formula, the cell of a candidate of Sudoku, the kinds of states with a
 mark, and the target of the guess of Sudoku. Section 5 says what a count can do for the sentences.
 
