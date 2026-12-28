@@ -338,6 +338,36 @@ def test_the_sum_of_the_count_in_states_of_the_small_sudoku(every):
     assert sentences.RULED_MOST == answers.SUBSET_MOST == 12
 
 
+def test_the_grid_of_the_text_of_the_experiment(every):
+    """The example of `experiments/removal_from_count/README.md`: the clues 2 and 3 in the
+    last two cells of the first row, after their removals. The 1 and the 4 of the first
+    row are in the first box, so the count removes them from the two other cells of that
+    box. The two sentences leave these four candidates, and remove no candidate here."""
+    used, causes = table_of(every, SIDE), causes_of()
+    alive = np.ones(WIDTH, dtype=bool)
+    for row, column, digit in ((0, 2, 2), (0, 3, 3)):
+        for line, place in itertools.product(range(SIDE), repeat=2):
+            box = (line // 2, place // 2) == (row // 2, column // 2)
+            if (line, place) == (row, column):
+                others = [other for other in range(1, SIDE + 1) if other != digit]
+                alive[[number(line, place, other) for other in others]] = False
+            elif line == row or place == column or box:
+                alive[number(line, place, digit)] = False
+    none = np.zeros((1, WIDTH), dtype=bool)
+    times = sentences.ruled_times(alive[None], causes, used, each=True)[0]
+    said, _ = said_of(alive[None], none, none, every)
+    assert not said.any()
+    wanted = {number(1, column, digit) for column in (0, 1) for digit in (1, 4)}
+    assert {int(k) for k in np.flatnonzero((times > 0) & alive)} == wanted
+    # The row counts 2 times, once for each place that is left, and so does the box next
+    # to it, which has the digit in its second row.
+    assert {int(times[k]) for k in wanted} == {4}
+    # Each of the four is in none of the 24 answers with these two clues.
+    fits = (every[:, 2] == 2) & (every[:, 3] == 3)
+    assert fits.sum() == 24
+    assert not (used[fits][:, sorted(wanted)]).any()
+
+
 @pytest.mark.parametrize("seed", range(2))
 def test_the_sum_of_the_count_is_its_loop(seed, every):
     """The sum of the tables is the sum of a loop over the causes and the written
@@ -723,6 +753,16 @@ def test_the_arguments_ruled_and_pool_of_the_script(scripts, monkeypatch, capsys
     assert record.together(SIZE, 2).shape == (9, 16)
     assert places_of(given) == 192
     assert chains == (inner.RULED_WRITES, learn.other.CHAINS["conflict"], inner.PLACE_NAKED)
+    # With puzzles to compare, the runs of the two models have their mean number of
+    # rounds. The learned tables are the hand-written ones here: each run is the same.
+    calls.clear()
+    last = run(learn, monkeypatch, capsys, *arguments, "ruled=1", "compare=6", "threads=1")[-1]
+    last = json.loads(last)
+    assert last["puzzles"] == 6 and last["learned"]["same_run"] == 6
+    assert last["sudoku"]["rounds"] == last["learned"]["rounds"] > 1
+    assert list(last["sudoku"]) == ["stopped", "grid", "answer", "wrong", "guesses", "rounds"]
+    last = run(learn, monkeypatch, capsys, *arguments, "compare=6", "threads=1")[-1]
+    assert "rounds" not in json.loads(last)["sudoku"] | json.loads(last)["learned"]
     # Without the arguments, the record, the model, the head and the lines are as before.
     calls.clear()
     lines = run(learn, monkeypatch, capsys, *arguments)

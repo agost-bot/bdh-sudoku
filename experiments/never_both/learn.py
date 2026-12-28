@@ -63,7 +63,8 @@ With `ruled=1`, the target of the removal of candidates is a count of the answer
 the number of the causes, the clues and the guesses that each rule a candidate out alone
 (`sentences.ruled_times`, `ruled` of `inner.Problems`, `inner._ruled_states`). A cause
 rules a candidate out alone if no answer has it among the answers that fit the candidates
-of the cause. The chain `writes` then has the states of the lesson with these targets,
+of the cause, and it counts once for each of its candidates that is alive
+(`inner.RULED_EACH`). The chain `writes` then has the states of the lesson with these targets,
 and no sentence and no table of the candidates that are never together goes into its
 target. With `together`, the answers more are answers of this count. The line of the
 chain `writes` then has `ruled`, the facts of the lesson of the count with those of its
@@ -73,7 +74,10 @@ times the steps (`inner.RULED_WRITES`), and its lesson has states more: for each
 a state for each set of its candidates (`answers.subset_states`). `pool` is a number of
 spare units of the model (0): places for rule neurons that no hand-written rule uses
 (`shared.build`, `../spare_places`). The line of a chain then has `in_use` and `places`,
-if the training gives them. `../removal_from_count` has the runs with these two arguments.
+if the training gives them. With `ruled=1` and `compare`, the runs of each model also have
+`rounds`, the mean number of rounds of a run: a model that removes more candidates in a
+round can stop after fewer rounds. `../removal_from_count` has the runs with these two
+arguments.
 
 With `spread=1`, the runs of each model also have `spread`: how its guesses spread over
 the puzzles (`spread_of`). The mean number of guesses of a line says little if a few runs
@@ -276,10 +280,15 @@ def main(writes=None):
         )
         line = {"seed": seed, "puzzles": count, "share": share}
         line["clues"] = round(float((quiz > 0).sum(axis=1).mean()), 2)
-        mine, before = measure.runs_of(model, quiz, answers, pairs, boxes, threads)
+        # With the count of the removal, the runs have their mean number of rounds too.
+        mine, before = measure.runs_of(
+            model, quiz, answers, pairs, boxes, threads, rounds=ruled
+        )
         line["sudoku"] = mine | ({"spread": spread_of(before)} if spread else {})
         if solved:
-            mine, after = measure.runs_of(wired, quiz, answers, pairs, boxes, threads, before)
+            mine, after = measure.runs_of(
+                wired, quiz, answers, pairs, boxes, threads, before, rounds=ruled
+            )
             line["learned"] = mine | ({"spread": spread_of(after)} if spread else {})
         print(json.dumps(line | {"seconds": round(time.perf_counter() - start, 1)}), flush=True)
 

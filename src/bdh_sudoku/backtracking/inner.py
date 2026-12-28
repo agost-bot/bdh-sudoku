@@ -5609,7 +5609,8 @@ class Problems:
       count of the answers: the number of the causes, the clues and the guesses that
       each rule a candidate out alone (`sentences.ruled_times`, `_ruled_states`), and
       not the sentences that read the causes and the table of the candidates that are
-      never together. A chain that learns `causes` then has the states of the lesson
+      never together. A cause counts once for each of its candidates that is alive
+      (`RULED_EACH`). A chain that learns `causes` then has the states of the lesson
       with these targets, and the states of the subsets of each cause. With `together`,
       the answers more are answers of this count too.
 
@@ -5796,7 +5797,11 @@ def _forced_states(order, causes, grids, others):
 
 RULED_ROLES = ("cand", "causes", "decide", "naked", "recall")
 # In the lesson of the count of the removal, a cause counts once for each of its candidates
-# that is alive (`each` of `sentences.ruled_times`).
+# that is alive (`each` of `sentences.ruled_times`), and not once. The search of the model
+# reads only if a target is above 0, so both give the same search. A rule of whole numbers
+# gives each of the two targets (`tests/test_removal_from_count.py`). The pilot trainings
+# with a cause that counts once gave no whole numbers, and those with this form did
+# (`experiments/removal_from_count/README.md`).
 RULED_EACH = True
 
 
@@ -5842,12 +5847,13 @@ def _ruled_states(order, causes, grids, others, lesson, test):
     lesson.
 
     The target of a candidate is a number of times (`sentences.ruled_times`) over the
-    answers `grids`: once for each cause that rules the candidate out alone, and once
-    for each clue or guess that does. A cause rules a candidate out alone if no answer
-    has it among the answers that fit the candidates of the cause, as the state has
-    them. No sentence and no table of the candidates that are never together goes into
-    a target. The causes say which sets of candidates are counted alone, as they say
-    which candidates the inner neurons of the chain read.
+    answers `grids`: for each cause that rules the candidate out alone, once for each
+    candidate of the cause that is alive (`RULED_EACH`), and once for each clue or guess
+    that rules it out. A cause rules a candidate out alone if no answer has it among the
+    answers that fit the candidates of the cause, as the state has them. No sentence and
+    no table of the candidates that are never together goes into a target. The causes say
+    which sets of candidates are counted alone, as they say which candidates the inner
+    neurons of the chain read.
 
     The role `naked` of a state is a count too, and no target of this chain: what the
     answers force from the place of a candidate alone (`_place_singles`). The number of a

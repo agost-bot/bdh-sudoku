@@ -83,8 +83,8 @@ def test_the_module_of_the_sentences_knows_no_task():
     words += ("maze", "wall", "goal", "sudoku", "sat", "formula", "side", "order")
     assert not [name for name in names if any(word in name.lower().split("_") for word in words)]
     assert [node.name for node in tree.body if isinstance(node, ast.FunctionDef)] == [
-        "members", "never_together", "both", "inside", "forced", "single", "dead", "removed",
-        "open_causes", "first", "one_place",
+        "members", "never_together", "both", "inside", "forced", "ruled_out", "ruled_times",
+        "single", "dead", "removed", "open_causes", "first", "one_place",
     ]
 
 
