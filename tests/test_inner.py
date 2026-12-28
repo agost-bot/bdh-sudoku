@@ -6204,6 +6204,66 @@ def test_gradient_descent_with_shared_weights(written, monkeypatch):
     assert facts["rounds"] != [inner.wrong(layout, ones, given, targets, "cpu")]
 
 
+def test_the_units_from_the_outputs_in_parts(written, monkeypatch):
+    """A block with more outputs in the examples of the units than `WHOLE` gets its units
+    from parts of the examples, and they are the units of all the examples."""
+    chain = chain_of("sat", "conflict")
+    layout = inner.Layout("sat", chain, {"tight": 3, "empty": 5, "sound": 1})
+    table = torch.tensor(
+        [
+            [0.6, 0.6, 0.6, -1.2],
+            [1.0, 1.0, 0.0, 0.0],
+            [0.9, 0.31, -0.5, 0.0],
+            [0.3, 0.3, 0.0, 0.0],
+            [0.02, 0.0, 0.0, 0.01],
+        ]
+    )
+    outputs = torch.tensor(
+        [
+            [0.0, 0.0, 0.31, 0.0, 0.02],
+            [0.6, 2.0, 1.21, 0.0, 0.03],
+            [0.0, 2.0, 0.0, 0.0, 0.0],
+            [0.05, 0.0, 0.9, 0.0, 0.0],
+        ]
+    )
+    first = {"empty": table.clone(), "sound": torch.tensor([[1.0, 2.0, 3.0, 4.0, 5.0, 0.5]])}
+    whole = {name: value.clone() for name, value in first.items()}
+    inner._scale_out(layout, whole, layout.blocks[0], {"empty": outputs})
+    assert not torch.equal(whole["empty"], first["empty"])
+    for cut in (1, 2, 3):
+        some = {name: value.clone() for name, value in first.items()}
+        parts = (outputs[:cut], outputs[cut:])
+        inner._scale_out(layout, some, layout.blocks[0], lambda parts=parts: parts)
+        assert all(torch.equal(some[name], whole[name]) for name in whole)
+    # The first part alone gives other units: each part counts.
+    some = {name: value.clone() for name, value in first.items()}
+    inner._scale_out(layout, some, layout.blocks[0], lambda: (outputs[:1],))
+    assert not torch.equal(some["empty"], whole["empty"])
+    # A training: with a limit of 0 and parts of 7 examples, it gives the tables of a
+    # training that holds the outputs of all the examples in one table.
+    layout = shared_layout(written, "maze")
+    given, targets = inner.examples(layout, inner.states_of("maze", SIZE, 30, 2000, 0, seed=3))
+    sites = inner._grid_sites(layout, SIZE.rows, SIZE.columns)
+    options = {name: value for name, value in inner.SHARED.items() if name != "tries"}
+    options |= {"steps": 60, "calm": 10, "harden": 10, "batch": 256, "check": 20}
+    options |= {"device": "cpu", "sites": sites, "give_up": 0.0}
+    asked, in_parts = [], inner._in_parts
+
+    def watch(layout, tables, block, sample):
+        asked.append((block.name, len(sample[1])))
+        return in_parts(layout, tables, block, sample)
+
+    monkeypatch.setattr(inner, "_in_parts", watch)
+    one, facts = inner.learn(layout, given, targets, **options)
+    assert not asked and inner.WHOLE == 600_000_000
+    monkeypatch.setattr(inner, "WHOLE", 0)
+    monkeypatch.setattr(inner, "_part", lambda tables: 7)
+    two, more = inner.learn(layout, given, targets, **options)
+    assert asked and all(count > 7 for _, count in asked)
+    assert facts == more and one.keys() == two.keys()
+    assert all(np.array_equal(one[name], two[name]) for name in one)
+
+
 def test_the_mistakes_that_come_back_have_a_limit(written, monkeypatch):
     """With `returns`, the mistakes of a check have a number of places up to the next
     check: nearly the same number in each batch, and no more than a half of a batch. With

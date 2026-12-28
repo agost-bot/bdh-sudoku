@@ -3750,7 +3750,10 @@ def _scale_out(layout, tables, block, outputs, same=None, floor=0.15, near=0.2):
     number from 1 to `MOST`: the smallest one with which each input weight is nearer than
     `near` to a whole number. With no such number, the unit is the smallest clear output.
 
-    `outputs` has the output of each group for the examples (`_forward`). `same` has the
+    `outputs` has the output of each group for the examples (`_forward`). Or it is a
+    function that gives the outputs of the neurons of the block for a part of the examples
+    at a time, one column for each line of the block (`_in_parts`): the largest output of a
+    neuron and its smallest clear output are then those of all the parts. `same` has the
     kind of each line of each inner block (`_ties`): the neurons of a kind get one unit, from
     the outputs of all of them. A neuron that never fires keeps its weights: its unit is 1.
     A neuron with no input weight above `SMALL` loses each weight, as in `_scale`. With
@@ -3761,7 +3764,13 @@ def _scale_out(layout, tables, block, outputs, same=None, floor=0.15, near=0.2):
 
     with torch.no_grad():
         table = tables[block.name]
-        out = torch.cat([outputs[name] for name in block.targets], dim=1)
+        parts = outputs
+        if not callable(outputs):
+            whole = torch.cat([outputs[name] for name in block.targets], dim=1)
+
+            def parts():
+                return (whole,)
+
         kinds = torch.arange(len(table), device=table.device)
         if same is not None:
             kinds = same[block.name]
@@ -3773,8 +3782,12 @@ def _scale_out(layout, tables, block, outputs, same=None, floor=0.15, near=0.2):
             return most.scatter_reduce_(0, kinds, values, reduce="amax")[kinds]
 
         top = torch.zeros(count, device=table.device)
-        top.scatter_reduce_(0, kinds, out.amax(dim=0), reduce="amax")
-        clear = torch.where(out > floor * top[kinds][None, :], out, math.inf).amin(dim=0)
+        for out in parts():
+            top.scatter_reduce_(0, kinds, out.amax(dim=0), reduce="amax")
+        clear = None
+        for out in parts():
+            least = torch.where(out > floor * top[kinds][None, :], out, math.inf).amin(dim=0)
+            clear = least if clear is None else torch.minimum(clear, least)
         unit = torch.full((count,), math.inf, device=table.device)
         unit.scatter_reduce_(0, kinds, clear, reduce="amin")
         fires = (top > SMALL) & torch.isfinite(unit)
@@ -3938,6 +3951,32 @@ def _join_parts(layout, tables, block, apart=None, same=None, near=0.98):
         return int(gone.sum())
 
 
+# The largest number of outputs, examples times neurons of a block, that `_units` holds
+# in one table: 2.4 GiB of numbers of 4 bytes. With more, the examples go in parts
+# (`_in_parts`). The trainings of the earlier experiments are below it: the removal at 81
+# cells has 10,935 neurons in its training and about 50,000 examples for the units.
+WHOLE = 600_000_000
+
+
+def _in_parts(layout, tables, block, sample):
+    """Return a function that gives the outputs of the neurons of an inner block for the
+    examples of `sample`, a part of the examples at a time (`_part`), for `_scale_out`."""
+    import torch
+
+    values, ones = sample
+    part = _part(tables)
+
+    def parts():
+        for begin in range(0, len(ones), part):
+            piece = slice(begin, begin + part)
+            some = {name: value[piece] for name, value in values.items()}
+            with torch.no_grad():
+                outputs = _forward(layout, tables, some, ones[piece])[0]
+            yield torch.cat([outputs[name] for name in block.targets], dim=1)
+
+    return parts
+
+
 def _units(layout, tables, apart=None, sample=None, same=None, pinned=(), only=None):
     """Before the pull to whole numbers, for each inner block in the order of the rounds:
     give each neuron its unit (`_scale`), and make one neuron of the neurons that are near the
@@ -3952,7 +3991,8 @@ def _units(layout, tables, apart=None, sample=None, same=None, pinned=(), only=N
 
     With `sample`, the given outputs and the ones of some examples, the unit of a neuron
     comes from its outputs (`_scale_out`, with `same`). A block of `pinned` then gets no
-    unit: the limit of its output weights gave it one (`excite` of `learn`).
+    unit: the limit of its output weights gave it one (`excite` of `learn`). If the block
+    has more outputs in these examples than `WHOLE`, the examples go in parts.
 
     With `only`, the name of an inner block, only this block gets its units, and no neuron
     with no output weight loses its weights: the blocks after it still learn."""
@@ -3964,6 +4004,8 @@ def _units(layout, tables, apart=None, sample=None, same=None, pinned=(), only=N
             continue
         if sample is None:
             _scale(layout, tables, block)
+        elif block.name not in pinned and len(sample[1]) * len(tables[block.name]) > WHOLE:
+            _scale_out(layout, tables, block, _in_parts(layout, tables, block, sample), same)
         elif block.name not in pinned:
             with torch.no_grad():
                 outputs = _forward(layout, tables, *sample)[0]
