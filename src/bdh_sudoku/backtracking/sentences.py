@@ -49,7 +49,9 @@ made for one cause, it says what `single` says (`inner.Problems.forced`).
 candidates: a candidate that no answer inside a state has. No cause, no written candidate
 and no table of the candidates that are never together goes into it. In a state that is
 made for one cause, it removes what the sentences 1 and 3 remove, and in some of these
-states more (`inner.Problems.ruled`, `experiments/targets_at_once/removal_count.py`).
+states more (`experiments/targets_at_once/removal_count.py`). `ruled_times` is the sum of
+this count over the causes and the written candidates of a state, one at a time: the
+number of times that a candidate is removed (`inner.Problems.ruled`).
 """
 
 import numpy as np
@@ -205,6 +207,55 @@ def ruled_out(alive, used, written=None, part=None):
         within = (missed == 0).astype(np.float32)
         count = within.sum(axis=1, keepdims=True)
         out[begin : begin + part] = some & (count > 0) & ((within @ used) == 0)
+    return out
+
+
+RULED_MOST = 12
+
+
+def ruled_times(alive, causes, used, written=None, part=None):
+    """Return for each candidate of each state the number of times that the answers of the
+    table `used` rule it out (states, candidates), as whole numbers: once for each cause
+    that rules it out alone, and once for each written candidate that does.
+
+    A cause rules a candidate out alone if the count `ruled_out` rules it out in the
+    state that has the candidates of the cause as the given state has them, and each
+    other candidate alive. `causes` is a list of causes, each a list of candidates. A
+    written candidate rules a candidate out alone if the count rules it out in the state
+    with each candidate alive and this one written. `written` (states, candidates) is
+    the number of times that a candidate is written in a state: a clue, a guess.
+
+    So the number is a sum of counts that each read the candidates of one cause, or one
+    written candidate. No sentence of the search goes into it, and no table of the
+    candidates that are never together. It is not `ruled_out` of the whole state: a
+    candidate that two causes rule out has 2, one that only two causes together rule
+    out has 0, and a state with no answer inside has numbers too. A candidate that is
+    not alive in the given state can have a number: a cause other than its own reads it
+    as alive. In a state with one candidate left of a cause, the cause rules out what
+    the sentences 1 and 3 remove from the candidates that are alive. With two or more
+    left, it can rule out more: the candidates that are never together with any of them.
+
+    A cause with more than `RULED_MOST` candidates is a `ValueError`: a cause has a count
+    for each subset of its candidates. `part` is that of `ruled_out`."""
+    alive = np.asarray(alive) > 0
+    width = alive.shape[1]
+    out = np.zeros(alive.shape, dtype=np.int16)
+    for cause in causes:
+        cause = np.asarray(sorted(int(k) for k in cause))
+        if len(cause) > RULED_MOST:
+            text = f"A cause has {len(cause)} candidates: the counts of the subsets of a cause"
+            raise ValueError(f"{text} are for {RULED_MOST} at most.")
+        bits = 1 << np.arange(len(cause))
+        states = np.ones((2 ** len(cause), width), dtype=bool)
+        states[:, cause] = (np.arange(len(states))[:, None] & bits) > 0
+        out += ruled_out(states, used, part=part)[alive[:, cause] @ bits]
+    if written is not None:
+        if np.shape(written) != alive.shape:
+            text = f"The table of the written candidates has the form {np.shape(written)}"
+            raise ValueError(f"{text}, and not {alive.shape}.")
+        full = np.ones((width, width), dtype=bool)
+        table = ruled_out(full, used, np.eye(width, dtype=bool), part).astype(np.int16)
+        out += np.asarray(written).astype(np.int16) @ table
     return out
 
 

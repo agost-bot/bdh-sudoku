@@ -59,15 +59,16 @@ states or more too, and not only a fifth of those of the lesson. The line of the
 `check`. The line of each chain has `sites`.
 `../targets_at_once` has the runs with these two arguments and `together`.
 
-With `ruled=1`, the target of the removal of candidates is a count of the answers too: a
-candidate that no answer inside a state has (`sentences.ruled_out`), in states that are
-made for one cause or for one written candidate at a time (`ruled` of `inner.Problems`,
-`inner._ruled_states`). The chain `writes` then has these states only, and no sentence
-and no table of the candidates that are never together goes into its target. With
-`together`, the answers more are answers of this count. The line of the chain `writes`
-then has `ruled`, the facts of the lesson of the count with those of its test under
-`check`. `ruled=1` needs the chain `writes`. `pool` is a number of spare units of the
-model (0): places for rule neurons that no hand-written rule uses (`shared.build`,
+With `ruled=1`, the target of the removal of candidates is a count of the answers too:
+the number of the causes, the clues and the guesses that each rule a candidate out alone
+(`sentences.ruled_times`, `ruled` of `inner.Problems`, `inner._ruled_states`). A cause
+rules a candidate out alone if no answer has it among the answers that fit the candidates
+of the cause. The chain `writes` then has the states of the lesson with these targets,
+and no sentence and no table of the candidates that are never together goes into its
+target. With `together`, the answers more are answers of this count. The line of the
+chain `writes` then has `ruled`, the facts of the lesson of the count with those of its
+test under `check`. `ruled=1` needs the chain `writes`. `pool` is a number of spare units
+of the model (0): places for rule neurons that no hand-written rule uses (`shared.build`,
 `../spare_places`). The line of a chain then has `in_use` and `places`, if the training
 gives them. `../removal_from_count` has the runs with these two arguments.
 
