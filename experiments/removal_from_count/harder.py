@@ -29,8 +29,10 @@ It trains nothing. Its lines, one for the lesson and one for the test:
   a training has them.
 
 The arguments are key=value: `size` (small or full), `task` (a task of `tasks.PAIRS`),
-`seed`, `lesson`, `random`, `few`, `together` and `workers`, as those of the training
-script.
+`seed`, `lesson`, `random`, `few`, `together`, `marks`, `forced` and `workers`, as those
+of the training script. `marks=1` changes the clues and the guesses of the states of a
+lesson, so a count for a training with this argument needs it too: the `ruled` of a line
+is then the `ruled` of the line of the chain `writes` of that training.
 """
 
 import json
@@ -106,9 +108,14 @@ def main():
     numbers = inner.SMALL_TRAINING if size_name == "small" else inner.TRAINING
     states = {key: int(options.pop(key, numbers[key])) for key in ("random", "few")}
     together = int(options.pop("together", "0"))
+    marks, forced = options.pop("marks", "0"), options.pop("forced", "0")
     workers = int(options.pop("workers", os.cpu_count()))
     if options:
         raise SystemExit(f"The script has no argument `{sorted(options)[0]}`.")
+    for key, value in {"marks": marks, "forced": forced}.items():
+        if value not in ("0", "1"):
+            raise SystemExit(f"The argument `{key}` is 0 or 1.")
+    marks, forced = marks == "1", forced == "1"
     for key, number in ({"seed": seed, "together": together} | states).items():
         if number < 0:
             raise SystemExit(f"The argument `{key}` is 0 or more.")
@@ -119,9 +126,11 @@ def main():
     if not learn.tasks.has_answer(boxes, name):
         raise SystemExit(f"The task `{name}` has no answer at the {size_name} size.")
     head = f"{size_name} size, task {name}, {states}, lesson {lesson}, seed {seed}"
-    print(f"{head}, together {together}" if together else head, flush=True)
+    head = f"{head}, together {together}" if together else head
+    head = f"{head}, marks 1" if marks else head
+    print(f"{head}, forced 1" if forced else head, flush=True)
     start = time.perf_counter()
-    record = learn.problems_of(name, boxes, workers, together, ruled=True)
+    record = learn.problems_of(name, boxes, workers, together, marks, forced, ruled=True)
     lines = lines_of(size, record, lesson, states["random"], states["few"], seed)
     lines[-1]["seconds"] = round(time.perf_counter() - start, 1)
     for line in lines:

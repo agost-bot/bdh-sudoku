@@ -54,10 +54,10 @@ for group in $groups; do
         ;;
     harder)
         # The states in which the count removes more than the two sentences: counts with
-        # no graphics card and no training.
+        # no graphics card and no training, in the states of the lessons of the runs.
         for seed in $seeds; do
             CUDA_VISIBLE_DEVICES= ./run.sh "harder_$seed" harder.py size=small task=sudoku \
-                "seed=$seed" together=2000 workers=4
+                "seed=$seed" together=2000 marks=1 forced=1 workers=4
         done
         ;;
     esac

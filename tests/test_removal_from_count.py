@@ -861,8 +861,20 @@ def test_the_states_in_which_the_count_removes_more_than_the_two_sentences(
     lines = run(harder, monkeypatch, capsys, *arguments, "workers=1", "together=40")
     assert lines[0] == f"{text}, together 40"
     assert json.loads(lines[1])["ruled"]["answers"] >= lesson["ruled"]["answers"]
+    # With the marks, the states of the lesson have other clues and guesses, as those of
+    # a training with this argument: the facts of the count are those of its lesson.
+    marked = run(harder, monkeypatch, capsys, *arguments, "workers=1", "marks=1", "forced=1")
+    assert marked[0] == f"{text}, marks 1, forced 1"
+    record = scripts["learn"].problems_of(
+        "sudoku", scripts["regions"].boxes(4), 1, 0, True, True, ruled=True
+    )
+    whole = inner._answer_lesson(SIZE, 60, 200, 100, 3, problems=record)
+    assert json.loads(marked[1])["ruled"] == whole["facts"]["ruled"] != lesson["ruled"]
+    assert json.loads(marked[2])["ruled"] == whole["facts"]["check"]["ruled"]
     # The errors of the arguments.
     for given, reason in (
+        (("marks=2",), "The argument `marks` is 0 or 1."),
+        (("forced=yes",), "The argument `forced` is 0 or 1."),
         (("size=large",), "The argument `size` is small or full."),
         (("task=none",), "There is no task `none`."),
         (("pool=2",), "The script has no argument `pool`."),
