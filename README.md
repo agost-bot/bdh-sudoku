@@ -1744,7 +1744,8 @@ trained one part that no model ran.
   it, and the one candidate left of a cause is written. A count of the answers in their place
   removes the same candidates in 162,000 of 165,888 states of one cause of the plain Sudoku, and
   more in the other 3,888: there it asks for a stronger rule than the sentences. No training tried
-  a lesson from the count, and no run says if the neurons of the chain can hold that rule.
+  a lesson from the count, and no run says if the neurons of the chain can hold that rule. (A
+  later experiment tried it at 16 cells: the next section.)
 - **The number of answers of a count.** The count of the pairs had 16,000 answers more than the
   2,000 of a lesson for the task `king`, set by hand from the number of an earlier task. A count of
   this experiment says that the table of `king` is complete after 1,050 to 3,150 answers, in 600
@@ -1761,6 +1762,44 @@ trained one part that no model ran.
   for a task of another form.
 
 `experiments/targets_at_once/README.md` has the runs.
+
+### A count in the place of the two sentences of the removal, at 16 cells
+
+`experiments/removal_from_count` takes the two hand-written sentences out of the target of the
+chain that removes candidates, at the small size of 16 cells. A count of the answers is in their
+place. It takes one cause at a time: a candidate is ruled out if no answer has it together with a
+candidate that is left of the cause. With one candidate left of a cause, the count removes what
+the two sentences remove: players of Sudoku call this rule "singles". With two or more left, it
+can remove more: players call that rule "locked candidates".
+
+- **The runs.** One run trains the three rule chains with no hand-written sentence in a target,
+  puts the learned weights into the model, and runs the model on 2,000 other puzzles. The two bars
+  are those of `experiments/targets_at_once`, committed before the first note of a run. The models
+  have 8 or 16 spare units, and no earlier run has the seeds.
+- **The result.** 12 of 12 runs meet both bars: 36 of 36 chains are solved, and the 12 learned
+  models give 24,000 of 24,000 answers. In the test of a lesson, the count removes 4,349 to 4,735
+  candidates that the two sentences leave. 2,525 to 2,753 of the states with such a candidate are
+  no states of the lesson, and each solved chain gives each target of its test.
+- **The rounding.** Each of the 21 trainings of the chain had no wrong state of its lesson before
+  its first rounding to whole numbers. 9 of the 21 had 190,123 to 228,983 wrong states of 301,024
+  after the last rounding, and the chain trained again with other first weights.
+- **The settings.** A pilot chose a cost of the weights 10 times that of the earlier experiments,
+  and 4 times the steps. With the earlier ones, 0 of 6 runs solve the chain. With no spare unit,
+  0 of 2 runs solve it: 5 of 16 trainings give whole numbers that are right in each state of the
+  lesson, with more inner neurons in use than the model has places.
+- **The search.** Neither model guesses on these puzzles. A learned model stops after a mean of
+  58.68 to 58.78 rounds, and the hand-written model after 62.54 to 62.66.
+- **What the runs do not show.** No training has 81 cells. A count in one lesson of that size says
+  that the stronger rule has work there: the count removes more than the sentences in 160,343 of
+  1,065,888 states. A lesson of 16 cells has each of the 288 answers, so no puzzle of these runs
+  has a new answer. The logs do not keep the weights: the form of the new neurons is from one
+  pilot training.
+- **The limits.** Limit 1, the targets: at 16 cells, no hand-written sentence is left in a target
+  of the three rule chains of Sudoku. The form of the count, the states of a lesson and the search
+  are by hand. Limit 2, the layout: more is by hand than before. The spare units, the cost of the
+  weights, the steps and the way to count a cause were chosen by hand, the last three in a pilot.
+
+`experiments/removal_from_count/README.md` has the runs.
 
 ## Tests
 
@@ -1791,6 +1830,8 @@ Seven tests read the logs, the notes or the text of `experiments/never_both_lear
 Ten tests read the logs or the text of `experiments/search_sentences/`.
 Ten tests read the logs or the text of `experiments/forced_count/`.
 Thirteen tests read the logs, the notes or the text of `experiments/targets_at_once/`.
+Nine tests read the logs, the notes, the script of the runs or the text of
+`experiments/removal_from_count/`.
 A last test reads two
 files of `results/inner/` with the saved outputs of the notebook of the inner neurons. This
 command does the tests that use only the CPU:

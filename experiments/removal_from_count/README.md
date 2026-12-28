@@ -1,4 +1,4 @@
-# The removal of candidates from a count of the answers
+# A count in the place of the two sentences of the removal, at 16 cells
 
 The model removes candidates with a rule that players of Sudoku call "singles". The
 experiment `../targets_at_once` left two hand-written sentences in the target of this part
@@ -10,8 +10,29 @@ the words of this text.
 
 **Short result**
 
-The runs are not done. This text is the plan and its bars (section 2), from before the
-first note of a run.
+- **12 of 12 runs meet both bars.** The bars were committed before the first note of a
+  run (section 2). 36 of 36 chains are solved, and the 12 learned models give 24,000 of
+  24,000 answers. No hand-written sentence is in a target of these runs.
+- **The learned chain has the rule that the sentences do not state.** In the test of a
+  lesson, the count removes 4,349 to 4,735 candidates that the two sentences leave, in
+  2,701 to 2,932 of 61,024 states. 2,525 to 2,753 of these states are no states of the
+  lesson. Each solved chain `writes` gives each target of its test.
+- **The rounding to whole numbers is the weak step.** Each of the 21 trainings of
+  `writes` had no wrong state of its lesson before its first rounding. 9 of the 21 then
+  had 190,123 to 228,983 wrong states of 301,024 after the rounding of the output weights,
+  and the chain trained again with other first weights: 8 of 14 trainings with 8 spare
+  units, and 1 of 7 with 16. No chain needed more than 4 of its 8 trainings.
+- **With the earlier settings, or with no spare unit, no run solves the chain.** With the
+  cost of the weights and the steps of the earlier experiments, 0 of 6 runs solve the
+  chain: 48 of 48 trainings fail at the rounding. With no spare unit, 0 of 2 runs solve
+  it: 5 of 16 trainings give whole numbers that are right in each state of the lesson, and
+  these have more inner neurons in use than the model has places.
+- **The search changes little at this size.** Neither model guesses on these puzzles. A
+  learned model stops after a mean of 58.68 to 58.78 rounds, and the hand-written model
+  after 62.54 to 62.66.
+- **What the runs do not show.** No training has 81 cells. A lesson of 16 cells has each
+  of the 288 answers, so no puzzle of these runs has a new answer. More settings are by
+  hand than before: the spare units, the cost, the steps and the way to count (section 5).
 
 ## 1. The words
 
@@ -155,15 +176,183 @@ runs. The pilot chose four things by hand:
 - **The spare units.** The solved pilot runs had 256 or 260 places in use. A model with
   no spare unit has 192. The runs have 8 spare units (320 places) and 16 (448 places).
 
+**After the first note of a run**, three things changed. `harder.py` got the arguments
+`marks` and `forced`: its first form made its lesson without the marks, which is not the
+lesson of the runs. The group `full`, a count in a lesson of 81 cells, is new. After the
+last training, `harder.py` got the count `seen`: the states of a test that its lesson has
+too. The seven logs of the groups `harder` and `full` are from the last form of the
+script. No training reads `harder.py`, and no training ran again.
+
 ## 3. The results
 
-The runs are not done.
+### The 12 runs of the two bars
 
-## 4. The files
+Each run meets both bars.
+
+| Run | Trainings of `writes` | Places in use | Answers of the learned model | Rounds, hand-written | Rounds, learned |
+| --- | --- | --- | --- | --- | --- |
+| `pool8_400` | 3 | 256 of 320 | 2,000 of 2,000 | 62.64 | 58.78 |
+| `pool8_401` | 2 | 256 of 320 | 2,000 of 2,000 | 62.57 | 58.74 |
+| `pool8_402` | 1 | 256 of 320 | 2,000 of 2,000 | 62.66 | 58.78 |
+| `pool8_403` | 2 | 256 of 320 | 2,000 of 2,000 | 62.64 | 58.78 |
+| `pool8_404` | 4 | 256 of 320 | 2,000 of 2,000 | 62.60 | 58.74 |
+| `pool8_405` | 2 | 256 of 320 | 2,000 of 2,000 | 62.54 | 58.68 |
+| `pool16_400` | 2 | 256 of 448 | 2,000 of 2,000 | 62.64 | 58.78 |
+| `pool16_401` | 1 | 256 of 448 | 2,000 of 2,000 | 62.57 | 58.74 |
+| `pool16_402` | 1 | 256 of 448 | 2,000 of 2,000 | 62.66 | 58.78 |
+| `pool16_403` | 1 | 256 of 448 | 2,000 of 2,000 | 62.64 | 58.78 |
+| `pool16_404` | 1 | 256 of 448 | 2,000 of 2,000 | 62.60 | 58.74 |
+| `pool16_405` | 1 | 260 of 448 | 2,000 of 2,000 | 62.54 | 58.68 |
+
+- **Bar 1.** Each chain is solved: no wrong state of its lesson and none of its test. The
+  chains `conflict` and `naked` are solved in their first training, each with the rule of
+  the hand-written model (`reference_rule`). The chain `writes` has another rule than the
+  hand-written model in each run.
+- **Bar 2.** Each learned model stops on each of its 2,000 puzzles with the answer. The
+  hand-written model does too. The puzzles have a mean of 4.30 to 4.33 clues.
+- **The trainings of `writes`.** A training has three parts that matter here: it learns
+  with real numbers, it rounds the weights of the inner neurons, and it rounds the output
+  weights. At its last look before the first rounding, each of the 21 trainings had no
+  wrong state of the 301,024 of its lesson. After the rounding of the inner weights, 20
+  had no wrong state and one had 8. After the rounding of the output weights, 12 had no
+  wrong state, and 9 had 190,123 to 228,983: these 9 stopped, and the chain trained again.
+  The trainings of the chain `writes` of a run took 328 to 1,178 seconds together, with
+  two or three runs at a time on one graphics card.
+- **The places.** A solved chain has 256 inner neurons in use in 11 runs and 260 in one.
+  The hand-written model has 192.
+- **The rounds.** Neither model guesses on these puzzles (the mean is 0.0 in each log). A
+  learned model stops after fewer rounds in the mean, and 60 to 85 of its 2,000 runs end
+  as the run of the hand-written model does, with the same number of rounds. The two
+  learned models of one seed have the same numbers in the log.
+
+### The states in which the count removes more
+
+`harder.py` counts them in the states of the lessons of the runs. `less`, the candidates
+that only the sentences remove, is 0 in each line. The last column has the states of the
+test in which the count removes more and that are no states of the lesson: no state of
+the lesson has their input values.
+
+| Seed | States of the lesson | Candidates more | States of the test | Candidates more | Of these states, new |
+| --- | --- | --- | --- | --- | --- |
+| 400 | 13,570 of 301,024 | 20,722 | 2,932 of 61,024 | 4,735 | 2,753 |
+| 401 | 13,544 of 301,024 | 20,686 | 2,701 of 61,024 | 4,349 | 2,525 |
+| 402 | 13,280 of 301,024 | 20,579 | 2,812 of 61,024 | 4,481 | 2,636 |
+| 403 | 13,662 of 301,024 | 20,887 | 2,854 of 61,024 | 4,586 | 2,676 |
+| 404 | 13,574 of 301,024 | 20,835 | 2,791 of 61,024 | 4,424 | 2,615 |
+| 405 | 13,773 of 301,024 | 21,126 | 2,829 of 61,024 | 4,550 | 2,653 |
+
+A solved chain gives each target of its test, so it gives the count in each of these new
+states. 10,011 to 10,216 of the 61,024 states of a test are states of its lesson, and 176
+to 179 of them are states in which the count removes more. The 1,024 states that are made
+for one cause are in a lesson and in its test, and the count removes more in 176 of them.
+
+A lesson has each of the 288 answers in its count. The count of a test has the answers of
+the puzzles of the test, 198 to 214 different ones. The facts of the lesson of a line of
+`harder.py` are those of the line of the chain `writes` of each run of its seed (`ruled`),
+and its `seen` is the `test_seen` of that line.
+
+### The cost and the steps of the earlier experiments
+
+The group `earlier` has 8 spare units and no bar. 0 of 6 runs solve the chain `writes`:
+each of the 48 trainings had 279,220 to 289,863 wrong states after the rounding of the
+output weights. 32 of the 48 had no wrong state before the first rounding, and 16 had 1 to
+1,369. The two other chains of these runs are solved. With no solved chain `writes`, a run
+has no learned model.
+
+### A model with no spare unit
+
+The group `pool0` has no bar. 0 of 2 runs solve the chain `writes`. 5 of the 16 trainings
+gave whole numbers with no wrong state of the lesson: 3 with the seed 400 and 2 with the
+seed 401. These whole numbers have more inner neurons in use than the 192 places of the
+model, so the chain trained again. A log does not say how many they have in use. The 11
+other trainings had 145,381 to 270,411 wrong states after the rounding of the output
+weights. The two other chains of these runs are solved, and a run has no learned model.
+
+### A lesson of 81 cells: a count, and no training
+
+The group `full` came after the plan. In the lesson of the seed 400 at 81 cells, the
+count removes 652,555 candidates that the two sentences leave, in 160,343 of 1,065,888
+states. 3,888 of these states are among the 165,888 that are made for one cause, and
+156,455 are among the 900,000 states that the lesson draws from its puzzles. `less` is 0.
+The count of this lesson has 8,000 answers. In the draws of `../targets_at_once`
+(section 6), the table of the pairs of candidates that no answer has together changes
+last after 900 to 1,350 answers.
+
+The log has a line for the test of this lesson too. This text does not use it: its count
+has the 400 answers of the puzzles of the test, fewer than these 900.
+
+## 4. What the runs show, and what they do not
+
+- **They show** that a training gives the chain `writes` a rule that no hand-written
+  sentence states, at 16 cells. The target is a count of the answers of puzzles, one cause
+  at a time. The learned whole numbers give the count in each state of the lesson and of
+  its test, also in the states where the two sentences remove less.
+- **12 runs are not 12 lessons.** The two runs of a seed have the same lesson and the
+  same puzzles. They differ in the places of the model, and so in the first weights. The
+  lessons and puzzles of two seeds are other draws.
+- **No new answers.** A lesson has each of the 288 answers of the small Sudoku. So the
+  runs do not say that a count from a part of the answers gives a rule for the other
+  answers. At 81 cells a lesson has 8,000 answers, a small part of all.
+- **The states of a test are in part those of its lesson**: 10,011 to 10,216 of 61,024.
+  The 1,024 states that are made for one cause are in both. Of the states of a test in
+  which the count removes more, 2,525 to 2,753 are new, and 176 to 179 are not.
+- **No run at 81 cells.** The count of the group `full` says that the stronger rule has
+  work there: in 17% of the states that a lesson draws from its puzzles, against 4.4% to
+  4.5% at 16 cells. The two lessons draw other shares of their kinds of states, so the two
+  shares are no exact comparison. The count does not say that a training finds the rule at
+  81 cells, or how many spare units it needs.
+- **The rounding fails often.** 9 of 21 trainings stop after the rounding of the output
+  weights, though each had no wrong state before its first rounding. The runs do not say
+  why. In the pilot, a failed training had neurons that do one work in parts.
+- **What the 64 neurons more are.** The logs of the runs do not keep the weights. In one
+  solved pilot training (seed 29, 8 spare units), 192 inner neurons have the form of the
+  hand-written rule: they read the 4 places of a digit in a row, a column or a box, one
+  with the weight 1 and three with -1. 64 more read 6 candidates of one digit. An
+  example: the neuron reads the 1 of row 1 in columns 1 and 2 with the weight -4, and the
+  1 of row 1 in columns 3 and 4 and of row 2 in columns 1 and 2 with the weight 1. It is
+  on if the 1 has no place left in row 1, columns 1 and 2. Then the 1 of row 1 is in the
+  top right box, and the 1 of the top left box is in row 2: the neuron removes the 1 of
+  row 2 in columns 3 and 4. This is the rule "locked candidates". No log of the runs says
+  that their neurons have this form: they have the same count in use, 256, in 11 of 12
+  runs.
+- **How many spare units.** A solved chain has 64 or 68 inner neurons more in use than
+  the 192 of the hand-written model. 8 spare units are 128 places more. No run has a
+  number of spare units between 0 and 8.
+- **The search.** The puzzles of these runs need no guess with the hand-written rule, so
+  the stronger rule saves rounds and no guess. No run has puzzles that need guesses.
+
+## 5. Against the two limits
+
+**Limit 1: a teacher gives the targets.** Before this experiment, two hand-written
+sentences were left in the targets of the three rule chains of Sudoku
+(`../targets_at_once`, section 5). In these runs, no sentence is in a target: the targets
+of `writes` and `naked` are counts of answers, and the target of `conflict` is a mark and
+a count. This holds at 16 cells only. By hand in the target of `writes`, still:
+
+- the form of the count: one cause at a time, and a number of times in the place of "yes
+  or no";
+- the states of a lesson and their written candidates, the clues and a guess: a
+  hand-written program draws them from puzzles and their answers;
+- the 1,024 states that are made for one cause each.
+
+**Limit 2: the layout is chosen by hand.** This experiment adds choices by hand, and takes
+none away:
+
+- the spare units of the model, 8 or 16: with none, 0 of 2 runs solve the chain;
+- the cost of the weights and the steps of the chain `writes`, which a pilot chose: with
+  the earlier ones, 0 of 6 runs solve the chain;
+- the way to count a cause, which the pilot chose too.
+
+The blocks of the chain and what they read are those of the earlier experiments
+(`../targets_at_once`).
+
+## 6. The files
 
 - `runs.sh`: the commands of the runs, by group. `run.sh` writes the log of one run.
+- `logs/`: the log of each run. `notes/`: the steps of each training.
 - `harder.py`: the states in which the count removes more than the two sentences.
 - `cost_and_steps.py`: a training with another cost of the weights and other steps.
 - `../never_both/learn.py`: the training script, with the arguments `ruled` and `pool`.
 - `sentences.ruled_times` and `inner._ruled_states`: the count and its lesson.
-- `tests/test_removal_from_count.py`: the tests.
+- `tests/test_removal_from_count.py`: the tests of the count, of the lesson and of the
+  scripts. `tests/test_removal_from_count_logs.py`: the tests of the logs and of this text.
