@@ -1671,7 +1671,7 @@ task. A **mark** says how a state was made, for example "the answer is inside".
   two sizes, learn the rule of the hand-written model in the first training, and the teacher
   finds 0 wrong of 9,223,488 states.
   With the marks and without the made-up states, none of 3 runs is solved.
-- **The limits.** Limit 1, the targets: three hand-written targets of one task come
+- **The limits.** Limit 1, the targets: three hand-written targets, each for one task, come
   from the answers now. It is not at zero. Still hand-written: the five sentences, what
   writes a candidate and the order of the tries of each task, the check of an answer of a
   formula against its clauses, which candidates of Sudoku are one cell, and the target of the

@@ -31,8 +31,9 @@ experiment. Section 1 has the words of this text.
   after a review: 6 of 6 runs meet both bars (section 3). Its trainings of `writes` and
   `conflict` share no first weights and no draw with another run. The lesson of `naked` is
   the same in each run of a size. The rule of the task was written by hand into the list of
-  the tasks, which makes the puzzles, and so was the number of answers of the count. No line of the
-  code of the trainings names the task. The task has the form of the earlier task `knight`.
+  the tasks, which makes the puzzles, and the number of answers of the count was set by hand
+  for the runs. No line of the code of the trainings names the task. The task has the form of
+  the earlier task `knight`.
   The layout (which neurons learn together, what they read, the examples and the settings)
   was made with `knight` among other tasks.
 - **16 cells: 12 of 12 runs meet both bars**, 6 for the plain Sudoku and 6 for the task
