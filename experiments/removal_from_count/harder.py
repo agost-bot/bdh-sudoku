@@ -1,0 +1,132 @@
+"""Count the states of a lesson in which the count of the removal takes a candidate that
+the two hand-written sentences leave.
+
+    python harder.py size=small task=sudoku seed=400 workers=4
+
+With `ruled=1`, the target of the chain `writes` is a count of the answers
+(`sentences.ruled_times`, `../never_both/learn.py`). Before, it was two hand-written
+sentences: a candidate is written if it is the one left of a cause, and a written candidate
+removes each candidate that is never together with it (`answers.cause_roles` with the table
+of the candidates that are never together). The count removes more: a candidate that is
+never together with any of two or more candidates that are left of a cause. Players of
+Sudoku call the first rule "singles" and a case of the second "locked candidates".
+
+The script makes the lesson of a seed as the training script does, and compares the two
+targets in each state of the lesson and of its test, for the candidates that are alive.
+It trains nothing. Its lines, one for the lesson and one for the test:
+
+- `states`, and `made`: the states of the subsets of each cause, which come last.
+- `alive`: the candidates that are alive, in all states.
+- `count` and `sentences`: the alive candidates that each target removes.
+- `more`: the alive candidates that only the count removes, the `states` with one or
+  more of them, and how many of these states are among `made`.
+- `less`: the alive candidates that only the sentences remove. If each candidate is in
+  an answer of the count, this number is 0: the count of a cause with one candidate left
+  is then the table of the sentences. A candidate that is in no answer of the count has
+  no answer inside its state. The count says nothing there, and the sentences remove
+  each candidate: too few answers show as a number above 0 here.
+- `ruled`: the facts of the lesson of the count, as the line of the chain `writes` of
+  a training has them.
+
+The arguments are key=value: `size` (small or full), `task` (a task of `tasks.PAIRS`),
+`seed`, `lesson`, `random`, `few`, `together` and `workers`, as those of the training
+script.
+"""
+
+import json
+import os
+import sys
+import time
+from pathlib import Path
+
+import numpy as np
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "never_both"))
+
+import learn  # noqa: E402
+
+from bdh_sudoku.backtracking import answers, inner, shared  # noqa: E402
+
+other, plain = learn.other, learn.plain
+
+
+def compare(roles, causes, grids, order):
+    """Return the numbers of a line for some states with the roles of the count: `roles`
+    of the lesson of the count (`inner._ruled_states`), the causes, and the answers of
+    the count. The sentences get the table of the candidates that are never together in
+    the same answers."""
+    alive = np.asarray(roles["cand"]) > 0
+    never = answers.never_together(np.asarray(grids), order)
+    said = answers.cause_roles(
+        roles["cand"], roles["recall"], roles["decide"], causes, order, never=never, sound=False
+    )
+    said = (np.asarray(said["causes"]) > 0) & alive
+    count = (np.asarray(roles["causes"]) > 0) & alive
+    more, less = count & ~said, said & ~count
+    return {
+        "alive": int(alive.sum()),
+        "count": int(count.sum()),
+        "sentences": int(said.sum()),
+        "more": {"candidates": int(more.sum()), "states": int(more.any(axis=1).sum())},
+        "less": {"candidates": int(less.sum()), "states": int(less.any(axis=1).sum())},
+    }, more.any(axis=1)
+
+
+def lines_of(size, record, lesson, random, few, seed):
+    """Return the two lines of a seed: the lesson and its test."""
+    whole = inner._answer_lesson(size, lesson, random, few, seed, problems=record)
+    if "failed" in whole:
+        raise SystemExit(f"The lesson fails: {whole['failed']}")
+    if "failed" in whole["ruled"]:
+        raise SystemExit(f"The lesson of the count fails: {whole['ruled']['failed']}")
+    found = inner.found_of(record, size, lesson, seed)
+    grids = np.asarray(found["answers"])
+    if record.together is not None:
+        grids = np.concatenate([grids, np.asarray(record.together(size, seed))])
+    causes = [sorted(int(k) for k in cause) for cause in whole["causes"]]
+    facts = whole["facts"]["ruled"], whole["facts"]["check"]["ruled"]
+    kinds = ("lesson", "roles", grids), ("test", "fresh", np.asarray(found["fresh_answers"]))
+    lines = []
+    for (kind, name, some), told in zip(kinds, facts, strict=True):
+        numbers, where = compare(whole["ruled"][name], causes, some, size.order)
+        numbers["more"]["made"] = int(where[len(where) - told["made"] :].sum())
+        head = {"seed": seed, "states_of": kind, "states": told["states"], "made": told["made"]}
+        lines.append(head | numbers | {"ruled": told})
+    return lines
+
+
+def main():
+    options = other.options_of(sys.argv[1:])
+    size_name, name = options.pop("size", "small"), options.pop("task", "sudoku")
+    if size_name not in ("small", "full"):
+        raise SystemExit("The argument `size` is small or full.")
+    if name not in learn.tasks.PAIRS:
+        raise SystemExit(f"There is no task `{name}`.")
+    seed, lesson = int(options.pop("seed", "400")), int(options.pop("lesson", "2000"))
+    numbers = inner.SMALL_TRAINING if size_name == "small" else inner.TRAINING
+    states = {key: int(options.pop(key, numbers[key])) for key in ("random", "few")}
+    together = int(options.pop("together", "0"))
+    workers = int(options.pop("workers", os.cpu_count()))
+    if options:
+        raise SystemExit(f"The script has no argument `{sorted(options)[0]}`.")
+    for key, number in ({"seed": seed, "together": together} | states).items():
+        if number < 0:
+            raise SystemExit(f"The argument `{key}` is 0 or more.")
+    if lesson < 1 or workers < 1:
+        raise SystemExit("The arguments `lesson` and `workers` are 1 or more.")
+    size = inner.SMALL_SIZES if size_name == "small" else shared.Sizes(3, **shared.BASE)
+    boxes = plain.boxes(size.order**2)
+    if not learn.tasks.has_answer(boxes, name):
+        raise SystemExit(f"The task `{name}` has no answer at the {size_name} size.")
+    head = f"{size_name} size, task {name}, {states}, lesson {lesson}, seed {seed}"
+    print(f"{head}, together {together}" if together else head, flush=True)
+    start = time.perf_counter()
+    record = learn.problems_of(name, boxes, workers, together, ruled=True)
+    lines = lines_of(size, record, lesson, states["random"], states["few"], seed)
+    lines[-1]["seconds"] = round(time.perf_counter() - start, 1)
+    for line in lines:
+        print(json.dumps(line), flush=True)
+
+
+if __name__ == "__main__":
+    main()

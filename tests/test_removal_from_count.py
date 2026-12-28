@@ -4,8 +4,11 @@ sum as the target of the removal (`inner.Problems.ruled`), and of the arguments 
 `pool` of the training script of `experiments/never_both`."""
 
 import dataclasses
+import importlib
 import itertools
 import json
+import sys
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -17,6 +20,22 @@ from bdh_sudoku.backtracking import answers, inner, sentences, shared, trained
 
 ORDER, SIDE, WIDTH = 2, 4, 64
 RECORD = dataclasses.replace(inner.PROBLEMS["sudoku"], ruled=True)
+FOLDER = Path(__file__).resolve().parent.parent / "experiments" / "removal_from_count"
+
+
+@pytest.fixture(scope="module")
+def harder(scripts):  # noqa: F811
+    """The script `harder.py` of the experiment, as a module. It imports the training
+    script by its name, so it is loaded while the folders of `scripts` are on the path."""
+    kept = sys.modules.pop("harder", None)
+    sys.path.insert(0, str(FOLDER))
+    try:
+        yield importlib.import_module("harder")
+    finally:
+        sys.path.remove(str(FOLDER))
+        sys.modules.pop("harder", None)
+        if kept is not None:
+            sys.modules["harder"] = kept
 
 
 @pytest.fixture(scope="module")
@@ -707,3 +726,86 @@ def test_the_arguments_ruled_and_pool_of_the_script(scripts, monkeypatch, capsys
     assert (old.ruled, new.ruled) == (False, True)
     same = dataclasses.replace(new, ruled=False, draw=old.draw, fresh=old.fresh, known=old.known)
     assert same == old
+
+
+# The count of the states with more than the two sentences.
+
+
+def test_the_states_in_which_the_count_removes_more_than_the_two_sentences(
+    harder, scripts, every, monkeypatch, capsys  # noqa: F811
+):
+    """`harder.py` compares the count with the two sentences in each state of a lesson,
+    for the candidates that are alive: the count removes each candidate that the
+    sentences remove, and more in some states."""
+    # Three states by hand, with each answer: two places left in one box, one place
+    # left, and each candidate alive.
+    causes = causes_of()
+    used = table_of(every, SIDE)
+    full = np.ones(WIDTH, dtype=bool)
+    two, one = full.copy(), full.copy()
+    two[[number(0, 2, 1), number(0, 3, 1)]] = False
+    one[[number(0, column, 1) for column in (1, 2, 3)]] = False
+    states = np.array([two, one, full])
+    none = np.zeros(states.shape, dtype=int)
+    roles = {"cand": states, "recall": none, "decide": none}
+    roles["causes"] = sentences.ruled_times(states, causes, used, each=True)
+    numbers, where = harder.compare(roles, causes, every, ORDER)
+    assert numbers == {
+        "alive": 3 * 64 - 5, "count": 2 + 7, "sentences": 7,
+        "more": {"candidates": 2, "states": 1}, "less": {"candidates": 0, "states": 0},
+    }
+    assert where.tolist() == [True, False, False]
+    # A target that leaves a candidate of the sentences: `less` has it.
+    roles["causes"] = roles["causes"].copy()
+    roles["causes"][1, number(0, 0, 2)] = 0
+    numbers, _ = harder.compare(roles, causes, every, ORDER)
+    assert numbers["less"] == {"candidates": 1, "states": 1} and numbers["count"] == 8
+    # The lines of the script for a small lesson.
+    arguments = ("size=small", "task=sudoku", "seed=3", "lesson=60", "random=200", "few=100")
+    lines = run(harder, monkeypatch, capsys, *arguments, "workers=1")
+    text = "small size, task sudoku, {'random': 200, 'few': 100}, lesson 60, seed 3"
+    assert lines[0] == text and len(lines) == 3
+    lesson, test = (json.loads(line) for line in lines[1:])
+    record = scripts["learn"].problems_of("sudoku", scripts["regions"].boxes(4), 1, ruled=True)
+    whole = inner._answer_lesson(SIZE, 60, 200, 100, 3, problems=record)
+    for line, kind, name in ((lesson, "lesson", "roles"), (test, "test", "fresh")):
+        made = whole["ruled"][name]
+        alive = np.asarray(made["cand"]) > 0
+        count = (np.asarray(made["causes"]) > 0) & alive
+        assert (line["seed"], line["states_of"]) == (3, kind)
+        assert (line["states"], line["made"]) == (len(alive), 1024)
+        assert (line["alive"], line["count"]) == (int(alive.sum()), int(count.sum()))
+        more, less = line["more"]["candidates"], line["less"]["candidates"]
+        assert line["count"] - more == line["sentences"] - less
+        assert line["more"]["states"] >= line["more"]["made"] >= 176
+        assert line["more"]["states"] > line["more"]["made"]
+    # Each candidate is in an answer of the lesson: the count removes each candidate that
+    # the sentences remove. The test has 12 answers, and a candidate is in none of them:
+    # the count says nothing in a state with only this candidate left of a cause, and the
+    # sentences remove each candidate there.
+    found = inner.found_of(record, SIZE, 60, 3)
+    assert table_of(found["answers"], SIDE).any(axis=0).all()
+    assert lesson["less"] == {"candidates": 0, "states": 0}
+    assert len(found["fresh_answers"]) == 12
+    assert not table_of(found["fresh_answers"], SIDE).any(axis=0).all()
+    assert test["less"]["candidates"] > 0
+    assert lesson["states"] == 300 + 1024 and test["states"] == 60 + 1024
+    assert lesson["ruled"] == whole["facts"]["ruled"]
+    assert test["ruled"] == whole["facts"]["check"]["ruled"]
+    assert "seconds" in test and "seconds" not in lesson
+    # With answers more of the count, the head says so and the count has them.
+    lines = run(harder, monkeypatch, capsys, *arguments, "workers=1", "together=40")
+    assert lines[0] == f"{text}, together 40"
+    assert json.loads(lines[1])["ruled"]["answers"] >= lesson["ruled"]["answers"]
+    # The errors of the arguments.
+    for given, reason in (
+        (("size=large",), "The argument `size` is small or full."),
+        (("task=none",), "There is no task `none`."),
+        (("pool=2",), "The script has no argument `pool`."),
+        (("seed=-1",), "The argument `seed` is 0 or more."),
+        (("few=-1",), "The argument `few` is 0 or more."),
+        (("lesson=0",), "The arguments `lesson` and `workers` are 1 or more."),
+    ):
+        with pytest.raises(SystemExit) as error:
+            run(harder, monkeypatch, capsys, *given)
+        assert str(error.value) == reason
