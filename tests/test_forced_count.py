@@ -527,7 +527,7 @@ def test_a_lesson_of_sudoku_with_the_count(model, monkeypatch):
     assert len(inner._lesson_of(failed, inner.Layout("sudoku", chains["conflict"], sizes, 4))) > 2
     # The record of a task: the field is the last one, and it is off.
     fields = [field.name for field in dataclasses.fields(inner.Problems)]
-    assert fields[-3:] == ["marks", "alone", "forced"] and len(fields) == 13
+    assert fields[-4:-1] == ["marks", "alone", "forced"] and len(fields) == 14
     assert inner.PROBLEMS["sudoku"].forced is False
     assert all(not record.forced for record in inner.PROBLEMS.values())
 
