@@ -154,7 +154,10 @@ def spread_of(result):
     return line | {"not_stopped": [int(one) for one in late]}
 
 
-def main():
+def main(writes=None):
+    """Run the script with the arguments of the command. `writes` is the chain `writes`
+    of a lesson with the count of the removal, if it is not `inner.RULED_WRITES`:
+    `../removal_from_count/cost_and_steps.py` gives one with another cost and other steps."""
     options = other.options_of(sys.argv[1:])
     size_name, name = options.pop("size", "full"), options.pop("task", "knight")
     if size_name not in ("small", "full"):
@@ -208,7 +211,7 @@ def main():
     # With the count of the forced candidates, the chain `naked` has the cells as its sites.
     known = other.CHAINS | ({"naked": inner.PLACE_NAKED} if forced else {})
     # With the count of the removal, the chain `writes` has a higher cost and more steps.
-    known |= {"writes": inner.RULED_WRITES} if ruled else {}
+    known |= {"writes": writes or inner.RULED_WRITES} if ruled else {}
     chains = tuple(known[one] for one in names)
     size = inner.SMALL_SIZES if size_name == "small" else shared.Sizes(3, **shared.BASE)
     side = size.order**2

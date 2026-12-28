@@ -39,6 +39,20 @@ def harder(scripts):  # noqa: F811
 
 
 @pytest.fixture(scope="module")
+def settings(scripts):  # noqa: F811
+    """The script `cost_and_steps.py` of the experiment, as a module, loaded as `harder`."""
+    kept = sys.modules.pop("cost_and_steps", None)
+    sys.path.insert(0, str(FOLDER))
+    try:
+        yield importlib.import_module("cost_and_steps")
+    finally:
+        sys.path.remove(str(FOLDER))
+        sys.modules.pop("cost_and_steps", None)
+        if kept is not None:
+            sys.modules["cost_and_steps"] = kept
+
+
+@pytest.fixture(scope="module")
 def model():
     """The small model with the hand-written weights."""
     return shared.build(SIZE.rows, SIZE.columns, SIZE.variables, SIZE.clauses, SIZE.order)
@@ -819,3 +833,58 @@ def test_the_states_in_which_the_count_removes_more_than_the_two_sentences(
         with pytest.raises(SystemExit) as error:
             run(harder, monkeypatch, capsys, *given)
         assert str(error.value) == reason
+
+
+def test_the_script_with_another_cost_and_other_steps(
+    settings, scripts, monkeypatch, capsys  # noqa: F811
+):
+    """The script runs the training script with `ruled=1` and with the chain `writes` of
+    its arguments `cost` and `steps`. Nothing else of the chain changes."""
+    learn, calls = scripts["learn"], []
+    assert settings.learn is learn
+
+    def made_up(size, given, tasks_of, chains, **options):
+        calls.append((options["problems"]["sudoku"], chains["sudoku"]))
+        return {}, []
+
+    monkeypatch.setattr(inner, "train", made_up)
+    rest = ("size=small", "task=sudoku", "seeds=2", "lesson=30", "chains=writes", "workers=1")
+    text = "small size, task sudoku, {'random': 200000, 'few': 100000}, device cpu, lesson 30"
+    text = f"{text}, compare 0, share 0.3, chains writes, ruled 1"
+    lines = run(settings, monkeypatch, capsys, "cost=1e-4", "steps=30000", *rest, "pool=8")
+    assert lines == ["chain writes, cost 0.0001, steps 30000", f"{text}, pool 8"]
+    ((record, chains),) = calls
+    # These are the cost and the steps of the earlier experiments: the chain is theirs.
+    assert record.ruled is True and chains == (learn.other.CHAINS["writes"],)
+    # Without the two arguments, the chain is that of a lesson with the count.
+    calls.clear()
+    lines = run(settings, monkeypatch, capsys, *rest, "ruled=1")
+    assert lines == ["chain writes, cost 0.001, steps 120000", text]
+    assert calls[0][1] == (inner.RULED_WRITES,)
+    # One of the two alone.
+    calls.clear()
+    assert run(settings, monkeypatch, capsys, "steps=7", *rest)[0] == (
+        "chain writes, cost 0.001, steps 7"
+    )
+    assert calls[0][1] == (dataclasses.replace(inner.RULED_WRITES, steps=7),)
+    # The training script alone takes no other chain: it has that of the count.
+    calls.clear()
+    run(learn, monkeypatch, capsys, *rest, "ruled=1")
+    assert calls[0][1] == (inner.RULED_WRITES,)
+    # Wrong arguments end the script with the reason, and train nothing.
+    calls.clear()
+    wrong = {
+        ("cost=low",): "The argument `cost` is a number, and `steps` a whole number.",
+        ("steps=1.5",): "The argument `cost` is a number, and `steps` a whole number.",
+        ("cost=-1",): "The argument `cost` is 0 or more.",
+        ("cost=nan",): "The argument `cost` is 0 or more.",
+        ("steps=0",): "The argument `steps` is 1 or more.",
+        ("ruled=0",): "The script is for a lesson with the count: `ruled` is 1.",
+        ("cost=1", "cost=2"): "The argument `cost` is there twice.",
+        ("depth=3",): "The script has no argument `depth`.",
+    }
+    for given, reason in wrong.items():
+        with pytest.raises(SystemExit) as stopped:
+            run(settings, monkeypatch, capsys, *given, *rest)
+        assert str(stopped.value) == reason
+    assert not calls
