@@ -1,17 +1,17 @@
 #!/usr/bin/env bash
 # The runs of the logs of this folder, in their order. Without an argument, each group
 # runs. With the names of groups, only these run:
-#     ./runs.sh pool8 pool16 earlier pool0 harder
-# A training needs a graphics card, with 3 GiB of its memory, and 4 to 25 minutes. The
+#     ./runs.sh pool8 pool16 earlier pool0 harder full
+# A training needs a graphics card, with 3 GiB of its memory, and 6 to 25 minutes. The
 # groups `pool8`, `pool16`, `earlier` and `pool0` can run at the same time on one card.
-# The group `harder` needs no card. A run that fails ends the script. A training adds its
-# lines to its file of notes, so the file of notes of a run goes first.
+# The groups `harder` and `full` need no card. A run that fails ends the script. A
+# training adds its lines to its file of notes, so the file of notes of a run goes first.
 set -eu
 cd "$(dirname "$0")"
-groups=${*:-pool8 pool16 earlier pool0 harder}
+groups=${*:-pool8 pool16 earlier pool0 harder full}
 for group in $groups; do
     case $group in
-    pool8 | pool16 | earlier | pool0 | harder) ;;
+    pool8 | pool16 | earlier | pool0 | harder | full) ;;
     *)
         echo "There is no group $group." >&2
         exit 1
@@ -59,6 +59,12 @@ for group in $groups; do
             CUDA_VISIBLE_DEVICES= ./run.sh "harder_$seed" harder.py size=small task=sudoku \
                 "seed=$seed" together=2000 marks=1 forced=1 workers=4
         done
+        ;;
+    full)
+        # The same count in a lesson of the full size, with no training. This group came
+        # after the plan. It needs 16 processors, 15 GiB of memory and 15 minutes.
+        CUDA_VISIBLE_DEVICES= ./run.sh harder_full_400 harder.py size=full task=sudoku \
+            seed=400 together=6000 marks=1 forced=1 workers=16
         ;;
     esac
 done
