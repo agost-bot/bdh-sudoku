@@ -67,10 +67,13 @@ of the cause. The chain `writes` then has the states of the lesson with these ta
 and no sentence and no table of the candidates that are never together goes into its
 target. With `together`, the answers more are answers of this count. The line of the
 chain `writes` then has `ruled`, the facts of the lesson of the count with those of its
-test under `check`. `ruled=1` needs the chain `writes`. `pool` is a number of spare units
-of the model (0): places for rule neurons that no hand-written rule uses (`shared.build`,
-`../spare_places`). The line of a chain then has `in_use` and `places`, if the training
-gives them. `../removal_from_count` has the runs with these two arguments.
+test under `check`. `ruled=1` needs the chain `writes`. `ruled=1` changes more than the
+target: the chain `writes` then trains with ten times the cost of the weights and four
+times the steps (`inner.RULED_WRITES`), and its lesson has states more: for each cause,
+a state for each set of its candidates (`answers.subset_states`). `pool` is a number of
+spare units of the model (0): places for rule neurons that no hand-written rule uses
+(`shared.build`, `../spare_places`). The line of a chain then has `in_use` and `places`,
+if the training gives them. `../removal_from_count` has the runs with these two arguments.
 
 With `spread=1`, the runs of each model also have `spread`: how its guesses spread over
 the puzzles (`spread_of`). The mean number of guesses of a line says little if a few runs
@@ -204,6 +207,8 @@ def main():
         raise SystemExit("The argument `ruled` needs the chain `writes`: it removes candidates.")
     # With the count of the forced candidates, the chain `naked` has the cells as its sites.
     known = other.CHAINS | ({"naked": inner.PLACE_NAKED} if forced else {})
+    # With the count of the removal, the chain `writes` has a higher cost and more steps.
+    known |= {"writes": inner.RULED_WRITES} if ruled else {}
     chains = tuple(known[one] for one in names)
     size = inner.SMALL_SIZES if size_name == "small" else shared.Sizes(3, **shared.BASE)
     side = size.order**2

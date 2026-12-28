@@ -680,9 +680,17 @@ def test_the_arguments_ruled_and_pool_of_the_script(scripts, monkeypatch, capsys
     lines = run(learn, monkeypatch, capsys, *arguments, "ruled=1", "pool=8")
     assert lines[0] == f"{text}, ruled 1, pool 8"
     writes, conflict, naked = (json.loads(line) for line in lines[1:])
-    ((record, given, _),) = calls
+    ((record, given, chains),) = calls
     assert record.ruled is True and record.marks is False and record.forced is False
     assert record.together is None and record.teacher is False
+    # The chain `writes` of a lesson with the count: a higher cost and more steps, and
+    # nothing else. The two other chains are those of the script without the argument.
+    plain_writes = learn.other.CHAINS["writes"]
+    assert chains == (inner.RULED_WRITES, learn.other.CHAINS["conflict"], inner.ANSWER_NAKED)
+    assert (plain_writes.cost, plain_writes.steps) == (1e-4, 30_000)
+    assert (inner.RULED_WRITES.cost, inner.RULED_WRITES.steps) == (1e-3, 120_000)
+    same = dataclasses.replace(inner.RULED_WRITES, cost=1e-4, steps=30_000)
+    assert same == plain_writes
     count = {"causes": 64, "states": 1984, "on": 3328, "answers": 30}
     check = count | {"states": 1216, "on": 3400, "answers": 6}
     assert writes["ruled"] == count | {"check": check}
@@ -696,16 +704,18 @@ def test_the_arguments_ruled_and_pool_of_the_script(scripts, monkeypatch, capsys
     given = ("ruled=1", "forced=1", "together=9", "marks=1")
     head = run(learn, monkeypatch, capsys, *arguments, *given)[0]
     assert head == f"{text}, together 9, marks 1, forced 1, ruled 1"
-    ((record, given, _),) = calls
+    ((record, given, chains),) = calls
     assert record.marks and record.forced and record.ruled
     assert record.together(SIZE, 2).shape == (9, 16)
     assert places_of(given) == 192
+    assert chains == (inner.RULED_WRITES, learn.other.CHAINS["conflict"], inner.PLACE_NAKED)
     # Without the arguments, the record, the model, the head and the lines are as before.
     calls.clear()
     lines = run(learn, monkeypatch, capsys, *arguments)
     assert lines[0] == text
-    ((record, given, _),) = calls
+    ((record, given, chains),) = calls
     assert record.ruled is False and places_of(given) == 192
+    assert chains == tuple(learn.other.CHAINS[name] for name in ("writes", "conflict", "naked"))
     for line in map(json.loads, lines[1:]):
         assert not {"ruled", "in_use", "places"} & set(line)
     assert run(learn, monkeypatch, capsys, *arguments, "ruled=0", "pool=0") == lines

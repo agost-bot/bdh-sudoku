@@ -974,6 +974,19 @@ ANSWER_NAKED = Chain("naked", (), ("naked",), method="shared", sites="one", sour
 # `ANSWER_NAKED` keeps the one site: the logs of the earlier experiments are from
 # trainings with it.
 PLACE_NAKED = dataclasses.replace(ANSWER_NAKED, sites="places")
+# The chain `writes` of Sudoku for a lesson with the count of the removal
+# (`Problems.ruled`): ten times the cost of the weights of `ANSWER_CHAINS`, and four times
+# its steps. More than one set of inner neurons gives this count. With the cost and the
+# steps of `ANSWER_CHAINS`, the trainings of the pilot ended with neurons that do one work
+# in parts: their output weights are no whole numbers, and the rounding gives wrong
+# examples (`experiments/removal_from_count/README.md` has the pilot). `ANSWER_CHAINS`
+# keeps its cost and its steps: the logs of the earlier experiments are from trainings
+# with them.
+RULED_WRITES = dataclasses.replace(
+    next(chain for chain in ANSWER_CHAINS["sudoku"] if chain.name == "writes"),
+    cost=1e-3,
+    steps=120_000,
+)
 # The chains of SAT with the source "answers": formulas and their answers give each target
 # (`_formula_lesson`). `values` and `conflict` are the chains of `SHARED_CHAINS`. The
 # target of `conflict` says what an answer is: a state with an answer of its formula inside
