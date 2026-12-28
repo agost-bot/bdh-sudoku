@@ -5787,7 +5787,7 @@ def _ruled_form(layout):
     """Raise a `ValueError` if a chain that learns `causes` cannot have the lesson of the
     count of the candidates that are ruled out (`Problems.ruled`): the states of that
     lesson have the roles `RULED_ROLES` only."""
-    if sorted(_needed(layout)) != list(RULED_ROLES):
+    if sorted(set(_needed(layout))) != list(RULED_ROLES):
         text = f"The chain {layout.chain.name} learns `causes` and has other roles than"
         text = f"{text} {', '.join(RULED_ROLES)}"
         raise ValueError(f"{text}: the states of the count of the answers have none.")
