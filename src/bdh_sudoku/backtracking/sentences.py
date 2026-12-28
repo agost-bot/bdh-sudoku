@@ -44,6 +44,12 @@ such targets in the place of the second sentence (`inner.Problems.marks`).
 `forced` is no sentence of the search either. It is a count for the first sentence: a
 candidate that each answer inside a state has. No cause goes into it. In a state that is
 made for one cause, it says what `single` says (`inner.Problems.forced`).
+
+`ruled_out` is no sentence of the search either. It is a count for the removal of
+candidates: a candidate that no answer inside a state has. No cause, no written candidate
+and no table of the candidates that are never together goes into it. In a state that is
+made for one cause, it removes what the sentences 1 and 3 remove, and in some of these
+states more (`inner.Problems.ruled`, `experiments/targets_at_once/removal_count.py`).
 """
 
 import numpy as np
@@ -152,6 +158,53 @@ def forced(alive, used, part=None):
         within = (((~some).astype(np.float32) @ used.T) == 0).astype(np.float32)
         count = within.sum(axis=1, keepdims=True)
         out[begin : begin + part] = some & (count > 0) & ((within @ used) == count)
+    return out
+
+
+def ruled_out(alive, used, written=None, part=None):
+    """Return for each candidate of each state if the answers of the table `used` (answers,
+    candidates) rule it out (states, candidates): the candidate is alive, an answer of the
+    table is inside the state, and no answer inside has the candidate. This is a count of
+    answers, and no sentence of the search: no cause goes into it.
+
+    With `written` (states, candidates), above 0 for a candidate that the search took as a
+    part of the answer (a clue, a guess), an answer is inside a state only if it also has
+    each written candidate of the state. A written candidate that is not alive leaves no
+    answer inside. In a state with no answer of the table inside, no candidate is ruled
+    out: the count says nothing there.
+
+    It is not the sentences `single` and `removed`. They remove a candidate only if a
+    candidate that is never together with it is written or single in a cause. The count
+    also rules out a candidate if each answer inside has one of two or more candidates
+    that are never together with it. With too few answers, it rules out too much: a
+    candidate that an answer outside the table has.
+
+    The states are counted `part` at a time, which changes no number, and the limits of
+    `part` and of the number of the answers are those of `forced`."""
+    used = np.asarray(used, dtype=np.float32)
+    alive = np.asarray(alive) > 0
+    out = np.zeros(alive.shape, dtype=bool)
+    if len(used) >= FORCED_MOST:
+        text = "The count of the candidates that are ruled out is exact for fewer than"
+        raise ValueError(f"{text} {FORCED_MOST:,} answers: the table has {len(used):,}.")
+    if written is not None and np.shape(written) != alive.shape:
+        text = f"The table of the written candidates has the form {np.shape(written)}"
+        raise ValueError(f"{text}, and not {alive.shape}.")
+    if part is None:
+        part = max(1, INSIDE_CELLS // max(1, len(used)))
+    if not isinstance(part, (int, np.integer)) or isinstance(part, bool) or part < 1:
+        raise ValueError(f"A part of the states is a whole number of 1 or more, not {part!r}.")
+    for begin in range(0, len(alive), part):
+        some = alive[begin : begin + part]
+        # For each answer: its candidates that are not alive in the state.
+        missed = (~some).astype(np.float32) @ used.T
+        if written is not None:
+            marks = (np.asarray(written[begin : begin + part]) > 0).astype(np.float32)
+            # And the written candidates of the state that the answer does not have.
+            missed = missed + marks @ (1 - used).T
+        within = (missed == 0).astype(np.float32)
+        count = within.sum(axis=1, keepdims=True)
+        out[begin : begin + part] = some & (count > 0) & ((within @ used) == 0)
     return out
 
 

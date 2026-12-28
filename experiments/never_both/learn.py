@@ -59,6 +59,18 @@ states or more too, and not only a fifth of those of the lesson. The line of the
 `check`. The line of each chain has `sites`.
 `../targets_at_once` has the runs with these two arguments and `together`.
 
+With `ruled=1`, the target of the removal of candidates is a count of the answers too: a
+candidate that no answer inside a state has (`sentences.ruled_out`), in states that are
+made for one cause or for one written candidate at a time (`ruled` of `inner.Problems`,
+`inner._ruled_states`). The chain `writes` then has these states only, and no sentence
+and no table of the candidates that are never together goes into its target. With
+`together`, the answers more are answers of this count. The line of the chain `writes`
+then has `ruled`, the facts of the lesson of the count with those of its test under
+`check`. `ruled=1` needs the chain `writes`. `pool` is a number of spare units of the
+model (0): places for rule neurons that no hand-written rule uses (`shared.build`,
+`../spare_places`). The line of a chain then has `in_use` and `places`, if the training
+gives them. `../removal_from_count` has the runs with these two arguments.
+
 With `spread=1`, the runs of each model also have `spread`: how its guesses spread over
 the puzzles (`spread_of`). The mean number of guesses of a line says little if a few runs
 have most of the guesses. The argument needs `compare`.
@@ -87,7 +99,7 @@ from bdh_sudoku.backtracking import inner, shared  # noqa: E402
 plain = tasks.plain
 
 
-def problems_of(name, layout, workers=1, together=0, marks=False, forced=False):
+def problems_of(name, layout, workers=1, together=0, marks=False, forced=False, ruled=False):
     """Return what a task with pairs gives a lesson (`inner.Problems`): the record of
     Sudoku with the puzzles of the task for the training and for the test, with the sets
     of the rules of Sudoku as the known causes, which no training reads, and with no
@@ -95,7 +107,8 @@ def problems_of(name, layout, workers=1, together=0, marks=False, forced=False):
     for the count of the candidates that are never together (`together` of
     `inner.Problems`): answers of the kind `count` of the seed, with no puzzle. `marks` and
     `forced` are those of `inner.Problems`: the target `sound` from the marks of the
-    states, and the target `naked` from a count of the answers."""
+    states, and the target `naked` from a count of the answers. So is `ruled`: the target
+    of the removal of candidates from a count of the answers."""
 
     def puzzles_of(kind):
         def draw(count, size, seed):
@@ -115,6 +128,7 @@ def problems_of(name, layout, workers=1, together=0, marks=False, forced=False):
         together=counted if together else None,
         marks=marks,
         forced=forced,
+        ruled=ruled,
     )
 
 
@@ -156,13 +170,15 @@ def main():
     notes, together = options.pop("notes", None), int(options.pop("together", "0"))
     spread = options.pop("spread", "0")
     marks, forced = options.pop("marks", "0"), options.pop("forced", "0")
+    ruled, pool = options.pop("ruled", "0"), int(options.pop("pool", "0"))
     if options:
         raise SystemExit(f"The script has no argument `{sorted(options)[0]}`.")
-    for key, value in {"spread": spread, "marks": marks, "forced": forced}.items():
+    switches = {"spread": spread, "marks": marks, "forced": forced, "ruled": ruled}
+    for key, value in switches.items():
         if value not in ("0", "1"):
             raise SystemExit(f"The argument `{key}` is 0 or 1.")
-    spread, marks, forced = spread == "1", marks == "1", forced == "1"
-    least = {"seeds": min(seeds), "compare": count, "together": together} | states
+    spread, marks, forced, ruled = spread == "1", marks == "1", forced == "1", ruled == "1"
+    least = {"seeds": min(seeds), "compare": count, "together": together, "pool": pool} | states
     for key, number in least.items():
         if number < 0:
             raise SystemExit(f"The argument `{key}` is 0 or more.")
@@ -183,6 +199,8 @@ def main():
         raise SystemExit("The argument `marks` needs the chain `conflict`: it learns `sound`.")
     if forced and "naked" not in names:
         raise SystemExit("The argument `forced` needs the chain `naked`.")
+    if ruled and "writes" not in names:
+        raise SystemExit("The argument `ruled` needs the chain `writes`: it removes candidates.")
     # With the count of the forced candidates, the chain `naked` has the cells as its sites.
     known = other.CHAINS | ({"naked": inner.PLACE_NAKED} if forced else {})
     chains = tuple(known[one] for one in names)
@@ -191,12 +209,16 @@ def main():
     boxes, pairs = plain.boxes(side), tasks.PAIRS[name](side)
     if not tasks.has_answer(boxes, name):
         raise SystemExit(f"The task `{name}` has no answer at the {size_name} size.")
-    model = shared.build(size.rows, size.columns, size.variables, size.clauses, size.order)
+    model = shared.build(
+        size.rows, size.columns, size.variables, size.clauses, size.order, pool=pool
+    )
     head = f"{size_name} size, task {name}, {states}, device {device}, lesson {lesson}"
     head = f"{head}, compare {count}, share {share}, chains {','.join(names)}"
     head = f"{head}, together {together}" if together else head
     head = f"{head}, marks 1" if marks else head
     head = f"{head}, forced 1" if forced else head
+    head = f"{head}, ruled 1" if ruled else head
+    head = f"{head}, pool {pool}" if pool else head
     print(f"{head}, spread 1" if spread else head, flush=True)
     for seed in seeds:
         more = {}
@@ -212,7 +234,9 @@ def main():
             searches=lesson,
             seed=seed,
             device=device,
-            problems={"sudoku": problems_of(name, boxes, workers, together, marks, forced)},
+            problems={
+                "sudoku": problems_of(name, boxes, workers, together, marks, forced, ruled)
+            },
             **states,
             **more,
         )
@@ -229,6 +253,11 @@ def main():
             if "forced" in fact.get("answers", {}) and fact["chain"] == "naked":
                 places = dict(fact["answers"]["forced"])
                 line["count"] = places | {"check": fact["answers"]["check"]["forced"]}
+            if "ruled" in fact.get("answers", {}) and fact["chain"] == "writes":
+                counted = dict(fact["answers"]["ruled"])
+                line["ruled"] = counted | {"check": fact["answers"]["check"]["ruled"]}
+            if pool and "in_use" in fact:
+                line |= {"in_use": fact["in_use"], "places": fact["places"]}
             print(json.dumps(line), flush=True)
         if not count:
             continue
