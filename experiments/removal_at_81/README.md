@@ -1,0 +1,137 @@
+# The removal of candidates from a count, at 81 cells
+
+The experiment `../removal_from_count` trained the part of the model that removes
+candidates from a count of the answers, at the small size of 16 cells. No hand-written
+sentence is in the target of that training, and the count has a rule that players of
+Sudoku call "locked candidates". This experiment does the same training at 81 cells, the
+size of a Sudoku. The question: does the training give the model this rule at 81 cells,
+in whole-number weights that are right in states that its lesson does not have? Section 1
+has the words of this text.
+
+**Short result**
+
+The runs of the plan have not run. This text has the plan and its bars (section 2), which
+are committed before the first note of a run.
+
+## 1. The words
+
+The words of `../removal_from_count` (its section 1) are the words of this text: a chain,
+a cause, the count of the removal, a spare unit, a lesson and its test, the rounding to
+whole numbers, a solved chain. These are new:
+
+- **A check.** Every 250 steps, a training counts the states of its lesson in which its
+  weights give a wrong target. A line of the notes of a run has this number (`mistakes`).
+- **The list of mistakes.** The wrong states of the last check. Half of the 4,096 places
+  of a batch of a training go to states that are drawn from this list, if it is not
+  empty. The other half goes to states that are drawn from the whole lesson.
+- **A jump.** A check with more than 10% of the states of the lesson wrong, when one of
+  the two checks before it had fewer than 1,000 wrong states. Jumps that are 500 steps
+  apart or less are one jump.
+- **The main part of a training.** Its first 120,000 steps (`grow`). The cost of the
+  size of the weights starts at the step 36,000 and is whole from the step 72,000. At the
+  step 72,000, a training with more than 10% of the states wrong stops. The rounding to
+  whole numbers comes after the main part.
+
+## 2. The plan and its bars
+
+**The first run, with the settings of 16 cells.** One training of the chain `writes` at
+81 cells had the code and the settings of `../removal_from_count`: the seed 400, a model
+with 24 spare units, and a lesson of 15,000 puzzles with 765,888 states. It gave no
+result:
+
+- 10 of the 479 checks of the main part had no wrong state, the last of them at the step
+  60,000. Each check after it had 267 to 172,809 wrong states.
+- The first 40,000 steps had 8 jumps.
+- From the step 60,000 on, 27 checks had fewer than 3,000 wrong states. 25 of them had a
+  check with more than 10% wrong states right after them.
+- The first step of the rounding then needed more memory than the graphics card has
+  (16 GiB). The run has no whole-number weights and no test.
+
+**The pilot, and what it chose.** Three scratch trials with the seed 400 and the lesson
+of the first run, each with one training of `writes` and one or two changed options. Their
+logs and the log of the first run are not in this folder: they are from scratch programs.
+A trial ran its first steps only: the table has how many.
+
+| Run | Options | Steps | Checks under 1,000 wrong | Checks with 0 wrong | Jumps |
+| --- | --- | --- | --- | --- | --- |
+| the first run | none | 40,000 of 120,000 | 25 of 160 | 9 | 8 |
+| trial a | `returns=8` | 18,750 | 7 of 75 | 0 | 2 |
+| trial b | `rate=0.005` | 40,000 | 86 of 160 | 53 | 3 |
+| trial e | `returns=8 eps=1e-3` | 25,750 | 17 of 103 | 0 | 2 |
+
+The trials a and e were stopped by hand after their second jump. Trial e had more than
+300,000 wrong states at each check from the step 19,000 to its end. In its first 18,750
+steps the first run had 3 jumps, and trial b had none. The pilot chose two options by
+hand, for two things that the first run shows:
+
+- **`rate=0.005`, half the size of a step.** The option makes the steps of each part of
+  a training half as large: the main part, and the pull to whole numbers of the rounding
+  too. Trial b is the one trial with more checks at 0 wrong states than the first run. It
+  does not end the jumps: it had 3.
+- **`returns=8`, a limit for the list of mistakes.** A state of the list comes back in
+  the batches up to the next check. With a list of 627 states, each state comes back
+  about 800 times: half of the 250 batches, 512,000 places, go to 627 states. With
+  `returns=8` a state of the list comes back 8 times in the mean, and the places that are
+  left go to states of the whole lesson. The reason is the count above of the first run:
+  a short list comes before a check with more than 10% wrong states. No trial tests this
+  reason. The first 40,000 steps of a training have no cost of the size of the weights,
+  and the first run had its cycle after them. The runs of this plan are the test.
+
+The option `eps=1e-3` of trial e is not in the runs.
+
+**The runs.** Two runs of `training_options.py`, which runs `../never_both/learn.py` with
+the count of the removal (`ruled=1`) and with the two options for the chain `writes`.
+The first run has the seed 400 and the second the seed 401. The seed 400 is the seed of
+the pilot: it chose the options. The seed 401 is in no run of the pilot and in no earlier
+training at 81 cells. The runs at 16 cells of `../removal_from_count` had it: a seed gives
+other puzzles at another size. Each run has one training of `writes` (`tries=1`): at 16
+cells a chain had up to 8, and 9 of 21 trainings failed at the rounding. A run has the
+three chains `writes`, `conflict` and `naked` and the three targets of
+`../targets_at_once` (`marks=1 forced=1`), as the runs at 16 cells. `runs.sh` has the
+commands.
+
+**The bars**, for each run:
+
+1. The chain `writes` is solved by its one training: its whole-number weights give each
+   target of the 765,888 states of its lesson and of the 285,888 states of its test.
+2. The chains `conflict` and `naked` are solved.
+3. The learned model gives the answer of each of its 500 puzzles.
+
+A run that does not meet a bar is in the results as it is. If the first run fails before
+its rounding, the second run can get other options: this text then says so, with the
+reason, before the second run starts.
+
+**With no bar**, the results also have:
+
+- the states of a test in which the count removes more than the two sentences, and which
+  the lesson does not have (`harder`, with no training). The seed 400 has 20,956 such
+  states and the seed 401 has 20,970. A solved chain gives the count in each state of
+  its test, so it removes these candidates there;
+- the wrong states at the checks of the main part, and the jumps;
+- the time of a run.
+
+**What a pass says, and what it does not.** A pass of a run says that one training gave
+the model the rule of the count at 81 cells, in whole numbers, from puzzles and their
+answers: the two sentences, and the cases of locked candidates in the states of its test.
+It does not say how often a training does this: the plan has two trainings, and one of
+them has the seed that chose the options. The count of a test has the 3,000 answers of
+its puzzles, and the count of a lesson has 15,000. If the count of 3,000 answers removes
+a candidate that the count of 15,000 leaves, a chain that has the rule of its lesson is
+wrong in that state of the test. Such a state can make a right chain fail the bar. It
+cannot make a wrong chain pass.
+
+**What changes in the code.** `inner.learn` has the new option `returns`, which is off if
+it is not given. The first step of the rounding reads the examples of the units in parts
+if their outputs are more than 600,000,000 numbers: the result is the same. The chain of
+a lesson with the count (`inner.RULED_WRITES`) does not change. The layout is chosen by
+hand as at 16 cells, and two options more are chosen by hand now.
+
+## 3. The results
+
+None before the runs.
+
+## 4. The files
+
+- `training_options.py`: the training script with other options of the chain `writes`.
+- `run.sh`, `runs.sh`: the commands of the runs. A log has its command in its first line.
+- `logs/`, `notes/`: the logs and the notes of the runs.
