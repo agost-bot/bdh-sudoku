@@ -1,6 +1,7 @@
-"""Tests of the count of the candidates that are ruled out (`sentences.ruled_out`), of the
-states that a lesson of Sudoku has for it (`inner.Problems.ruled`), and of the arguments
-`ruled` and `pool` of the training script of `experiments/never_both`."""
+"""Tests of the count of the candidates that are ruled out (`sentences.ruled_out`), of its
+sum over the causes of a state (`sentences.ruled_times`), of the lesson of Sudoku with this
+sum as the target of the removal (`inner.Problems.ruled`), and of the arguments `ruled` and
+`pool` of the training script of `experiments/never_both`."""
 
 import dataclasses
 import itertools
@@ -187,6 +188,210 @@ def test_the_count_with_no_written_candidate_is_the_count_of_the_earlier_script(
     assert np.array_equal(sentences.ruled_out(states, used), old) and old.any()
 
 
+# The sum of the count over the causes.
+
+
+def causes_of():
+    """The 64 causes of the Sudoku of 16 cells, each a sorted list of 4 candidates."""
+    return [sorted(int(k) for k in cause) for cause in answers.known_causes(ORDER)]
+
+
+def slow_times(alive, causes, used, written):
+    """The sum as a loop: the count of each cause alone, and of each written candidate."""
+    out = np.zeros(alive.shape, dtype=int)
+    none = np.zeros((1, WIDTH), dtype=bool)
+    for state, (some, marks) in enumerate(zip(alive, written, strict=True)):
+        for cause in causes:
+            alone = np.ones((1, WIDTH), dtype=bool)
+            alone[0, cause] = some[cause]
+            out[state] += slow_ruled(alone, used, none)[0]
+        for mark in np.flatnonzero(marks):
+            one = np.zeros((1, WIDTH), dtype=bool)
+            one[0, mark] = True
+            full = np.ones((1, WIDTH), dtype=bool)
+            out[state] += marks[mark] * slow_ruled(full, used, one)[0]
+    return out
+
+
+def test_the_sum_of_the_count_in_states_of_the_small_sudoku(every):
+    """The number of times that a candidate is ruled out, in three states. With two places
+    left for a digit in a row, both in one box, the row rules the digit out of the rest of
+    that box, and so does the other box of the two rows: 2 times. No sentence removes it."""
+    used, causes = table_of(every, SIDE), causes_of()
+    full = np.ones(WIDTH, dtype=bool)
+    none = np.zeros((1, WIDTH), dtype=bool)
+    two = full.copy()
+    two[[number(0, 2, 1), number(0, 3, 1)]] = False
+    times = sentences.ruled_times(two[None], causes, used)[0]
+    assert times.dtype == np.int16
+    assert {int(k): int(times[k]) for k in np.flatnonzero(times)} == {
+        number(1, 0, 1): 2, number(1, 1, 1): 2,
+    }
+    said, _ = said_of(two[None], none, none, every)
+    assert not said.any()
+    # One place left: the row rules out the 7 candidates of the two sentences, and the box
+    # next to it rules out two of them again.
+    one = two.copy()
+    one[number(0, 1, 1)] = False
+    times = sentences.ruled_times(one[None], causes, used)[0]
+    wanted = {number(0, 0, digit): 1 for digit in (2, 3, 4)}
+    wanted |= {number(row, 0, 1): 1 for row in (2, 3)}
+    wanted |= {number(1, 0, 1): 2, number(1, 1, 1): 2}
+    assert {int(k): int(times[k]) for k in np.flatnonzero(times)} == wanted
+    said, most = said_of(one[None], none, none, every)
+    assert np.array_equal(said[0], times > 0) and most == 1
+    # No place left in the row: the row has no answer and no count, and each of the two
+    # boxes still has its count, for the other box. The count of the whole state says
+    # nothing here.
+    dead = one.copy()
+    dead[number(0, 0, 1)] = False
+    times = sentences.ruled_times(dead[None], causes, used)[0]
+    assert {int(k): int(times[k]) for k in np.flatnonzero(times)} == {
+        number(1, column, 1): 1 for column in range(4)
+    }
+    assert not sentences.ruled_out(dead[None], used).any()
+    # Each candidate alive: no cause rules a candidate out. A clue adds the 10 candidates
+    # that are never together with it, and a clue that is the guess too adds them twice.
+    assert not sentences.ruled_times(full[None], causes, used).any()
+    written = np.zeros((1, WIDTH), dtype=int)
+    written[0, number(2, 1, 3)] = 1
+    never = answers.never_together(every, ORDER)
+    times = sentences.ruled_times(full[None], causes, used, written)[0]
+    assert np.array_equal(times, never[number(2, 1, 3)].astype(int))
+    twice = sentences.ruled_times(full[None], causes, used, 2 * written)[0]
+    assert np.array_equal(twice, 2 * times)
+    # A candidate that is not alive can have a number: the cell of the clue has one
+    # candidate left, and the row of the digit rules out what the clue rules out.
+    clue = full.copy()
+    clue[[number(2, 1, digit) for digit in (1, 2, 4)]] = False
+    clue[[number(2, column, 3) for column in (0, 2, 3)]] = False
+    times = sentences.ruled_times(clue[None], causes, used, written)[0]
+    assert times[number(2, 1, 1)] == 2 and not clue[number(2, 1, 1)]
+    assert times[number(2, 1, 3)] == 0
+    # No cause and no answer: no number. The order of the causes changes nothing.
+    assert not sentences.ruled_times(two[None], [], used).any()
+    assert not sentences.ruled_times(two[None], causes, used[:0]).any()
+    states = np.array([two, one, dead, clue])
+    wanted = sentences.ruled_times(states, causes, used)
+    assert np.array_equal(sentences.ruled_times(states, causes[::-1], used), wanted)
+    assert np.array_equal(sentences.ruled_times(states, causes, used, part=3), wanted)
+    turned = [cause[::-1] for cause in causes]
+    assert np.array_equal(sentences.ruled_times(states, turned, used), wanted)
+    # The errors.
+    text = "ValueError: The table of the written candidates has the form (1, 64), and not"
+    assert error_of(sentences.ruled_times, states, causes, used, written) == f"{text} (4, 64)."
+    text = "ValueError: A cause has 13 candidates: the counts of the subsets of a cause are"
+    reached = error_of(sentences.ruled_times, states, [list(range(13))], used)
+    assert reached == f"{text} for 12 at most."
+    assert sentences.RULED_MOST == answers.SUBSET_MOST == 12
+
+
+@pytest.mark.parametrize("seed", range(2))
+def test_the_sum_of_the_count_is_its_loop(seed, every):
+    """The sum of the tables is the sum of a loop over the causes and the written
+    candidates, in random states, with a part of the answers."""
+    rng = np.random.default_rng(seed)
+    used = table_of(every, SIDE)[rng.choice(len(every), 60, replace=False)]
+    causes = causes_of()
+    alive = rng.random((60, WIDTH)) < rng.choice([0.5, 0.75, 0.9], (60, 1))
+    written = np.zeros((60, WIDTH), dtype=int)
+    for state in range(0, 60, 2):
+        written[state, rng.integers(0, WIDTH, 3)] += 1
+    wanted = slow_times(alive, causes, used, written)
+    assert np.array_equal(sentences.ruled_times(alive, causes, used, written), wanted)
+    plain = slow_times(alive, causes, used, np.zeros_like(written))
+    assert np.array_equal(sentences.ruled_times(alive, causes, used), plain)
+    assert wanted.max() > 2 and plain.any() and not np.array_equal(wanted, plain)
+
+
+def whole_rule():
+    """A rule of whole numbers for the sum of the count at 16 cells, as a check of the
+    number of the places that it needs: for each inner neuron its weights from the
+    candidates and its weights to the removals, then the weights from `naked` and from a
+    written candidate. An inner neuron has 1 from one candidate, -1 from two or three
+    others and no bias, and each weight to a removal is 1.
+
+    A row has 6 neurons for a digit: one for each cell, the digit is single there, and
+    one for each half, the digit has no place in the other half. So has a column. A box
+    has 8: one for each cell, and one for each of its two rows and two columns."""
+    def number_of(row, column, digit):
+        return (row * SIDE + column) * SIDE + digit
+
+    def box_of(row, column):
+        top, left = row // 2 * 2, column // 2 * 2
+        return [(r, c) for r in (top, top + 1) for c in (left, left + 1)]
+
+    reads, sends = [], []
+
+    def neuron(one, others, removed):
+        weights, out = np.zeros(WIDTH), np.zeros(WIDTH)
+        weights[one], weights[others], out[removed] = 1, -1, 1
+        reads.append(weights)
+        sends.append(out)
+
+    peers = np.zeros((WIDTH, WIDTH))
+    never = np.zeros((WIDTH, WIDTH))
+    for row, column, digit in itertools.product(range(SIDE), repeat=3):
+        me = number_of(row, column, digit)
+        cell = [number_of(row, column, other) for other in range(SIDE) if other != digit]
+        line = [number_of(row, c, digit) for c in range(SIDE) if c != column]
+        down = [number_of(r, column, digit) for r in range(SIDE) if r != row]
+        box = [number_of(r, c, digit) for r, c in box_of(row, column) if (r, c) != (row, column)]
+        far_line = [number_of(row, c, digit) for c in range(SIDE) if c // 2 != column // 2]
+        far_down = [number_of(r, column, digit) for r in range(SIDE) if r // 2 != row // 2]
+        under = [number_of(r, c, digit) for r, c in box_of(row, column) if r != row]
+        beside = [number_of(r, c, digit) for r, c in box_of(row, column) if c != column]
+        # Single in its row, and for the first cell of a half: no place in the other half.
+        neuron(me, line, cell + far_down + (under if column % 2 else []))
+        if column % 2 == 0:
+            neuron(me, far_line, under)
+        neuron(me, down, cell + far_line + (beside if row % 2 else []))
+        if row % 2 == 0:
+            neuron(me, far_down, beside)
+        # Single in its box, and for the first cell of a row or a column of the box: no
+        # place in the other one.
+        neuron(me, box, cell + (far_line if column % 2 else []) + (far_down if row % 2 else []))
+        if column % 2 == 0:
+            neuron(me, under, far_line)
+        if row % 2 == 0:
+            neuron(me, beside, far_down)
+        peers[me, sorted(set(line + down + box))] = 1
+        never[me, sorted(set(line + down + box + cell))] = 1
+    return np.array(reads), np.array(sends), peers, never
+
+
+def test_a_rule_of_whole_numbers_with_320_inner_neurons_gives_the_sum(every):
+    """The sum of the count is a rule that the block of the removal can hold: inner
+    neurons with whole numbers and no bias, and a sum of them. The rule of this test has
+    320 inner neurons. The hand-written model has places for 192, three for each
+    candidate, so the rule needs 8 spare units of 16 places."""
+    reads, sends, peers, never = whole_rule()
+    assert reads.shape == sends.shape == (320, WIDTH)
+    assert set(np.unique(reads).tolist()) == {-1, 0, 1}
+    assert (reads == 1).sum(axis=1).tolist() == [1] * 320
+    rng = np.random.default_rng(3)
+    used, causes = table_of(every, SIDE), causes_of()
+    parts = answers.subset_states(causes, WIDTH) > 0
+    alive = rng.random((4000, WIDTH)) < rng.choice([0.4, 0.6, 0.8, 0.95], (4000, 1))
+    alive = np.concatenate([alive, parts])
+    written = np.zeros(alive.shape, dtype=int)
+    for state in range(0, 4000, 2):
+        written[state, rng.integers(0, WIDTH, 2)] += 1
+    target = sentences.ruled_times(alive, causes, used, written)
+    cells = cells_of(answers.known_causes(ORDER), SIDE)
+    naked = inner._place_singles(alive, cells, used)
+    fire = np.maximum(alive @ reads.T, 0)
+    given = fire @ sends + naked @ peers + written @ never
+    assert np.array_equal(given, target) and target.max() > 5
+    # Without the 128 neurons of the halves, the rule is that of the two sentences for
+    # the candidates that are alive, and it is not the sum.
+    single = (reads == -1).sum(axis=1) == 3
+    assert int(single.sum()) == 192
+    fewer = np.maximum(alive @ reads[single].T, 0) @ sends[single]
+    fewer = fewer + naked @ peers + written @ never
+    assert (fewer <= target).all() and (fewer < target).any()
+
+
 # The lesson.
 
 
@@ -219,84 +424,105 @@ def test_what_the_answers_force_from_a_place_alone(every):
     assert np.array_equal(one, states & used[:1])
 
 
+def lesson_states(count, seed):
+    """Some states as a lesson of the task has them: `cand`, `recall` and `decide`."""
+    rng = np.random.default_rng(seed)
+    cand = rng.random((count, WIDTH)) < rng.choice([0.5, 0.8, 0.95], (count, 1))
+    cand = cand.astype(np.int8)
+    recall, decide = np.zeros_like(cand), np.zeros_like(cand)
+    for state in range(count):
+        recall[state, rng.choice(WIDTH, 3, replace=False)] = 1
+        decide[state, rng.integers(0, WIDTH)] = state % 2
+    return {"cand": cand, "recall": recall, "decide": decide}
+
+
 def test_the_states_and_the_targets_of_the_lesson_of_the_count(every, monkeypatch):
-    """The lesson of the count: the states of each cause and of each written candidate,
-    with the count of the answers of the lesson as the targets, and those of other answers
-    for the test. No line of it reads a sentence or the table of the candidates that are
-    never together."""
+    """The lesson of the count: the states of the lesson of the task and the states of
+    the subsets of each cause, with the sum of the count of the answers of the lesson as
+    the targets, and that of other answers for the test. No line of it reads a sentence
+    or the table of the candidates that are never together."""
     found = answers.known_causes(ORDER)
     others = every[::2]
+    lesson, test = lesson_states(300, 0), lesson_states(80, 1)
     monkeypatch.setattr(sentences, "single", no_sentence)
     monkeypatch.setattr(sentences, "removed", no_sentence)
     monkeypatch.setattr(sentences, "never_together", no_sentence)
     monkeypatch.setattr(answers, "never_together", no_sentence)
-    made = inner._ruled_states(ORDER, found, every, others)
+    monkeypatch.setattr(answers, "cause_roles", no_sentence)
+    made = inner._ruled_states(ORDER, found, every, others, lesson, test)
     monkeypatch.undo()
     assert sorted(made) == ["facts", "fresh", "roles"]
-    parts = answers.subset_states([sorted(cause) for cause in found], WIDTH)
+    causes = causes_of()
+    parts = answers.subset_states(causes, WIDTH)
     assert parts.shape == (64 * 16, WIDTH)
-    for name, some in (("roles", every), ("fresh", others)):
-        roles = made[name]
+    cells = cells_of(found, SIDE)
+    for name, some, given in (("roles", every, lesson), ("fresh", others, test)):
+        roles, count = made[name], len(given["cand"])
         assert sorted(roles) == sorted(inner.RULED_ROLES)
-        assert all(table.shape == (1152, WIDTH) for table in roles.values())
-        assert (roles["cand"][:1024] == parts).all() and roles["cand"][1024:].all()
-        # No clue and no guess in the states of a cause. Then each candidate as a clue,
-        # and then each candidate as the guess.
-        assert not roles["recall"][:1024].any() and not roles["decide"][:1024].any()
-        assert (roles["recall"][1024:1088] == np.eye(WIDTH)).all()
-        assert (roles["decide"][1088:] == np.eye(WIDTH)).all()
-        assert not roles["recall"][1088:].any() and not roles["decide"][1024:1088].any()
+        assert all(table.shape == (count + 1024, WIDTH) for table in roles.values())
+        # The states of the lesson of the task come first, with their clues and guesses.
+        for role in ("cand", "recall", "decide"):
+            assert (roles[role][:count] == given[role]).all()
+        # Then the states of the subsets of each cause, with no clue and no guess.
+        assert (roles["cand"][count:] == parts).all()
+        assert not roles["recall"][count:].any() and not roles["decide"][count:].any()
         used = table_of(some, SIDE)
-        marks = (roles["recall"] + roles["decide"]) > 0
-        assert (roles["causes"] == sentences.ruled_out(roles["cand"], used, marks)).all()
-        assert set(np.unique(roles["causes"]).tolist()) == {0, 1}
+        marks = np.asarray(roles["recall"] + roles["decide"]).astype(int)
+        wanted = sentences.ruled_times(roles["cand"], causes, used, marks)
+        assert (roles["causes"] == wanted).all() and wanted.max() > 3
+        assert (roles["naked"] == inner._place_singles(roles["cand"], cells, used)).all()
     roles = made["roles"]
-    # Against the two sentences, with each answer: the same candidates in 1,024 states,
-    # and more in 128, the states with two places left in one box. The sentences remove a
-    # candidate one time at most in these states.
-    said, most = said_of(roles["cand"], roles["recall"], roles["decide"], every)
-    target = roles["causes"] > 0
+    # Against the two sentences, with each answer: the count removes each candidate that
+    # the sentences remove, of those that are alive, and it removes more in some states.
+    said, _ = said_of(roles["cand"], roles["recall"], roles["decide"], every)
+    alive = roles["cand"] > 0
+    target = (roles["causes"] > 0) & alive
+    assert not (said & ~target).any()
     more = (target & ~said).any(axis=1)
-    assert not (said & ~target).any() and most == 1
-    assert int(more.sum()) == 128 and not more[1024:].any()
-    assert set((target & ~said).sum(axis=1)[more].tolist()) == {2}
-    assert set((~parts[more[:1024]]).sum(axis=1).tolist()) == {2}
-    # The role `naked`: the one candidate left of a cell, in the states of the cells.
+    # Of the states of the subsets: the 128 with two places left in one box for a row, a
+    # column or a box, and the 48 with no place left for one of them.
+    assert 0 < int(more[:300].sum()) < 300 and int(more[300:].sum()) == 128 + 48
+    # The role `naked`: the one candidate left of a cell.
     known = answers.cause_roles(roles["cand"], roles["recall"], roles["decide"], found, ORDER)
-    assert (roles["naked"] == known["naked"]).all() and int(roles["naked"].sum()) == 64
-    first = {"causes": 64, "states": 1152, "written": 128, "on": 3328, "naked": 64}
+    assert (roles["naked"] == known["naked"]).all()
+    first = {"causes": 64, "states": 1324, "made": 1024, "on": int((roles["causes"] > 0).sum())}
+    first |= {"most": int(roles["causes"].max()), "naked": int(roles["naked"].sum())}
     assert made["facts"][0] == first | {"answers": 288}
-    assert made["facts"][1]["answers"] == 144 and made["facts"][1]["on"] >= 3328
+    assert made["facts"][1]["answers"] == 144 and made["facts"][1]["states"] == 1104
     # The targets of the lesson and of its test come from their own answers.
-    two = inner._ruled_states(ORDER, found, every[:1], every[1:2])
+    two = inner._ruled_states(ORDER, found, every[:1], every[1:2], lesson, lesson)
     assert (two["roles"]["causes"] != two["fresh"]["causes"]).any()
+    assert (two["roles"]["cand"] == two["fresh"]["cand"]).all()
     assert [facts["answers"] for facts in two["facts"]] == [1, 1]
-    # The causes in each order give the same states of the same causes.
+    # The causes in each order give the same lesson.
     mixed = [found[index] for index in np.random.default_rng(1).permutation(len(found))]
-    again = inner._ruled_states(ORDER, mixed, every, others)
-    assert int(again["roles"]["causes"].sum()) == 3328
-    assert (again["roles"]["causes"][1024:] == roles["causes"][1024:]).all()
+    again = inner._ruled_states(ORDER, mixed, every, others, lesson, test)
+    assert (again["roles"]["causes"][:300] == roles["causes"][:300]).all()
+    assert again["facts"][0] == made["facts"][0]
     # Causes with no place, and causes with too many candidates for the states.
     no_place = [cause for cause in found if sorted(cause) not in cells_of(found, SIDE)]
     reason = {"failed": "No cause of the answers is a place of an answer."}
-    assert inner._ruled_states(ORDER, no_place, every, others) == reason
+    assert inner._ruled_states(ORDER, no_place, every, others, lesson, test) == reason
     monkeypatch.setattr(answers, "SUBSET_MOST", 3)
-    failed = inner._ruled_states(ORDER, found, every, others)
-    assert sorted(failed) == ["failed"] and failed["failed"].startswith("A cause has 4 candidates")
+    failed = inner._ruled_states(ORDER, found, every, others, lesson, test)
+    assert sorted(failed) == ["failed"]
+    assert failed["failed"].startswith("A cause has 4 candidates")
 
 
 def test_a_lesson_of_sudoku_with_the_count_of_the_removal(model, monkeypatch):
     """The lesson with the count of the problems: a chain that learns the removal gets the
-    states that are made for the count only, and each other chain the lesson of before."""
+    states of the lesson with the targets of the count, and each other chain the lesson
+    of before."""
     plain = inner._answer_lesson(SIZE, 300, 900, 60, 2)
     whole = inner._answer_lesson(SIZE, 300, 900, 60, 2, problems=RECORD)
     assert "ruled" not in plain and "ruled" not in plain["facts"]
     assert sorted(whole) == sorted([*plain, "ruled"])
-    told = whole["facts"]["ruled"]
-    assert {key: told[key] for key in ("causes", "states", "written")} == {
-        "causes": 64, "states": 1152, "written": 128,
+    told, check = whole["facts"]["ruled"], whole["facts"]["check"]["ruled"]
+    assert {key: told[key] for key in ("causes", "states", "made", "answers")} == {
+        "causes": 64, "states": 960 + 1024, "made": 1024, "answers": 93,
     }
-    assert told["answers"] == 93 and whole["facts"]["check"]["ruled"]["answers"] == 45
+    assert (check["states"], check["made"], check["answers"]) == (192 + 1024, 1024, 45)
+    assert told["most"] > 3 and told["on"] > 0
     # The roles of the other states did not change.
     for name in ("roles", "fresh"):
         for role, values in plain[name].items():
@@ -307,10 +533,19 @@ def test_a_lesson_of_sudoku_with_the_count_of_the_removal(model, monkeypatch):
     cut = inner._lesson_of(whole, layout)
     assert cut["roles"] is whole["ruled"]["roles"] and cut["fresh"] is whole["ruled"]["fresh"]
     assert cut["causes"] == whole["causes"] and cut["facts"] == whole["facts"]
+    # Its first states are the states of the lesson, with their clues and their guesses.
+    for role in ("cand", "recall", "decide"):
+        assert (cut["roles"][role][:960] == plain["roles"][role][:960]).all()
+        assert (cut["fresh"][role][:192] == plain["fresh"][role][:192]).all()
+    # The count removes each candidate that the hand-written sum of the plain lesson
+    # removes, of those that are alive.
+    alive = np.asarray(plain["roles"]["cand"][:960]) > 0
+    said = (np.asarray(plain["roles"]["causes"][:960]) > 0) & alive
+    assert said.any() and not (said & ~(np.asarray(cut["roles"]["causes"][:960]) > 0)).any()
     given, targets = inner.examples(layout, cut["roles"])
-    assert len(given["cand"]) == 1152 and sorted(given) == ["cand", "decide", "naked", "recall"]
+    assert len(given["cand"]) == 1984 and sorted(given) == ["cand", "decide", "naked", "recall"]
     # The block `writes` has two groups with a target, and both have the count.
-    assert sorted(targets) == ["writes"] and targets["writes"].shape == (1152, 2 * WIDTH)
+    assert sorted(targets) == ["writes"] and targets["writes"].shape == (1984, 2 * WIDTH)
     assert (np.asarray(targets["writes"][:, :WIDTH]) == cut["roles"]["causes"]).all()
     assert (np.asarray(targets["writes"][:, WIDTH:]) == cut["roles"]["causes"]).all()
     # Without the count, the chain has the states of the lesson of before, and so has
@@ -376,8 +611,8 @@ def test_the_arguments_ruled_and_pool_of_the_script(scripts, monkeypatch, capsys
             fact |= {"in_use": {"hidden": 100}, "places": {"hidden": 320}}
             told = {"causes": 64, "known": True, "check": {"answers": 6}}
             if record.ruled:
-                told |= {"ruled": {"causes": 64, "states": 1152, "on": 3328, "answers": 30}}
-                told["check"] |= {"ruled": {"causes": 64, "states": 1152, "on": 3400, "answers": 6}}
+                told |= {"ruled": {"causes": 64, "states": 1984, "on": 3328, "answers": 30}}
+                told["check"] |= {"ruled": {"causes": 64, "states": 1216, "on": 3400, "answers": 6}}
             facts.append(fact | {"answers": told})
         return learned, facts
 
@@ -392,8 +627,9 @@ def test_the_arguments_ruled_and_pool_of_the_script(scripts, monkeypatch, capsys
     ((record, given, _),) = calls
     assert record.ruled is True and record.marks is False and record.forced is False
     assert record.together is None and record.teacher is False
-    count = {"causes": 64, "states": 1152, "on": 3328, "answers": 30}
-    assert writes["ruled"] == count | {"check": count | {"on": 3400, "answers": 6}}
+    count = {"causes": 64, "states": 1984, "on": 3328, "answers": 30}
+    check = count | {"states": 1216, "on": 3400, "answers": 6}
+    assert writes["ruled"] == count | {"check": check}
     assert "ruled" not in conflict and "ruled" not in naked
     assert writes["in_use"] == {"hidden": 100} and writes["places"] == {"hidden": 320}
     # The model of the training has the spare units: 16 places more for each unit.
