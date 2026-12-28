@@ -5782,6 +5782,9 @@ def _forced_states(order, causes, grids, others):
 
 
 RULED_ROLES = ("cand", "causes", "decide", "naked", "recall")
+# In the lesson of the count of the removal, a cause counts once for each of its candidates
+# that is alive (`each` of `sentences.ruled_times`).
+RULED_EACH = True
 
 
 def _ruled_form(layout):
@@ -5863,7 +5866,7 @@ def _ruled_states(order, causes, grids, others, lesson, test):
         states = np.concatenate([np.asarray(given["cand"]) > 0, parts > 0])
         recall = np.concatenate([np.asarray(given["recall"]).astype(np.int16), none])
         decide = np.concatenate([np.asarray(given["decide"]).astype(np.int16), none])
-        target = sentences.ruled_times(states, found, used, recall + decide)
+        target = sentences.ruled_times(states, found, used, recall + decide, each=RULED_EACH)
         naked = _place_singles(states, places, used)
         result[name] = trained._named(
             {"cand": states, "recall": recall, "decide": decide, "naked": naked, "causes": target}

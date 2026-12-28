@@ -213,7 +213,7 @@ def ruled_out(alive, used, written=None, part=None):
 RULED_MOST = 12
 
 
-def ruled_times(alive, causes, used, written=None, part=None):
+def ruled_times(alive, causes, used, written=None, part=None, each=False):
     """Return for each candidate of each state the number of times that the answers of the
     table `used` rule it out (states, candidates), as whole numbers: once for each cause
     that rules it out alone, and once for each written candidate that does.
@@ -235,6 +235,10 @@ def ruled_times(alive, causes, used, written=None, part=None):
     the sentences 1 and 3 remove from the candidates that are alive. With two or more
     left, it can rule out more: the candidates that are never together with any of them.
 
+    With `each`, a cause counts once for each of its candidates that is alive in the
+    state, and not once: a cause with two candidates left that rules a candidate out
+    adds 2. The candidates with a number above 0 are the same.
+
     A cause with more than `RULED_MOST` candidates is a `ValueError`: a cause has a count
     for each subset of its candidates. `part` is that of `ruled_out`."""
     alive = np.asarray(alive) > 0
@@ -248,7 +252,10 @@ def ruled_times(alive, causes, used, written=None, part=None):
         bits = 1 << np.arange(len(cause))
         states = np.ones((2 ** len(cause), width), dtype=bool)
         states[:, cause] = (np.arange(len(states))[:, None] & bits) > 0
-        out += ruled_out(states, used, part=part)[alive[:, cause] @ bits]
+        table = ruled_out(states, used, part=part).astype(np.int16)
+        if each:
+            table = table * states[:, cause].sum(axis=1, keepdims=True).astype(np.int16)
+        out += table[alive[:, cause] @ bits]
     if written is not None:
         if np.shape(written) != alive.shape:
             text = f"The table of the written candidates has the form {np.shape(written)}"
