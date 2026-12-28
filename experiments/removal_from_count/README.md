@@ -365,7 +365,9 @@ a count. This holds at 16 cells only. By hand in the target of `writes`, still:
 - the form of the count: one cause at a time, and a number of times in the place of "yes
   or no";
 - the states of a lesson and their written candidates, the clues and a guess: a
-  hand-written program draws them from puzzles and their answers;
+  hand-written program draws them. The random states come from puzzles and their
+  answers. The states with few candidates come from no puzzle (`inner.sudoku_few`), and
+  the clues and the guess of a state do not depend on its candidates (`answers.marks`);
 - the 1,024 states that are made for one cause each.
 
 **Limit 2: the layout is chosen by hand.** This experiment adds choices by hand, and takes

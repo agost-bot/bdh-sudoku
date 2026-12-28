@@ -389,6 +389,41 @@ def test_the_sum_of_the_count_checks_its_causes_and_its_written_candidates(every
     assert reached == f"{text} of 0 or more."
 
 
+def test_the_bound_of_the_written_candidates_is_exact(every):
+    """The bound of a number has the sum of the written candidates of a state with no
+    rounding, and a table whose sum of a state can be 2^53 or more is an error: the
+    product of the written candidates is one of real numbers, exact below that."""
+    used = table_of(every, SIDE)
+    full = np.ones((2, WIDTH), dtype=bool)
+    full[1, [number(0, 2, 1), number(0, 3, 1)]] = False
+    row = [number(0, column, 1) for column in range(4)]
+    target, first, second = number(1, 0, 1), number(2, 0, 1), number(3, 0, 1)
+    # Five times the cause of the row: 10 for the digit in the other cells of the box.
+    five = sentences.ruled_times(full, [row] * 5, used, each=True)
+    assert five[1, target] == 10 and five.max() == 10
+    # Two written candidates of the column rule the target out too. Real numbers of 16
+    # bits have 32,752 and 7, and their sum of 16 bits is 32,752.
+    written = np.zeros((2, WIDTH), dtype=np.float16)
+    written[1, [first, second]] = 32_752, 7
+    assert float(written[1].sum()) == 32_752 and float(written[1].sum(dtype=np.int64)) == 32_759
+    both = sentences.ruled_times(full, [row] * 5, used, written, each=True)
+    assert both.dtype == np.int64 and both[1, target] == 32_769 and both.min() >= 0
+    alone = sentences.ruled_times(full, [], used, written)
+    assert alone.dtype == np.int16 and alone[1, target] == 32_759
+    # A sum of a state below 2^53 is exact, and a table that can have more is an error.
+    assert sentences.EXACT == 2**53
+    large = np.zeros((2, WIDTH), dtype=np.int64)
+    large[1, first] = (2**53 - 1) // WIDTH
+    large[1, second] = 1
+    exact = sentences.ruled_times(full, [], used, large)
+    assert exact.dtype == np.int64 and int(exact[1, target]) == (2**53 - 1) // WIDTH + 1
+    text = "A number of the table of the written candidates is too large"
+    for top in (2**53 // WIDTH + 1, 2**53 + 1, int(np.iinfo(np.int64).max)):
+        large[1, first] = top
+        reached = error_of(sentences.ruled_times, full, [], used, large)
+        assert reached == f"ValueError: {text}: the sum of a state can be 2^53 or more."
+
+
 def test_the_sum_of_the_count_does_not_wrap_around(every, monkeypatch):
     """The numbers are whole numbers of 16 bits while they fit. A sum above 32,767 is
     one of whole numbers of 64 bits: with 16 bits, 32,768 would be -32,768, and a target
