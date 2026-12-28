@@ -170,7 +170,7 @@ def main():
     notes, together = options.pop("notes", None), int(options.pop("together", "0"))
     spread = options.pop("spread", "0")
     marks, forced = options.pop("marks", "0"), options.pop("forced", "0")
-    ruled, pool = options.pop("ruled", "0"), int(options.pop("pool", "0"))
+    ruled, units = options.pop("ruled", "0"), int(options.pop("pool", "0"))
     if options:
         raise SystemExit(f"The script has no argument `{sorted(options)[0]}`.")
     switches = {"spread": spread, "marks": marks, "forced": forced, "ruled": ruled}
@@ -178,7 +178,7 @@ def main():
         if value not in ("0", "1"):
             raise SystemExit(f"The argument `{key}` is 0 or 1.")
     spread, marks, forced, ruled = spread == "1", marks == "1", forced == "1", ruled == "1"
-    least = {"seeds": min(seeds), "compare": count, "together": together, "pool": pool} | states
+    least = {"seeds": min(seeds), "compare": count, "together": together, "pool": units} | states
     for key, number in least.items():
         if number < 0:
             raise SystemExit(f"The argument `{key}` is 0 or more.")
@@ -210,7 +210,7 @@ def main():
     if not tasks.has_answer(boxes, name):
         raise SystemExit(f"The task `{name}` has no answer at the {size_name} size.")
     model = shared.build(
-        size.rows, size.columns, size.variables, size.clauses, size.order, pool=pool
+        size.rows, size.columns, size.variables, size.clauses, size.order, pool=units
     )
     head = f"{size_name} size, task {name}, {states}, device {device}, lesson {lesson}"
     head = f"{head}, compare {count}, share {share}, chains {','.join(names)}"
@@ -218,7 +218,7 @@ def main():
     head = f"{head}, marks 1" if marks else head
     head = f"{head}, forced 1" if forced else head
     head = f"{head}, ruled 1" if ruled else head
-    head = f"{head}, pool {pool}" if pool else head
+    head = f"{head}, pool {units}" if units else head
     print(f"{head}, spread 1" if spread else head, flush=True)
     for seed in seeds:
         more = {}
@@ -256,7 +256,7 @@ def main():
             if "ruled" in fact.get("answers", {}) and fact["chain"] == "writes":
                 counted = dict(fact["answers"]["ruled"])
                 line["ruled"] = counted | {"check": fact["answers"]["check"]["ruled"]}
-            if pool and "in_use" in fact:
+            if units and "in_use" in fact:
                 line |= {"in_use": fact["in_use"], "places": fact["places"]}
             print(json.dumps(line), flush=True)
         if not count:
