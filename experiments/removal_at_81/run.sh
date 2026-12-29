@@ -2,8 +2,8 @@
 # Run a script and write its output to a log whose first line is the command.
 #     ./run.sh <name of the log> <script> <arguments>
 # A process of a search has one thread: more of them get in the way of each other. The
-# memory of the graphics card goes to a training in segments that can grow: a training at
-# 81 cells with spare units needs nearly all of a card of 16 GiB.
+# memory of the graphics card goes to a training in segments that can grow. A training at
+# 81 cells with 24 spare units took 8 GiB of the card at the most in the runs of the logs.
 set -u
 cd "$(dirname "$0")"
 name=$1

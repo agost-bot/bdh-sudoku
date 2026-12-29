@@ -13,7 +13,7 @@ import sys
 from pathlib import Path
 
 import pytest
-from test_forced_count_logs import flat_of, number
+from test_forced_count_logs import flat_of, number, part_of
 from test_removal_rule import run
 from test_targets_at_once import scripts  # noqa: F401
 
@@ -34,8 +34,6 @@ OPTIONS = {
     "cost_400": ("cost=1e-4 rate=0.005", "cost 0.0001, options {'excite': False, 'rate': 0.005}"),
     "plain_400": ("", "options {'excite': False}"),
 }
-# The runs that have no log yet.
-PLANNED = {"plain_400"}
 # The runs of each group of `runs.sh`, in the order of the script: the script and the
 # arguments.
 GROUPS = {
@@ -346,6 +344,165 @@ def test_the_first_run_was_stopped_when_its_wrong_states_rose_with_the_cost():
         assert sentence in text, sentence
 
 
+def others_are_solved(conflict, naked):
+    """The chains `conflict` and `naked` of a run are solved by their first training: no
+    wrong state in the lesson and in the test of each."""
+    for line, count in ((conflict, 133_333), (naked, 41_472)):
+        assert line["exact"] is True and line["tried"] == [{"fits": True, "wrong": 0}]
+        assert (line["examples"], line["wrong_examples"]) == (count, 0)
+        assert line["test_examples"] > 0 and line["test_wrong_examples"] == 0
+
+
+def third_run():
+    """The numbers of the run `plain_400` that the texts have, from its log and its notes,
+    with the checks that they are what the bars ask for."""
+    writes, conflict, naked, puzzles = read("plain_400")
+    assert [line["chain"] for line in (writes, conflict, naked)] == ["writes", "conflict", "naked"]
+    # The first bar: one training, and no wrong state in the lesson and in the test.
+    assert writes["exact"] is True and writes["trainings"] == 1
+    assert writes["tried"] == [{"fits": True, "wrong": 0}]
+    assert (writes["examples"], writes["wrong_examples"]) == (LESSON, 0)
+    assert (writes["test_examples"], writes["test_wrong_examples"]) == (TEST, 0)
+    _, test = read("harder_400")
+    assert test["seen"]["states"] == writes["test_seen"] and test["states"] == TEST
+    # The second bar, and the third: an answer for each puzzle, and no wrong one.
+    others_are_solved(conflict, naked)
+    learned, by_hand = puzzles["learned"], puzzles["sudoku"]
+    for model in (learned, by_hand):
+        assert (model["stopped"], model["grid"], model["answer"], model["wrong"]) == (
+            puzzles["puzzles"], puzzles["puzzles"], puzzles["puzzles"], 0,
+        )
+    ((block, places),), ((same, in_use),) = writes["places"].items(), writes["in_use"].items()
+    assert block == same == "hidden_row+hidden_column+hidden_box"
+    hours, minutes = divmod(round(writes["seconds"] / 60), 60)
+    return {
+        "seen": writes["test_seen"], "new": TEST - writes["test_seen"],
+        "more": test["more"]["states"] - test["more"]["seen"],
+        "puzzles": puzzles["puzzles"], "learned": learned, "by_hand": by_hand,
+        "places": places, "in_use": in_use, "time": f"{hours} hours {minutes} minutes",
+    }
+
+
+def test_the_third_run_meets_the_three_bars():
+    """What the text says of the run `plain_400`, from its log and its notes: the three
+    bars, the checks of each part of its training of `writes`, and what the text says of
+    the first run with these settings."""
+    found = third_run()
+    assert (found["seen"], found["new"], found["more"]) == (172_503, 113_385, 20_956)
+    assert (found["puzzles"], found["places"], found["in_use"]) == (500, 4131, 3159)
+    assert (found["learned"]["guesses"], found["learned"]["rounds"]) == (1.12, 272.6)
+    assert (found["by_hand"]["guesses"], found["by_hand"]["rounds"]) == (1.67, 309.76)
+    assert found["time"] == "2 hours 21 minutes"
+    checks = checks_of("plain_400")
+    parts = [part for place, (_, part, _) in enumerate(checks) if checks[place - 1][1] != part]
+    assert parts == ["grow", "calm", "harden", "round", "harden", "round"]
+    main = {step: count for step, part, count in checks if part == "grow"}
+    assert list(main) == list(range(250, 120_000, 250))
+    none = [step for step, count in main.items() if count == 0]
+    assert (len(main), len(none), none[-1]) == (479, 10, 60_000)
+    assert len(jumps_of(checks)) == 22 and len(jumps_of(checks, 40_000)) == 8
+    after = [count for step, count in main.items() if step > 60_000]
+    assert (len(after), min(after), max(after)) == (239, 267, 172_809)
+    assert sum(10 * count > LESSON for count in after) == 98
+    # From the step 60,000 on: the checks with few wrong states, and the check after each.
+    steps = [step for step, count in main.items() if step >= 60_000 and count < 3000]
+    assert len(steps) == 27 and all(step + 250 in main for step in steps)
+    assert sum(10 * main[step + 250] > LESSON for step in steps) == 25
+    calm = [count for _, part, count in checks if part == "calm"]
+    assert (len(calm), min(calm), max(calm)) == (8, 5506, 156_484)
+    place = [place for place, (_, part, _) in enumerate(checks) if part == "round"]
+    assert len(place) == 2 and place[1] == len(checks) - 1
+    first = [count for _, part, count in checks[: place[0]] if part == "harden"]
+    second = [count for _, _, count in checks[place[0] + 1 : place[1]]]
+    assert first == [10_817] + 19 * [0] and second == 20 * [0]
+    assert {part for _, part, _ in checks[place[0] + 1 : place[1]]} == {"harden"}
+    assert [checks[at][2] for at in place] == [0, 0]
+    text = flat_of(FOLDER / "README.md")
+    for sentence in (
+        "It is the run `plain_400`: the seed 400 and the settings of 16 cells. It meets the"
+        " three bars of section 2.",
+        "113,385 states of the test are not in the lesson. In 20,956 of them the count"
+        " removes more than the two sentences.",
+        "The learned model gives the answer of each of its 500 puzzles, with a mean of 1.12"
+        " guesses. The hand-written model has a mean of 1.67 guesses on these puzzles.",
+        "10 of its 479 checks had no wrong state, the last of them at the step 60,000, and it"
+        " had 22 jumps. Of the 239 checks after the step 60,000, 98 had more than 10% wrong"
+        " states.",
+        "Its 8 checks had 5,506 to 156,484 wrong states.",
+        "The first check of its 5,000 steps had 10,817 wrong states, and the 19 others had"
+        " none.",
+        "Each of the 20 checks of its 5,000 steps had no wrong state. The whole-number weights"
+        " then had no wrong state in the 765,888 states of the lesson (the first bar, the"
+        " lesson).",
+        "No state of the 285,888 states of the test is wrong (the first bar, the test)."
+        " 172,503 of them are in the lesson, and 113,385 are not. In 20,956 of the states that"
+        " are not in the lesson, the count removes more than the two sentences",
+        "It gives the answer of each of the 500 puzzles (the third bar), with a mean of 1.12"
+        " guesses and 272.6 rounds. The hand-written model, with the two sentences, has a mean"
+        " of 1.67 guesses and 309.76 rounds on these puzzles.",
+        "3,159 of the 4,131 places of the inner neurons are in use.",
+        "The training of `writes` took 2 hours 21 minutes.",
+        "In the two stages of the rounding the cost is off, and 39 of their 40 checks had no"
+        " wrong state.",
+        # The first run of the text, with these settings: its main part is this one.
+        "10 of the 479 checks of the main part had no wrong state, the last of them at the"
+        " step 60,000. Each check after it had 267 to 172,809 wrong states.",
+        "The first 40,000 steps had 8 jumps.",
+        "From the step 60,000 on, 27 checks had fewer than 3,000 wrong states. 25 of them had"
+        " a check with more than 10% wrong states right after them.",
+    ):
+        assert sentence in text, sentence
+    assert first.count(0) + second.count(0) == 39 and len(first) + len(second) == 40
+    # The trainings at 16 cells that did not give right whole numbers.
+    logs = FOLDER.parent / "removal_from_count" / "logs"
+    tried = []
+    for pool in (8, 16):
+        for seed in range(400, 406):
+            lines = (logs / f"pool{pool}_{seed}.log").read_text().splitlines()
+            tried += [json.loads(line) for line in lines if line.startswith("{")][0]["tried"]
+    assert (len(tried), sum(not one["fits"] for one in tried)) == (21, 9)
+    assert "At 16 cells, 9 of the 21 trainings of `../removal_from_count` did not give" in text
+
+
+MAIN = "### The count of the removal at 81 cells"
+
+
+def test_the_main_text_of_the_removal_at_81_cells():
+    """The section of the main text has the numbers of the logs and of the notes, the
+    list of the tests of the main text has the tests of this file, and a line of the
+    section has 100 characters at most."""
+    path = FOLDER.parent.parent / "README.md"
+    part, found = part_of(path, MAIN), third_run()
+    learned, by_hand = found["learned"], found["by_hand"]
+    lost = json.loads((FOLDER / "notes" / "cost_400.txt").read_text().splitlines()[528])
+    assert lost["state"]["part"] == "round" and lost["state"]["mistakes"] == 303_530
+    for sentence in (
+        f"give each target of the {number(LESSON)} states of its lesson and of the"
+        f" {number(TEST)} states of its test. {number(found['new'])} states of the test are"
+        f" not in the lesson. In {number(found['more'])} of them the count removes more than"
+        " the two sentences.",
+        f"It gives the answer of each of {found['puzzles']} puzzles, with a mean of"
+        f" {learned['guesses']} guesses and {learned['rounds']} rounds. The hand-written"
+        f" model, with the two sentences, has a mean of {by_hand['guesses']} guesses and"
+        f" {by_hand['rounds']} rounds on these puzzles.",
+        "98 of the 239 checks after the step 60,000 had more than 10% wrong states. With the"
+        " cost off, in the rounding, 39 of 40 checks had none.",
+        f"its whole-number output weights were wrong in {number(lost['state']['mistakes'])}"
+        " states.",
+        "at 16 cells, 9 of 21 trainings did not.",
+        "Each run has the seed 400 and one training of the chain that removes candidates.",
+        "`experiments/removal_at_81/README.md` has the runs.",
+    ):
+        assert part.count(sentence) == 1, sentence
+    names = [name for name in globals() if name.startswith("test_")]
+    assert len(names) == 10
+    told = "Ten tests are for `experiments/removal_at_81/`: its scripts, its logs, its"
+    assert flat_of(path).count(f"{told} notes and its text.") == 1
+    lines = path.read_text().splitlines()
+    first, last = lines.index(MAIN), lines.index("## Tests")
+    assert first < last and not [line for line in lines[first:last] if len(line) > 100]
+
+
 def test_the_second_run_fails_at_the_rounding_of_the_output_weights():
     """What the text says of the run `cost_400`, from its log and its notes: the checks of
     each part of its training of `writes`, the two roundings, the two other chains, and
@@ -380,11 +537,9 @@ def test_the_second_run_fails_at_the_rounding_of_the_output_weights():
     assert (len(second), second.count(0), sorted(second)[-1]) == (20, 19, 7428)
     assert {part for _, part, _ in checks[place[0] + 1 : place[1]]} == {"harden"}
     assert [checks[at][2] for at in place] == [0, 303_530]
+    assert round(100 * 303_530 / LESSON) == 40 and 303_530 > inner.SHARED["give_up"] * LESSON
     assert [checks[at][0] - checks[at - 20][0] for at in place] == [5000, 5000]
-    for line, count in ((conflict, 133_333), (naked, 41_472)):
-        assert line["exact"] is True and line["tried"] == [{"fits": True, "wrong": 0}]
-        assert (line["examples"], line["wrong_examples"]) == (count, 0)
-        assert line["test_examples"] > 0 and line["test_wrong_examples"] == 0
+    others_are_solved(conflict, naked)
     assert "learned" not in puzzles and puzzles["puzzles"] == 500
     assert puzzles["sudoku"] == {
         "stopped": 500, "grid": 500, "answer": 500, "wrong": 0, "guesses": 1.67,
@@ -394,8 +549,7 @@ def test_the_second_run_fails_at_the_rounding_of_the_output_weights():
     assert (hours, minutes) == (2, 18)
     text = flat_of(FOLDER / "README.md")
     for sentence in (
-        "No run meets the first bar: at 81 cells no training of these runs gave the chain"
-        " `writes` whole-number weights that are right.",
+        "The third run meets the three bars. The first two runs do not.",
         "It had 5 jumps, the last at the step 53,750.",
         "From the step 36,250 to the step 70,500 the cost grew to 0.96 of its whole size, and"
         " 127 of the 138 checks had no wrong state.",
@@ -408,7 +562,8 @@ def test_the_second_run_fails_at_the_rounding_of_the_output_weights():
         "The whole-number weights of the inner neurons then had no wrong state in the"
         " 765,888 states of the lesson.",
         "In the 5,000 steps before it, 19 of 20 checks had no wrong state, and one had 7,428."
-        " The whole-number weights then were wrong in 303,530 states.",
+        " The whole-number weights then were wrong in 303,530 states, 40% of the lesson,"
+        " and the training stopped.",
         "`conflict` and `naked` are solved, each by its first training: no wrong state in the"
         " lesson and in the test of each (the second bar).",
         "The hand-written model gives the answer of each of the 500 puzzles, with a mean of"
@@ -418,18 +573,48 @@ def test_the_second_run_fails_at_the_rounding_of_the_output_weights():
         assert sentence in text, sentence
 
 
+def test_the_first_training_of_a_run_at_16_cells():
+    """The count of the text in the logs of `../removal_from_count`, which have the cost
+    of 1e-3: in how many of the 6 runs with 8 and with 16 spare units the first training
+    of `writes` gave right whole numbers, and where each other first training stopped."""
+    logs = FOLDER.parent / "removal_from_count" / "logs"
+    assert inner.RULED_WRITES.cost == 1e-3
+    fits = {}
+    for pool in (8, 16):
+        first = []
+        for seed in range(400, 406):
+            command, *lines = (logs / f"pool{pool}_{seed}.log").read_text().splitlines()
+            assert f" seeds={seed} pool={pool} " in command and "cost=" not in command
+            writes = [json.loads(line) for line in lines if line.startswith("{")][0]
+            assert writes["chain"] == "writes" and writes["seed"] == seed
+            first.append(writes["tried"][0])
+        assert all(
+            tried == {"fits": True, "wrong": 0}
+            or tried == {"stopped": "the stage of writes", "fits": False}
+            for tried in first
+        )
+        fits[pool] = sum(tried["fits"] for tried in first)
+    assert fits == {8: 1, 16: 5}
+    text = flat_of(FOLDER / "README.md")
+    for sentence in (
+        "With 8 spare units, the first training of a run gave right whole numbers in 1 of 6"
+        " runs. With 16 spare units, it did in 5 of 6 runs.",
+        "Each other first training failed in the rounding of the output weights.",
+    ):
+        assert sentence in text, sentence
+
+
 def test_the_logs_are_the_runs_of_the_script():
     """The folder has the log of each run of the script and no other, and the notes of
     each training."""
     assert sorted(path.name for path in (FOLDER / "logs").iterdir()) == sorted(
-        f"{name}.log" for name in RUNS if name not in PLANNED
+        f"{name}.log" for name in RUNS
     )
     assert sorted(path.name for path in (FOLDER / "notes").iterdir()) == sorted(
-        f"{name}.txt" for name in OPTIONS if name not in PLANNED
+        f"{name}.txt" for name in OPTIONS
     )
     for name in RUNS:
-        if name not in PLANNED:
-            read(name)
+        read(name)
 
 
 def test_the_states_of_a_test_that_are_not_in_the_lesson():

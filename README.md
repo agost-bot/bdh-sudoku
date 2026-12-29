@@ -1804,6 +1804,35 @@ can remove more: players call that rule "locked candidates".
 
 `experiments/removal_from_count/README.md` has the runs.
 
+### The count of the removal at 81 cells
+
+`experiments/removal_at_81` does the training of `experiments/removal_from_count` at 81 cells,
+the size of a Sudoku. Each run has the seed 400 and one training of the chain that removes
+candidates.
+
+- **One training gives the rule at 81 cells.** With the settings of 16 cells, the whole-number
+  weights of the chain give each target of the 765,888 states of its lesson and of the 285,888
+  states of its test. 113,385 states of the test are not in the lesson. In 20,956 of them the
+  count removes more than the two sentences.
+- **The learned model answers its puzzles.** It gives the answer of each of 500 puzzles, with a
+  mean of 1.12 guesses and 272.6 rounds. The hand-written model, with the two sentences, has a
+  mean of 1.67 guesses and 309.76 rounds on these puzzles.
+- **The first run stopped for the memory of the graphics card.** The first step of the rounding
+  now reads its examples in parts. With the cost of the weights on, 98 of the 239 checks after
+  the step 60,000 had more than 10% wrong states. With the cost off, in the rounding, 39 of 40
+  checks had none.
+- **A lower cost does not round.** A run with a tenth of the cost kept its fit, and its
+  whole-number output weights were wrong in 303,530 states. A pilot at 16 cells, with scratch
+  programs, had the same: 0 of 20 trainings with a cost of 5e-4 or less gave right whole
+  numbers, and 3 of 4 with the cost of 1e-3 did.
+- **What the result does not say.** It is one training with one seed. How often a training at
+  81 cells gives right whole numbers is not measured: at 16 cells, 9 of 21 trainings did not.
+- **The limits.** Limit 1, the targets: at 81 cells too, no hand-written sentence is in a target
+  of the three rule chains of Sudoku. Limit 2, the layout: the run has no option that the runs
+  at 16 cells do not have. Its 24 spare units are chosen by hand for this size.
+
+`experiments/removal_at_81/README.md` has the runs.
+
 ## Tests
 
 Most tests use made-up data. Some tests read real files. One test reads the real results in
@@ -1835,6 +1864,7 @@ Ten tests read the logs or the text of `experiments/forced_count/`.
 Thirteen tests read the logs, the notes or the text of `experiments/targets_at_once/`.
 Ten tests read the logs, the notes, the script of the runs or the text of
 `experiments/removal_from_count/`.
+Ten tests are for `experiments/removal_at_81/`: its scripts, its logs, its notes and its text.
 A last test reads two
 files of `results/inner/` with the saved outputs of the notebook of the inner neurons. This
 command does the tests that use only the CPU:

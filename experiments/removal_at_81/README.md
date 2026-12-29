@@ -10,8 +10,25 @@ has the words of this text.
 
 **Short result**
 
-The runs of the plan have not run. This text has the plan and its bars (section 2), which
-are committed before the first note of a run.
+One training at 81 cells gives the chain `writes` the rule of the count in whole-number
+weights. It is the run `plain_400`: the seed 400 and the settings of 16 cells. It meets the
+three bars of section 2.
+
+- Its whole-number weights give each target of the 765,888 states of its lesson and of the
+  285,888 states of its test. 113,385 states of the test are not in the lesson. In 20,956
+  of them the count removes more than the two sentences.
+- The learned model gives the answer of each of its 500 puzzles, with a mean of 1.12
+  guesses. The hand-written model has a mean of 1.67 guesses on these puzzles.
+- The first run with these settings stopped for the memory of the graphics card. The code
+  of this branch reads the first step of the rounding in parts.
+- Two runs with other options do not meet the bars. One was stopped by hand. One has a
+  tenth of the cost of the weights: its whole-number output weights are wrong in 303,530
+  states.
+- It is one training with one seed. How often a training at 81 cells gives right whole
+  numbers is not measured.
+
+Section 2 has the plan and its bars as they were before each run. Section 3 has the
+results.
 
 ## 1. The words
 
@@ -31,6 +48,16 @@ whole numbers, a solved chain. These are new:
   size of the weights starts at the step 36,000 and is whole from the step 72,000. At the
   step 72,000, a training with more than 10% of the states wrong stops. The rounding to
   whole numbers comes after the main part.
+- **The calm part.** The 2,000 steps after the main part (`calm`), with the whole cost
+  and with smaller steps.
+- **The stages of the rounding.** The chain `writes` has inner neurons, and neurons with
+  a target. Its rounding has two stages: the first for the weights of the inner neurons,
+  the second for the output weights, which go from the inner neurons to the neurons with
+  a target. A stage has 5,000 steps with no cost, in which a pull moves its weights to
+  whole numbers (`harden`). Then its weights become whole numbers and stay (`round`). If
+  a state is wrong then and weights are still free, 5,000 more steps repair the other
+  weights (`adapt`). A training with more than 10% of the states wrong after a stage
+  stops.
 
 ## 2. The plan and its bars
 
@@ -186,19 +213,45 @@ cannot make a wrong chain pass.
 it is not given. The first step of the rounding reads the examples of the units in parts
 if their outputs are more than 600,000,000 numbers: the result is the same. The chain of
 a lesson with the count (`inner.RULED_WRITES`) does not change. The layout is chosen by
-hand as at 16 cells, and two options more are chosen by hand now.
+hand as at 16 cells. The run that meets the bars has no option that the runs at 16 cells
+do not have. Its 24 spare units are chosen by hand for this size. The script
+`training_options.py` has the options of the two other runs.
 
 ## 3. The results
 
-No run meets the first bar: at 81 cells no training of these runs gave the chain `writes`
-whole-number weights that are right.
+The third run meets the three bars. The first two runs do not.
 
 | Run | Options of `writes` | The chain `writes` | `conflict`, `naked` | Learned model |
 | --- | --- | --- | --- | --- |
 | `run_400` | `returns=8 rate=0.005` | stopped by hand at the step 45,000 | not run | none |
 | `cost_400` | `cost=1e-4 rate=0.005` | not solved: the rounding of the output weights fails | solved | none |
+| `plain_400` | none | solved by its one training | solved | 500 of 500 answers |
 
 **The run `run_400`** is in section 2, after the first run.
+
+**The run `plain_400`.** Its one training of `writes` has the settings of 16 cells.
+
+- **The main part.** 10 of its 479 checks had no wrong state, the last of them at the step
+  60,000, and it had 22 jumps. Of the 239 checks after the step 60,000, 98 had more than
+  10% wrong states.
+- **The calm part.** Its 8 checks had 5,506 to 156,484 wrong states.
+- **The rounding of the inner neurons.** The first check of its 5,000 steps had 10,817
+  wrong states, and the 19 others had none. The whole-number weights of the inner neurons
+  then had no wrong state.
+- **The rounding of the output weights.** Each of the 20 checks of its 5,000 steps had no
+  wrong state. The whole-number weights then had no wrong state in the 765,888 states of
+  the lesson (the first bar, the lesson).
+- **The test.** No state of the 285,888 states of the test is wrong (the first bar, the
+  test). 172,503 of them are in the lesson, and 113,385 are not. In 20,956 of the states
+  that are not in the lesson, the count removes more than the two sentences
+  (`harder_400`).
+- **The other chains.** `conflict` and `naked` are solved, each by its first training (the
+  second bar).
+- **The learned model.** It gives the answer of each of the 500 puzzles (the third bar),
+  with a mean of 1.12 guesses and 272.6 rounds. The hand-written model, with the two
+  sentences, has a mean of 1.67 guesses and 309.76 rounds on these puzzles.
+- **The model.** 3,159 of the 4,131 places of the inner neurons are in use.
+- **The time.** The training of `writes` took 2 hours 21 minutes.
 
 **The run `cost_400`.** Its one training of `writes` ran to its end.
 
@@ -213,14 +266,48 @@ whole-number weights that are right.
   neurons then had no wrong state in the 765,888 states of the lesson.
 - **The rounding of the output weights.** In the 5,000 steps before it, 19 of 20 checks
   had no wrong state, and one had 7,428. The whole-number weights then were wrong in
-  303,530 states. No weight is free after this step, so the training ends there. The run
-  has one training of `writes`: the chain is not solved, and it has no test.
+  303,530 states, 40% of the lesson, and the training stopped. The run has one training
+  of `writes`: the chain is not solved, and it has no test.
 - **The other chains.** `conflict` and `naked` are solved, each by its first training: no
   wrong state in the lesson and in the test of each (the second bar).
 - **The learned model.** With no solved chain `writes` the run has no learned model, so
   the third bar has no measure. The hand-written model gives the answer of each of the
   500 puzzles, with a mean of 1.67 guesses.
 - **The time.** The training of `writes` took 2 hours 18 minutes.
+
+**The second pilot, after the start of the third run.** Five more trainings of the second
+pilot of section 2 ended after the third run started: 16 cells, 16 spare units,
+`rate=0.005`, one training for each seed.
+
+| Cost | Other option | Seeds | Right whole numbers |
+| --- | --- | --- | --- |
+| 1e-4 | `pull=10` | 400, 401 | 0 of 2 |
+| 3e-4 | none | 401 | 0 of 1 |
+| 5e-4 | none | 400, 401 | 0 of 2 |
+
+Each failed in the rounding of the output weights. `pull=10` makes the pull to whole
+numbers ten times as strong. With the table of section 2, the second pilot has 24
+trainings: 0 of the 20 with a cost of 5e-4 or less gave right whole numbers, and 3 of the
+4 with the cost of 1e-3 did.
+
+**What the runs show, and what they do not.**
+
+- **The first run of this text stopped for the memory of the card, and for nothing else
+  that a run shows.** `plain_400` has its seed and its settings, and the reading in parts.
+  The sentences of section 2 on the main part of the first run are true of the notes of
+  `plain_400`.
+- **The wrong states of the main part did not stop the rounding.** In the main part and
+  in the calm part the cost of the weights is on, and 98 of the 239 checks after the step
+  60,000 had more than 10% wrong states. In the two stages of the rounding the cost is
+  off, and 39 of their 40 checks had no wrong state. The pilot of section 2 took the
+  jumps and the cycle of the first run for what a run needs to end. It was wrong: the
+  run that meets the bars has no option of that pilot.
+- **A lower cost is not a way to this result.** `cost_400` kept its fit and did not round,
+  and no training of the second pilot with a cost of 5e-4 or less rounded.
+- **One training is not a rate.** The result is one training with the seed 400, which is
+  the seed of each run and of each pilot of this text. At 16 cells, 9 of the 21 trainings
+  of `../removal_from_count` did not give right whole numbers. A training at 81 cells
+  takes 2 hours 21 minutes, and this text has no second one with these settings.
 
 ## 4. The files
 

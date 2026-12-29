@@ -2,8 +2,8 @@
 # The runs of the logs of this folder, in their order. Without an argument, each group
 # runs. With the names of groups, only these run:
 #     ./runs.sh run_400 cost_400 plain_400 harder
-# A run of a seed needs a graphics card with 15 GiB of free memory, 24 processors and
-# about 2 hours 45 minutes: it runs alone on the card. The group `harder` needs no card:
+# A run of a seed needs a graphics card with 9 GiB of free memory, 24 processors and
+# about 2 hours 30 minutes: it runs alone on the card. The group `harder` needs no card:
 # 16 processors, 15 GiB of memory and 20 minutes for each of its two counts. A run that
 # fails ends the script. A training adds its lines to its file of notes, so the file of
 # notes of a run goes first.
