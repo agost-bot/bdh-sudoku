@@ -617,14 +617,16 @@ def test_the_logs_are_the_runs_of_the_script():
         check_notes(FOLDER, name, given, read_run(name)[0])
 
 
-def check_notes(folder, name, given, chains):
+def check_notes(folder, name, given, chains, more=()):
     """Check the notes of a run against the lines of the chains of its log, and return
     the facts of the notes. The notes have the facts of the three chains, and each fact
     that a line of the log has too is the same: the examples, those of the test, the
-    count and its guard. Each line of the notes is under the seed of the run, and a next
-    training of a chain has the seed 1,000 more. The notes have the steps of each training
-    of each chain too: as many trainings as the line of the log says, and the last one
-    ends with whole numbers that give each state, for each table of weights."""
+    count and its guard, and each fact of `more` that a chain has, which the lines of a
+    run with other arguments have too. Each line of the notes is under the seed of the
+    run, and a next training of a chain has the seed 1,000 more. The notes have the steps
+    of each training of each chain too: as many trainings as the line of the log says,
+    and the last one ends with whole numbers that give each state, for each table of
+    weights."""
     (seed,) = [int(part[6:]) for part in given.split() if part.startswith("seeds=")]
     lines = [json.loads(line) for line in (folder / "notes" / f"{name}.txt").open()]
     assert {line["seed"] for line in lines} == {seed}
@@ -633,10 +635,11 @@ def check_notes(folder, name, given, chains):
     for fact in facts:
         line = chains[fact["chain"]]
         both = sorted((set(fact) & set(line)) - {"tried"})
-        assert both == [
+        assert both == sorted([
             "chain", "exact", "examples", "method", "seconds", "source", "test_examples",
             "test_seen", "test_wrong_examples", "weights", "wrong_examples",
-        ]
+            *(key for key in more if key in fact),
+        ])
         assert [fact[key] for key in both] == [line[key] for key in both], (name, both)
         assert fact["exact"] is True
         tries = [{key: one[key] for key in one if key != "seed"} for one in fact["tried"]]

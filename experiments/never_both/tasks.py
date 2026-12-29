@@ -14,6 +14,10 @@ no answer has both, and that are in no such set together. Two tasks have pairs h
 A third task, `corners`, is made up for the small grid of 4 by 4 cells
 (`../never_both_learned`): the first and the last cell never have the same digit.
 
+A fourth task, `king`, is for `../targets_at_once`: equal digits never touch at a corner,
+as two cells a diagonal step of a chess king apart do. A pair is one digit in two such
+cells. Equal digits side by side are against the rules of Sudoku already.
+
 The search is that of `../other_regions/regions.py`, an exact cover of the rules of
 Sudoku, with one step more: a candidate that goes into the grid takes each candidate out
 that it has a pair with. No training reads this file: it makes the answers and the
@@ -63,6 +67,21 @@ def consecutive(side):
     return sorted(found)
 
 
+def king(side):
+    """Return the pairs of the task `king`: one digit in two cells that touch at a corner.
+    Each pair once, with the smaller candidate first. Two such cells of one box are a pair
+    too, as two cells of one box a knight's move apart are in the task `knight`: the
+    rules of Sudoku keep these candidates apart already."""
+    found = []
+    for cell in range(side * side):
+        row, column = divmod(cell, side)
+        for right in (1, -1):
+            if row + 1 < side and 0 <= column + right < side:
+                other = (row + 1) * side + column + right
+                found += [(cell * side + digit, other * side + digit) for digit in range(side)]
+    return sorted(found)
+
+
 def corners(side):
     """Return the pairs of the task `corners`: one digit in the first and in the last cell
     of the grid. A made-up rule for the small grid, where the task `knight` has 24 answers
@@ -74,9 +93,10 @@ def corners(side):
 # The pairs of each task. `sudoku` is the Sudoku with no rule more.
 PAIRS = {"sudoku": lambda side: [], "knight": knight, "consecutive": consecutive}
 PAIRS["corners"] = corners
+PAIRS["king"] = king
 # The number of each task in the random numbers of its puzzles. A new task gets a new
 # number, so that the puzzles of these tasks stay as they are.
-NUMBERS = {"consecutive": 0, "knight": 1, "sudoku": 2, "corners": 3}
+NUMBERS = {"consecutive": 0, "knight": 1, "sudoku": 2, "corners": 3, "king": 4}
 # The kinds of the puzzles of a seed: those of `../other_regions/regions.py`, and `count`
 # for the answers of a count (`learn.py`). No two kinds share an answer but by chance.
 KINDS = (*plain.KINDS, "count")
