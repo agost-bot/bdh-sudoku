@@ -1837,6 +1837,33 @@ candidates.
 
 `experiments/removal_at_81/README.md` has the runs.
 
+### The count of the removal for the formulas
+
+`experiments/formula_count` gives the lessons of the formulas the count that the lessons of
+Sudoku have for the removal of candidates. For a formula it is the removal of a literal.
+
+- **The count changes no target.** In each of 24 lessons, 12 seeds at each of two sizes, the
+  count over the 2,000 answers of the lesson gives the number of the hand-written sum for each
+  literal of each of the 900,000 states: 0 of 1,188,000,000 targets differ.
+- **The reason.** The answers of the formulas of a lesson have one rule in common: a variable is
+  true or false. So no cause rules a literal out alone, and a written literal rules out the
+  other literal of its variable only. The clauses tie the variables of one formula together,
+  and each formula has its own. The hand-written attention of the model reads them, and no
+  training changes it.
+- **The trainings.** Each of the 62 lines of the two logs of the trainings with the count is the
+  line of `experiments/formula_answers` but for its seconds and for the two facts of the count:
+  the same trainings, and no new evidence that the chains learn.
+- **Few answers.** With the first 40 answers of a lesson, the count gives the sum in 24 of 24
+  lessons. With 10 answers it does in 2 of 24: a count with too few answers has rules that are
+  no rules of the formulas.
+- **The limits.** Limit 1, the targets: the target of the removal of a literal reads no
+  hand-written sum, no sentence and no table of pairs, and each of its numbers is the number
+  of before. Still by hand for the formulas: what writes a literal, when a cause is open, which
+  open cause the search takes first, and the check of an answer against its clauses. Limit 2,
+  the layout: nothing is added.
+
+`experiments/formula_count/README.md` has the runs.
+
 ## Tests
 
 Most tests use made-up data. Some tests read real files. One test reads the real results in
@@ -1869,6 +1896,7 @@ Thirteen tests read the logs, the notes or the text of `experiments/targets_at_o
 Ten tests read the logs, the notes, the script of the runs or the text of
 `experiments/removal_from_count/`.
 Ten tests are for `experiments/removal_at_81/`: its scripts, its logs, its notes and its text.
+Six tests read the logs or the text of `experiments/formula_count/`.
 A last test reads two
 files of `results/inner/` with the saved outputs of the notebook of the inner neurons. This
 command does the tests that use only the CPU:
