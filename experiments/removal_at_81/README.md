@@ -101,6 +101,31 @@ A run that does not meet a bar is in the results as it is. If the first run fail
 its rounding, the second run can get other options: this text then says so, with the
 reason, before the second run starts.
 
+**After the first run.** The run `run_400` (the seed 400, `returns=8 rate=0.005`) was
+stopped by hand at its step 45,000. Its log and its notes are in this folder as they are.
+
+- Up to the step 40,000, 68 of its 160 checks had no wrong state, and it had 5 jumps.
+  After the first jump, at the step 9,250, 15 checks had more than 1,000 wrong states.
+  After each of the other four, one or two had.
+- The cycle of the first run of this text did not come back. The wrong states rose with
+  the cost of the size of the weights in its place. The last check with no wrong state
+  was at the step 40,500, where the cost was an eighth of its whole size. The 10 checks from
+  the step 42,750 to the stop had 12,290 to 24,374 wrong states, at 0.19 to 0.25 of the
+  cost.
+
+So the limit `returns=8` ends the cycle, and it does not keep the rule against a cost of
+this size. The cost of 1e-3 is that of 16 cells. The earlier training of the chain at 81
+cells, with the two sentences as its target (`../targets_at_once`, the seed 200), had a
+cost of 1e-4 and no limit for the list of mistakes. From its step 20,750, with its whole
+cost, no check of it had a wrong state, and the chain was solved. A reading of these two
+facts, which no run has tested: the same cost is larger at 81 cells against the error of
+the examples than at 16 cells.
+
+The second run is `cost_400` of `runs.sh`: the seed 400, `cost=1e-4 rate=0.005`, no limit
+`returns`, and one training of `writes`. The bars are the same. If it meets its bars, a
+run with the seed 401 and its options follows (`cost_401`). The run `run_401` of the first
+plan does not run.
+
 **With no bar**, the results also have:
 
 - the states of a test in which the count removes more than the two sentences, and which

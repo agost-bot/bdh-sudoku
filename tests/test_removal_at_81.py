@@ -36,7 +36,7 @@ def test_the_script_with_other_options_of_the_training(
     options, scripts, monkeypatch, capsys  # noqa: F811
 ):
     """The script runs the training script with `ruled=1` and with the chain `writes` of
-    its arguments `returns`, `rate`, `eps` and `tries`. Nothing else of the chain
+    its arguments `returns`, `rate`, `eps`, `cost` and `tries`. Nothing else of the chain
     changes."""
     learn, calls = scripts["learn"], []
     assert options.learn is learn
@@ -69,6 +69,20 @@ def test_the_script_with_other_options_of_the_training(
     lines = run(options, monkeypatch, capsys, *rest, "ruled=1")
     assert lines == [f"chain writes, options {kept}, trainings {inner.SHARED['tries']}", text]
     assert calls[0][1] == (inner.RULED_WRITES,)
+    # Another cost of the size of a weight: the first line has it, and the chain.
+    calls.clear()
+    assert inner.RULED_WRITES.cost == 1e-3
+    lines = run(options, monkeypatch, capsys, "cost=1e-4", "returns=8", "tries=1", *rest)
+    some = kept | {"returns": 8}
+    assert lines[0] == f"chain writes, cost 0.0001, options {some}, trainings 1"
+    assert calls[0][1] == (
+        dataclasses.replace(inner.RULED_WRITES, tries=1, cost=1e-4, options=tuple(some.items())),
+    )
+    calls.clear()
+    assert run(options, monkeypatch, capsys, "cost=1e-3", *rest)[0] == (
+        f"chain writes, options {kept}, trainings {inner.SHARED['tries']}"
+    )
+    assert calls[0][1] == (inner.RULED_WRITES,)
     # One of the four alone.
     calls.clear()
     assert run(options, monkeypatch, capsys, "returns=0", *rest)[0] == (
@@ -79,7 +93,7 @@ def test_the_script_with_other_options_of_the_training(
     # Wrong arguments end the script with the reason, and train nothing.
     calls.clear()
     numbers = "The arguments `returns` and `tries` are whole numbers"
-    numbers = f"{numbers}, and `rate` and `eps` are numbers."
+    numbers = f"{numbers}, and `rate`, `eps` and `cost` are numbers."
     wrong = {
         ("returns=1.5",): numbers,
         ("tries=two",): numbers,
@@ -92,6 +106,10 @@ def test_the_script_with_other_options_of_the_training(
         ("eps=0",): "The argument `eps` is above 0.",
         ("eps=-1e-3",): "The argument `eps` is above 0.",
         ("eps=nan",): "The argument `eps` is above 0.",
+        ("cost=low",): numbers,
+        ("cost=-1e-4",): "The argument `cost` is 0 or more.",
+        ("cost=nan",): "The argument `cost` is 0 or more.",
+        ("cost=inf",): "The argument `cost` is 0 or more.",
         ("tries=0",): "The argument `tries` is 1 or more.",
         ("ruled=0",): "The script is for a lesson with the count: `ruled` is 1.",
         ("rate=1", "rate=2"): "The argument `rate` is there twice.",
