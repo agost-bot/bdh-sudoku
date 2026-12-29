@@ -1,0 +1,12 @@
+$ OMP_NUM_THREADS=1 PYTHONPATH=../../src python fit.py size=small
+small size: each layout of 4 regions, with each of its answers, pool 4
+{"layout": 0, "class": "rules", "sets": 48, "units": 0, "shared": 0}
+{"layout": 2, "class": "units", "sets": 64, "units": 2, "shared": 2}
+{"layout": 9, "class": "units", "sets": 64, "units": 2, "shared": 2}
+{"layout": 47, "class": "units", "sets": 64, "units": 2, "shared": 2}
+{"layout": 49, "class": "rules", "sets": 64, "units": 0, "shared": 0}
+{"layout": 55, "class": "units", "sets": 64, "units": 2, "shared": 2}
+{"layout": 105, "class": "units", "sets": 64, "units": 2, "shared": 2}
+{"layout": 113, "class": "units", "sets": 64, "units": 2, "shared": 2}
+{"layout": 116, "class": "rules", "sets": 48, "units": 0, "shared": 0}
+totals {"layouts": 117, "rules": 3, "fits": 6, "mixed": 72, "units": 6, "over": 28, "no_answer": 8, "units_by_number": {"0": 0, "2": 6}, "mixed_by_sets": {"78": 12, "124": 40, "200": 2, "228": 18}, "fits_by_shared": {"2": 6}}
