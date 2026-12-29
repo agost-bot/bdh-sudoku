@@ -3955,10 +3955,11 @@ def _join_parts(layout, tables, block, apart=None, same=None, near=0.98):
 # in one table: 2.4 GB of numbers of 4 bytes. With more, the examples go in parts
 # (`_in_parts`). The trainings of the earlier experiments are below it: the removal at 81
 # cells with the two sentences has 8,748 inner neurons in its training and about 50,000
-# examples for the units. The removal from the count at 81 cells has 24 spare neurons
-# more for each of its 324 causes, 16,524 inner neurons, and is above it. The outputs of
-# the parts are those of the whole table up to the rounding of the sums: an output at the
-# edge of a share of `_scale_out` can fall on the other side.
+# examples for the units. The removal from the count at 81 cells with 24 spare units has
+# 4,131 places for the inner neurons of its model and 4 times as many neurons in its
+# training (`spare`), 16,524, and is above it. The outputs of the parts are those of the
+# whole table up to the rounding of the sums: an output at the edge of a share of
+# `_scale_out` can fall on the other side.
 WHOLE = 600_000_000
 
 
@@ -4407,10 +4408,11 @@ def learn(
        cycle. There are `cycles` cycles at most.
 
     Each `check` steps the training finds its mistakes, and a half of each batch then comes
-    from them. With `returns`, a number, a mistake comes back this number of times at the
-    most up to the next check, in the mean (`_returning`): a short list of mistakes then
-    does not fill a half of each batch with the same few examples. With 0, no batch has
-    a part for the mistakes.
+    from them. With `returns`, a number, this part of the batches has this number of places
+    for each mistake at the most up to the next check, in the mean (`_returning`): a short
+    list of mistakes then does not fill a half of each batch with the same few examples.
+    The other places of a batch are draws from all the examples, and such a draw can be a
+    mistake too. With 0, no batch has a part for the mistakes.
 
     With `sites` (`Sites`), the weights are shared: the method "shared". Each weight of a
     class of `_ties` has the same value. The gradient of a weight is then the mean of the

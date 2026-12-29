@@ -106,12 +106,12 @@ hand, for two things that the first run shows:
 - **`returns=8`, a limit for the list of mistakes.** A state of the list comes back in
   the batches up to the next check. With a list of 627 states, each state comes back
   about 800 times: half of the 250 batches, 512,000 places, go to 627 states. With
-  `returns=8` a state of the list comes back 8 times in the mean, and the places that are
-  left go to states of the whole lesson. The reason is the count above of the first run:
-  a short list comes before a check with more than 10% wrong states. No trial tests this
-  reason. The cost of the size of the weights starts at the step 36,000, and the first
-  run had its cycle from the step 60,000 on, which no trial reaches. The runs of this
-  plan are the test.
+  `returns=8` the list has 8 places for each of its states in the mean, and the places
+  that are left go to draws from the whole lesson. Such a draw can be a state of the list
+  too. The reason is the count above of the first run: a short list comes before a check
+  with more than 10% wrong states. No trial tests this reason. The cost of the size of
+  the weights starts at the step 36,000, and the first run had its cycle from the step
+  60,000 on, which no trial reaches. The runs of this plan are the test.
 
 The option `eps=1e-3` of trial e is not in the runs.
 
