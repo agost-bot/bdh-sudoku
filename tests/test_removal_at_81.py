@@ -412,28 +412,50 @@ def parts_of(name):
     groups = []
     for step, part, count in checks:
         if not groups or groups[-1][0] != part or part == "round":
-            groups.append((part, {}))
-        groups[-1][1][step] = count
+            groups.append((part, []))
+        groups[-1][1].append((step, count))
+
+    def counts_of(group, steps):
+        """The wrong states of the checks of a part, which has each of its steps one
+        time and in their order."""
+        assert [step for step, _ in group] == list(steps)
+        return [count for _, count in group]
+
     (grow, main), (calm, calmed), *rest = groups
-    assert (grow, calm) == ("grow", "calm") and list(main) == list(range(250, 120_000, 250))
-    assert list(calmed) == list(range(120_000, 122_000, 250))
+    assert (grow, calm) == ("grow", "calm")
+    main = dict(zip(range(250, 120_000, 250), counts_of(main, range(250, 120_000, 250))))
+    calmed = counts_of(calmed, range(120_000, 122_000, 250))
     stages, begin = [], 122_000
     while rest:
         (harden, pulled), (rounded, whole), *rest = rest
         assert (harden, rounded) == ("harden", "round")
-        assert list(pulled) == list(range(begin, begin + 5000, 250))
-        assert list(whole) == [begin + 5000]
-        stage = {"pull": list(pulled.values()), "whole": whole[begin + 5000], "repair": None}
+        pulled = counts_of(pulled, range(begin, begin + 5000, 250))
+        (whole,) = counts_of(whole, [begin + 5000])
+        stage = {"pull": pulled, "whole": whole, "repair": None}
         begin += 5000
         if rest and rest[0][0] == "adapt":
-            repair = rest.pop(0)[1]
-            assert list(repair) == list(range(begin, begin + 5000, 250))
-            stage["repair"] = list(repair.values())
+            stage["repair"] = counts_of(rest.pop(0)[1], range(begin, begin + 5000, 250))
             assert stage["repair"][0] == stage["whole"] > 0
             begin += 5000
         stages.append(stage)
+    # The first stage is for the weights of the inner neurons, the second for the output
+    # weights: the notes say which weights a stage makes whole numbers.
+    assert rounded_of(name) == [["hidden"], ["writes"]]
     assert len(stages) == 2 and stages[1]["repair"] is None
-    return {"main": main, "calm": list(calmed.values()), "stages": stages}
+    return {"main": main, "calm": calmed, "stages": stages}
+
+
+def rounded_of(name):
+    """The weights that each stage of the rounding of the first chain of a training makes
+    whole numbers, from its notes, in the order of the stages."""
+    found = []
+    for line in (FOLDER / "notes" / f"{name}.txt").read_text().splitlines():
+        line = json.loads(line)
+        if "state" not in line:
+            break
+        if line["state"]["part"] == "round":
+            found.append(line["state"]["weights"])
+    return found
 
 
 def test_the_third_run_meets_the_three_bars():
@@ -785,9 +807,9 @@ def test_the_first_training_of_a_run_at_16_cells():
 
 def test_the_logs_are_the_runs_of_the_script():
     """The folder has the log of each run of the script and no other, and the notes of
-    each training. Each other log of the repository with one of the three seeds that came
-    after `plain_400` is a log of the small size: no training at 81 cells had such a seed
-    before."""
+    each training. Each log of another folder with one of the three seeds that came after
+    `plain_400` is a log of the small size: no run at 81 cells of another folder has such
+    a seed."""
     assert sorted(path.name for path in (FOLDER / "logs").iterdir()) == sorted(
         f"{name}.log" for name in RUNS
     )
@@ -796,18 +818,53 @@ def test_the_logs_are_the_runs_of_the_script():
     )
     for name in RUNS:
         read(name)
-    seeds = "|".join(map(str, PLAIN_SEEDS[1:]))
-    seeds = re.compile(rf'"seed": ({seeds})\b|seeds?=[0-9,]*({seeds})\b|seed ({seeds})\b')
-    others = []
+    the_forms_of_a_seed_in_a_log()
+    later, others = set(PLAIN_SEEDS[1:]), set()
     for path in sorted(FOLDER.parent.glob("*/logs/*.log")):
         text = path.read_text()
-        if path.parent.parent != FOLDER and seeds.search(text):
+        if path.parent.parent != FOLDER and later & seeds_in(f"{path.name}\n{text}"):
             head = "\n".join(text.splitlines()[:4])
             assert "small size" in head and "full size" not in head, path
-            others.append(path.parent.parent.name)
-    assert set(others) == {"removal_from_count"} and len(others) == 13
+            others.add(f"{path.parent.parent.name}/{path.name}")
+    # The search finds the logs at 16 cells that have these seeds.
+    assert {f"removal_from_count/{name}_402.log" for name in ("earlier", "harder", "pool8")} <= (
+        others
+    )
     text = flat_of(FOLDER / "README.md")
-    assert "No log of this repository has a training at 81 cells with one of them" in text
+    told = "No log of another folder of this repository has a run at 81 cells with one of"
+    assert f"{told} them: no training, and no count." in text
+
+
+# A seed in a log: after the word `seed` or `seeds`, one number or a list of numbers.
+SEED = re.compile(r"""seeds?['"]?[:= _]?\s*[\[(]?['"]?\d+(?:['"]?[,_]\s*['"]?\d+)*""")
+
+
+def seeds_in(text):
+    """The seeds that a text names, in each form that a log or its name has them."""
+    return {int(seed) for found in SEED.findall(text) for seed in re.findall(r"\d+", found)}
+
+
+def the_forms_of_a_seed_in_a_log():
+    """The search for the seeds of a log reads each form that the logs of the repository
+    have: a line of JSON, a Python dictionary, a list, an argument, a flag, plain words
+    and the name of a file. Another number of a line is no seed."""
+    for text, seeds in (
+        ('{"seed": 401, "chain": "writes", "examples": 402}', {401}),
+        ("{'seed': 402, 'steps': 403}", {402}),
+        ("{'seed': '403', 'task': 'sudoku'}", {403}),
+        ('{"lesson": {"seeds": [400, 401, 402], "states": 403}}', {400, 401, 402}),
+        ('{"seeds": 401}', {401}),
+        ("learn.py size=full seeds=400,401 lesson=403", {400, 401}),
+        ("harder.py size=full seed=402 workers=16", {402}),
+        ("python -m bdh_sudoku.backtracking.inner --shared --train --seed 403", {403}),
+        ("cost=1e-3,ramp=0.3 | seed 401", {401}),
+        ("sizes 8,4,4,1 seed 402, steps 403", {402}),
+        ("seeds 400,401,402", {400, 401, 402}),
+        ("module_check_writes_seed403.log", {403}),
+        ("rate_guess_small_seeds_401_402.log", {401, 402}),
+        ("full size, 401 states, 403 examples", set()),
+    ):
+        assert seeds_in(text) == seeds, text
 
 
 def test_the_states_of_a_test_that_are_not_in_the_lesson():

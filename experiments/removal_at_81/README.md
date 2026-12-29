@@ -339,10 +339,11 @@ The run `plain_400` has the seed that chose its settings. Three runs came after 
   training of `writes`. The three ran one after the other from one copy of the code, with
   no change between them. The bars are those of section 2. A run that does not meet a bar
   is in the results as it is.
-- **What these seeds chose.** Nothing. No log of this repository has a training at 81
-  cells with one of them before these runs. The counts `harder` of these seeds have no
-  training, and no setting came from them. The second pilot of section 2 had the seeds at
-  16 cells: a seed gives other puzzles at another size.
+- **What these seeds chose.** Nothing. No log of another folder of this repository has a
+  run at 81 cells with one of them: no training, and no count. In this folder, the counts
+  `harder` of these seeds have no training, and no setting came from them. The second
+  pilot of section 2 had the seeds at 16 cells: a seed gives other puzzles at another
+  size.
 - **The result.** Each of the three runs meets the three bars.
 
 The two tables have the run `plain_400` too, for the comparison.
