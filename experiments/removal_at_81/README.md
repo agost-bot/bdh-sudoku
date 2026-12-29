@@ -11,25 +11,31 @@ has the words of this text.
 **Short result**
 
 One training at 81 cells gives the chain `writes` the rule of the count in whole-number
-weights. It is the run `plain_400`: the seed 400 and the settings of 16 cells. It meets the
-three bars of section 2.
+weights, and three more with other seeds give it too. The first is the run `plain_400`:
+the seed 400 and the settings of 16 cells. It meets the three bars of section 2.
 
 - Its whole-number weights give each target of the 765,888 states of its lesson and of the
   285,888 states of its test. 113,385 states of the test are not in the lesson. In 20,956
   of them the count removes more than the two sentences.
 - The learned model gives the answer of each of its 500 puzzles, with a mean of 1.12
   guesses. The hand-written model has a mean of 1.67 guesses on these puzzles.
+- **Three more seeds.** The runs `plain_401`, `plain_402` and `plain_403` came after it,
+  with its settings and with the seeds 401, 402 and 403. Each of the three runs meets the
+  three bars. The seed 400 chose the settings, and these three seeds chose nothing
+  (section 4).
 - The first run with these settings stopped for the memory of the graphics card. The code
   of this branch reads the first step of the rounding in parts.
 - Two runs with other options do not meet the bars. One was stopped by hand. One has a
   tenth of the cost of the weights: its whole-number output weights are wrong in 303,530
   states.
-- It is one training with one seed. How often a training at 81 cells gives right whole
-  numbers is not measured.
+- Four trainings do not give a rate. How often a training at 81 cells gives right whole
+  numbers is not measured: if a training gave them half the time, three of three would
+  come in 1 of 8 cases.
 
 Section 2 has the plan and its bars in the order of the runs. A review after the runs
 corrected three sentences of it: where the cost starts, and what the run `run_400` shows
-of the cycle. Section 3 has the results.
+of the cycle. Section 3 has the results of the runs with the seed 400. Section 4 has the
+three runs with other seeds.
 
 ## 1. The words
 
@@ -203,9 +209,9 @@ this text. The bars are the same.
 **With no bar**, the results also have:
 
 - the states of a test in which the count removes more than the two sentences, and which
-  the lesson does not have (`harder`, with no training). The seed 400 has 20,956 such
-  states and the seed 401 has 20,970. A solved chain gives the count in each state of
-  its test, so it removes these candidates there;
+  the lesson does not have (`harder`, with no training). The seeds 400 to 403 have
+  20,956, 20,970, 20,938 and 21,040 such states. A solved chain gives the count in each
+  state of its test, so it removes these candidates there;
 - the wrong states at the checks of the main part, and the jumps;
 - the time of a run.
 
@@ -318,12 +324,90 @@ trainings: 0 of the 20 with a cost of 5e-4 or less gave right whole numbers, and
   run that meets the bars has no option of that pilot.
 - **A lower cost is not a way to this result.** `cost_400` kept its fit and did not round,
   and no training of the second pilot with a cost of 5e-4 or less rounded.
-- **One training is not a rate.** The result is one training with the seed 400, which is
-  the seed of each run and of each pilot of this text. At 16 cells, 9 of the 21 trainings
-  of `../removal_from_count` did not give right whole numbers. A training at 81 cells
-  takes 2 hours 21 minutes, and this text has no second one with these settings.
+- **One training is not a rate.** The result of this section is one training with the
+  seed 400, which is the seed of each run of this section and of each pilot of this text.
+  At 16 cells, 9 of the 21 trainings of `../removal_from_count` did not give right whole
+  numbers. A training at 81 cells takes 2 hours 21 minutes. Section 4 has three more
+  trainings with these settings.
 
-## 4. The files
+## 4. The runs with three other seeds
+
+The run `plain_400` has the seed that chose its settings. Three runs came after it:
+`plain_401`, `plain_402` and `plain_403` of `runs.sh`, with the seeds 401, 402 and 403.
+
+- **What was fixed before the runs.** Each run has the settings of `plain_400` and one
+  training of `writes`. The three ran one after the other from one copy of the code, with
+  no change between them. The bars are those of section 2. A run that does not meet a bar
+  is in the results as it is.
+- **What these seeds chose.** Nothing. The settings are those of `plain_400`, and each run
+  and each trial at 81 cells of sections 2 and 3 has the seed 400. In this folder, the
+  counts `harder` of the three seeds have no training, and no setting came from them. The
+  second pilot of section 2 had the seeds at 16 cells: a seed gives other puzzles at
+  another size.
+- **The logs of the other folders.** In the other folders of this repository, each log
+  that names one of the three seeds is a log of the small size. A test searches the logs.
+  It reads the word `seed` or `seeds` with its numbers, the seed of a layout
+  (`layout=133:20`), and the number of seeds of the two scripts that take one
+  (`other_regions/layouts.py`, `spare_places/fit.py`: the seeds 0 to N - 1). It does not
+  find a seed in another form.
+- **The result.** Each of the three runs meets the three bars.
+
+The two tables have the run `plain_400` too, for the comparison.
+
+### The training of `writes` in each run
+
+A check has the wrong states of the 765,888 states of a lesson. The two stages of the
+rounding have 40 checks before their weights become whole numbers: 20 for the inner
+neurons, then 20 for the output weights. A repair is the 5,000 more steps of section 1
+(`adapt`), after whole-number weights that are wrong in a state.
+
+| Run | Checks of the main part with no wrong state | The last of them, at the step | Jumps | Checks after the step 60,000 with more than 10% wrong states | Wrong states at a check of the calm part | Checks of the rounding with a wrong state, and their wrong states | Wrong states of the whole-number weights of the inner neurons | Repair | Places in use | Time of the training |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `plain_400` | 10 of 479 | 60,000 | 22 | 98 of 239 | 5,506 to 156,484 | 1 of 40: 10,817 | 0 | none | 3,159 of 4,131 | 2 hours 21 minutes |
+| `plain_401` | 18 of 479 | 40,250 | 22 | 102 of 239 | 1,174 to 115,683 | 1 of 40: 20,129 | 0 | none | 3,168 of 4,131 | 2 hours 21 minutes |
+| `plain_402` | 5 of 479 | 20,750 | 11 | 108 of 239 | 5,252 to 155,520 | 2 of 40: 4,868 and 28 | 3 | 5,000 steps | 3,177 of 4,131 | 2 hours 26 minutes |
+| `plain_403` | 14 of 479 | 25,500 | 16 | 103 of 239 | 4,927 to 171,512 | 1 of 40: 23,412 | 0 | none | 3,159 of 4,131 | 2 hours 21 minutes |
+
+- **With the cost of the weights on.** In each of the four runs, 98 to 108 of the 239
+  checks after the step 60,000 had more than 10% wrong states.
+- **With the cost off.** In each of the four runs, 38 or 39 of the 40 checks of the two
+  stages of the rounding had no wrong state. The first check of the rounding had 4,868 to
+  23,412 wrong states.
+- **The repair.** The whole-number weights of the inner neurons of `plain_402` were wrong
+  in 3 states of its lesson. The 5,000 steps of the repair came then, and each of their
+  checks after the first had no wrong state. The three other runs had no repair.
+
+### The three bars in each run
+
+| Run | Wrong states, lesson | Wrong states, test | States of the test that are not in the lesson | Of them, the count removes more | `conflict`, `naked` | Answers of the learned model | Guesses, learned | Guesses, hand-written | Rounds, learned | Rounds, hand-written |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `plain_400` | 0 of 765,888 | 0 of 285,888 | 113,385 | 20,956 | solved | 500 of 500 | 1.12 | 1.67 | 272.6 | 309.76 |
+| `plain_401` | 0 of 765,888 | 0 of 285,888 | 113,369 | 20,970 | solved | 500 of 500 | 1.1 | 1.58 | 272.37 | 303.98 |
+| `plain_402` | 0 of 765,888 | 0 of 285,888 | 113,569 | 20,938 | solved | 500 of 500 | 1.06 | 1.53 | 266.71 | 297.14 |
+| `plain_403` | 0 of 765,888 | 0 of 285,888 | 113,335 | 21,040 | solved | 500 of 500 | 1.22 | 1.77 | 276.37 | 313.64 |
+
+The guesses and the rounds are means of the 500 puzzles of a run. The hand-written model
+has the two sentences.
+
+- **The rule in new states.** In 20,938 to 21,040 states of a test that are not in the
+  lesson, the count removes more than the two sentences, and the whole-number weights give
+  each target there.
+- **The learned models.** The learned models have a mean of 1.06 to 1.22 guesses, and the
+  hand-written model has a mean of 1.53 to 1.77 on the same puzzles. Each learned model
+  has fewer guesses and fewer rounds in the mean than the hand-written model on its
+  puzzles.
+
+### What the four runs show, and what they do not
+
+- **The result of `plain_400` is not from its seed alone.** Three seeds that chose
+  nothing give right whole numbers with the same settings.
+- **Four trainings do not give a rate.** If a training gave right whole numbers half the
+  time, three of three would come in 1 of 8 cases. The runs do not show that each
+  training at 81 cells gives them.
+- **The layout is by hand, as before.** The settings of 16 cells and the 24 spare units
+  are chosen by hand. The three runs change nothing of this.
+
+## 5. The files
 
 - `training_options.py`: the training script with other options of the chain `writes`.
 - `run.sh`, `runs.sh`: the commands of the runs. A log has its command in its first line.
