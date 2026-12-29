@@ -195,7 +195,9 @@ def tries_of(name):
     """The trainings of the chain `writes` in the notes of a run. For each one: the wrong
     states of the lesson at its last look before its first rounding, and the wrong states
     after the rounding of the inner weights and after that of the output weights. A
-    training that stops after its first rounding has no second number."""
+    training that stops after its first rounding has no second number. `ahead` has the
+    wrong states at the last look before each rounding: a look of the steps that pull the
+    weights to whole numbers, 250 steps before the rounding."""
     found, now = [], None
     for line in (FOLDER / "notes" / f"{name}.txt").open():
         line = json.loads(line)
@@ -204,15 +206,23 @@ def tries_of(name):
             break
         state = line["state"]
         if (state["part"], state["step"]) == ("grow", 250):
-            now = {"before": None, "rounds": {}, "last": None}
+            now = {"before": None, "rounds": {}, "last": None, "ahead": {}, "part": None}
             found.append(now)
+        if state["part"] == "harden" and now["part"] != "harden":
+            now["first"] = state["step"]
         if state["part"] == "round":
             (table,) = state["weights"]
             assert table not in now["rounds"]
             if not now["rounds"]:
                 now["before"] = now["last"]
+            # The steps that pull the weights to whole numbers: 5,000, with a look at
+            # the first one and then each 250 steps. The rounding is 250 steps after the
+            # last look.
+            assert (now["part"], state["step"] - now["step"]) == ("harden", 250)
+            assert state["step"] - now["first"] == 5_000
+            now["ahead"][table] = now["last"]
             now["rounds"][table] = state["mistakes"]
-        now["last"] = state["mistakes"]
+        now["last"], now["part"], now["step"] = state["mistakes"], state["part"], state["step"]
     assert all(list(one["rounds"])[0] == "hidden" for one in found)
     return found
 
@@ -282,9 +292,11 @@ def two(value):
     return f"{value:.2f}"
 
 
-def test_the_runs_of_the_two_bars():
+def test_the_runs_of_the_two_bars(scripts):  # noqa: F811
     """The 12 runs of the two bars, and what the text says of them. Bar 1: each chain of
-    each run is solved. Bar 2: each learned model gives the answer of each puzzle."""
+    each run is solved. Bar 2: each learned model gives the answer of each puzzle. The
+    puzzles of a seed are a new draw: some of them are the same puzzle, and a few are a
+    puzzle of the lesson."""
     text, facts = flat_of(TEXT), {}
     rows = [TABLE, "| --- | --- | --- | --- | --- | --- |"]
     for name in BARS:
@@ -329,6 +341,32 @@ def test_the_runs_of_the_two_bars():
         assert facts[f"pool8_{seed}"]["learned"] == facts[f"pool16_{seed}"]["learned"]
         assert facts[f"pool8_{seed}"]["hand"] == facts[f"pool16_{seed}"]["hand"]
     assert "The two learned models of one seed have the same numbers in the log." in text
+    # The puzzles of a seed, drawn as `learn.py` draws them, against those of its lesson.
+    tasks = scripts["tasks"]
+    boxes = tasks.plain.boxes(SIDE)
+    different, repeated, drawn = [], [], set()
+    for seed in SEEDS:
+        quiz, _ = tasks.puzzles(boxes, "sudoku", 2000, seed + 1000, "comparison", 0.0, 0.0)
+        lesson, _ = tasks.puzzles(boxes, "sudoku", 2000, seed, "training")
+        clues = round(float((quiz > 0).sum(axis=1).mean()), 2)
+        assert clues == chains_of(f"pool8_{seed}")[1]["clues"]
+        mine = [tuple(row) for row in quiz.tolist()]
+        theirs = {tuple(row) for row in lesson.tolist()}
+        different.append(len(set(mine)))
+        repeated.append(sum(one in theirs for one in mine))
+        drawn |= set(mine)
+    assert (sum(repeated), len(drawn)) == (5, 10_509)
+    assert "They are a new draw for the seed, and the draw does not read the lesson." in text
+    told = f"Of the 2,000 puzzles of a seed, {span(different)} are different, and"
+    assert f"{told} {span(repeated, str)} are a puzzle of the lesson." in text
+    told = f"The 12,000 puzzles of the 6 seeds are {number(len(drawn))} different puzzles,"
+    told = f"{told} and {sum(repeated)} of the 12,000 are a puzzle of the lesson of their"
+    assert f"{told} seed." in text
+    main = flat_of(REPO_DIR / "README.md")
+    assert main.count("runs the model on 2,000 puzzles of a new draw.") == 1
+    told = f"{sum(repeated)} of the 12,000 puzzles of the 6 seeds are a puzzle of the lesson"
+    told = f"{told} of their seed, and the 12,000 are {number(len(drawn))} different"
+    assert main.count(f"The draw does not read the lesson: {told} puzzles.") == 1
 
 
 def test_the_trainings_of_the_removal():
@@ -353,6 +391,18 @@ def test_the_trainings_of_the_removal():
     assert "20 had no wrong state and one had 8." in text
     assert f"12 had no wrong state, and 9 had {span(failed)}: these 9 stopped" in text
     assert f"9 of the 21 then had {span(failed)} wrong states of 301,024" in text
+    # The last look before the rounding of the output weights: 8 of the 9 trainings that
+    # stopped had wrong states there, so the notes do not set the rounding apart.
+    assert all(one["before"] == one["ahead"]["hidden"] for one in every)
+    ahead = sorted(one["ahead"]["writes"] for one in every if one["rounds"]["writes"])
+    assert ahead[0] == 0 < ahead[1] and len(ahead) == 9
+    assert {one["ahead"]["writes"] for one in every if not one["rounds"]["writes"]} == {0}
+    told = f"In 8 of the 9, the last check before that rounding had {span(ahead[1:])} wrong"
+    assert f"{told} states already" in text
+    told = f"250 steps before it, 8 of these 9 had {span(ahead[1:])} wrong states, and one"
+    assert f"{told} had none. Each of the 12 others had none there." in text
+    assert "The 5,000 steps before a rounding pull the weights to whole numbers." in text
+    assert "the notes do not show what the rounding alone does." in text
     by_pool = {
         pool: [one for name, mine in tries.items() if name.startswith(pool) for one in mine]
         for pool in ("pool8_", "pool16_")
@@ -624,6 +674,11 @@ def test_the_main_text_of_the_removal_from_a_count():
     assert (len(every), len(failed)) == (21, 9)
     told = f"9 of the 21 had {span(failed)} wrong states of 301,024"
     said.append(f"{told} after the last rounding")
+    ahead = [one["ahead"]["writes"] for name in BARS for one in tries_of(name)]
+    ahead = sorted(wrong for wrong, after in zip(ahead, every, strict=True) if after)
+    assert ahead[0] == 0 < ahead[1] and len(ahead) == 9
+    told = f"8 of these 9 had {span(ahead[1:])} wrong states already at the last check"
+    said.append(f"{told} before that rounding")
     assert [facts_of(name)["trainings"] for name in GROUPS["earlier"]] == [None] * 6
     said.append("With the earlier ones, 0 of 6 runs solve the chain.")
     right = [facts_of(name)["right"] for name in GROUPS["pool0"]]
