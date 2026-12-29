@@ -8,6 +8,7 @@ import importlib
 import itertools
 import json
 import sys
+import warnings
 from pathlib import Path
 
 import numpy as np
@@ -164,6 +165,15 @@ def test_the_count_in_states_of_the_small_sudoku(every, monkeypatch):
     wanted = sentences.ruled_out(states, used, marks)
     for part in (1, 3, 100):
         assert np.array_equal(sentences.ruled_out(states, used, marks, part), wanted)
+    # A part can be a whole number of NumPy with few bits: the end of the second part,
+    # 64 + 64, is no number of 8 bits, and the count does not leave that part out.
+    many, more = np.tile(states, (32, 1)), np.tile(marks, (32, 1))
+    wanted = sentences.ruled_out(many, used, more)
+    assert wanted[:64].any() and wanted[64:].any()
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        for part in (np.int8(64), np.uint8(100), np.int16(50)):
+            assert np.array_equal(sentences.ruled_out(many, used, more, part), wanted)
     # The errors.
     text = "ValueError: The table of the written candidates has the form (1, 3), and not"
     assert error_of(sentences.ruled_out, states, used, np.zeros((1, 3))) == f"{text} (4, 64)."

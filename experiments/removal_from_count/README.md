@@ -17,11 +17,14 @@ the words of this text.
   lesson, the count removes 4,349 to 4,735 candidates that the two sentences leave, in
   2,701 to 2,932 of 61,024 states. 2,525 to 2,753 of these states are no states of the
   lesson. Each solved chain `writes` gives each target of its test.
-- **The rounding to whole numbers is the weak step.** Each of the 21 trainings of
+- **The stage of the output weights is the weak step.** Each of the 21 trainings of
   `writes` had no wrong state of its lesson before its first rounding. 9 of the 21 then
   had 190,123 to 228,983 wrong states of 301,024 after the rounding of the output weights,
   and the chain trained again with other first weights: 8 of 14 trainings with 8 spare
-  units, and 1 of 7 with 16. No chain needed more than 4 of its 8 trainings.
+  units, and 1 of 7 with 16. In 8 of the 9, the last check before that rounding had 286 to
+  72,457 wrong states already: the steps before a rounding pull the weights to whole
+  numbers. So the notes do not show what the rounding alone does. No chain needed more
+  than 4 of its 8 trainings.
 - **With the earlier settings, or with no spare unit, no run solves the chain.** With the
   cost of the weights and the steps of the earlier experiments, 0 of 6 runs solve the
   chain: 48 of 48 trainings fail at the rounding. With no spare unit, 0 of 2 runs solve
@@ -220,13 +223,22 @@ Each run meets both bars.
   the hand-written model (`reference_rule`). The chain `writes` has another rule than the
   hand-written model in each run.
 - **Bar 2.** Each learned model stops on each of its 2,000 puzzles with the answer. The
-  hand-written model does too. The puzzles have a mean of 4.30 to 4.33 clues.
+  hand-written model does too. The puzzles have a mean of 4.30 to 4.33 clues. They are a
+  new draw for the seed, and the draw does not read the lesson. Of the 2,000 puzzles of a
+  seed, 1,949 to 1,959 are different, and 0 to 2 are a puzzle of the lesson. The 12,000
+  puzzles of the 6 seeds are 10,509 different puzzles, and 5 of the 12,000 are a puzzle
+  of the lesson of their seed.
 - **The trainings of `writes`.** A training has three parts that matter here: it learns
   with real numbers, it rounds the weights of the inner neurons, and it rounds the output
-  weights. At its last look before the first rounding, each of the 21 trainings had no
-  wrong state of the 301,024 of its lesson. After the rounding of the inner weights, 20
-  had no wrong state and one had 8. After the rounding of the output weights, 12 had no
-  wrong state, and 9 had 190,123 to 228,983: these 9 stopped, and the chain trained again.
+  weights. The 5,000 steps before a rounding pull the weights to whole numbers. At its
+  last look before the first rounding, each of the 21 trainings had no wrong state of the
+  301,024 of its lesson. After the rounding of the inner weights, 20 had no wrong state
+  and one had 8. After the rounding of the output weights, 12 had no wrong state, and 9
+  had 190,123 to 228,983: these 9 stopped, and the chain trained again. At the last look
+  before the rounding of the output weights, 250 steps before it, 8 of these 9 had 286 to
+  72,457 wrong states, and one had none. Each of the 12 others had none there. So in 8 of
+  the 9 the pull to whole numbers had wrong states before the rounding, and the notes do
+  not show what the rounding alone does.
   The trainings of the chain `writes` of a run took 328 to 1,178 seconds together, with
   two or three runs at a time on one graphics card.
 - **The places.** A solved chain has 256 inner neurons in use in 11 runs and 260 in one.

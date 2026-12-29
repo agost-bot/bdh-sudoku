@@ -1773,16 +1773,20 @@ the two sentences remove: players of Sudoku call this rule "singles". With two o
 can remove more: players call that rule "locked candidates".
 
 - **The runs.** One run trains the three rule chains with no hand-written sentence in a target,
-  puts the learned weights into the model, and runs the model on 2,000 other puzzles. The two bars
-  are those of `experiments/targets_at_once`, committed before the first note of a run. The models
-  have 8 or 16 spare units, and no earlier run has the seeds.
+  puts the learned weights into the model, and runs the model on 2,000 puzzles of a new draw. The
+  draw does not read the lesson: 5 of the 12,000 puzzles of the 6 seeds are a puzzle of the lesson
+  of their seed, and the 12,000 are 10,509 different puzzles. The two bars are those of
+  `experiments/targets_at_once`, committed before the first note of a run. The models have 8 or
+  16 spare units, and no earlier run has the seeds.
 - **The result.** 12 of 12 runs meet both bars: 36 of 36 chains are solved, and the 12 learned
   models give 24,000 of 24,000 answers. In the test of a lesson, the count removes 4,349 to 4,735
   candidates that the two sentences leave. 2,525 to 2,753 of the states with such a candidate are
   no states of the lesson, and each solved chain gives each target of its test.
 - **The rounding.** Each of the 21 trainings of the chain had no wrong state of its lesson before
   its first rounding to whole numbers. 9 of the 21 had 190,123 to 228,983 wrong states of 301,024
-  after the last rounding, and the chain trained again with other first weights.
+  after the last rounding, and the chain trained again with other first weights. 8 of these 9 had
+  286 to 72,457 wrong states already at the last check before that rounding: the notes do not
+  show what the rounding alone does.
 - **The settings.** A pilot chose a cost of the weights 10 times that of the earlier experiments,
   and 4 times the steps. With the earlier ones, 0 of 6 runs solve the chain. With no spare unit,
   0 of 2 runs solve it: 5 of 16 trainings give whole numbers that are right in each state of the

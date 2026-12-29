@@ -161,6 +161,8 @@ def forced(alive, used, part=None):
         part = max(1, INSIDE_CELLS // max(1, len(used)))
     if not isinstance(part, (int, np.integer)) or isinstance(part, bool) or part < 1:
         raise ValueError(f"A part of the states is a whole number of 1 or more, not {part!r}.")
+    # A whole number of NumPy with few bits would leave its range at `begin + part`.
+    part = int(part)
     for begin in range(0, len(alive), part):
         some = alive[begin : begin + part]
         within = (((~some).astype(np.float32) @ used.T) == 0).astype(np.float32)
@@ -202,6 +204,8 @@ def ruled_out(alive, used, written=None, part=None):
         part = max(1, INSIDE_CELLS // max(1, len(used)))
     if not isinstance(part, (int, np.integer)) or isinstance(part, bool) or part < 1:
         raise ValueError(f"A part of the states is a whole number of 1 or more, not {part!r}.")
+    # A whole number of NumPy with few bits would leave its range at `begin + part`.
+    part = int(part)
     for begin in range(0, len(alive), part):
         some = alive[begin : begin + part]
         # For each answer: its candidates that are not alive in the state.
