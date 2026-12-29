@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # The runs of the logs of this folder, in their order. Without an argument, each group
 # runs. With the names of groups, only these run:
-#     ./runs.sh run_400 cost_400 run_401 cost_401 harder
+#     ./runs.sh run_400 cost_400 plain_400 harder
 # A run of a seed needs a graphics card with 15 GiB of free memory, 24 processors and
 # about 2 hours 45 minutes: it runs alone on the card. The group `harder` needs no card:
 # 16 processors, 15 GiB of memory and 20 minutes for each of its two counts. A run that
@@ -9,10 +9,10 @@
 # notes of a run goes first.
 set -eu
 cd "$(dirname "$0")"
-groups=${*:-run_400 cost_400 harder}
+groups=${*:-run_400 cost_400 plain_400 harder}
 for group in $groups; do
     case $group in
-    run_400 | run_401 | cost_400 | cost_401 | harder) ;;
+    run_400 | cost_400 | plain_400 | harder) ;;
     *)
         echo "There is no group $group." >&2
         exit 1
@@ -42,6 +42,15 @@ for group in $groups; do
         ./run.sh "cost_$seed" training_options.py cost=1e-4 rate=0.005 tries=1 $full \
             pool=24 compare=500 share=0.0 device=cuda workers=24 threads=12 \
             "seeds=$seed" "notes=notes/cost_$seed.txt"
+        ;;
+    plain_*)
+        # After the second run: the settings of 16 cells with no other option, and one
+        # training.
+        seed=${group#plain_}
+        rm -f "notes/plain_$seed.txt"
+        ./run.sh "plain_$seed" training_options.py tries=1 $full \
+            pool=24 compare=500 share=0.0 device=cuda workers=24 threads=12 \
+            "seeds=$seed" "notes=notes/plain_$seed.txt"
         ;;
     harder)
         # The states in which the count removes more than the two sentences, with no
