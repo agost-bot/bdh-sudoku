@@ -51,7 +51,8 @@ experiment. Section 1 has the words of this text.
   it asks for a stronger rule than the sentences. For the task `king` the numbers are
   151,956 and 13,932. The comparison is of which candidates go, and not of the numbers that
   a training asks. No training tried a lesson from the count, and no run says if the neurons
-  of the chain can hold the stronger rule.
+  of the chain can hold the stronger rule. (This sentence is from before the experiment
+  `../removal_from_count`, which tried it at 16 cells.)
 - **The number of answers of a count** (section 6). The count of the pairs of `king` had 16,000
   answers more than the 2,000 of a lesson, a number set by hand. In each of the 30 runs, the 2,000
   answers of the lesson give the table alone: the answers more change no pair. In 600 random

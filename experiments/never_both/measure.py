@@ -108,13 +108,14 @@ def new_pairs(pairs, rules):
     return [pair for pair in pairs if pair not in together]
 
 
-def runs_of(model, quiz, solved, pairs, boxes, threads, before=None):
+def runs_of(model, quiz, solved, pairs, boxes, threads, before=None, rounds=False):
     """Return the counts of the runs of a model on puzzles of a task, and the runs
     (`train.runs`): `stopped`; `grid`, the runs that end with a grid that fits the rules
     of Sudoku and the clues; `answer`, those of them that are the answer of the puzzle;
     `wrong`, those of them with a pair of the task; and `guesses`, the mean number of
     guesses. With `before`, the runs of another model, also `same_run`: the runs that end
-    as its run does, with its numbers of guesses and of rounds."""
+    as its run does, with its numbers of guesses and of rounds. With `rounds`, also
+    `rounds`: the mean number of rounds of a run (`train.runs`)."""
     facts, result = other.runs(model, quiz, boxes, threads, before)
     grid = (result.rounds > 0) & result.done & ~result.failed
     grid &= plain.fits(result.digits, boxes, quiz)
@@ -124,6 +125,8 @@ def runs_of(model, quiz, solved, pairs, boxes, threads, before=None):
     line |= {"wrong": int(wrong.sum()), "guesses": facts["guesses"]}
     if before is not None:
         line["same_run"] = facts["same_run"]
+    if rounds:
+        line["rounds"] = facts["rounds"]
     return line, result
 
 

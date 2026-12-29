@@ -974,6 +974,19 @@ ANSWER_NAKED = Chain("naked", (), ("naked",), method="shared", sites="one", sour
 # `ANSWER_NAKED` keeps the one site: the logs of the earlier experiments are from
 # trainings with it.
 PLACE_NAKED = dataclasses.replace(ANSWER_NAKED, sites="places")
+# The chain `writes` of Sudoku for a lesson with the count of the removal
+# (`Problems.ruled`): ten times the cost of the weights of `ANSWER_CHAINS`, and four times
+# its steps. More than one set of inner neurons gives this count. With the cost and the
+# steps of `ANSWER_CHAINS`, the trainings of the pilot ended with neurons that do one work
+# in parts: their output weights are no whole numbers, and the rounding gives wrong
+# examples (`experiments/removal_from_count/README.md` has the pilot). `ANSWER_CHAINS`
+# keeps its cost and its steps: the logs of the earlier experiments are from trainings
+# with them.
+RULED_WRITES = dataclasses.replace(
+    next(chain for chain in ANSWER_CHAINS["sudoku"] if chain.name == "writes"),
+    cost=1e-3,
+    steps=120_000,
+)
 # The chains of SAT with the source "answers": formulas and their answers give each target
 # (`_formula_lesson`). `values` and `conflict` are the chains of `SHARED_CHAINS`. The
 # target of `conflict` says what an answer is: a state with an answer of its formula inside
@@ -5592,6 +5605,16 @@ class Problems:
       (`sentences.forced`) in states that are made for the places of an answer
       (`_forced_states`), and not the sentence that reads the causes. A chain that learns
       `naked` then has these states only.
+    - `ruled`, for Sudoku: True if the target `causes`, the removal of candidates, is a
+      count of the answers: the number of the causes, the clues and the guesses that
+      each rule a candidate out alone (`sentences.ruled_times`, `_ruled_states`), and
+      not the sentences that read the causes and the table of the candidates that are
+      never together. A cause counts once for each of its candidates that is alive
+      (`RULED_EACH`). A chain that learns `causes` then has the states of the lesson
+      with these targets, and the states of the subsets of each cause. With `together`,
+      the answers more are answers of this count too. The teacher gives another sum, as
+      with `together`: a record of Sudoku with `ruled` and `teacher` is a `ValueError` of
+      a lesson.
 
     No function of these is the teacher: none says what a neuron must give in a state.
     """
@@ -5609,6 +5632,7 @@ class Problems:
     marks: bool = False
     alone: bool = True
     forced: bool = False
+    ruled: bool = False
 
 
 def _pairs_form(causes, size):
@@ -5773,6 +5797,108 @@ def _forced_states(order, causes, grids, others):
     return result | {"facts": facts}
 
 
+RULED_ROLES = ("cand", "causes", "decide", "naked", "recall")
+# In the lesson of the count of the removal, a cause counts once for each of its candidates
+# that is alive (`each` of `sentences.ruled_times`), and not once. The search of the model
+# reads only if a target is above 0, so both give the same search. A rule of whole numbers
+# gives each of the two targets (`tests/test_removal_from_count.py`). The pilot trainings
+# with a cause that counts once gave no whole numbers, and those with this form did
+# (`experiments/removal_from_count/README.md`).
+RULED_EACH = True
+
+
+def _ruled_form(layout):
+    """Raise a `ValueError` if a chain that learns `causes` cannot have the lesson of the
+    count of the candidates that are ruled out (`Problems.ruled`): the states of that
+    lesson have the roles `RULED_ROLES` only."""
+    if sorted(set(_needed(layout))) != list(RULED_ROLES):
+        text = f"The chain {layout.chain.name} learns `causes` and has other roles than"
+        text = f"{text} {', '.join(RULED_ROLES)}"
+        raise ValueError(f"{text}: the states of the count of the answers have none.")
+
+
+def _place_singles(states, places, used):
+    """Return for each candidate of each state if the answers force it from its place
+    alone (states, candidates): the candidate is forced (`sentences.forced`) in the state
+    that has the candidates of its place as the given state has them, and each other
+    candidate. This is what a neuron of the chain `naked` with the count of the forced
+    candidates learns (`_forced_states`): it reads the candidates of its place only. No
+    sentence goes into it. `places` has the causes that are a place, and `used` the table
+    of the answers (answers, candidates). A candidate of no place is not forced."""
+    states = np.asarray(states) > 0
+    result = np.zeros(states.shape, dtype=bool)
+    for place in places:
+        parts, where = np.unique(states[:, place], axis=0, return_inverse=True)
+        alone = np.ones((len(parts), states.shape[1]), dtype=bool)
+        alone[:, place] = parts
+        result[:, place] = sentences.forced(alone, used)[:, place][np.reshape(where, -1)]
+    return result
+
+
+def _ruled_states(order, causes, grids, others, lesson, test):
+    """Return the lesson of a chain that learns `causes`, the removal of candidates, from
+    a count (`Problems.ruled`): `roles` and `fresh`, the roles `RULED_ROLES` in the states
+    of the training and of its test, and `facts`, those of both. Or `failed` only, the
+    reason, if no cause is a place of an answer or if a cause has too many candidates
+    for the states of its subsets (`answers.subset_states`).
+
+    The states are those of the lesson of the task, `lesson` and `test` (their roles
+    `cand`, `recall` and `decide`), and after them one state for each cause and each
+    subset of its candidates, with each candidate that is not of the cause and with no
+    clue and no guess (`answers.subset_states`): so each count of a cause is in the
+    lesson.
+
+    The target of a candidate is a number of times (`sentences.ruled_times`) over the
+    answers `grids`: for each cause that rules the candidate out alone, once for each
+    candidate of the cause that is alive (`RULED_EACH`), and once for each clue or guess
+    that rules it out. A cause rules a candidate out alone if no answer has it among the
+    answers that fit the candidates of the cause, as the state has them. No sentence and
+    no table of the candidates that are never together goes into a target. The causes say
+    which sets of candidates are counted alone, as they say which candidates the inner
+    neurons of the chain read.
+
+    The role `naked` of a state is a count too, and no target of this chain: what the
+    answers force from the place of a candidate alone (`_place_singles`). The number of a
+    candidate says which causes are a place, as in `_forced_states`.
+
+    The states of the test get their numbers from the answers of other puzzles
+    (`others`), as in `_forced_states`.
+
+    The facts of each: `causes`, `states`, `made` (the states of the subsets, which come
+    last), `on` (the targets above 0), `most` (the largest target), `naked` (the
+    candidates that a place forces) and `answers` (the number of the different answers
+    of the count).
+    """
+    side = order * order
+    width = side**3
+    found = [sorted(int(k) for k in cause) for cause in causes]
+    place = sentences.one_place(found, np.arange(width) // side)
+    places = sorted(cause for cause, here in zip(found, place, strict=True) if here)
+    if not places:
+        return {"failed": "No cause of the answers is a place of an answer."}
+    try:
+        parts = answers.subset_states(found, width)
+    except ValueError as error:
+        return {"failed": str(error)}
+    none = np.zeros(parts.shape, dtype=np.int16)
+    result, facts = {}, []
+    for name, some, given in (("roles", grids, lesson), ("fresh", others, test)):
+        used = answers.one_hot(np.asarray(some), side).reshape(len(some), width).astype(bool)
+        states = np.concatenate([np.asarray(given["cand"]) > 0, parts > 0])
+        recall = np.concatenate([np.asarray(given["recall"]).astype(np.int16), none])
+        decide = np.concatenate([np.asarray(given["decide"]).astype(np.int16), none])
+        target = sentences.ruled_times(states, found, used, recall + decide, each=RULED_EACH)
+        naked = _place_singles(states, places, used)
+        result[name] = trained._named(
+            {"cand": states, "recall": recall, "decide": decide, "naked": naked, "causes": target}
+        )
+        counts = {"causes": len(found), "states": len(states), "made": len(parts)}
+        counts |= {"on": int((target > 0).sum()), "most": int(target.max())}
+        counts |= {"naked": int(naked.sum())}
+        facts.append(counts | {"answers": len(np.unique(used, axis=0))})
+    return result | {"facts": facts}
+
+
 def _answer_lesson(size, puzzles, random, few, seed, most=None, guess=False, problems=None):
     """Return the examples of the chains of Sudoku with the source "answers", for `train`:
     `roles` (the roles of the states of the training), `fresh` (those of its test), `causes`
@@ -5836,7 +5962,9 @@ def _answer_lesson(size, puzzles, random, few, seed, most=None, guess=False, pro
     cause (`misfits` of the problems). The answers more are a check of the causes too,
     and the sum reads the causes for "single". The result of a lesson that fails has no
     facts: the reason has the number. Such problems with the teacher are a `ValueError`:
-    the teacher gives the other sum.
+    the teacher gives the other sum. So are problems with `ruled` and the teacher: the
+    check with the teacher would count each target of the count that is not the sum of
+    the teacher as a wrong example.
 
     With `marks` of the problems, the target `sound` is a mark of how a state was made
     (`_answer_roles`), and only the random states of two kinds have it: `marked` of the
@@ -5854,7 +5982,7 @@ def _answer_lesson(size, puzzles, random, few, seed, most=None, guess=False, pro
     # The data has a number of puzzles: problems with another draw do not have this limit.
     stock = given.draw is PROBLEMS["sudoku"].draw
     _answer_numbers(random, few, order if stock else None, puzzles)
-    if given.together is not None and given.teacher:
+    if (given.together is not None or given.ruled) and given.teacher:
         text = "The removal of candidates from a count of the answers is not the sum of"
         raise ValueError(f"{text} the teacher: such problems have no check with the teacher.")
     found = found_of(given, size, puzzles, seed)
@@ -5865,7 +5993,7 @@ def _answer_lesson(size, puzzles, random, few, seed, most=None, guess=False, pro
     facts, check = found["facts"], found["check"]
     if most is not None and len(causes) > most:
         return {"failed": "There are more causes than places for inner neurons."}
-    never = None
+    never, counted = None, np.asarray(grids)
     if given.together is not None:
         more = np.asarray(given.together(size, seed))
         unfit = given.misfits(more, causes, size)
@@ -5933,6 +6061,18 @@ def _answer_lesson(size, puzzles, random, few, seed, most=None, guess=False, pro
         if "failed" not in made:
             facts["forced"], check["forced"] = made.pop("facts")
         more = more | {"forced": made}
+    if given.ruled:
+        # The answers of the count: those of the puzzles, and with `together` the answers
+        # more of the table of the candidates that are never together. Its states: those
+        # of the lesson, without the states for the choice of a guess.
+        cut = [
+            {role: states[role][:count] for role in ("cand", "recall", "decide")}
+            for states, count in ((roles, facts["states"]), (fresh, check["states"]))
+        ]
+        made = _ruled_states(order, causes, counted, other_grids, *cut)
+        if "failed" not in made:
+            facts["ruled"], check["ruled"] = made.pop("facts")
+        more = more | {"ruled": made}
     if first is not None:
         facts["guess"]["choice_states"], facts["guess"]["check"]["choice_states"] = choice
     result = {"roles": roles, "fresh": fresh, "causes": causes, "facts": facts | {"check": check}}
@@ -6255,6 +6395,14 @@ def _lesson_of(whole, layout, needs=False):
     if layout.task == "sudoku" and "forced" in whole and "naked" in _learns(layout):
         _forced_form(layout)
         made = whole["forced"]
+        if "failed" in made:
+            return {"failed": made["failed"], "facts": whole["facts"]}
+        return whole | made
+    if layout.task == "sudoku" and "ruled" in whole and "causes" in _learns(layout):
+        # The count of the candidates that are ruled out (`Problems.ruled`): the chain has
+        # the states with the roles of the count (`_ruled_states`).
+        _ruled_form(layout)
+        made = whole["ruled"]
         if "failed" in made:
             return {"failed": made["failed"], "facts": whole["facts"]}
         return whole | made
@@ -6632,6 +6780,8 @@ def train(
                     if record.forced and "naked" in _learns(layout):
                         # The error of `_lesson_of`, before a lesson is made.
                         _forced_form(layout)
+                    if record.ruled and "causes" in _learns(layout):
+                        _ruled_form(layout)
                     if record.marks and "sound" in reads:
                         if random < 3:
                             # Of three random states, the first one has the answer inside,
