@@ -22,7 +22,10 @@ function here calls that rule function.
 - `cause_roles` gives the roles of the other rule neurons in a state from the causes. The
   answers give which literals are one variable. With the table of `never_together`, a
   count of the answers, each role is a sentence of `sentences.py`, which knows no task,
-  and the marks of the guess. With no table, the removal is a hand-written sum.
+  and the marks of the guess. With no table, the removal is a hand-written sum. With the
+  table of the answers themselves (`used`), the removal is the count of Sudoku
+  (`sentences.ruled_times`), and no sentence: in the answers of these formulas it gives
+  the numbers of the sum (`experiments/formula_count`).
 
 What a state has of its formula comes from the hand-written attention of the model, as in
 each other training: the count of each clause (`tight`) and the number of the clauses that
@@ -125,6 +128,19 @@ def both(values, never):
     the table is no rule. A 0 does not say that each pair is one: other answers can lack
     both literals of a pair by chance too."""
     return sentences.both(true_literals(values), never)
+
+
+def written_pairs(used):
+    """Return for each two literals if the first one, when it is written, rules the
+    second one out in the count of the answers `used` (answers, literals): a table
+    (literals, literals) of True and False. It is the count of `sentences.ruled_out` in
+    the states with each literal alive and one literal written, which `sentences.ruled_times`
+    adds for each written literal: no answer with the first literal has the second one. A
+    literal that no answer has rules nothing out: the count says nothing with no answer
+    inside. So the table can have a pair in one order only."""
+    used = np.asarray(used, dtype=bool)
+    width = used.shape[1]
+    return sentences.ruled_out(np.ones((width, width), dtype=bool), used, np.eye(width, dtype=bool))
 
 
 def known_causes(variables):
@@ -296,7 +312,7 @@ def guess_marks(decide, undecide, found, literals):
     return decide @ first + undecide @ (members - first)
 
 
-def cause_roles(alive, force, decide, undecide, found, never=None):
+def cause_roles(alive, force, decide, undecide, found, never=None, used=None, each=False):
     """Return roles of the rule neurons of SAT in some states, from the causes of the
     answers. The function does not call the teacher, and it has no variable: the causes say
     which literals belong together. The causes must have the form of `cause_form`, and
@@ -327,6 +343,23 @@ def cause_roles(alive, force, decide, undecide, found, never=None):
     a table that has the pairs of the causes and no other pair, the two sums give the same
     numbers.
 
+    With `used`, the table of the answers of a count (answers, literals) that is True for
+    a true literal (`true_literals`), `falsify` is the count of the removal of Sudoku
+    (`sentences.ruled_times`): once for each cause that rules the literal out alone, and
+    once for each time that a literal which rules it out is written. A literal is ruled
+    out if no answer has it among the answers that fit the literals of the cause, or
+    that have the written literal. No sentence and no table of the literals that are never
+    together goes into it. `each` is that of `sentences.ruled_times`: a cause then counts
+    once for each of its literals that is alive. What writes a literal is by hand, as
+    with `never`. With answers of random values, and enough of them, no cause rules a
+    literal out alone, and a written literal rules out the other literal of its variable
+    only: the numbers are those of the hand-written sum. With too few of them, the count
+    has rules that the formulas do not have. With answers that have a rule between two
+    variables, the count removes more than the sentence does with their table: a variable
+    with a value removes what this value never goes with, and nothing is written for it.
+    A call with `never` and `used` is a `ValueError`: the removal has one of the two
+    counts. So is a table `used` with another number of literals than `alive`.
+
     The answers give which literals share a cause. That a guess makes the first literal of
     its cause true is the rule of the search of the program, as the order of the guesses is.
     """
@@ -340,10 +373,19 @@ def cause_roles(alive, force, decide, undecide, found, never=None):
     found = sorted(sorted(cause) for cause in found)
     if len(found) != decide.shape[1]:
         raise ValueError("There are not as many causes as neurons of a guess.")
+    if never is not None and used is not None:
+        text = "The removal has one count: the table of the literals that are never together"
+        raise ValueError(f"{text} (`never`), or the answers (`used`).")
+    if used is not None and (np.ndim(used) != 2 or np.shape(used)[1] != literals):
+        text = f"The table of the answers of the count has the form {np.shape(used)}"
+        raise ValueError(f"{text}, and a state has {literals} literals.")
     members = sentences.members(found, literals)
     whole = sentences.open_causes(alive, members)
     pick = sentences.first(whole)
-    if never is None:
+    if used is not None:
+        written = force + guess_marks(decide, undecide, found, literals)
+        falsify = sentences.ruled_times(alive, found, used, written, each=each)
+    elif never is None:
         first = np.zeros_like(members)
         for number, cause in enumerate(found):
             first[number, cause[0]] = 1

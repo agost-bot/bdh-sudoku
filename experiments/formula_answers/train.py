@@ -26,6 +26,19 @@ the count, its `pairs`, and `outside`, the pairs with no cause that has both lit
 literals of a pair. With one or more, the lesson fails: the line then has `failed`.
 `../search_sentences` has the runs with this argument.
 
+With `ruled=1`, the target of the chain `writes` is the count of the removal of Sudoku
+with no sentence (`../removal_from_count`, `sentences.ruled_times`): a literal is ruled
+out if no answer has it among the answers that fit the literals of one cause, or that
+have one written literal. The answers are those of the lesson, and with `together` its
+answers more too. A line of a chain then has `ruled` and `check_ruled`, the facts of the
+count in the states of the training and of the test (`inner._formula_count`): `answers`,
+`alone` (the targets to which a cause adds with no written literal), `pairs` and
+`outside` (the pairs of literals of which one, when it is written, rules the other one
+out, and those of them with no cause that has both), `on` and `most` (the targets above
+0 and the largest one), and `differ` (the targets that are not those of the hand-written
+sum: no training reads this). The targets of the test come from the answers of the
+formulas of the test. `../formula_count` has the runs with this argument.
+
 The teacher is the rule function of the normal search program (`trained.sat_roles`): it
 says what each neuron must give in a state of a search. No training of this script reads
 it. A formula of a training is made up with an answer (`sat_answers.planted`): the answer
@@ -161,6 +174,9 @@ def line_of(seed, fact, learned, model):
         if "together" in fact["answers"]:
             line["together"] = fact["answers"]["together"]
             line["check_together"] = fact["answers"]["check"]["together"]
+        if "ruled" in fact["answers"]:
+            line["ruled"] = fact["answers"]["ruled"]
+            line["check_ruled"] = fact["answers"]["check"]["ruled"]
     line["exact"] = fact["exact"]
     names = ("examples", "wrong_examples", "test_examples", "test_wrong_examples")
     every = (*names, "test_seen", "small_examples", *(f"teacher_{name}" for name in names))
@@ -200,6 +216,9 @@ def main():
     count = int(options.pop("compare", "0"))
     threads = int(options.pop("threads", os.cpu_count()))
     together = int(options.pop("together", "0"))
+    ruled = options.pop("ruled", "0")
+    if ruled not in ("0", "1"):
+        raise SystemExit("The argument `ruled` is 0 or 1.")
     known = [chain.name for chain in inner.ANSWER_FORMULAS]
     names = options.pop("chains", ",".join(known)).split(",")
     if options:
@@ -236,6 +255,12 @@ def main():
         record = dataclasses.replace(inner.PROBLEMS["sat"], together=counted)
         more = {"problems": {"sat": record}}
         head += f", together {together}"
+    if ruled == "1":
+        # The count of the removal with no sentence, over the answers of the lesson and
+        # those of `together`.
+        record = more.get("problems", inner.PROBLEMS)["sat"]
+        more = {"problems": {"sat": dataclasses.replace(record, ruled=True)}}
+        head += ", ruled 1"
     print(head, flush=True)
     if count:
         start = time.perf_counter()
