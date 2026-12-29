@@ -1855,7 +1855,9 @@ Sudoku have for the removal of candidates. For a formula it is the removal of a 
   the same trainings, and no new evidence that the chains learn.
 - **Few answers.** With the first 40 answers of a lesson, the count gives the sum in 24 of 24
   lessons. With 10 answers it does in 2 of 24: a count with too few answers has rules that are
-  no rules of the formulas.
+  no rules of the formulas. No training learned such a rule: of 18 short trainings with
+  lessons of 10, 20 and 40 formulas, 13 are solved with the hand-written table, and 5 gave no
+  right whole numbers.
 - **The limits.** Limit 1, the targets: the target of the removal of a literal reads no
   hand-written sum, no sentence and no table of pairs, and each of its numbers is the number
   of before. Still by hand for the formulas: what writes a literal, when a cause is open, which
@@ -1896,7 +1898,7 @@ Thirteen tests read the logs, the notes or the text of `experiments/targets_at_o
 Ten tests read the logs, the notes, the script of the runs or the text of
 `experiments/removal_from_count/`.
 Ten tests are for `experiments/removal_at_81/`: its scripts, its logs, its notes and its text.
-Six tests read the logs or the text of `experiments/formula_count/`.
+Seven tests read the logs or the text of `experiments/formula_count/`.
 A last test reads two
 files of `results/inner/` with the saved outputs of the notebook of the inner neurons. This
 command does the tests that use only the CPU:

@@ -24,15 +24,20 @@ Section 1 has the words of this text.
   logs of the trainings is the line of the earlier log but for its seconds and for the
   two facts of the count. So the 12 runs are no new evidence that the chains learn
   (section 5).
-- **The count needs 40 answers here.** With the first 40 or the first 80 answers of a
-  lesson, the count gives the sum in 24 of 24 lessons. With 20 answers it does in 11 of 12
-  lessons at 5 variables and in 0 of 12 at 50 variables. With 10 answers it does in 2 of
-  12 and in 0 of 12. A count with too few answers has rules that are no rules of the
-  formulas (section 3).
+- **40 answers are enough here.** With the first 40 or the first 80 answers of a lesson,
+  the count gives the sum in 24 of 24 lessons. With 20 answers it does in 11 of 12 lessons
+  at 5 variables and in 0 of 12 at 50 variables. With 10 answers it does in 2 of 12 and in
+  0 of 12. A count with too few answers has rules that are no rules of the formulas
+  (section 3). The runs have 10, 20, 40 and 80 answers: no run looks for the smallest
+  number that is enough.
+- **No training learned a rule that the formulas do not have.** 18 short trainings have
+  lessons of 10, 20 and 40 formulas. In 13 of them the count of the lesson is the sum, and
+  the chain is solved with the hand-written table. In the 5 others the count is not the
+  sum, and no training gave right whole numbers (section 6).
 - **The limits.** Limit 1, the targets: with the option, the target of the removal of a
   literal reads no hand-written sum, no sentence and no table of pairs. Each number of
   the target is the number of before, so the step takes no knowledge out of a training.
-  Limit 2, the layout: nothing is added (section 6).
+  Limit 2, the layout: nothing is added (section 7).
 
 ## 1. The words
 
@@ -66,13 +71,16 @@ in the three, and by hand.
   literal that is never together with it in an answer. A count of the answers fills the
   table of these pairs (`together` of the script).
 - **The count.** The form of the lessons of Sudoku (`sentences.ruled_times`, `ruled=1` of
-  the script). Take one cause and one state. Some literals of the cause are alive. Take
-  the answers that have one of these literals. A literal that none of these answers has
-  is ruled out by the cause alone. In the same way, a written literal rules out each
-  literal that no answer with it has. The target of a literal is the number of the causes
-  that rule it out alone, each times the number of its literals that are alive, and the
-  number of times that a literal which rules it out is written. No sentence and no table
-  of pairs goes into it.
+  the script). No sentence and no table of pairs goes into it. Take one cause and one
+  state. Make a second state: the literals of the cause are as in the first state, and
+  each other literal is alive. An answer fits the second state if each of its literals is
+  alive there. The cause rules a literal out alone if three things hold: the literal is
+  alive in the second state, an answer fits, and no answer that fits has the literal. So
+  a cause does not rule out its own literal that is not alive, and it rules out nothing
+  if no answer fits. In the same way, a written literal rules out each literal that no
+  answer with it has, if an answer has the written literal. The target of a literal is a
+  sum. Each cause that rules it out alone adds the number of its literals that are alive.
+  Each literal that rules it out adds the number of times that it is written.
 
 ## 2. The runs
 
@@ -82,6 +90,7 @@ in the three, and by hand.
 |---|---|---|
 | `same_small`, `same_full` | `same.py` | The three forms of the removal in the states of 12 lessons, with no training |
 | `ruled_small`, `ruled_full` | `../formula_answers/train.py` with `ruled=1` | The four chains of the formulas for the seeds 0 to 5, and the learned models |
+| `few_10`, `few_20`, `few_40` | `../formula_answers/train.py` with `ruled=1` | The chain `writes` with lessons of 10, 20 and 40 formulas, for the seeds 0 to 5 |
 
 The counts have the seeds 0 to 11. A seed of a count has the lesson that a training has
 with this seed, and the seeds 0 to 5 are those of the trainings of `../formula_answers`
@@ -125,10 +134,7 @@ rules the other one out: a rule that the answers of the count have by chance.
   the sum in 317,708 targets of this lesson. In each other line of the two logs, no target
   of the count is below the sum.
 
-A lesson with too few answers does not pass as a lesson with enough: the targets of its
-test come from a count of the answers of the formulas of the test, and the check with the
-teacher reads the rule of the normal program (`inner._formula_lesson`,
-`tests/test_formula_count.py`).
+Section 6 has what a training does with too few answers.
 
 ## 4. Why the count adds nothing here
 
@@ -181,7 +187,36 @@ on the graphics card, and the model with the learned tables of each seed.
   sizes. It does not say again that the chains learn: a run with the same examples, the
   same seeds and the same device is the same run.
 
-## 6. The limits
+## 6. A training with too few answers
+
+Three more runs train the chain `writes` with the count at the small size, on the
+processor: lessons of 10, 20 and 40 formulas, 25,000 states, and the seeds 0 to 5
+(`few_10`, `few_20`, `few_40`). The test of a lesson has a fifth as many formulas: 2, 4
+and 8. Its targets come from a count of the answers of these formulas
+(`inner._formula_lesson`).
+
+| Formulas of a lesson | Lessons with the sum as their count | Solved chains | Tests with the sum as their count | Wrong examples of the other tests |
+|---|---|---|---|---|
+| 10 | 1 of 6 | 1 of 6 | 0 of 1 | 5,000 of 5,000 |
+| 20 | 6 of 6 | 6 of 6 | 0 of 6 | 4,718 to 4,999 of 5,000 |
+| 40 | 6 of 6 | 6 of 6 | 1 of 6 | 3,929 to 4,683 of 5,000 |
+
+- **The count of the lesson is the sum** in 13 of the 18 lessons. Each of these 13 chains
+  is solved by its first training. Its table is the hand-written one, and the teacher has
+  no wrong state.
+- **The count of the test is not the sum** in 12 of these 13 runs: the test has too few
+  answers. 3,929 to 5,000 of the 5,000 examples of such a test are wrong. The targets of
+  the test are wrong there, and not the chain. In the one run in which the count of the
+  test is the sum, no example of the test is wrong.
+- **The count of the lesson is not the sum** in the 5 other lessons, each of 10 formulas.
+  None of the 8 trainings of such a chain gave whole numbers that are right in each
+  example. Such a run has no test and no check with the teacher.
+- **What these runs do not show.** No training fitted a rule that the formulas do not
+  have, so no run has the check with the teacher on such a rule. Why no training fits is
+  not measured. At 5 variables, a lesson of 20 formulas has 14 to 18 different answers,
+  and they were enough for the count of each of these 6 lessons.
+
+## 7. The limits
 
 The project measures a training method against two limits.
 
@@ -207,12 +242,13 @@ The project measures a training method against two limits.
   more to find: the tests have one made-up case, and no run has such a set.
 - **A learned search.** The search of the model is hand-written, as before.
 
-## 7. The files
+## 8. The files
 
 - `same.py`: the count of the targets in which the three forms differ.
 - `runs.sh`, `run.sh`: the runs of the logs. The count of the full size takes about 10
   minutes on one processor, and that of the small size about 1 minute. The two trainings
-  take about 30 minutes together on a graphics card.
-- `logs/`: the four logs. The first line of a log is its command.
+  take about 30 minutes together on a graphics card. The three short trainings take about
+  10 minutes together on one processor.
+- `logs/`: the seven logs. The first line of a log is its command.
 - `tests/test_formula_count.py` and `tests/test_formula_count_logs.py`: the tests of the
   count, of the scripts, of the logs and of this text.

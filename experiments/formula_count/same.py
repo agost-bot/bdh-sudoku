@@ -31,9 +31,15 @@ hand: a clause that forces it, a guess, and a guess that the search takes back.
 - The **sentence**: a written literal removes each literal that is never together with it,
   with a table that a count of the answers fills (`sentences.removed`,
   `sat_answers.never_together`).
-- The **count**: a literal is ruled out once for each cause that rules it out alone, and
-  once for each time that a literal which rules it out is written
-  (`sentences.ruled_times`). No sentence and no table of pairs goes into it.
+- The **count**: the count of the lessons of Sudoku (`sentences.ruled_times`). No sentence
+  and no table of pairs goes into it. A cause rules a literal out alone in a state if
+  three things hold in the state that has the literals of the cause as the given state has
+  them, and each other literal alive: the literal is alive, an answer of the count fits
+  the state, and no answer that fits has the literal. A written literal rules a literal
+  out if an answer of the count has the written one, and no such answer has the other
+  one. The number of a literal is a sum. Each cause that rules it out alone adds the
+  number of its literals that are alive, as in the lesson of Sudoku (`inner.RULED_EACH`).
+  Each literal that rules it out adds the number of times that it is written.
 
 A line has the numbers of one seed and one number of answers:
 
@@ -68,12 +74,13 @@ LESSON_SEED = 10 * shared.TASKS.index("sat")
 
 
 def numbers_of(states, causes, values):
-    """Return the numbers of a line for the states of a lesson (`inner._formula_roles`),
-    its causes, and the answers of a count (answers, variables)."""
+    """Return the numbers of a line for the states of a lesson (`inner._formula_roles`
+    with no count: its `falsify` is the hand-written sum), its causes, and the answers of
+    a count (answers, variables)."""
     names = ("alive", "force", "decide", "undecide")
     given = [np.asarray(states[name]) for name in names]
     used = sat_answers.true_literals(values)
-    summed = sat_answers.cause_roles(*given, causes)["falsify"]
+    summed = np.asarray(states["falsify"])
     never = sat_answers.never_together(values)
     sentence = sat_answers.cause_roles(*given, causes, never=never)["falsify"]
     count = sat_answers.cause_roles(*given, causes, used=used, each=inner.RULED_EACH)["falsify"]

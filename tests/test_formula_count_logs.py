@@ -11,12 +11,16 @@ BEFORE = REPO_DIR / "experiments" / "formula_answers"
 ANSWERS = (2000, 10, 20, 40, 80)
 COUNTS = "same.py seeds=0,1,2,3,4,5,6,7,8,9,10,11 answers=2000,10,20,40,80"
 FORMULAS = "../formula_answers/train.py seeds=0,1,2,3,4,5 device=cuda compare=200 threads=16"
+FEW = "../formula_answers/train.py seeds=0,1,2,3,4,5 size=small chains=writes random=20000"
+# The formulas of a lesson of the short trainings with too few answers.
+SHORT = (10, 20, 40)
 # The runs of `runs.sh` in their order: the name of the log and the arguments of `run.sh`.
 RUNS = {
     "same_small": f"{COUNTS} size=small",
     "same_full": f"{COUNTS} size=full",
     "ruled_small": f"{FORMULAS} ruled=1 size=small",
     "ruled_full": f"{FORMULAS} ruled=1 size=full",
+    **{f"few_{count}": f"{FEW} few=5000 ruled=1 lesson={count}" for count in SHORT},
 }
 VARIABLES = {"small": 5, "full": 50}
 STATES = "{'random': 300000, 'few': 600000}"
@@ -30,6 +34,9 @@ def head_of(name):
     kind, size = name.split("_")
     if kind == "same":
         return f"{size} size, {VARIABLES[size]} variables, {STATES}, lesson 2000"
+    if kind == "few":
+        text = f"small size, {{'random': 20000, 'few': 5000}}, device cpu, lesson {size}"
+        return f"{text}, compare 0, chains writes, ruled 1"
     return f"{size} size, {STATES}, device cuda, lesson 2000, compare 200, ruled 1"
 
 
@@ -72,11 +79,12 @@ def rows():
 
 def test_the_logs_are_the_runs_of_the_script():
     """The logs of the folder are the runs of `runs.sh`, each with its whole command and in
-    the order of the script. The two counts run with no graphics card. The script that
-    writes a log is that of `experiments/search_sentences`, which has its test there."""
+    the order of the script. The two counts and the three short trainings run with no
+    graphics card. The script that writes a log is that of `experiments/search_sentences`,
+    which has its test there."""
     text = (FOLDER / "runs.sh").read_text()
     lines = [" ".join(line.split()) for line in text.replace("\\\n", " ").splitlines()]
-    names = {"counts": COUNTS, "formulas": FORMULAS}
+    names = {"counts": COUNTS, "formulas": FORMULAS, "few": FEW}
     told = [f'{name}="{value}"' for name, value in names.items()]
     assert [line for line in lines if line.split("=")[0] in names] == told
     commands = []
@@ -87,7 +95,7 @@ def test_the_logs_are_the_runs_of_the_script():
             commands.append(line)
     hidden = "CUDA_VISIBLE_DEVICES= "
     assert commands == [
-        f"{hidden if name.startswith('same') else ''}./run.sh {name} {given}"
+        f"{'' if name.startswith('ruled') else hidden}./run.sh {name} {given}"
         for name, given in RUNS.items()
     ]
     rest = [line for line in lines if line and not line.startswith("#") and "./run.sh " not in line]
@@ -207,6 +215,96 @@ def test_the_trainings_with_the_count_are_the_trainings_of_before(size, variable
     assert all(line["solved"] == 4 for line in models)
 
 
+def few_lines():
+    """The lines of the three short trainings by the formulas of their lessons, with the
+    checks of each line: a lesson whose count is the sum has a solved chain with the
+    hand-written table and no wrong state of the teacher, and each other lesson has no
+    training with right whole numbers."""
+    found = {}
+    for count in SHORT:
+        found[count] = lines = read(f"few_{count}")
+        assert [(line["seed"], line["chain"]) for line in lines] == [
+            (seed, "writes") for seed in range(6)
+        ]
+        for line in lines:
+            lesson, test = line["ruled"], line["check_ruled"]
+            assert lesson["answers"] <= count and test["answers"] <= count // 5
+            assert line["examples"] == 25_000
+            for told in (lesson, test):
+                plain = told["outside"] == 0 and told["alone"] == 0
+                assert plain == (told["differ"] == 0) and told["pairs"] - told["outside"] == 5
+            assert line["exact"] == (lesson["differ"] == 0)
+            if line["exact"]:
+                assert line["trainings"] == 1 and line["tried"] == [{"fits": True, "wrong": 0}]
+                assert line["hand"] == {"writes": True} and line["wrong_examples"] == 0
+                assert line["teacher_examples"] > 25_000 and line["teacher_test_examples"] > 5000
+                assert line["teacher_wrong_examples"] == line["teacher_test_wrong_examples"] == 0
+                assert line["test_examples"] == 5000
+                assert (line["test_wrong_examples"] == 0) == (test["differ"] == 0)
+            else:
+                assert line["trainings"] == 8 and line["hand"] is None
+                assert line["tried"] == 8 * [{"stopped": "the search", "fits": False}]
+                assert line["failed"].startswith("None of 8 trainings gave whole numbers")
+                assert not [key for key in line if key.startswith(("test_", "teacher_"))]
+    return found
+
+
+def few_rows():
+    """The rows of the table of the short trainings, from their logs."""
+    rows = []
+    for count, lines in few_lines().items():
+        solved = [line for line in lines if line["exact"]]
+        plain = sum(line["ruled"]["differ"] == 0 for line in lines)
+        right = sum(line["check_ruled"]["differ"] == 0 for line in solved)
+        wrong = [line["test_wrong_examples"] for line in solved if line["test_wrong_examples"]]
+        rows.append(
+            f"| {count} | {plain} of {len(lines)} | {len(solved)} of {len(lines)} "
+            f"| {right} of {len(solved)} | {span(wrong)} of 5,000 |"
+        )
+    return rows
+
+
+def test_a_training_with_too_few_answers():
+    """The three short trainings with lessons of 10, 20 and 40 formulas: the table of the
+    text and its sentences. No training fits a rule that the formulas do not have."""
+    text = (FOLDER / "README.md").read_text()
+    flat = flat_of(FOLDER / "README.md")
+    head = "| Formulas of a lesson | Lessons with the sum as their count | Solved chains |"
+    head += " Tests with the sum as their count | Wrong examples of the other tests |"
+    table = table_under(text, "## 6. A training with too few answers")
+    assert table == [head, "|" + "---|" * 5, *few_rows()]
+    lines = [line for some in few_lines().values() for line in some]
+    solved = [line for line in lines if line["exact"]]
+    short = [line for line in solved if line["check_ruled"]["differ"]]
+    wrong = [line["test_wrong_examples"] for line in short]
+    others = [line for line in lines if not line["exact"]]
+    assert (len(lines), len(solved), len(short), len(others)) == (18, 13, 12, 5)
+    assert all(line in few_lines()[10] for line in others) and min(wrong) > 0
+    different = [line["ruled"]["answers"] for line in few_lines()[20]]
+    for sentence in (
+        f"{len(lines)} short trainings have lessons of 10, 20 and 40 formulas. In"
+        f" {len(solved)} of them the count of the lesson is the sum, and the chain is solved"
+        f" with the hand-written table. In the {len(others)} others the count is not the sum,"
+        " and no training gave right whole numbers (section 6).",
+        "lessons of 10, 20 and 40 formulas, 25,000 states, and the seeds 0 to 5",
+        "The test of a lesson has a fifth as many formulas: 2, 4 and 8.",
+        f"**The count of the lesson is the sum** in {len(solved)} of the {len(lines)} lessons."
+        f" Each of these {len(solved)} chains is solved by its first training. Its table is"
+        " the hand-written one, and the teacher has no wrong state.",
+        f"**The count of the test is not the sum** in {len(short)} of these {len(solved)}"
+        f" runs: the test has too few answers. {number(min(wrong))} to {number(max(wrong))}"
+        " of the 5,000 examples of such a test are wrong.",
+        "In the one run in which the count of the test is the sum, no example of the test is"
+        " wrong.",
+        f"**The count of the lesson is not the sum** in the {len(others)} other lessons, each"
+        " of 10 formulas. None of the 8 trainings of such a chain gave whole numbers that are"
+        " right in each example. Such a run has no test and no check with the teacher.",
+        f"a lesson of 20 formulas has {min(different)} to {max(different)} different answers,"
+        " and they were enough for the count of each of these 6 lessons.",
+    ):
+        assert sentence in flat, sentence
+
+
 def test_the_numbers_of_the_text():
     """The text of the experiment has the numbers of the logs: its table, with its rows
     in the order of the logs, and the numbers of its sentences."""
@@ -317,7 +415,12 @@ def test_the_part_of_the_main_text():
         "`experiments/formula_count/README.md` has the runs.",
     ):
         assert part.count(sentence) == 1, sentence
+    few = [line for some in few_lines().values() for line in some]
+    solved = sum(line["exact"] for line in few)
+    told = f"No training learned such a rule: of {len(few)} short trainings with lessons of"
+    told = f"{told} 10, 20 and 40 formulas, {solved} are solved with the hand-written table,"
+    assert part.count(f"{told} and {len(few) - solved} gave no right whole numbers.") == 1
     names = [name for name in globals() if name.startswith("test_")]
-    assert len(names) == 6
-    told = "Six tests read the logs or the text of `experiments/formula_count/`."
+    assert len(names) == 7
+    told = "Seven tests read the logs or the text of `experiments/formula_count/`."
     assert flat_of(path).count(told) == 1
