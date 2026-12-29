@@ -807,9 +807,8 @@ def test_the_first_training_of_a_run_at_16_cells():
 
 def test_the_logs_are_the_runs_of_the_script():
     """The folder has the log of each run of the script and no other, and the notes of
-    each training. Each log of another folder with one of the three seeds that came after
-    `plain_400` is a log of the small size: no run at 81 cells of another folder has such
-    a seed."""
+    each training. Each log of another folder that names one of the three seeds that came
+    after `plain_400` is a log of the small size."""
     assert sorted(path.name for path in (FOLDER / "logs").iterdir()) == sorted(
         f"{name}.log" for name in RUNS
     )
@@ -822,7 +821,7 @@ def test_the_logs_are_the_runs_of_the_script():
     later, others = set(PLAIN_SEEDS[1:]), set()
     for path in sorted(FOLDER.parent.glob("*/logs/*.log")):
         text = path.read_text()
-        if path.parent.parent != FOLDER and later & seeds_in(f"{path.name}\n{text}"):
+        if path.parent.parent != FOLDER and later & seeds_of(path, text):
             head = "\n".join(text.splitlines()[:4])
             assert "small size" in head and "full size" not in head, path
             others.add(f"{path.parent.parent.name}/{path.name}")
@@ -831,17 +830,35 @@ def test_the_logs_are_the_runs_of_the_script():
         others
     )
     text = flat_of(FOLDER / "README.md")
-    told = "No log of another folder of this repository has a run at 81 cells with one of"
-    assert f"{told} them: no training, and no count." in text
+    told = "In the other folders of this repository, each log that names one of the three"
+    assert f"{told} seeds is a log of the small size." in text
+    assert "(`other_regions/layouts.py`, `spare_places/fit.py`: the seeds 0 to N - 1)" in text
+    assert sorted(COUNTED.items()) == [("other_regions", "layouts.py"), ("spare_places", "fit.py")]
 
 
-# A seed in a log: after the word `seed` or `seeds`, one number or a list of numbers.
-SEED = re.compile(r"""seeds?['"]?[:= _]?\s*[\[(]?['"]?\d+(?:['"]?[,_]\s*['"]?\d+)*""")
+# A seed in a log: after the word `seed` or `seeds`, one number or a list of numbers. A
+# layout of regions has a seed too: `layout=133:20` is the layout of the seed 133.
+SEED = re.compile(
+    r"""seeds?['"]?[:= _]?\s*[\[(]?['"]?\d+(?:['"]?[,_]\s*['"]?\d+)*|layout=\d+"""
+)
+# The scripts that read `seeds=N` as the seeds 0 to N - 1, by their folder. The second
+# line of a log of them says how many seeds it has: "full size: 150 seeds, trades ...".
+COUNTED = {"other_regions": "layouts.py", "spare_places": "fit.py"}
+COUNT = re.compile(r"size: (\d+) seeds\b")
 
 
 def seeds_in(text):
-    """The seeds that a text names, in each form that a log or its name has them."""
+    """The seeds that a text names, in the forms of the search."""
     return {int(seed) for found in SEED.findall(text) for seed in re.findall(r"\d+", found)}
+
+
+def seeds_of(path, text):
+    """The seeds of a log, from its name and its text. A log of a script that takes a
+    number of seeds has the seeds 0 to that number less 1."""
+    script = COUNTED.get(path.parent.parent.name)
+    if script and f" {script} " in f"{text.splitlines()[0]} ":
+        return {seed for count in COUNT.findall(text) for seed in range(int(count))}
+    return seeds_in(f"{path.name}\n{text}")
 
 
 def the_forms_of_a_seed_in_a_log():
@@ -862,9 +879,23 @@ def the_forms_of_a_seed_in_a_log():
         ("seeds 400,401,402", {400, 401, 402}),
         ("module_check_writes_seed403.log", {403}),
         ("rate_guess_small_seeds_401_402.log", {401, 402}),
+        ("cells.py size=full layout=401:20 seeds=0 chains=writes", {401, 0}),
         ("full size, 401 states, 403 examples", set()),
     ):
         assert seeds_in(text) == seeds, text
+    # A script that takes a number of seeds: 404 seeds have the three seeds, and 401
+    # seeds end at the seed 400.
+    later = set(PLAIN_SEEDS[1:])
+    for folder, script in COUNTED.items():
+        path = FOLDER.parent / folder / "logs" / "made_up.log"
+        for count, found in ((404, later), (401, set()), (150, set())):
+            text = f"$ PYTHONPATH=../../src python {script} size=full seeds={count} workers=4"
+            text = f"{text}\nfull size: {count} seeds, trades 4, 120 answers, limit 200\n"
+            assert seeds_of(path, text) == set(range(count)), text
+            assert seeds_of(path, text) & later == found, text
+        # The same words in a log of another script are one seed.
+        other = FOLDER.parent / "removal_from_count" / "logs" / "made_up.log"
+        assert seeds_of(other, "$ python learn.py size=full seeds=404\n") == {404}
 
 
 def test_the_states_of_a_test_that_are_not_in_the_lesson():
