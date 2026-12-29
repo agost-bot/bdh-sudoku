@@ -51,7 +51,9 @@ and no table of the candidates that are never together goes into it. In a state 
 made for one cause, it removes what the sentences 1 and 3 remove, and in some of these
 states more (`experiments/targets_at_once/removal_count.py`). `ruled_times` is the sum of
 this count over the causes and the written candidates of a state, one at a time: the
-number of times that a candidate is removed (`inner.Problems.ruled`).
+number of times that a candidate is removed (`inner.Problems.ruled`). The lessons of
+Sudoku have it for the removal of candidates, and those of the formulas for the removal
+of a literal (`sat_answers.cause_roles` with `used`).
 """
 
 import numpy as np

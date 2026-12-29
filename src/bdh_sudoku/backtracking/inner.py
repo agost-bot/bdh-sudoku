@@ -156,7 +156,13 @@ inside and 0 for an end inside the puzzle that is not its answer, as `sound` of 
 is. `experiments/search_sentences/README.md` has the runs. The first sentence can be a
 count too (`Problems.forced`): the target `naked` of Sudoku is then "each answer inside
 the state has this candidate" (`sentences.forced`), in states that are made for the places
-of an answer. `experiments/forced_count/README.md` has the runs.
+of an answer. `experiments/forced_count/README.md` has the runs. The removal can be a
+count with no sentence too (`Problems.ruled`, `sentences.ruled_times`): "the candidate is
+alive, an answer fits one cause or has one written candidate, and no such answer has the
+candidate". For Sudoku it removes more than the sentences
+(`experiments/removal_from_count/README.md`). For SAT, with the 2,000 answers of a lesson,
+it gives the numbers of the hand-written sum, target for target
+(`experiments/formula_count/README.md`).
 
 The training of a chain with gradient descent (`learn`):
 
@@ -5681,7 +5687,12 @@ class Problems:
       with these targets, and the states of the subsets of each cause. With `together`,
       the answers more are answers of this count too. The teacher gives another sum, as
       with `together`: a record of Sudoku with `ruled` and `teacher` is a `ValueError` of
-      a lesson.
+      a lesson. For the formulas: True if the target `falsify`, the removal of a literal,
+      is this count too (`sat_answers.cause_roles` with `used`), and neither the
+      hand-written sum nor the sentence with the table of `together`. The states of the
+      lesson are those of before, with no state more, and the check with the teacher
+      stays: with answers enough, the count gives the sum of the teacher
+      (`_formula_count`).
 
     No function of these is the teacher: none says what a neuron must give in a state.
     """
@@ -6161,7 +6172,7 @@ def _keys(given):
     return keys
 
 
-def _formula_roles(size, quiz, values, causes, random, few, start, never=None):
+def _formula_roles(size, quiz, values, causes, random, few, start, never=None, used=None):
     """Return the roles of SAT (`SAT_ANSWER_ROLES`) in states made from the formulas `quiz`
     and their answers `values`, with the targets that `causes` give: `random` states made
     from the formulas (`sat_answers.states`, the seed `start + 1`), and then `few` states
@@ -6175,13 +6186,18 @@ def _formula_roles(size, quiz, values, causes, random, few, start, never=None):
     the literals in `force` of the states that are made from formulas. The states with few
     causes are those of the trainings with the teacher: their generator has the variables
     of the model, and not the causes. With `never`, the table of a count of the answers,
-    the target `falsify` is the sentence of the removal (`sat_answers.cause_roles`).
+    the target `falsify` is the sentence of the removal (`sat_answers.cause_roles`). With
+    `used`, the answers of a count as a table (answers, literals), it is the count of the
+    removal with no sentence (`sentences.ruled_times`), in which a cause counts as in the
+    lesson of Sudoku (`RULED_EACH`).
     """
     states, sound = sat_answers.states(quiz, values, size, random, start + 1, causes)
     if few:
         states = trained.joined(states, sat_few(few, size.variables, size.clauses, start + 4))
     names = ("alive", "force", "decide", "undecide")
-    roles = sat_answers.cause_roles(*(states[name] for name in names), causes, never=never)
+    roles = sat_answers.cause_roles(
+        *(states[name] for name in names), causes, never=never, used=used, each=RULED_EACH
+    )
     return trained._named(states | roles | {"sound": sound[:, None]})
 
 
@@ -6211,6 +6227,38 @@ def formula_causes(size, formulas, seed, problems=None):
     result = {"quiz": found["quiz"], "values": found["answers"]}
     result |= {"fresh_quiz": found["fresh_quiz"], "fresh_values": found["fresh_answers"]}
     return result | {"causes": found["found"], "facts": found["facts"], "check": found["check"]}
+
+
+def _formula_count(states, causes, used):
+    """Return the facts of the count of the removal (`Problems.ruled`) in the states of a
+    lesson of SAT (`_formula_roles` with `used`, the answers of the count):
+
+    - `answers`: the number of the different answers of the count.
+    - `alone`: the targets to which a cause adds with no written literal
+      (`sentences.ruled_times` with no table of the written literals). They are the same
+      targets if a cause counts once, or once for each of its literals that is alive.
+    - `pairs`: the pairs of literals of which one, when it is written, rules the other one
+      out (`sat_answers.written_pairs`). `outside`: those with no cause that has both.
+    - `on` and `most`: the targets above 0, and the largest target.
+    - `differ`: the targets that are not those of the hand-written sum of the causes
+      (`sat_answers.cause_roles` with no table). Nothing reads it: it is a fact of the
+      lesson, as `known` is.
+
+    With `alone` and `outside` at 0, the count gave what the sum gives."""
+    names = ("alive", "force", "decide", "undecide")
+    given = [np.asarray(states[name]) for name in names]
+    target = np.asarray(states["falsify"])
+    alone = sentences.ruled_times(given[0], causes, used)
+    pairs = sat_answers.written_pairs(used)
+    pairs = pairs | pairs.T
+    inside = np.zeros_like(pairs)
+    for cause in causes:
+        inside[np.ix_(cause, cause)] = True
+    summed = sat_answers.cause_roles(*given, causes)["falsify"]
+    facts = {"answers": len(np.unique(used, axis=0)), "alone": int((alone > 0).sum())}
+    facts |= {"pairs": int(pairs.sum()) // 2, "outside": int((pairs & ~inside).sum()) // 2}
+    facts |= {"on": int((target > 0).sum()), "most": int(target.max(initial=0))}
+    return facts | {"differ": int((target != summed).sum())}
 
 
 def _formula_lesson(size, formulas, random, few, seed, problems=None):
@@ -6243,6 +6291,18 @@ def _formula_lesson(size, formulas, random, few, seed, problems=None):
     `failed`, and so is an answer of `together` that does not have exactly one literal of
     each cause. With a table that has the pairs of the causes only (`outside` is 0), the
     targets are those of the hand-written sum, so the check with the teacher holds.
+
+    With `ruled` of the problems, the target `falsify` is the count of the removal with no
+    sentence (`sat_answers.cause_roles` with `used`), over the answers of the lesson, and
+    with `together` over its answers more too. No table of the literals that are never
+    together goes into a target then: with `together`, its facts and its checks stay. The
+    states are those of before. The targets of the test come from a count of the answers
+    of the formulas of the test, as in the lesson of Sudoku with the count
+    (`_ruled_states`): a rule that the count of the lesson has by chance, with too few
+    answers, can then be wrong in the test. It is not wrong there if the answers of the
+    test have the same rule by chance, and a test with too few answers has rules of its
+    own (`experiments/formula_count/README.md`, section 6). The facts have `ruled`, and
+    the check has it for the test (`_formula_count`).
     """
     _answer_numbers(random, few)
     found = formula_causes(size, formulas, seed, problems)
@@ -6250,6 +6310,7 @@ def _formula_lesson(size, formulas, random, few, seed, problems=None):
         return found
     causes, facts, check = found["causes"], found["facts"], found["check"]
     given, never = problems or PROBLEMS["sat"], None
+    counted = np.asarray(found["values"], dtype=bool)
     if given.together is not None:
         more = np.asarray(given.together(size, seed), dtype=bool)
         unfit = given.misfits(more, causes, size)
@@ -6274,12 +6335,20 @@ def _formula_lesson(size, formulas, random, few, seed, problems=None):
     less = [max(1, random // 5) if random else 0, few // 5]
     if not sum(less):
         less = [0, 1]
+    used = None, None
+    if given.ruled:
+        # The count of the removal reads the answers themselves, and no table of pairs:
+        # those of the lesson, and for the test those of the formulas of the test.
+        mine = np.asarray(found["fresh_values"], dtype=bool)
+        used, never = (sat_answers.true_literals(counted), sat_answers.true_literals(mine)), None
     places = size, found["quiz"], found["values"], causes
-    roles = _formula_roles(*places, random, few, seed, never=never)
+    roles = _formula_roles(*places, random, few, seed, never=never, used=used[0])
     places = size, found["fresh_quiz"], found["fresh_values"], causes
-    fresh = _formula_roles(*places, *less, seed + 5, never=never)
-    for told, states in ((facts, roles), (check, fresh)):
+    fresh = _formula_roles(*places, *less, seed + 5, never=never, used=used[1])
+    for told, states, table in ((facts, roles, used[0]), (check, fresh, used[1])):
         told["states"], told["marked"] = len(states["alive"]), len(states["sound"])
+        if given.ruled:
+            told["ruled"] = _formula_count(states, causes, table)
     return {"roles": roles, "fresh": fresh, "causes": causes, "facts": facts | {"check": check}}
 
 
