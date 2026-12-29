@@ -79,6 +79,11 @@ def test_the_script_with_other_options_of_the_training(
     changes."""
     learn, calls = scripts["learn"], []
     assert options.learn is learn
+    # The example of the text of the script has the task of the runs: the training script
+    # has another task if the arguments name none.
+    (example,) = [line.split() for line in options.__doc__.splitlines() if "python " in line]
+    assert example[:2] == ["python", SCRIPT] and "task=sudoku" in example
+    assert "task=sudoku" in FULL.split()
 
     def made_up(size, given, tasks_of, chains, **named):
         calls.append((named["problems"]["sudoku"], chains["sudoku"]))

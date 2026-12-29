@@ -1,6 +1,6 @@
 """Train the removal of candidates from the count with other options of its training.
 
-    python training_options.py returns=8 cost=1e-4 tries=1 size=full seeds=400 pool=24
+    python training_options.py returns=8 cost=1e-4 tries=1 size=full task=sudoku seeds=400 pool=24
 
 **The question.** At 81 cells, a training of the chain `writes` with the count of the
 removal (`ruled=1` of `../never_both/learn.py`) is right in each example at some of its
