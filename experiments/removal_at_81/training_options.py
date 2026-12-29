@@ -8,15 +8,15 @@ checks, and it does not stay right (`README.md`). Does it stay right with anothe
 of the training?
 
 The arguments are key=value. `returns`, `rate` and `eps` are options of `inner.learn` for
-the chain `writes`: the most times that a mistake comes back up to the next check, the
-size of a step, and the number `eps` of the optimizer, below which a gradient
-moves a weight less. `cost` is the cost of the size of a weight of the chain, and `tries`
-is the largest number of trainings of the chain. Without one of them, the chain has what
-`inner.RULED_WRITES` has. Each other argument is one of `../never_both/learn.py`, which
-this script runs with `ruled=1`. The first line of the output has the options of the
-chain and the number of its trainings, and the cost if it is not that of
-`inner.RULED_WRITES`. The other lines are those of that script. A wrong argument ends the
-script with the reason.
+the chain `writes`: the largest mean number of times that a mistake of the list comes back
+up to the next check, the size of a step, and the number `eps` of the optimizer, below
+which a gradient moves a weight less. `cost` is the cost of the size of a weight of the
+chain, and `tries` is the largest number of trainings of the chain. Without one of them,
+the chain has what `inner.RULED_WRITES` has. Each other argument is one of
+`../never_both/learn.py`, which this script runs with `ruled=1`. The first line of the
+output has the options of the chain and the number of its trainings, and the cost if it is
+not that of `inner.RULED_WRITES`. The other lines are those of that script. A wrong
+argument ends the script with the reason.
 """
 
 import dataclasses

@@ -440,7 +440,7 @@ def test_the_third_run_meets_the_three_bars():
         "It gives the answer of each of the 500 puzzles (the third bar), with a mean of 1.12"
         " guesses and 272.6 rounds. The hand-written model, with the two sentences, has a mean"
         " of 1.67 guesses and 309.76 rounds on these puzzles.",
-        "3,159 of the 4,131 places of the inner neurons are in use.",
+        "3,159 of the 4,131 places of the inner neurons of `writes` are in use.",
         "The training of `writes` took 2 hours 21 minutes.",
         "In the two stages of the rounding the cost is off, and 39 of their 40 checks had no"
         " wrong state.",

@@ -27,8 +27,9 @@ three bars of section 2.
 - It is one training with one seed. How often a training at 81 cells gives right whole
   numbers is not measured.
 
-Section 2 has the plan and its bars as they were before each run. Section 3 has the
-results.
+Section 2 has the plan and its bars in the order of the runs. A review after the runs
+corrected three sentences of it: where the cost starts, and what the run `run_400` shows
+of the cycle. Section 3 has the results.
 
 ## 1. The words
 
@@ -50,6 +51,13 @@ whole numbers, a solved chain. These are new:
   whole numbers comes after the main part.
 - **The calm part.** The 2,000 steps after the main part (`calm`), with the whole cost
   and with smaller steps.
+- **The settings of 16 cells.** The chain `writes` of a lesson with the count as the code
+  has it (`inner.RULED_WRITES`): a cost of 1e-3, 120,000 steps of the main part, and each
+  other option of the training and of the rounding as `inner.learn` and `inner.SHARED`
+  have it. The lesson and the model are not those of the runs at 16 cells. A run of this
+  text has 15,000 puzzles and 24 spare units. It has no answers more for the count (the
+  argument `together` of those runs), and it has one training of the chain, where those
+  runs had up to 8.
 - **The stages of the rounding.** The chain `writes` has inner neurons, and neurons with
   a target. Its rounding has two stages: the first for the weights of the inner neurons,
   the second for the output weights, which go from the inner neurons to the neurons with
@@ -101,8 +109,9 @@ hand, for two things that the first run shows:
   `returns=8` a state of the list comes back 8 times in the mean, and the places that are
   left go to states of the whole lesson. The reason is the count above of the first run:
   a short list comes before a check with more than 10% wrong states. No trial tests this
-  reason. The first 40,000 steps of a training have no cost of the size of the weights,
-  and the first run had its cycle after them. The runs of this plan are the test.
+  reason. The cost of the size of the weights starts at the step 36,000, and the first
+  run had its cycle from the step 60,000 on, which no trial reaches. The runs of this
+  plan are the test.
 
 The option `eps=1e-3` of trial e is not in the runs.
 
@@ -134,19 +143,20 @@ stopped by hand at its step 45,000. Its log and its notes are in this folder as 
 - Up to the step 40,000, 68 of its 160 checks had no wrong state, and it had 5 jumps.
   After the first jump, at the step 9,250, 15 checks had more than 1,000 wrong states.
   After each of the other four, one or two had.
-- The cycle of the first run of this text did not come back. The wrong states rose with
-  the cost of the size of the weights in its place. The last check with no wrong state
-  was at the step 40,500, where the cost was an eighth of its whole size. The 10 checks from
-  the step 42,750 to the stop had 12,290 to 24,374 wrong states, at 0.19 to 0.25 of the
-  cost.
+- The wrong states rose with the cost of the size of the weights. The run did not reach
+  the step 60,000, from which the first run had its cycle. The last check with no wrong
+  state was at the step 40,500, where the cost was an eighth of its whole size. The 10
+  checks from the step 42,750 to the stop had 12,290 to 24,374 wrong states, at 0.19 to
+  0.25 of the cost.
 
-So the limit `returns=8` ends the cycle, and it does not keep the rule against a cost of
-this size. The cost of 1e-3 is that of 16 cells. The earlier training of the chain at 81
-cells, with the two sentences as its target (`../targets_at_once`, the seed 200), had a
-cost of 1e-4 and no limit for the list of mistakes. From its step 20,750, with its whole
-cost, no check of it had a wrong state, and the chain was solved. A reading of these two
-facts, which no run has tested: the same cost is larger at 81 cells against the error of
-the examples than at 16 cells.
+So the two options do not keep the rule against a cost of this size. The run does not show
+what the limit `returns=8` does to the cycle: it has half the rate too, and it stopped
+before the step 60,000. The cost of 1e-3 is that of 16 cells. The earlier training of the
+chain at 81 cells, with the two sentences as its target (`../targets_at_once`, the seed
+200), had a cost of 1e-4 and no limit for the list of mistakes. From its step 20,750, with
+its whole cost, no check of it had a wrong state, and the chain was solved. A reading of
+these two facts, which no run has tested: the same cost is larger at 81 cells against the
+error of the examples than at 16 cells.
 
 The second run is `cost_400` of `runs.sh`: the seed 400, `cost=1e-4 rate=0.005`, no limit
 `returns`, and one training of `writes`. The bars are the same. If it meets its bars, a
@@ -211,7 +221,11 @@ cannot make a wrong chain pass.
 
 **What changes in the code.** `inner.learn` has the new option `returns`, which is off if
 it is not given. The first step of the rounding reads the examples of the units in parts
-if their outputs are more than 600,000,000 numbers: the result is the same. The chain of
+if their outputs are more than 600,000,000 numbers. The parts give the numbers of the
+whole table up to the rounding of the sums of numbers of 4 bytes. An output at the edge
+of a share of the rule of the units (15% of the largest output of a neuron) can thus
+fall on the other side. A test has the same units from the parts as from the whole
+table, for its inputs. The chain of
 a lesson with the count (`inner.RULED_WRITES`) does not change. The layout is chosen by
 hand as at 16 cells. The run that meets the bars has no option that the runs at 16 cells
 do not have. Its 24 spare units are chosen by hand for this size. The script
@@ -250,7 +264,7 @@ The third run meets the three bars. The first two runs do not.
 - **The learned model.** It gives the answer of each of the 500 puzzles (the third bar),
   with a mean of 1.12 guesses and 272.6 rounds. The hand-written model, with the two
   sentences, has a mean of 1.67 guesses and 309.76 rounds on these puzzles.
-- **The model.** 3,159 of the 4,131 places of the inner neurons are in use.
+- **The model.** 3,159 of the 4,131 places of the inner neurons of `writes` are in use.
 - **The time.** The training of `writes` took 2 hours 21 minutes.
 
 **The run `cost_400`.** Its one training of `writes` ran to its end.
