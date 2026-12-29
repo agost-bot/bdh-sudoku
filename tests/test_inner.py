@@ -8090,6 +8090,19 @@ def test_the_script_trains_and_compares(tmp_path, monkeypatch, capsys):
         with pytest.raises(SystemExit):
             run(*more)
         assert text in capsys.readouterr().err
+    # The script writes its summary to `summary.json.new` first. A link with this name to
+    # another file of the script is that file: the summary would go into the weights of
+    # the other training.
+    base, link = files.base.read_bytes(), tmp_path / "summary.json.new"
+    link.symlink_to(files.base)
+    refused = None
+    try:
+        run("--seed", "5", "--all-chains")
+    except SystemExit:
+        refused = capsys.readouterr().err
+    assert files.base.read_bytes() == base
+    assert refused is not None and "Two files of the script have the same name" in refused
+    link.unlink()
     facts = files.training.read_text()
 
     def refused(change, text):

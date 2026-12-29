@@ -254,7 +254,9 @@ def levels_of(targets, costs, classes):
     each cost gives the same levels, that number more, and the same loss.
     """
     costs = np.asarray(costs, dtype=np.int64)
-    largest = int(np.abs(costs).max()) if costs.size else 0
+    # The size as a whole number of Python: that of the smallest number of 8 bytes is no
+    # number of 8 bytes.
+    largest = max(int(costs.max()), -int(costs.min())) if costs.size else 0
     if largest > scored.LARGEST or 2 * largest * len(costs) >= 2**63:
         raise ValueError("The costs are too large for the sums of the levels.")
     distinct, rank = np.unique(costs, return_inverse=True)

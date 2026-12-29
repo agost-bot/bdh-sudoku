@@ -308,7 +308,8 @@ def learned_marks(formulas, seed, workers=1, **numbers):
     the logarithm: a comparison of two scores with bins, and not with a class for each
     number), and `most` (`Marked.most` of the score, for the most places that a literal
     has in a formula of the lesson and for the literals of its largest formula). A score
-    whose `most` is above `LARGEST` is a `ValueError`, before a number of it is used.
+    whose `most` is above `LARGEST` is a `ValueError`, before a number of it is used. So is
+    a turn in which no state has the costs of two first guesses (`sat_costed.usable`).
 
     The seeds: a turn draws with (`seed`, 7, turn) and (`seed`, turn), and its fit with
     `seed` + 1000 * turn. So two trainings share no draw if their seeds are under 1000.
@@ -326,6 +327,8 @@ def learned_marks(formulas, seed, workers=1, **numbers):
             mine, score, [seed, turn], numbers, workers, states=states
         )
         read, cost, there = tables
+        if not sat_costed.usable(there):
+            raise sat_costed.nothing_to_learn()
         weights, loss = fit(read, cost, there, numbers, seed + 1000 * turn)
         rough, unit = whole(weights, numbers["top"], numbers["fine"])
         # The bound of the sums comes before each sum: a literal reads the number of its

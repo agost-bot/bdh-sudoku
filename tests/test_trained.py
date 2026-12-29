@@ -251,6 +251,13 @@ def test_the_training_of_one_block(monkeypatch):
         trained.wrong(large, np.ones((1, 2), dtype=np.int8), one, True, "cpu")
     small = np.array([[2**22 + 1, -(2**22)]])
     assert trained.wrong(small, np.ones((1, 2), dtype=np.int8), one, True, "cpu") == (0, 0)
+    # The bound is that of the sizes of the weights. The size of -128 does not fit a
+    # number of one byte: the bound does not count it in that type. The sum here is
+    # -16,777,217, which a number of the type float32 does not have.
+    narrow, far = np.array([[-128, 1]], dtype=np.int8), np.array([[2**17, -1]])
+    assert (narrow.astype(np.int64) @ far[0]).tolist() == [-(2**24) - 1]
+    with pytest.raises(ValueError, match="too large for an exact check"):
+        trained.wrong(narrow, far, np.array([[-(2**24)]]), True, "cpu")
 
     # A block with more examples than the memory uses a part of them. The limit counts
     # bytes: numbers of two bytes give a half of the examples.
@@ -586,6 +593,19 @@ def test_the_problems_that_the_training_and_the_comparison_share(monkeypatch):
     text = report.overlap_text(counts)
     assert "- **Sudoku.** Not counted" in text and "are the empty formula, with no clause." in text
     assert f"{counts['sat']['shared']:,} of the 100 made-up formulas of the training" in text
+    # The counts are for each problem of the sets. A comparison that ran a part of them, a
+    # sample or the first ones, is not what they count: the line of the task says so.
+    summary = {"sudoku": {"puzzles": 7}, "mazes": {"sets": [{"mazes": 300}, {"mazes": 20}]}}
+    summary["formulas"] = {"sets": [{"formulas": 5}, {"formulas": 20}]}
+    assert report.ran(summary) == {"sudoku": 7, "maze": 320, "sat": 25}
+    part = report.overlap_text(counts, summary).splitlines()
+    assert part[:2] == text.splitlines()[:2] and part[2].startswith(text.splitlines()[2])
+    assert part[2].endswith(
+        " The comparison of the summary ran 25 of the 500 formulas: the counts are for each "
+        "one of the sets, and not for the formulas of that run."
+    )
+    summary["formulas"]["sets"][0]["formulas"] = 480
+    assert report.overlap_text(counts, summary) == text
     # The puzzles of the comparison: three of them are puzzles of the training, and one is
     # a grid that is no puzzle. A small puzzle can be in the training two times.
     made = [np.asarray(one, dtype=np.int8) for one in trained.problems("sudoku", SIZE, 100, seed=0)]
@@ -919,6 +939,7 @@ def test_the_script_trains_and_compares(tmp_path, monkeypatch, capsys):
     assert len(calls) == 4
     weights_file, facts_file = tmp_path / trained.WEIGHTS_FILE, tmp_path / trained.TRAINING_FILE
     new_file = weights_file.with_name(weights_file.name + ".new")
+    new_facts = facts_file.with_name(facts_file.name + ".new")
     assert not new_file.exists() and trained.load(weights_file).keys() == by_hand.keys()
     # The facts are the ones of the new training, with its numbers.
     again = json.loads(facts_file.read_text())
@@ -984,6 +1005,78 @@ def test_the_script_trains_and_compares(tmp_path, monkeypatch, capsys):
     assert "`maze-4x5` of the weights file do not have each block" in capsys.readouterr().err
     weights_file.write_bytes(before)
     assert not calls
+    # The facts of a model must be those of its blocks, each with the number of weights
+    # that the block has in the weights file. The facts of another script have the same
+    # models and no block.
+    other = json.loads(kept)
+    other["weights"]["maze-4x5"] = {"seconds": 1, "chains": other["weights"]["maze-4x5"]["blocks"]}
+    facts_file.write_text(json.dumps(other))
+    with pytest.raises(SystemExit):
+        trained.main()
+    assert "does not have the facts of each block of the weights `maze-4x5`" in (
+        capsys.readouterr().err
+    )
+    other = json.loads(kept)
+    fact = other["weights"]["sat-6x14"]["blocks"][0]
+    fact["weights"] += 1
+    facts_file.write_text(json.dumps(other))
+    with pytest.raises(SystemExit):
+        trained.main()
+    text = f"The block {fact['block']} of `sat-6x14` does not have the number of weights"
+    assert text in capsys.readouterr().err
+    facts_file.write_text(kept)
+    assert not calls
+
+    # A file of the script cannot have the name of another one, or the name that the
+    # script writes another one to first: with `.new` at its end. A link to another file
+    # of the script is this file too.
+    summary_file = tmp_path / trained.SUMMARY_FILE
+    whole = (before, kept, summary_file.read_text())
+
+    def now():
+        return weights_file.read_bytes(), facts_file.read_text(), summary_file.read_text()
+
+    link = tmp_path / "link.json"
+    link.symlink_to(weights_file)
+    # The run above that did not end left its new weights: they are no file of this check.
+    new_file.unlink()
+    for more in (
+        [*arguments, "--summary-file", trained.WEIGHTS_FILE],
+        [*arguments, "--summary-file", "link.json"],
+        [*arguments, "--training-file", trained.WEIGHTS_FILE + ".new"],
+        [*arguments, "--train", "--weights-file", trained.SUMMARY_FILE + ".new"],
+        ["--kinds", "--practice", "9", "--kinds-file", trained.WEIGHTS_FILE],
+    ):
+        monkeypatch.setattr("sys.argv", ["trained", *more])
+        refused = None
+        try:
+            trained.main()
+        except SystemExit:
+            refused = capsys.readouterr().err
+        assert now() == whole
+        assert refused is not None and "Two files of the script have the same name" in refused
+    link.unlink()
+    assert not calls
+
+    # With `--train`, the new files take the places of the old ones when the new summary
+    # is whole. A summary that cannot be written leaves the old weights, the old facts and
+    # the old summary.
+    staged = summary_file.with_name(summary_file.name + ".new")
+    staged.mkdir()
+    monkeypatch.setattr("sys.argv", ["trained", *arguments, "--train", "--seed", "4"])
+    failed = False
+    try:
+        trained.main()
+    except OSError:
+        failed = True
+    assert now() == whole
+    assert failed and len(calls) == 4
+    assert json.loads(new_facts.read_text())["options"]["seed"] == 4
+    staged.rmdir()
+    assert list(trained.load(new_file)) == list(by_hand)
+    for stale in (new_file, new_facts):
+        stale.unlink()
+    calls.clear()
 
     # A larger maze needs new weights. The weights of one file have the same numbers of the
     # training: the script does not add weights that are trained with other numbers.
@@ -1135,6 +1228,13 @@ def test_the_saved_notebook_of_the_trained_rules():
         "- **Sudoku.** 0 of the 2,000 made-up puzzles of the training are also puzzles of the "
         "comparison. 0 of the 3,831,994 puzzles of the comparison are equal to one of them."
     ) in text
+    # The saved summary is that of a whole comparison, so these counts are for the problems
+    # that it ran. The cell gives the summary to the text, which says so if it is not.
+    summary = json.loads((REPO_DIR / trained.SUMMARY_FILE).read_text())
+    assert report.ran(summary) == {"sudoku": 3_831_994, "maze": 222_000, "sat": 262_000}
+    assert "sample" not in summary and "of the summary ran" not in text
+    code = ["".join(cell["source"]) for cell in notebook["cells"] if cell["cell_type"] == "code"]
+    assert [cell.count("puzzles), summary))") for cell in code if "overlap_text" in cell] == [1]
     # Each output of each neuron in each round: only `can_branch` of Sudoku is not the same.
     assert text.count("Each output of each neuron in each round is the same.") == 2
     assert "They are outputs of these groups: `sudoku.can_branch` (" in text

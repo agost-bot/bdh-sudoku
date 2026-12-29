@@ -476,11 +476,15 @@ person added for a Sudoku with other regions. This is what changes with the pool
   places of the pool are the two of `conflict`, one for each seed, for the layout with sets of more
   than one digit.
 - **What the script does not handle.** With no pool and units more, a line of a chain says `known:
-  false`, because the script then drops the units that the answers give. The script stops with an
-  error of `numpy` for a small layout with no answer. With fewer answers than the runs have, the
-  line `check` cannot tell a candidate that no answer has from more sets than the limit.
-  `circuit.rules` cuts a cell of `more` that is no whole number. The outside review found these
-  four, and they are not repaired: no run of the logs meets them.
+  false`, because the script then drops the units that the answers give. The run `small_9_pool0`
+  meets this: each of its 6 lines says `known: false` for the 64 sets of the check. `known` is a
+  word of the line only: no training reads it. With fewer answers than the runs have, the line
+  `check` cannot tell a candidate that no answer has from more sets than the limit: no run of the
+  logs meets this. The outside review found these two and two more. These two are not repaired: a
+  repair of the first one changes the lines of the run `small_9_pool0`, and the run did not run
+  again. The two more are repaired, and no run of the logs meets them: the script stops with the
+  reason for a small layout with no answer, and `circuit.rules` refuses a cell of `more` that is
+  no whole number.
 - **The guess** is the hand-written guess of Sudoku, which reads no region and no unit. No guess was
   learned for a layout.
 

@@ -189,10 +189,13 @@ def rules(
     cells = side * side
     levels = cells + 1
     unit_cells = units(order)
+    # A cell is a whole number: `int` cuts 14.9 to the cell 14.
+    more = [list(unit) for unit in more]
+    whole = all(int(cell) == cell for unit in more for cell in unit)
     more = [sorted(int(cell) for cell in unit) for unit in more]
     if pool < 0 or len(more) > pool:
         raise ValueError("A pool has 0 places or more, and a place for each unit of `more`.")
-    if any(
+    if not whole or any(
         len(set(unit)) != side or len(unit) != side or not 0 <= unit[0] <= unit[-1] < cells
         for unit in more
     ):

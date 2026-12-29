@@ -7313,13 +7313,12 @@ def _run(arguments):
         raise shared.WrongArgument("--random and --few must be 0 or more.")
     names = ("weights_file", "training_file", "summary_file", "base_file")
     names += ("small_file", "small_weights_file")
-    paths = [(REPO_DIR / getattr(arguments, name)).resolve() for name in names]
     # The script writes a file with `.part` at the end of its name first. With --train, a
     # new file has `.new` at the end of its name until the comparison ends: it is written as
-    # `.new.part` first.
+    # `.new.part` first. A name is the name as it is given, and the name where a link goes:
+    # a link with one of these ends to another file of the script is that file.
     ends = ("", ".part", ".new", ".new.part")
-    every = [path.with_name(path.name + end) for path in paths for end in ends]
-    if len(set(every)) < len(every):
+    if not trained.apart([REPO_DIR / getattr(arguments, name) for name in names], ends):
         text = "Two files of the script have the same name, or one has the name of another"
         raise shared.WrongArgument(f"{text} one with `.part` or `.new` at its end.")
     if arguments.answers and arguments.shared:

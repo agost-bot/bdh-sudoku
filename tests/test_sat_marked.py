@@ -283,6 +283,7 @@ def test_a_fit_of_marks_learns_a_cost_that_the_reads_give():
 def test_a_score_with_whole_numbers_is_learned_in_turns(monkeypatch):
     formulas = lesson(60)
     calls, real, levels, real_levels = [], sat_costed.costs_of, [], costed.levels_of
+    scored_largest = sat_marked.LARGEST
 
     def costs_of(given, score, seed, numbers, workers=1, states=None):
         calls.append((given, score, seed, numbers, workers))
@@ -342,6 +343,19 @@ def test_a_score_with_whole_numbers_is_learned_in_turns(monkeypatch):
     with pytest.raises(ValueError, match="A sum of the score is too large"):
         sat_marked.learned_marks(formulas, 7, **numbers | {"turns": 1})
     assert len(levels) == asked == 6
+
+    # A turn in which no state has the costs of two first guesses teaches nothing: an
+    # error, and no score from the random weights of the start.
+    def one_cost(given, score, seed, numbers, workers=1, states=None):
+        (read, cost, there), facts = real(given, score, seed, numbers, workers, states=states)
+        there[:, 1:] = False
+        return (read, cost, there), facts
+
+    monkeypatch.setattr(sat_marked, "LARGEST", scored_largest)
+    monkeypatch.setattr(sat_costed, "costs_of", one_cost)
+    with pytest.raises(ValueError, match="No state of the turn has the costs of two first"):
+        sat_marked.learned_marks(formulas, 7, **numbers | {"turns": 1})
+    assert len(levels) == asked
 
 
 def test_a_learned_score_with_whole_numbers_makes_fewer_guesses():

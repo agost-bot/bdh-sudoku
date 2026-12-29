@@ -385,7 +385,9 @@ def test_the_levels_lose_least_against_a_class_for_each_cost():
     assert levels.tolist() == [] and lost == pytest.approx(((70 / 3 - 10) + 10 + 5) / 3)
     assert learned.levels_of(targets[:0], costs, 3)[0].tolist() == []
     # A cost that a score cannot have is an error: the sums of the costs would be wrong.
-    for wrong in (costs + 2**52, costs - 2**53, costs * 2**60):
+    # The size of the smallest whole number of 8 bytes is no number of 8 bytes.
+    least = np.array([-(2**63), 0, 1, 2])
+    for wrong in (costs + 2**52, costs - 2**53, costs * 2**60, least):
         with pytest.raises(ValueError, match="The costs are too large"):
             learned.levels_of(targets, wrong, 2)
 

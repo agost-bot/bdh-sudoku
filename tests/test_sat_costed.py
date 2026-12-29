@@ -439,6 +439,21 @@ def test_a_score_is_learned_in_turns(monkeypatch):
     kind, _, _ = sat_costed.learned_score(formulas, 7, kind="opposite", **numbers | {"turns": 1})
     assert kind.kind == "opposite" and kind.layers[0][0].shape == (3, 16)
 
+    # A fit compares the costs of the first guesses of one state. A turn in which no state
+    # has two of them teaches nothing: the loss of each score is 0 there. This is an
+    # error, and no score with the random weights of the start.
+    def one_cost(given, score, seed, numbers, workers=1):
+        (read, cost, there), facts = real(given, score, seed, numbers, workers)
+        there[:, 1:] = False
+        assert there.any() and not sat_costed.usable(there)
+        return (read, cost, there), facts
+
+    assert sat_costed.usable(np.array([[True, False], [True, True]]))
+    assert not sat_costed.usable(np.zeros((0, 4), dtype=bool))
+    monkeypatch.setattr(sat_costed, "costs_of", one_cost)
+    with pytest.raises(ValueError, match="No state of the turn has the costs of two first"):
+        sat_costed.learned_score(formulas, 7, **numbers | {"turns": 1})
+
 
 def test_a_learned_score_makes_fewer_guesses_than_the_rule_of_the_model():
     """A short training on small formulas, and searches of other and larger formulas."""

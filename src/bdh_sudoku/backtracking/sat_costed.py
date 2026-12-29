@@ -148,8 +148,11 @@ def open_rule(false, formula, rng):
     """The rule of Jeroslow and Wang, a known rule of hand-written solvers, as a second
     measure: as `short_rule`, but a clause that is already true weighs nothing. A clause
     with k literals of free variables weighs 2 to the power of -k there: 4, 2 and 1 are
-    these weights for 2, 3 and 4 literals, times 16. The rule reads what no score here
-    reads: which clauses are already true."""
+    these weights for 2, 3 and 4 literals, times 16. A clause with more than 4 such
+    literals weighs 1 too (`SIZES`), which is more than that rule gives it: the function
+    is the rule of Jeroslow and Wang for formulas whose clauses have 4 literals at most,
+    as those of the experiments. The rule reads what no score here reads: which clauses
+    are already true."""
     weight = reads(false, formula, open_only=True)[:, : len(SIZES)] @ np.array([4, 2, 1])
     weight = np.where(np.repeat(free_of(false), 2), weight, -1)
     return int(np.argmax(weight))
@@ -394,6 +397,19 @@ def loss_of(scores, target, there):
     return float(((gap**2).sum(axis=1) / count[:, 0]).mean()) if len(gap) else 0.0
 
 
+def usable(there):
+    """Say if a fit can learn from the tried literals `there` (states, tried). A fit
+    compares the costs of the literals of one state (`loss_of`): with no state that has two
+    of them, the loss of each score is 0."""
+    return bool((np.asarray(there).sum(axis=1) >= 2).any())
+
+
+def nothing_to_learn():
+    """Return the error of a turn whose states teach nothing (`usable`)."""
+    text = "No state of the turn has the costs of two first guesses: a score learns nothing"
+    return ValueError(f"{text} from it. Give more formulas, or a larger limit of a search.")
+
+
 def fit(read, cost, there, numbers, seed, kind="both"):
     """Fit a net to the costs of first guesses with gradient descent, and return a
     `Score` and the loss of its numbers on these costs.
@@ -465,7 +481,9 @@ def learned_score(formulas, seed, workers=1, kind="both", **numbers):
 
     `numbers` replaces numbers of `NUMBERS`. The facts of a turn are those of `costs_of`,
     `loss` (the loss of the new score on the costs of the turn), and `flat` (the loss of
-    one number for each literal: what a score gets that reads nothing).
+    one number for each literal: what a score gets that reads nothing). A turn in which no
+    state has the costs of two first guesses is a `ValueError` (`usable`): a low limit of
+    a search can stop each search of a cost.
     """
     unknown = set(numbers) - set(NUMBERS)
     if unknown:
@@ -481,6 +499,8 @@ def learned_score(formulas, seed, workers=1, kind="both", **numbers):
             [formulas[place] for place in chosen], score, [seed, turn], numbers, workers
         )
         read, cost, there = tables
+        if not usable(there):
+            raise nothing_to_learn()
         score, loss = fit(read, cost, there, numbers, seed + 1000 * turn, kind)
         flat = loss_of(np.zeros(cost.shape), np.log(cost), there)
         scores.append(score)

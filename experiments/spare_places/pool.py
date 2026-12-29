@@ -124,8 +124,11 @@ def more_units(layout, grids, limit=LIMIT):
     that the rules do not name (lists of cells), and the facts of the count. The units are
     None if the search finds more than `limit` sets, if a set has candidates of more than
     one digit, or if a unit does not come with each digit: there is then no hand-written
-    model with these sets. No training reads this function."""
+    model with these sets. A layout with no answer ends the script with the reason. No
+    training reads this function."""
     side = len(layout)
+    if not len(grids):
+        raise SystemExit("The layout has no answer: there is no count and no lesson for it.")
     named = {tuple(rule) for rule in regions.rules(layout)}
     facts = {"answers": len(grids), "sets": None, "named": len(named), "more": None, "mixed": 0}
     try:

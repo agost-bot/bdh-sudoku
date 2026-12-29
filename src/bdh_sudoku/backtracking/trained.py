@@ -67,7 +67,9 @@ weights of a model, the script does not train them again.
 
 `--train` trains each weight again. The new weights and their facts then go to files with
 `.new` at the end of the name. They get the names of the two files when the comparison ends: a
-run that does not end leaves the old files as they are.
+run that does not end leaves the old files as they are. The summary of each run is written
+with `.new` at the end of its name first: a summary that cannot be written leaves the old
+files too. Two files of the script cannot have the same name, with this end or without it.
 
 A training can end with weights that are not exact, for example with few steps. Such a model
 can run with no end. Thus the script ends each run of a maze or of a formula after
@@ -1066,7 +1068,9 @@ def wrong(weights, inputs, targets, linear, device=None, part=65_536):
 
     device = _device(device)
     weights = np.asarray(weights)
-    size = int(np.abs(weights).sum(axis=1).max(initial=0))
+    # The size of a weight as a number of 8 bytes with a point: the size of -128 is no
+    # number of one byte, and a sum of sizes in a type with few bytes can wrap.
+    size = float(np.abs(weights.astype(np.float64)).sum(axis=1).max(initial=0))
     weights = torch.as_tensor(weights, device=device).float()
     examples = values = 0
     for begin in range(0, len(inputs), part):
@@ -1467,7 +1471,9 @@ def _show_kinds(fact):
 def _stored(weights_file, training_file):
     """Return the store of a weights file and the facts of its training, after a check: the
     two files must be for the same weights, and each task of the store must have each of its
-    blocks. A file that does not fit is a `shared.WrongArgument`."""
+    blocks. The facts of each model must have these blocks and no other one, each with the
+    number of weights that the block has in the store. A file that does not fit is a
+    `shared.WrongArgument`."""
     store = load(weights_file)
     again = "Train the weights again with --train."
     if not training_file.exists():
@@ -1482,7 +1488,38 @@ def _stored(weights_file, training_file):
         if set(blocks) != names:
             text = f"The weights `{name}` of the weights file do not have each block of their task."
             raise shared.WrongArgument(f"{text} {again}")
+        # The facts of another script have the same models, and chains in the place of
+        # blocks: `results/inner/` has three such files.
+        facts = training["weights"][name]
+        facts = facts.get("blocks") if isinstance(facts, dict) else None
+        facts = facts if isinstance(facts, list) else []
+        told = {fact.get("block"): fact for fact in facts if isinstance(fact, dict)}
+        if set(told) != names or len(told) != len(facts):
+            text = "The file with the facts of the training does not have the facts of each"
+            raise shared.WrongArgument(f"{text} block of the weights `{name}`. {again}")
+        for block, table in blocks.items():
+            if told[block].get("weights") != np.count_nonzero(table):
+                text = f"The block {block} of `{name}` does not have the number of weights of"
+                raise shared.WrongArgument(f"{text} the file with the facts. {again}")
     return store, training
+
+
+def places(path, ends):
+    """Return each place of a file of a script with the name `path`: the name with each end
+    of `ends`, as it is given and where a link goes. A script writes a file with such an
+    end first (`.new`, `.part`), and a write to a link goes to the file of the link."""
+    found = set()
+    for end in ends:
+        found.add(path.with_name(path.name + end).resolve())
+        found.add(path.resolve().with_name(path.resolve().name + end))
+    return found
+
+
+def apart(paths, ends):
+    """Say if no two files of `paths` have a place in common (`places`): a script then
+    writes no file of them into another one."""
+    found = [places(path, ends) for path in paths]
+    return not any(one & other for number, one in enumerate(found) for other in found[:number])
 
 
 def _run(arguments):
@@ -1493,6 +1530,12 @@ def _run(arguments):
         raise shared.WrongArgument("--searches and --steps must be 1 or more.")
     if min(options["random"], options["practice"]) < 0:
         raise shared.WrongArgument("--random and --practice must be 0 or more.")
+    # With --train, a new file has `.new` at the end of its name until the comparison ends,
+    # and the summary of each run is written with this end first.
+    names = ("weights_file", "training_file", "summary_file", "kinds_file")
+    if not apart([REPO_DIR / getattr(arguments, name) for name in names], ("", ".new")):
+        text = "Two files of the script have the same name, or one has the name of another"
+        raise shared.WrongArgument(f"{text} one with `.new` at its end.")
     if arguments.kinds:
         if min(options["random"], options["practice"]) < 5:
             text = "With --kinds, --random and --practice must be 5 or more: a fifth is the test."
@@ -1545,12 +1588,18 @@ def _run(arguments):
 
     # A model with weights that are not exact can run with no end: each run has a limit.
     summary = shared.compare(arguments, make, shared.ROUNDS)
+    summary_file = REPO_DIR / arguments.summary_file
+    staged = summary_file.with_name(summary_file.name + ".new")
+    summary_file.parent.mkdir(parents=True, exist_ok=True)
+    staged.write_text(json.dumps(summary, indent=2) + "\n")
+    # Each new file is whole now. Only then do they take the places of the old files: a
+    # summary that cannot be written leaves the old weights with the old summary. The files
+    # change their names one after the other: a run that stops between two of them leaves
+    # files of two runs.
     if arguments.train:
         for new, final in zip(written, files, strict=True):
             new.replace(final)
-    summary_file = REPO_DIR / arguments.summary_file
-    summary_file.parent.mkdir(parents=True, exist_ok=True)
-    summary_file.write_text(json.dumps(summary, indent=2) + "\n")
+    staged.replace(summary_file)
 
 
 def main():

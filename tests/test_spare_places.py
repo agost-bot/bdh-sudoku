@@ -134,6 +134,12 @@ def test_a_pool_that_does_not_fit():
     for unit in ((0, 1, 12), (0, 1, 12, 12), (0, 1, 12, 16), (-1, 0, 1, 12), (0, 1, 2, 3, 4)):
         with pytest.raises(ValueError, match="A unit of `more` has 4 different cells"):
             build(pool=2, more=[unit])
+    # A cell is a whole number: 13.9 is not the cell 13.
+    with pytest.raises(ValueError, match="A unit of `more` has 4 different cells"):
+        build(pool=2, more=[(0, 1, 12, 13.9)])
+    assert len(build(pool=2, more=[(0.0, 1.0, 12.0, 13.0)]).gx_weight) == len(
+        build(pool=2, more=MORE[:1]).gx_weight
+    )
     # A unit of `more` is no row, no column and no box, and it is there once.
     for units in ([(0, 1, 2, 3)], [(12, 8, 4, 0)], [(0, 1, 4, 5)], [MORE[0], MORE[0][::-1]]):
         with pytest.raises(ValueError, match="is there once, and it is no unit of `units`"):
@@ -473,6 +479,17 @@ def test_the_layouts_and_the_answers_of_a_check(scripts, monkeypatch):
     assert len(grids) == 288 and regions.fits(grids, TWO_ROWS).all()
     assert len({tuple(grid) for grid in grids.tolist()}) == 288
     assert len(pool.check_grids(FOUR_ROWS, 0, 0)) == 576
+    # A small layout with no answer has no count of its answers: the script says so.
+    none = pool.layout_of("small", "29")
+    assert len(pool.check_grids(none, 0, 0)) == 0
+    try:
+        pool.more_units(none, pool.check_grids(none, 0, 0))
+        reason = "no end"
+    except SystemExit as error:
+        reason = str(error)
+    except ValueError as error:
+        reason = f"an error of the count: {error}"
+    assert reason == "The layout has no answer: there is no count and no lesson for it."
     # Those of the full grid have the random numbers of no lesson and of no comparison.
     calls = []
 
@@ -683,6 +700,11 @@ def test_the_lines_of_the_script_of_the_pool(scripts, pooled, monkeypatch, capsy
     assert np.array_equal(edges(given), edges(build(pool=1)))
     assert not options["problems"]["sudoku"].known(pool.causes_of(TWO_ROWS, MORE), SIZE)
     assert not {"report", "progress", "keep"} & set(options)
+    # A layout with no answer ends the script with the reason, before a training.
+    calls.clear()
+    with pytest.raises(SystemExit, match="The layout has no answer"):
+        run(pool, monkeypatch, capsys, "layout=29")
+    assert not calls and capsys.readouterr().out.startswith("small size, layout 29, pool 4, ")
 
     # The largest number of trainings of a chain.
     calls.clear()
@@ -1148,6 +1170,10 @@ def test_the_logs_of_the_small_size(scripts):
         for chain, lines in log["chains"].items():
             for line in lines:
                 solved(line, causes)
+                # With no pool, the script drops the 2 units that the answers of layout 9
+                # give before it says if the causes are known: `known` is false there,
+                # with the 64 sets of the check.
+                assert line["known"] is (name == "small_0_pool0")
                 if chain == "conflict":
                     assert line["in_use"] == {"empty_cell+no_place": causes}
                     assert line["places"] == {"empty_cell+no_place": 64}
@@ -1618,6 +1644,14 @@ def test_the_text_of_the_pool_and_the_logs(scripts):
     said(
         f"12 of 12 chains are solved, with {sum(line['trainings'] for line in none)} trainings, "
         "and `conflict` uses 64 of 64 places and 48 of 64."
+    )
+    # What the script does not handle, and the run of the logs that meets it.
+    missed = [line for line in none if not line["known"]]
+    assert len(missed) == 6 and {line["causes"] for line in missed} == {64}
+    assert read_run("small_9_pool0")["check"]["sets"] == 64
+    said(
+        "The run `small_9_pool0` meets this: each of its 6 lines says `known: false` for the "
+        "64 sets of the check."
     )
     said("with 78 sets). The chain `conflict` is solved for both seeds, with one training each")
     said("and uses 78 of the 80 places")

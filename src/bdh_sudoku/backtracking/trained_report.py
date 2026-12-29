@@ -907,8 +907,21 @@ def _overlap(training, test, theirs):
     )
 
 
-def overlap_text(counts):
-    """Return the text of the result of `overlap`."""
+def ran(summary):
+    """Return for each task the number of problems that the comparison of a summary ran.
+    With `--sample`, or with a number of problems in the arguments of the script, these are
+    fewer than the problems of the sets (`shared.compare`)."""
+    return {
+        "sudoku": summary["sudoku"]["puzzles"],
+        "maze": sum(part["mazes"] for part in summary["mazes"]["sets"]),
+        "sat": sum(part["formulas"] for part in summary["formulas"]["sets"]),
+    }
+
+
+def overlap_text(counts, summary=None):
+    """Return the text of the result of `overlap`. Its counts are for each problem of the
+    sets of the comparison. With `summary`, the summary of a comparison, the line of a task
+    says so if that comparison ran fewer problems (`ran`)."""
     names = {"sudoku": "puzzles", "maze": "mazes", "sat": "formulas"}
     lines = []
     for task in trained.TASKS:
@@ -927,5 +940,11 @@ def overlap_text(counts):
             f" {fact['again']:,} of the {fact['test']:,} {name} of the test are also {name} of "
             f"the training."
         )
+        if summary is not None and ran(summary)[task] != fact["comparison"]:
+            line += (
+                f" The comparison of the summary ran {ran(summary)[task]:,} of the "
+                f"{fact['comparison']:,} {name}: the counts are for each one of the sets, and "
+                f"not for the {name} of that run."
+            )
         lines.append(line)
     return "\n".join(lines)
