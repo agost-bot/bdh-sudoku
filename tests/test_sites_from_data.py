@@ -397,11 +397,13 @@ def test_the_texts_of_the_experiment_and_the_logs():
     assert not repeats["sat", "clauses"]
     assert "the neuron number i is of the cell number i divided by the number of the digits" in flat
     assert "and its digit is the rest of this division." in flat
-    # What the sites still read of the model, and what a person still gives.
+    # What the sites still read of the model, and what is still given by hand.
     assert "Two checks read them (`inner._link_sites`):" in flat
-    assert "a person still gives the rows and the columns, for a refusal." in flat
+    assert "the rows and the columns are still given by hand, for a refusal." in flat
     assert "Links that are no grid, or a grid of another form, give the chain no training" in main
-    assert "A person wrote this form, and in it the two literals of a variable are a cause" in flat
+    assert (
+        "This form was written by hand, and in it the two literals of a variable are a cause"
+    ) in flat
     assert "(`inner.LITERAL_GROUPS`, `inner.CAUSE_GROUPS`)" in flat
     assert inner.LITERAL_GROUPS == ("alive", "force", "false", "trail")
     assert inner.CAUSE_GROUPS == ("pick", "decide", "undecide")
@@ -421,7 +423,7 @@ def test_the_texts_of_the_experiment_and_the_logs():
             "variables from the causes of the answers.",
         ),
         "fewer_targets": (
-            "A person gives the rows and the columns for that. A later experiment, "
+            "The rows and the columns for that are given by hand. A later experiment, "
             "`experiments/sites_from_data`, reads them from the links.",
         ),
     }

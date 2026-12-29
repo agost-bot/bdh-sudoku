@@ -146,7 +146,7 @@ tries of a guess of SAT (`sat_answers.guess_marks`), the two kinds of states of 
 of SAT, and what an answer of a formula is: a value for each variable is checked with the
 clauses (`sat_answers.states`).
 
-The lessons of the earlier runs have two sums more that a person wrote for one task: the
+The lessons of the earlier runs have two hand-written sums more for one task: the
 removal of candidates of Sudoku and that of SAT. With the answers of a count
 (`Problems.together`), both are the third sentence with a table that a count fills
 (`sentences.never_together`). A target can also be a **mark**, which says how a state was
@@ -312,7 +312,7 @@ and `no_place` of Sudoku. A learned neuron can then have a place in each of them
 
 Limits of the methods:
 
-- The method `derive` is for one form of chain, and a person made it for the chain `guess` of
+- The method `derive` is for one form of chain, and it was made by hand for the chain `guess` of
   Sudoku. It uses more than the examples: it asks the teacher for the targets of states that
   it makes. And it does not learn the weights of the counters and of the kinds one by one.
   It tries settings in which each group has the same weights, and in which a counter reads
@@ -2727,8 +2727,8 @@ def _unit_sites(layout, side, causes):
 
 
 # The groups of SAT that have sites with the sites "causes" (`_formula_sites`): those with
-# a neuron for each literal, and those with a neuron for each cause of the answers. A
-# person wrote these two lists, and the order of the neurons gives which neuron of a group
+# a neuron for each literal, and those with a neuron for each cause of the answers. These
+# two lists were written by hand, and the order of the neurons gives which neuron of a group
 # is which literal or which cause. What the answers give is which literals are one site.
 LITERAL_GROUPS = ("alive", "force", "false", "trail")
 CAUSE_GROUPS = ("pick", "decide", "undecide")
@@ -5742,7 +5742,7 @@ def _forced_states(order, causes, grids, others):
     the state, and each answer inside has the candidate. No cause and no sentence goes
     into a target. The causes say for which sets of candidates the states are made, and
     the number of a candidate says which causes are a place: the candidate of a digit in
-    a place has the number place * side + digit. A person wrote this number, and no
+    a place has the number place * side + digit. This number was written by hand, and no
     search finds the places.
 
     The states of the test are the states of the training, with the count of the answers
@@ -6035,7 +6035,7 @@ def _formula_lesson(size, formulas, random, few, seed, problems=None):
     literals of a pair (`sat_answers.both`). One such answer or more is a case of
     `failed`, and so is an answer of `together` that does not have exactly one literal of
     each cause. With a table that has the pairs of the causes only (`outside` is 0), the
-    targets are those of the sum of a person, so the check with the teacher holds.
+    targets are those of the hand-written sum, so the check with the teacher holds.
     """
     _answer_numbers(random, few)
     found = formula_causes(size, formulas, seed, problems)

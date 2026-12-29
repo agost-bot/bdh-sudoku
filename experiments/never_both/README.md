@@ -239,21 +239,23 @@ the task.
 ## 7. Against the two limits of the project
 
 The project asks for one training method that gives a model the rules of a task from examples, with
-no step that a person designs for the task. Two limits stand in the way.
+no step that is designed by hand for the task. Two limits stand in the way.
 
 - **Limit 1, a teacher gives the targets.** Nothing moved. No teacher runs here, as in each training
   from answers of this project, and the sums that make a target from a cause are still written by
   hand.
-- **Limit 2, people choose the layout.** Nothing moved. The measurement adds a fact to it: the form
-  of what a training reads from answers, the cause, is itself a choice of a person, and it leaves
-  out rules of this other form. The one training that ran, on puzzles of the knight with one seed,
-  gives a model that is wrong for each of 500 puzzles with as few clues as the search finds, and no
-  check of that training says so: each check of a training reads the causes. The other numbers of
-  the wrong grids, for the other seed, for more clues and for the task `consecutive`, are runs of
-  the hand-written model of Sudoku: no training ran for them.
-- **What a person chose here.** The two tasks, as known kinds of Sudoku with a rule of this form.
-  The numbers of the counts, of the answers and of the puzzles. The search for the answers and the
-  puzzles, which knows the rule of the task: it makes the examples, as the data of a task would.
+- **Limit 2, the layout is chosen by hand.** Nothing moved. The measurement adds a fact to
+  it: the form of what a training reads from answers, the cause, is itself a choice by hand,
+  and it leaves out rules of this other form. The one training that ran, on puzzles of the
+  knight with one seed, gives a model that is wrong for each of 500 puzzles with as few
+  clues as the search finds, and no check of that training says so: each check of a training
+  reads the causes. The other numbers of the wrong grids, for the other seed, for more clues
+  and for the task `consecutive`, are runs of the hand-written model of Sudoku: no training
+  ran for them.
+- **What was chosen by hand here.** The two tasks, as known kinds of Sudoku with a rule of
+  this form. The numbers of the counts, of the answers and of the puzzles. The search for
+  the answers and the puzzles, which knows the rule of the task: it makes the examples, as
+  the data of a task would.
 
 ## 8. What this does not show
 

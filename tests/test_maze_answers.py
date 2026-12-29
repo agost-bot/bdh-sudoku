@@ -326,8 +326,8 @@ def test_what_the_steps_have_in_common_gives_the_roles_of_a_state(monkeypatch):
     none = maze_answers.move_roles(here[:0], free[:0], arrive[:0], found)
     assert none["enters"].shape == (0, 9) and none["can_move"].shape == (0, 1)
     monkeypatch.undo()
-    # With the rule of the grid, the roles are those of the sums over the links that a
-    # person wrote, in each random state: the steps give the same targets.
+    # With the rule of the grid, the roles are those of the hand-written sums over the
+    # links, in each random state: the steps give the same targets.
     for size in (SIZE, FULL):
         known = maze_answers.known_moves(size.rows, size.columns)
         states = trained.maze_random(3000, size.rows, size.columns, 8)
@@ -396,8 +396,8 @@ def test_mazes_that_are_all_alike_pass_the_checks_with_a_wrong_rule():
 def test_a_grid_of_one_row_has_a_rule_that_is_too_narrow():
     """In a grid of one row, a step into the cell at an end has one neighbor as the place
     of the search, which is thus never free. A state with a free place, which no search
-    has and a random state can have, then gets other targets than the sum that a person
-    wrote: a lesson refuses such a grid (`inner._maze_lesson`)."""
+    has and a random state can have, then gets other targets than the hand-written
+    sum: a lesson refuses such a grid (`inner._maze_lesson`)."""
     grid, near = maze_answers.known_moves(1, 3), maze_answers.known_links(1, 3)
     assert grid["always"]["here"].tolist() == [[0, 1, 0], [0, 0, 0], [0, 1, 0]]
     assert grid["never"]["free"].tolist() == [[0, 1, 0], [0, 0, 0], [0, 1, 0]]

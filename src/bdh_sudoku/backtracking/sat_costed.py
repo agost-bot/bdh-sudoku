@@ -31,8 +31,8 @@ The terms:
 `learned_score` runs the count and the fit in turns. It reads formulas only: no answer of
 a formula, no teacher, and no model. The rule of its searches is the rule of the task: a
 clause with one alive literal makes this literal true, and a clause with none is a
-conflict. A person chose what a literal reads, the form of the net, and the numbers of
-`NUMBERS`.
+conflict. What a literal reads, the form of the net, and the numbers of `NUMBERS` were
+chosen by hand.
 """
 
 import dataclasses
@@ -134,7 +134,7 @@ def random_rule(false, formula, rng):
 
 
 def short_rule(false, formula, rng):
-    """A rule that a person wrote, as a measure: the literal with the most weight of the
+    """A hand-written rule, as a measure: the literal with the most weight of the
     clauses that have it, where a clause with 2 alive literals weighs 4, one with 3 weighs
     2, and one with more weighs 1. The first such literal of a free variable is true. This
     is the rule of Jeroslow and Wang on what a score reads. It is not that rule itself:

@@ -1,11 +1,11 @@
 # Spare places: regions whose answers give more sets than the model has rules
 
 The model of Sudoku has one place for each rule of Sudoku, and no place more.
-`experiments/other_regions` gave the trainings a fourth task, a Sudoku with other regions, and found
-this as its limit: the answers of most layouts of regions give more sets than their rules name, the
-model has no places for them, and so a person chose the regions of that task to fit the model. This
-experiment gives the model spare places, changes the training so that it can use them, and counts
-how many layouts fit then.
+`experiments/other_regions` gave the trainings a fourth task, a Sudoku with other regions,
+and found this as its limit: the answers of most layouts of regions give more sets than
+their rules name, the model has no places for them, and so the regions of that task were
+chosen by hand to fit the model. This experiment gives the model spare places, changes the
+training so that it can use them, and counts how many layouts fit then.
 
 **The short result.** Section 1 has the words. In short: a **layout** is a way to cut the grid into
 regions, a **unit** is a set of cells that holds each digit once in each answer, as a row does, and
@@ -43,7 +43,7 @@ rule chains for Sudoku: `conflict`, `naked` and `writes`.
 - **Against the two limits of the project** (section 9). No teacher runs, as before. The regions of
   a task need not give exactly as many sets as the model has places. The layouts of the runs were
   still chosen to fit the pool, by the count. The size of the pool and the form of its places are
-  new choices of a person, and each other choice of the layout is as before.
+  new choices by hand, and each other choice of the layout is as before.
 
 ## 1. The words
 
@@ -113,11 +113,11 @@ compares the two on 40 puzzles of the small size, run by run. The third chain, `
 neurons, and a pool does not change it.
 
 The same function has a second new argument, `more`: a list of units. The model then has the
-hand-written rules of these units too, in the first places of the pool. No training reads such a
-model. It is the model of the check: what a person would write for a layout whose answers give these
-units. A region that is a row or a column is one unit, and it gets its rule neurons once: before
-this change, the model of such a layout had two neurons for one rule, and the comparison with a
-learned rule would have said that the two differ.
+hand-written rules of these units too, in the first places of the pool. No training reads
+such a model. It is the model of the check: what would be written by hand for a layout whose
+answers give these units. A region that is a row or a column is one unit, and it gets its
+rule neurons once: before this change, the model of such a layout had two neurons for one
+rule, and the comparison with a learned rule would have said that the two differ.
 
 ## 4. A training with spare places
 
@@ -284,12 +284,12 @@ rounds.
 
 ## 7. The trainings of the full size
 
-A layout of the full size has the name of its line of the count: `3:30` is the layout of the walk
-with the seed 3 after 30 trades. **The 4 layouts of the runs** are 2:30, 3:30, 4:4 and 5:30: the
-first 4 lines of the count whose answers give 1 to 5 units more. So the count chose them, because
-they fit the pool, and no person looked at their regions. The count of a layout reads the first 120
-answers of the lesson of the seed 0, so it is no check of its own for these runs: the line `check`
-of a log counts 1,000 other answers.
+A layout of the full size has the name of its line of the count: `3:30` is the layout of the
+walk with the seed 3 after 30 trades. **The 4 layouts of the runs** are 2:30, 3:30, 4:4 and
+5:30: the first 4 lines of the count whose answers give 1 to 5 units more. So the count
+chose them, because they fit the pool, and nobody looked at their regions. The count
+of a layout reads the first 120 answers of the lesson of the seed 0, so it is no check of
+its own for these runs: the line `check` of a log counts 1,000 other answers.
 
 A training of the chain `writes` with the pool of 5 starts with 10,368 inner neurons, 4 for each of
 the 2,592 places. It takes about 30 minutes on the graphics card of the runs. During a run,
@@ -332,7 +332,7 @@ the layout, of 9. Section 8 says why it is in the table.
   give, and the hand-written model with the rules of the layout alone does not. Both solve each
   puzzle. As a mean of the 2,000 puzzles with one answer, the model of the check makes 55.36 against
   216.49 guesses for 3:30, and 17.44 against 85.23 guesses for 5:30. The learned model runs as the
-  model of the check, so it has this from its lesson: no person named these units.
+  model of the check, so it has this from its lesson: no unit was named by hand.
 
 ## 8. Why the chain `writes` is not solved for 2:30 and 4:4
 
@@ -408,13 +408,13 @@ with two seeds each, counts what the trainings make in the cells that two units 
 the chain with one rule more for what an inner neuron may read. Its text has the result. The runs
 and the numbers of this text are as they were.
 
-## 9. What a person chose, and the two limits of the project
+## 9. What was chosen by hand, and the two limits of the project
 
 The project asks for one training method that gives a model the rules of a task from examples, with
-no step that a person designs for the task. `experiments/other_regions` has the list of what a
-person added for a Sudoku with other regions. This is what changes with the pool.
+no step that is designed by hand for the task. `experiments/other_regions` has the list of what was
+added by hand for a Sudoku with other regions. This is what changes with the pool.
 
-**New choices of a person.**
+**New choices by hand.**
 
 1. **The size of the pool:** 5 units at the full size and 4 at the small size. With 5
    units and 4 neurons for a place, a training of `writes` fills most of the memory of the
@@ -427,23 +427,24 @@ person added for a Sudoku with other regions. This is what changes with the pool
 4. **The trainings of a chain at the full size:** 1 or 2 for `writes` (`tries`), where a
    chain has up to 8 by default. A training of `writes` takes half an hour.
 5. **The layouts of the runs of the full size:** the first 4 of the count that fit the pool
-   with units more. A count chose them, by a rule that a person set.
+   with units more. A count chose them, by a rule set by hand.
 
 **Against the two limits.**
 
 - **Limit 1, a teacher gives the targets.** Nothing moved. No teacher runs, as in
   `experiments/other_regions`: a lesson is puzzles and their answers. The sums that make a target
-  from a cause are still those that a person wrote for Sudoku. The model of the check, the count of
+  from a cause are still those written by hand for Sudoku. The model of the check, the count of
   the sets before a training and the look at the weights are checks: no training reads them.
-- **Limit 2, people choose the layout: the regions of the task.** One item moved in part. Before,
-  the answers of the regions had to give exactly as many causes as the model has places, and a
-  person chose such regions: 3 of the 1,050 random layouts of the count have them. With the pool and
-  the change of the training, a layout needs places for its units and no more: by the count, 102 or
-  more of the 1,050 have the places. The layouts of the runs are the first 4 of these with units
-  more, so they were still chosen to fit: by a count, and not by a person who looks at regions. The
-  trainings give less than the places: all three chains are solved for 2 of the 4 layouts of the
-  full size that have a run of `writes`. 72 of the 99 layouts that the pool adds have a pair of
-  units as the 2 that are not solved.
+- **Limit 2, the layout is chosen by hand: the regions of the task.** One item moved in
+  part. Before, the answers of the regions had to give exactly as many causes as the model
+  has places, and such regions were chosen by hand: 3 of the 1,050 random layouts of the
+  count have them. With the pool and the change of the training, a layout needs places for
+  its units and no more: by the count, 102 or more of the 1,050 have the places. The layouts
+  of the runs are the first 4 of these with units more, so they were still chosen to fit: by
+  a count, and not by hand from a look at the regions. The trainings give less than the
+  places: all three chains are solved for 2 of the 4 layouts of the full size that have a
+  run of `writes`. 72 of the 99 layouts that the pool adds have a pair of units as the 2
+  that are not solved.
 - **Limit 2, the other items.** Nothing moved. Which neurons learn together, what each block reads,
   the examples of a lesson and the settings of a training are those of Sudoku, written by hand, but
   for the number of the trainings of a chain (choice 4). The units more are not among them: the

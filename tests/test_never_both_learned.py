@@ -535,7 +535,7 @@ def test_the_numbers_of_the_text(scripts):
         chains, runs = read_run(name)
         counted = name in SMALL_COUNTS
         assert all(line["exact"] and line["trainings"] == 1 for line in chains.values())
-        removal = "the count" if counted else "the sum of a person"
+        removal = "the count" if counted else "the hand-written sum"
         rule = "another" if counted else "that of the model of Sudoku"
         assert f"| `{name}` | {removal} | 3 of 3 | 1 | {rule} |\n" in text
         row = f"| `{name}` | {hand[0]:,} | {hand[1]} | {mine[0]:,} | {mine[1]} |\n"

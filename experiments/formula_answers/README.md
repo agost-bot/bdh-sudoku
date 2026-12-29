@@ -32,7 +32,7 @@ The results:
   model with 5 variables has few states, so its checks say little that the training did not see
   (section 4).
 - **The tables are the hand-written ones, but for one seed.** The 96 chains have 168 learned tables,
-  and 166 of them are the table that a person wrote for the model, weight for weight. The 2 others
+  and 166 of them are the table written by hand for the model, weight for weight. The 2 others
   are the table of the block `sound` of the seed 103 at each size: the same lesson of the small
   sizes and the same seed, trained two times. In a replay of these trainings the table has the
   weight -2 where the hand-written one has -1, and it gives the same output in each state (section
@@ -60,10 +60,10 @@ What this does not do:
   and `can_branch`, the answers give which two literals are one variable. The sums that make the
   targets from these pairs are written by hand, and they are the rule of the teacher, written again
   with the causes in the place of the variables. Only `conflict` learns from a mark that names no
-  rule, and a person chose which states have the mark.
+  rule, and the states that have the mark were chosen by hand.
 - **The layout is by hand.** Which blocks there are, what each reads, which neurons are inner, the
   sites of the shared weights, the two kinds of states and their shares, and the settings of each
-  chain are chosen by a person, with knowledge of the rules (section 8).
+  chain are chosen by hand, with knowledge of the rules (section 8).
 - **The search does not get better.** The learned tables give the outputs of the hand-written ones,
   so the model guesses the first variable with no value, as before. A guess that learns from the
   cost of a search, as the Sudoku of this repository has, is a later step.
@@ -96,7 +96,7 @@ What this does not do:
   what the count of a clause means.
 - A **cause** is a set of literals of which each answer has exactly one true literal. A cause is
   **open** in a state if each of its literals is alive.
-- The **hand-written** weights are the weights that a person wrote for the model before any
+- The **hand-written** weights are the weights written by hand for the model before any
   training. They are the reference here: a learned table is compared with the hand-written one.
 - A chain is **solved** if a training gives whole numbers that give each target of each example. A
   **seed** sets the random numbers of a run: the formulas, the states and the batches. A
@@ -155,13 +155,14 @@ fails, and the lesson is still made.
   not exactly one. The search reads the answers and no formula, so it returns no clause. One clause
   has the literals of a cause: a clause with a variable and its opposite, which a made-up formula
   can have.
-- **The targets from the causes.** For `values`, `writes` and `can_branch`, sums over the causes
-  give the targets (`sat_answers.cause_roles`). A cause is open if each of its literals is alive.
-  `force` gets, for a literal, that its cause is open. `pick` gets the first open cause, and
-  `can_branch` that there is one. A neuron of `writes` gets the number of the clauses that force the
-  other literal of its cause, and 1 more for a guess: a guess makes the second literal of its cause
-  false, and a guess that is taken back the first one. A person wrote these sums. They are the rule
-  of the teacher, with the causes of the answers in the place of the variables.
+- **The targets from the causes.** For `values`, `writes` and `can_branch`, sums over the
+  causes give the targets (`sat_answers.cause_roles`). A cause is open if each of its
+  literals is alive. `force` gets, for a literal, that its cause is open. `pick` gets the
+  first open cause, and `can_branch` that there is one. A neuron of `writes` gets the number
+  of the clauses that force the other literal of its cause, and 1 more for a guess: a guess
+  makes the second literal of its cause false, and a guess that is taken back the first one.
+  These sums were written by hand. They are the rule of the teacher, with the causes of the
+  answers in the place of the variables.
 - **What an answer is.** The target of `conflict` is the mark that a state is sound, and no sum over
   causes gives it. It comes from states of two kinds that are made from a formula and its answer
   (`sat_answers.states`). In the first kind the answer is inside: each literal that is true in the
@@ -448,7 +449,7 @@ The small size, the seeds 100 to 105 (`logs/fresh_small.log`):
   chain trains with a lesson of the sizes of the small model at both sizes, with the same seed, and
   the full model then gets the weights of a clause at each of its 240 clauses. The model of this
   seed has other edges than the hand-written model (`hand_edges` of the logs is false).
-- So the training does not always end at the weights that a person wrote. It ends at whole numbers
+- So the training does not always end at the hand-written weights. It ends at whole numbers
   that give each target of each example, and for this block more than one table does.
 
 ## 7. Thirty more seeds for the chain `values`
@@ -501,9 +502,9 @@ the small size gave the line of `logs/values_small.log` again but for its second
 
 ## 8. What this changes, and what is still by hand
 
-The project asks for one training method that gives a model the rules of a task from examples, with
-no step that a person designs for the task. Two limits stand in the way. This part says where each
-stands for the formulas after this experiment.
+The project asks for one training method that gives a model the rules of a task from
+examples, with no step that is designed by hand for the task. Two limits stand in the way.
+This part says where each stands for the formulas after this experiment.
 
 **Limit 1: a teacher gives the targets.**
 
@@ -523,7 +524,7 @@ stands for the formulas after this experiment.
   has no value while both of its literals are alive, that the guess is for the first such variable
   and makes its first literal true, that a clause forces a literal only while its variable has no
   value, and that a forced literal makes the other literal of its cause false. These three chains
-  learn weights for a rule that a person wrote down as targets. The teacher is gone, and the
+  learn weights for a rule that is written down by hand as targets. The teacher is gone, and the
   knowledge of the rule is not.
 - **The clauses are outside.** The search for the causes cannot find a clause, and no training
   learns to read one. The attention that counts the alive literals of a clause is hand-written.
@@ -531,7 +532,7 @@ stands for the formulas after this experiment.
   had the teacher. A later experiment, `experiments/maze_ways`, trains it from mazes and their ways
   out.
 
-**Limit 2: people choose the layout.**
+**Limit 2: the layout is chosen by hand.**
 
 - **Not moved.** The blocks, the groups that each block reads, which neurons are inner, and the
   number of the places for them are those of the hand-written model.

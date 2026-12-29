@@ -211,7 +211,7 @@ def test_the_searches_of_formulas_that_no_training_read(
     assert "same" not in lines[0]["sets"][0]
     rules = {"present": sat_costed.first_rule, "hand": sat_costed.short_rule}
     rules |= {"open": sat_costed.open_rule}
-    # The two rules of a person are two rules: their searches differ.
+    # The two hand-written rules are two rules: their searches differ.
     assert lines[2]["sets"] != lines[3]["sets"]
     for line in lines[:4]:
         for one, (_, formulas) in zip(line["sets"], quiz, strict=True):
@@ -355,7 +355,7 @@ def test_the_logs_and_the_numbers_of_the_text(train, searches):
         assert [one["answers"] for one in line["sets"]] == [
             one["answers"] for one in fresh[0]["sets"]
         ]
-    # The two rules of a person are two lines with other numbers.
+    # The two hand-written rules are two lines with other numbers.
     assert all(a["guesses"] != b["guesses"] for a, b in zip(fresh[2]["sets"], fresh[3]["sets"]))
     # A line of the log is the searches of its score: one score, with the set of 10 variables.
     line, given = fresh[4], turns[0]
@@ -396,8 +396,8 @@ def test_the_logs_and_the_numbers_of_the_text(train, searches):
     names = {
         "the present model: the first variable is true": of("present"),
         "random": of("random"),
-        "written by a person, on what a score reads": of("hand"),
-        "written by a person: the rule of Jeroslow and Wang": of("open"),
+        "hand-written, on what a score reads": of("hand"),
+        "hand-written: the rule of Jeroslow and Wang": of("open"),
         "**learned, reads both: first turn**": of("turn", "both", 0),
         "learned, reads both: second turn": of("turn", "both", 1),
         "learned, reads the literal only: first turn": of("turn", "own", 0),
@@ -427,7 +427,7 @@ def test_the_logs_and_the_numbers_of_the_text(train, searches):
     assert text_of in flat
     text_of = f"The present rule makes {cell([present], 3, 'guesses')}, which is"
     text_of = f"{text_of} {min(ratios):.1f} to {max(ratios):.1f} times as many, and the rule of"
-    text_of = f"{text_of} Jeroslow and Wang, a known rule that a person wrote, makes"
+    text_of = f"{text_of} Jeroslow and Wang, a known hand-written rule, makes"
     assert f"{text_of} {cell([opened], 3, 'guesses')}." in flat
     text_of = "The scores of the second turn, which the method gives at its end, make"
     assert f"{text_of} {cell(second, 3, 'guesses')}." in flat
@@ -464,7 +464,7 @@ def test_the_logs_and_the_numbers_of_the_text(train, searches):
     text_of = f"The learned score makes {cell(both, 4, 'guesses')} guesses against"
     text_of = f"{text_of} {cell([present], 4, 'guesses')}, and takes back {cell(both, 4, 'backs')}"
     assert f"{text_of} against {cell([present], 4, 'backs')}." in flat
-    text_of = f"The two rules of a person take back {cell([hand], 4, 'backs')} and"
+    text_of = f"The two hand-written rules take back {cell([hand], 4, 'backs')} and"
     text_of = f"{text_of} {cell([opened], 4, 'backs')}, far fewer, and make more guesses"
     assert f"{text_of} ({cell([hand], 4, 'guesses')} and {cell([opened], 4, 'guesses')})." in flat
     own, opposite = of("turn", "own", 0), of("turn", "opposite", 0)
@@ -527,7 +527,7 @@ def test_the_part_of_the_main_text():
     text_of = "the scores of the first turn of the six trainings make"
     text_of = f"{text_of} {min(values):.2f} to {max(values):.2f} guesses for a formula, the"
     text_of = f"{text_of} present rule {present['sets'][3]['guesses'] / 2000:.2f}, and the rule"
-    text_of = f"{text_of} of Jeroslow and Wang, which a person wrote,"
+    text_of = f"{text_of} of Jeroslow and Wang, which is hand-written,"
     assert f"{text_of} {opened['sets'][3]['guesses'] / 2000:.2f}." in flat
     text_of = f"The scores of the second turn make {min(second):.2f} to {max(second):.2f}."
     assert text_of in flat and len(second) == len(values) == 6

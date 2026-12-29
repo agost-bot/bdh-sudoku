@@ -14,7 +14,7 @@ small="size=small task=corners compare=2000 share=0.0 device=cpu workers=4 threa
 # A run on the processor does not see the graphics card: the optimizer of torch takes
 # memory of a card that it sees, also for a training on the processor. The setting is for
 # these four runs only: a run of the full size sees the cards that the caller gave it.
-# The sum that a person wrote for the removal, for the comparison.
+# The hand-written sum for the removal, for the comparison.
 CUDA_VISIBLE_DEVICES= ./run.sh small_sums_0 $learn $small seeds=0 notes=notes/small_sums_0.txt
 # The removal of the count.
 CUDA_VISIBLE_DEVICES= ./run.sh small_count_0 $learn $small seeds=0 together=2000 \

@@ -16,7 +16,7 @@ no lesson and in no check of a seed of the logs (`new`): a short formula can com
 
 **The lines.** The searches with the guess of the present model (`rule` "present": the
 first variable with no value is true), with random guesses (`rule` "random"), with two
-rules that a person wrote (`rule` "hand": `sat_costed.short_rule`, which reads what a
+hand-written rules (`rule` "hand": `sat_costed.short_rule`, which reads what a
 score reads, and `rule` "open": `sat_costed.open_rule`, the rule of Jeroslow and Wang,
 which leaves out the clauses that are already true), and with the score of each turn of
 each training of the logs (`rule` "turn"). `sets` has the facts of the searches of each

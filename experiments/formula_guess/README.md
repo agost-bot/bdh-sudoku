@@ -6,7 +6,7 @@ searches alone, with no teacher and with no answer of a formula. In plain search
 with 50 variables that no training read, the scores of the first turn of the six trainings make
 22.55 to 24.91 guesses for a formula: each number is a mean of the 2,000 formulas, and the two are
 the lowest and the highest of the six trainings. The present rule makes 240.20, which is 9.6 to 10.7
-times as many, and the rule of Jeroslow and Wang, a known rule that a person wrote, makes 35.62. The
+times as many, and the rule of Jeroslow and Wang, a known hand-written rule, makes 35.62. The
 scores of the second turn, which the method gives at its end, make 23.95 to 25.82. A lesson has
 formulas with 20 and with 12 variables only.
 
@@ -90,8 +90,8 @@ highest of 6 trainings):
 |---|---|---|---|---|---|
 | the present model: the first variable is true | 5.90 | 15.11 | 37.92 | 240.20 | 5.39 |
 | random | 5.82 | 15.22 | 37.54 | 244.67 | 5.42 |
-| written by a person, on what a score reads | 5.08 | 9.47 | 15.42 | 36.58 | 5.98 |
-| written by a person: the rule of Jeroslow and Wang | 5.40 | 10.04 | 15.86 | 35.62 | 6.17 |
+| hand-written, on what a score reads | 5.08 | 9.47 | 15.42 | 36.58 | 5.98 |
+| hand-written: the rule of Jeroslow and Wang | 5.40 | 10.04 | 15.86 | 35.62 | 6.17 |
 | **learned, reads both: first turn** | 3.83 to 3.92 | 6.66 to 6.78 | 10.60 to 10.97 | 22.55 to 24.91 | 4.56 to 4.79 |
 | learned, reads both: second turn | 3.84 to 3.92 | 6.68 to 6.85 | 10.67 to 11.12 | 23.95 to 25.82 | 4.49 to 4.62 |
 | learned, reads the literal only: first turn | 5.02 to 5.11 | 9.22 to 9.67 | 15.03 to 16.73 | 36.27 to 44.69 | 5.47 to 5.94 |
@@ -105,8 +105,8 @@ highest of 6 trainings):
 |---|---|---|---|---|---|
 | the present model: the first variable is true | 3.59 | 11.49 | 32.55 | 232.22 | 0.38 |
 | random | 3.48 | 11.63 | 32.20 | 236.64 | 0.37 |
-| written by a person, on what a score reads | 1.69 | 4.09 | 7.62 | 24.82 | 0.06 |
-| written by a person: the rule of Jeroslow and Wang | 1.56 | 3.81 | 6.82 | 21.83 | 0.04 |
+| hand-written, on what a score reads | 1.69 | 4.09 | 7.62 | 24.82 | 0.06 |
+| hand-written: the rule of Jeroslow and Wang | 1.56 | 3.81 | 6.82 | 21.83 | 0.04 |
 | **learned, reads both: first turn** | 1.74 to 2.00 | 3.54 to 3.85 | 6.07 to 6.49 | 15.94 to 18.29 | 0.29 to 0.36 |
 | learned, reads both: second turn | 1.87 to 2.00 | 3.74 to 3.99 | 6.36 to 7.07 | 17.56 to 19.72 | 0.36 to 0.41 |
 | learned, reads the literal only: first turn | 1.85 to 2.03 | 4.25 to 4.93 | 7.79 to 9.96 | 25.25 to 34.39 | 0.09 to 0.13 |
@@ -120,8 +120,8 @@ Each number is a mean of the 2,000 formulas of a set, and a range is the lowest 
 the six trainings. No number is a bound for one formula or for another training. If nothing else is
 said, a learned score is the score of the first turn that reads both halves.
 
-- **The learned score makes far fewer guesses than the present rule, and fewer than the rules of a
-  person.** With 50 variables, the present rule makes 9.6 to 10.7 times as many guesses as a learned
+- **The learned score makes far fewer guesses than the present rule, and fewer than the hand-written
+  rules.** With 50 variables, the present rule makes 9.6 to 10.7 times as many guesses as a learned
   score, and takes back 12.7 to 14.6 times as many. The rule of Jeroslow and Wang
   (`sat_costed.open_rule`) is a known rule of hand-written solvers: a clause that is not yet true
   weighs more if it has fewer literals left. Against it, a learned score makes 30% to 37% fewer
@@ -153,7 +153,7 @@ said, a learned score is the score of the first turn that reads both halves.
   6 of 6. I did not look for the reason.
 - **Mixed formulas: fewer guesses, and about as many taken back.** These formulas are small and most
   need few guesses. The learned score makes 4.56 to 4.79 guesses against 5.39, and takes back 0.29
-  to 0.36 against 0.38. The two rules of a person take back 0.06 and 0.04, far fewer, and make more
+  to 0.36 against 0.38. The two hand-written rules take back 0.06 and 0.04, far fewer, and make more
   guesses (5.98 and 6.17). The cost that the score learns is the number of the guesses, and that is
   what it makes fewer.
 - **Each answer is right, and the rules agree.** For each of the 10,000 formulas, the search with
@@ -170,12 +170,12 @@ said, a learned score is the score of the first turn that reads both halves.
   and no function says what a neuron must give. This was so for the learned guess of Sudoku too. No
   answer of a formula is read either. That is not so for Sudoku: its training reads the answers of
   its puzzles.
-- **People choose the layout.** Not better here. A person chose what a literal reads (the three
-  sizes of a clause, for the literal and its opposite, with the clauses that are already true), the
-  form of the net, the cost (the number of the guesses), the formulas of a lesson and the numbers of
-  a training. The runs remove no step that
-  a person designs. They show that the method of the guess of Sudoku gives a much better guess for a
-  second task, with a net that was written for this task.
+- **The layout is chosen by hand.** Not better here. Chosen by hand: what a literal reads
+  (the three sizes of a clause, for the literal and its opposite, with the clauses that are
+  already true), the form of the net, the cost (the number of the guesses), the formulas of
+  a lesson and the numbers of a training. The runs remove no step that is designed by hand.
+  They show that the method of the guess of Sudoku gives a much better guess for a second
+  task, with a net that was written for this task.
 
 ## What a model with this guess would need
 

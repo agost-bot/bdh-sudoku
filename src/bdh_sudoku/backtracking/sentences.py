@@ -28,14 +28,14 @@ The sentences:
 5. `first`: of the things that the search can choose, it takes the first one in their order.
 
 The sentences 1 to 3 hold for each task whose answers have the tables: they are steps of
-logic from "exactly one" and "never both", and no choice of a person for a task. The
-sentences 4 and 5 are the order of the tries of the hand-written search. A person wrote all
-five. They say what the hand-written search needs from the neurons that it reads, and a
+logic from "exactly one" and "never both", and no choice by hand for a task. The
+sentences 4 and 5 are the order of the tries of the hand-written search. All five were
+written by hand. They say what the hand-written search needs from the neurons that it reads, and a
 lesson with these targets still tells such a neuron its role.
 
 `one_place` reads no rule, but it finds no place: its caller says which place of an
 answer each candidate has. For Sudoku this is the cell of a candidate, which the number of
-the candidate gives. A person wrote this number, as before this module.
+the candidate gives. This number was written by hand, as before this module.
 
 `inside` is no sentence of the search. It is a count for a **mark**: a state with an answer
 of a table inside is sound, whatever the neurons of the state say. A lesson with marks has

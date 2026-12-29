@@ -22,7 +22,7 @@ function here calls that rule function.
 - `cause_roles` gives the roles of the other rule neurons in a state from the causes. The
   answers give which literals are one variable. With the table of `never_together`, a
   count of the answers, each role is a sentence of `sentences.py`, which knows no task,
-  and the marks of the guess. With no table, the removal is a sum that a person wrote.
+  and the marks of the guess. With no table, the removal is a hand-written sum.
 
 What a state has of its formula comes from the hand-written attention of the model, as in
 each other training: the count of each clause (`tight`) and the number of the clauses that
@@ -311,7 +311,7 @@ def cause_roles(alive, force, decide, undecide, found, never=None):
     - `pick`: the first open cause (`sentences.first`). `can_branch`: there is one.
     - `falsify`: the number of causes that make the literal false.
 
-    With no table `never`, `falsify` is a sum that a person wrote: the rule of
+    With no table `never`, `falsify` is a hand-written sum: the rule of
     `trained.sat_roles`, with the causes of the answers in the place of the variables. For
     each other literal of the cause of the literal: the number of clauses that force that
     literal (`force`). For the first literal of a cause: 1 more if the guess of the cause
@@ -322,7 +322,7 @@ def cause_roles(alive, force, decide, undecide, found, never=None):
     (`never_together`), `falsify` is the sentence of the removal of Sudoku
     (`sentences.removed`): a literal that is **written** removes each literal that is never
     together with it. A literal is written once for each clause that forces it (`force`),
-    and once more by the guess (`guess_marks`). The sum of a person for the removal is
+    and once more by the guess (`guess_marks`). The hand-written sum for the removal is
     then not used. What writes a literal is still said by hand, here and in `states`. With
     a table that has the pairs of the causes and no other pair, the two sums give the same
     numbers.

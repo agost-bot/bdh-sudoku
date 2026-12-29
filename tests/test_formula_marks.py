@@ -466,7 +466,7 @@ def test_the_logs_and_the_numbers_of_the_text(learn):
     # The sentences of the short result and of what the runs say.
     text_of = f"the six scores make {spread(last, 3)} guesses for a formula. The present rule"
     text_of = f"{text_of} makes {mean(present, 3):.2f}, the rule of Jeroslow and Wang, a known"
-    text_of = f"{text_of} rule that a person wrote, makes {mean(known, 3):.2f}, and the six nets"
+    text_of = f"{text_of} hand-written rule, makes {mean(known, 3):.2f}, and the six nets"
     assert f"{text_of} of `../formula_guess` make {spread(columns[1], 3)}." in flat
     text_of = f"the second turn make {spread(last, 3)} guesses for a formula with 50 variables,"
     text_of = f"{text_of} and the nets with numbers with a point {spread(columns[0], 3)} and"
@@ -480,8 +480,8 @@ def test_the_logs_and_the_numbers_of_the_text(learn):
         assert (min(others) > present["sets"][number]["guesses"]) == (number == 4)
     text_of = "For each of the five sets, also those with 30 and with 50 variables, each of the"
     text_of = f"{text_of} six scores of the second turn makes fewer guesses than the present rule"
-    assert f"{text_of} and than each of the two rules of a person." in flat
-    text_of = "For the mixed formulas, the two rules of a person make more guesses than the"
+    assert f"{text_of} and than each of the two hand-written rules." in flat
+    text_of = "For the mixed formulas, the two hand-written rules make more guesses than the"
     assert f"{text_of} present rule." in flat
     seconds = sorted(line["seconds"] for line in last)
     assert "It takes under 10 seconds with 20 processes" in flat

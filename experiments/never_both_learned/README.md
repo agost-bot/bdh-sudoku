@@ -41,7 +41,7 @@ together.
   together. And the rule must fit the weights that the model ties (section 5): a rule for the
   digits 5 and 7 only would not.
 - **Against the two limits of the project** (section 6). Limit 1, the targets: a rule of the task
-  that is no cause now reaches the targets, with no sum for it by a person. Limit 2, the layout:
+  that is no cause now reaches the targets, with no hand-written sum for it. Limit 2, the layout:
   nothing moved.
 
 ## 1. The words
@@ -83,7 +83,7 @@ The task `corners` is made up for the small grid, where the knight leaves 24 ans
 each digit. The count finds 8: with the rule, the third cell of the second row and the second cell
 of the third row never have the same digit either, and that gives 4 pairs more. A digit in both of
 these cells would have only the two corners left in the first and in the last row. These 4 pairs
-follow from the rule and the rules of Sudoku together, and no person wrote them down.
+follow from the rule and the rules of Sudoku together, and none of them was written down by hand.
 
 A lesson has puzzles of the task and their answers. Nothing gives a training the rule, the pairs,
 or the fact that the task has a rule more.
@@ -103,7 +103,7 @@ answer of the puzzles of its test.
 
 | Run | Removal | Chains with exact whole numbers | Trainings of a chain | Rule of `writes` |
 | --- | --- | ---: | ---: | --- |
-| `small_sums_0` | the sum of a person | 3 of 3 | 1 | that of the model of Sudoku |
+| `small_sums_0` | the hand-written sum | 3 of 3 | 1 | that of the model of Sudoku |
 | `small_count_0` | the count | 3 of 3 | 1 | another |
 | `small_count_1` | the count | 3 of 3 | 1 | another |
 | `small_count_2` | the count | 3 of 3 | 1 | another |
@@ -242,7 +242,7 @@ that is so much higher in that cell", for each digit alike.
   one pair of digits only, that of 1 and 9: by the tie, a rule for these two digits alone would
   fit. No run here has a rule for one pair of digits.
 
-This tie is a choice of a person for Sudoku, and it is as before.
+This tie is a choice by hand for Sudoku, and it is as before.
 
 **The other targets do not know the pairs.** Three targets are made from the causes alone, with
 the count as without it (`answers.cause_roles`): a candidate that is the last one of its cell (the
@@ -259,13 +259,13 @@ states of its lesson and of its test (section 7). What the runs show is a count:
 the 7,000 runs of the learned models with the count, 6,000 of the small size and 1,000 of the
 full size.
 
-## 6. What a person chose, and the two limits of the project
+## 6. What was chosen by hand, and the two limits of the project
 
 The project asks for one training method that gives a model the rules of a task from examples, with
-no step that a person designs for the task. Two limits stand in the way: a teacher gives the
-targets, and people choose the layout of the model and of the training.
+no step that is designed by hand for the task. Two limits stand in the way: a teacher gives the
+targets, and the layout of the model and of the training is chosen by hand.
 
-**What a person chose here.**
+**What was chosen by hand here.**
 
 1. **The tasks.** Two rules that puzzle makers use, and one made-up rule for the small grid. Each
    fits the weights that the model ties (section 5). A task that does not fit was not tried.
@@ -276,22 +276,23 @@ targets, and people choose the layout of the model and of the training.
 
 **Against the two limits.**
 
-- **Limit 1, a teacher gives the targets.** One item moved. No teacher runs, as before. A rule of
-  the form "never both" that is no cause now reaches the target of the removal, by the count. No
-  person wrote a sum for the knight, and the lesson of the knight has no other kind of thing than
-  the lesson of the plain Sudoku: puzzles, their answers, and answers more for the count. What is
-  left: the sums for a candidate that is the last one of a cause and for a cause with no candidate.
-  And a rule of another form, as a sum of the digits of some cells, is still out of reach.
-- **Limit 2, people choose the layout.** Nothing moved. The tie of the weights decides which pairs
-  the model can hold, and a person chose it.
+- **Limit 1, a teacher gives the targets.** One item moved. No teacher runs, as before. A
+  rule of the form "never both" that is no cause now reaches the target of the removal, by
+  the count. No sum for the knight was written by hand, and the lesson of the knight has no
+  other kind of thing than the lesson of the plain Sudoku: puzzles, their answers, and
+  answers more for the count. What is left: the sums for a candidate that is the last one of
+  a cause and for a cause with no candidate. And a rule of another form, as a sum of the
+  digits of some cells, is still out of reach.
+- **Limit 2, the layout is chosen by hand.** Nothing moved. The tie of the weights decides
+  which pairs the model can hold, and it was chosen by hand.
 
 ## 7. What this does not show
 
 - **More than one seed at the full size.** Each task has one training, and one draw of the
   answers of its count. A second run with the same seed on the same graphics card is the same
   training.
-- **How many answers a count needs.** The numbers here are from the measurement of
-  `../never_both`, which a person read. With too few answers a table has pairs by chance, and the
+- **How many answers a count needs.** The numbers here were set by hand from
+  the measurement of `../never_both`. With too few answers a table has pairs by chance, and the
   guard of a lesson is a sample of 400 answers.
 - **That the learned model gives the answer of each puzzle.** One run of the knight has no end
   in the rounds of the script.
@@ -303,8 +304,8 @@ targets, and people choose the layout of the model and of the training.
 - **Puzzles of `consecutive` with as few clues as the search finds.** The puzzles of its runs have
   16 clues.
 - **That the learned weights are the sentence in each state.** A chain is exact in the states of
-  its lesson and of its test, and no check compares its weights with weights that a person would
-  write for the sentence (`../removal_rule`).
+  its lesson and of its test, and no check compares its weights with weights written by
+  hand for the sentence (`../removal_rule`).
 
 ## 8. The files
 
@@ -313,8 +314,8 @@ targets, and people choose the layout of the model and of the training.
   not the whole setting of its run: `run.sh` also gives each library of numbers one thread, and
   `runs.sh` hides the graphics card from the four runs of the small size. So run a log again with
   `runs.sh`, and not with its first line alone.
-- `logs/` and `notes/`: `small_sums_0` is a run of the task `corners` with the sum that a person
-  wrote for the removal, for the comparison, and `small_count_0`, `small_count_1` and
+- `logs/` and `notes/`: `small_sums_0` is a run of the task `corners` with the hand-written
+  sum for the removal, for the comparison, and `small_count_0`, `small_count_1` and
   `small_count_2` are the runs with the count. `knight_count_0` and `consecutive_count_0` are the
   runs of the full size. `overlap_knight` and `overlap_consecutive` are the counts of the puzzles
   of these two runs against their lessons (`../never_both/overlap.py`).

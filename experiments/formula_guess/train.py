@@ -22,8 +22,8 @@ clauses: more variables than a formula of the lesson has. A line says how many f
 of a check are in no lesson of its seed (`new`): a short mixed formula can come twice.
 
 **The lines.** For each seed: the searches of its check with the guess of the present
-model (`rule` "present": the first variable with no value is true), with a rule that a
-person wrote (`rule` "hand": `sat_costed.short_rule`), and for each kind and each turn of
+model (`rule` "present": the first variable with no value is true), with a hand-written
+rule (`rule` "hand": `sat_costed.short_rule`), and for each kind and each turn of
 its training the facts of the turn (`sat_costed.learned_score`), the searches of the check
 with the score of the turn, and the score itself: `searches.py` reads it from the log.
 `check` has the facts of the searches of each set (`sat_costed.facts_of`), and `seconds`

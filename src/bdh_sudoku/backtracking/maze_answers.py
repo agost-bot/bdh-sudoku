@@ -31,7 +31,7 @@ examples from mazes and their ways, and no function here calls that rule functio
   not reach each of them.
 - `move_roles` gives the roles of the rule neurons in a state: the search enters the first
   cell that it can enter (`possible`, and `sentences.first`, which knows no task).
-  `link_roles` is the same rule as sums that a person wrote, with the links and with the
+  `link_roles` is the same rule as hand-written sums, with the links and with the
   free cells: no lesson calls it, and it is a check. The role `arrived` says that the
   search is in the goal. With the marks of `states`, it comes from the ways: a state is
   marked if it is the last one of its way.
@@ -433,12 +433,12 @@ def move_roles(here, free, arrive, found):
 
 def at_goal(arrive):
     """Return for each state if the search is in the goal (states, 1): a neuron of
-    `arrive` (states, cells) is on. This is the target `arrived` that a person wrote."""
+    `arrive` (states, cells) is on. This is the hand-written target `arrived`."""
     return (np.asarray(arrive) > 0).any(axis=1, keepdims=True).astype(np.int64)
 
 
 def link_roles(here, free, arrive, found):
-    """Return the roles of `move_roles` with sums that a person wrote, from the links of
+    """Return the roles of `move_roles` with hand-written sums, from the links of
     the ways (`links`): the hand-written rule of `trained.maze_roles`, with the links in
     the place of the neighbors of the grid, and with the order of the cells in the place
     of the order of the four directions. No lesson calls this function: it is a check of

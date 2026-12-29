@@ -17,9 +17,9 @@ answers, and no function here calls that rule function.
 - `cause_roles` gives the roles of rule neurons in a state from the causes: `sound` is 0 if
   each candidate of a cause is 0, and the neurons that remove candidates count the causes
   in which another candidate is the last one. The answers give which candidates share a
-  cause. The steps from the causes to a role are sentences of `sentences.py`, which a
-  person wrote and which know no task. With no table of `never_together`, the removal is
-  a sum that a person wrote for Sudoku.
+  cause. The steps from the causes to a role are sentences of `sentences.py`, which are
+  hand-written and which know no task. With no table of `never_together`, the removal is
+  a hand-written sum for Sudoku.
 - `guess_costs` counts the cost of a first guess: the number of guesses of a plain search
   that has the causes as its rules and starts with this guess. It says in which of two
   classes of cells a guess costs less: a cell with 2 candidates, or a cell with more. The
@@ -443,7 +443,7 @@ def cause_roles(cand, recall, decide, found, order, part=20_000, never=None, sou
     cause is (`sentences.single`). A cause is a **place** if its candidates have one place
     of the answer in common (`sentences.one_place`): an answer is a text of one digit for
     each cell, and the candidate of a digit in a cell has the number cell * side + digit.
-    This number is no rule of the puzzle, but a person wrote it, and the function gets the
+    This number is no rule of the puzzle, but it was written by hand, and the function gets the
     cell of a candidate from it, as the lessons before it. The neurons that give the
     answer read the candidates of a place. The roles:
 
@@ -460,7 +460,7 @@ def cause_roles(cand, recall, decide, found, order, part=20_000, never=None, sou
       causes of no cell in which that candidate is single, and 1 more if it is a clue, and
       1 more if it is the guess.
 
-    With no table `never`, the role `causes` is a sum that a person wrote for Sudoku: the
+    With no table `never`, the role `causes` is a hand-written sum for Sudoku: the
     rule of `trained.sudoku_roles`, with the causes of the answers in the place of the
     rows, the columns and the boxes. A place counts in another way than the other causes
     there, and so it does here. The lessons of the earlier runs have this sum.

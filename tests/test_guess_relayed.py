@@ -534,7 +534,7 @@ def test_the_texts_of_the_experiment_and_the_logs():
         row = f"| {long[net]} | {whole(last['state', net])} | {whole(last['group', net])} |"
         assert row in rows
     words = f"the learned score of `guess_learned` has a mean of {whole(learned)}, and the four"
-    assert f"{words} classes that a person chose {whole(hand)}." in flat
+    assert f"{words} classes chosen by hand {whole(hand)}." in flat
     # The two bars, with each loss.
     s_cell, s_read, s_hear = (last["state", net] for net in nets)
     g_cell, g_read, g_hear = (last["group", net] for net in nets)

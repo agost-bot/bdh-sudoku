@@ -34,7 +34,7 @@ cell and a digit is the neuron that says so for that cell.
   repair the code also gives an inner neuron first weights 3 times as large, so the two runs of a
   layout differ in both.
 - **Against the two limits of the project** (section 7). No teacher runs, as before. The repair
-  takes away no choice of a person: it adds one, a rule for what a neuron may read, which is made
+  takes away no choice by hand: it adds one, a rule for what a neuron may read, which is made
   from the answers and written for the form of the rules of Sudoku.
 
 ## 1. The words
@@ -371,7 +371,7 @@ rule neuron of neither unit, and how many cells the two units of such a place ha
 
 - **It makes the problem of the training easier, by a rule about what a neuron may read.** The
   training no longer has to find out that a rule reads one unit. This is the form of the rules of
-  Sudoku, "one digit, one unit", and a person wrote it into the training.
+  Sudoku, "one digit, one unit", and it was written into the training by hand.
 - **The chain `conflict` of the model has had such a rule from the start.** Its inner neurons each
   read the candidates of one cause of the answers. The chain `writes` now has the same kind of
   help.
@@ -391,13 +391,13 @@ rule neuron of neither unit, and how many cells the two units of such a place ha
   for the layout 4:4 with the seed 1 and 9 for the layout 133:20 of the draw: none of them reads
   both units.
 
-## 7. What a person chose, and the two limits of the project
+## 7. What was chosen by hand, and the two limits of the project
 
 The project asks for one training method that gives a model the rules of a task from examples, with
-no step that a person designs for the task. Two limits stand in the way: a teacher gives the
-targets, and people choose the layout of the model and of the training.
+no step that is designed by hand for the task. Two limits stand in the way: a teacher gives the
+targets, and the layout of the model and of the training is chosen by hand.
 
-**New choices of a person.**
+**New choices by hand.**
 
 1. **What an inner neuron of `writes` may read:** the candidates of one unit. This is a new rule of
    the layout of the training, written for the form of the rules of Sudoku.
@@ -413,11 +413,11 @@ targets, and people choose the layout of the model and of the training.
 **Against the two limits.**
 
 - **Limit 1, a teacher gives the targets.** Nothing moved. No teacher runs, and the sums that make a
-  target from a cause are those that a person wrote for Sudoku.
-- **Limit 2, people choose the layout.** One item moved back, and nothing moved forward. Back:
+  target from a cause are those written by hand for Sudoku.
+- **Limit 2, the layout is chosen by hand.** One item moved back, and nothing moved forward. Back:
   the training of `writes` has a new rule for what a neuron reads (choice 1), where it had none.
-  The rule is filled from the answers and not by hand: no person names a unit. The draw of
-  section 5 takes away no choice of a person. It measures the training with this rule on tasks
+  The rule is filled from the answers and not by hand: no unit is named by hand. The draw of
+  section 5 takes away no choice by hand. It measures the training with this rule on tasks
   that I did not pick: of its 12 layouts, the training of `writes` without the repair is solved
   for 5, and with the repair for 12, each with one seed. The two layouts of sections 2 to 4 are
   no such measure, because I wrote the repair with sight of them. The measure is one of a draw of

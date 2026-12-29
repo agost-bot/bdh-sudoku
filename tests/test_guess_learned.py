@@ -637,7 +637,7 @@ def test_the_texts_of_the_experiment_and_the_logs():
     words = f"are measured on {fresh:,} puzzles that no training and no check of this experiment"
     words += " read, and with which no choice of it was made. A plain search with the score of"
     assert f"{words} the last turn takes back {many(new_last)} guesses." in flat
-    words = f"The four classes that a person chose take back {hand_new:,}, and the rule of the"
+    words = f"The four classes chosen by hand take back {hand_new:,}, and the rule of the"
     words += f" present model {present_new:,}. So the learned scores take back"
     words += f" {less(new_last, hand_new)} fewer guesses than the four classes, and"
     words += f" {less(new_last, present_new)} fewer than the rule of the present model."

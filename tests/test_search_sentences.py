@@ -239,8 +239,8 @@ def test_the_places_of_an_answer_of_sudoku_give_its_cells():
 
 
 def old_sums(cand, recall, decide, found, order):
-    """The roles of Sudoku as the sums that a person wrote, with the cells from the numbers
-    of the candidates: a loop over the causes."""
+    """The roles of Sudoku as the hand-written sums, with the cells from the numbers of
+    the candidates: a loop over the causes."""
     side = order * order
     cand = np.asarray(cand, dtype=np.int64)
     naked, hidden = np.zeros_like(cand), np.zeros_like(cand)
@@ -281,8 +281,8 @@ def sudoku_states(order, count, seed):
 
 @pytest.mark.parametrize("order", [2, 3])
 def test_the_sentences_give_the_sums_of_sudoku(order):
-    """With the causes of the rules, each role of Sudoku from the sentences is the sum
-    that a person wrote for it, and without `sound` the result has no such role."""
+    """With the causes of the rules, each role of Sudoku from the sentences is the
+    hand-written sum for it, and without `sound` the result has no such role."""
     found = answers.known_causes(order)
     states = sudoku_states(order, 400, order)
     mine = answers.cause_roles(*states, found, order)
@@ -544,7 +544,7 @@ def test_the_chain_conflict_of_sudoku_learns_from_marks(model, monkeypatch):
 
 
 def old_falsify(force, decide, undecide, found, literals):
-    """The removal of the formulas as the sum that a person wrote: a literal that is forced
+    """The removal of the formulas as the hand-written sum: a literal that is forced
     removes the other literal of its variable, a guess removes the second literal of its
     variable, and a guess that is taken back removes the first one."""
     falsify = np.zeros((len(force), literals), dtype=np.int64)
@@ -557,7 +557,7 @@ def old_falsify(force, decide, undecide, found, literals):
 @pytest.mark.parametrize("size", [SIZE, FULL])
 def test_the_count_gives_the_removal_of_the_formulas(size):
     """With answers enough, the two literals of a variable are the only ones that are
-    never together, and the removal of the count is the sum that a person wrote."""
+    never together, and the removal of the count is the hand-written sum."""
     quiz, values = sat_answers.planted(400, size, 3)
     found, _ = sat_answers.causes(values)
     assert sorted(found) == sat_answers.known_causes(size.variables)
@@ -661,7 +661,7 @@ def test_the_removal_of_the_formulas_is_its_loop():
     assert sat_answers.cause_roles(*back, never=never)["falsify"][0].tolist() == (
         [1, 0, 0, 0, 0, 0, 0, 0, 0, 0]
     )
-    # Without the pairs outside the causes, the count gives the sum of a person.
+    # Without the pairs outside the causes, the count gives the hand-written sum.
     inside = np.zeros((10, 10), dtype=bool)
     for one, two in found:
         inside[one, two] = inside[two, one] = True
@@ -699,7 +699,7 @@ def test_the_count_finds_a_rule_that_the_sum_does_not_have():
 
 def test_a_lesson_of_the_formulas_with_the_count():
     """The lesson with answers for the count: the facts of the count, the same roles as
-    the lesson with the sum of a person, and the cases in which it fails."""
+    the lesson with the hand-written sum, and the cases in which it fails."""
     drawn = []
 
     def counted(size, seed):
@@ -734,7 +734,7 @@ def test_a_lesson_of_the_formulas_with_the_count():
     assert passed["facts"]["together"] == {"answers": 10, "pairs": 7, "outside": 2}
     assert passed["facts"]["check"]["together"] == 0 and passed["facts"]["known"] is True
     # The removal of this lesson is that of its table, in the training and in the test:
-    # more than the sum of a person, by the two pairs that are no rule.
+    # more than the hand-written sum, by the two pairs that are no rule.
     never = sat_answers.never_together(sat_answers.planted(10, SIZE, 0)[1])
     found = sat_answers.known_causes(SIZE.variables)
     for name in ("roles", "fresh"):
@@ -746,7 +746,7 @@ def test_a_lesson_of_the_formulas_with_the_count():
         assert (roles["falsify"] == written @ never.astype(np.int64)).all()
         assert (roles["falsify"] >= old).all() and (roles["falsify"] > old).any()
     # The answers of `together` are counted: with 500 more, the two pairs that are no
-    # rule are gone, and the removal is the sum of a person in the training and the test.
+    # rule are gone, and the removal is the hand-written sum in the training and the test.
     enough = inner._formula_lesson(SIZE, 10, 400, 100, 0, record)
     assert drawn[-1] == (SIZE, 0)
     assert enough["facts"]["together"] == {"answers": 510, "pairs": 5, "outside": 0}

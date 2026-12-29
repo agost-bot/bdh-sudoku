@@ -855,7 +855,7 @@ def test_the_numbers_of_the_text():
         chains, runs = read_run(name)
         counted = name in SMALL_COUNTS
         assert all(line["exact"] and line["trainings"] == 1 for line in chains.values())
-        removal = "the count" if counted else "the sum of a person"
+        removal = "the count" if counted else "the hand-written sum"
         rule = "another" if counted else "that of the hand-written model"
         assert chains["writes"]["reference_rule"] is (not counted)
         assert f"| `{name}` | {removal} | 3 of 3 | 1 | {rule} |\n" in text
