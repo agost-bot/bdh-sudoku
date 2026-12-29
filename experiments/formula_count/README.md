@@ -84,7 +84,7 @@ in the three, and by hand.
 
 ## 2. The runs
 
-`runs.sh` has the four runs, and `logs/` their logs.
+`runs.sh` has the seven runs, and `logs/` their logs.
 
 | Log | Script | What runs |
 |---|---|---|
@@ -229,8 +229,11 @@ The project measures a training method against two limits.
   of the formulas: when a cause is open, which open cause the search takes first, and the
   check of an answer against its clauses.
 - **Limit 2: the layout is chosen by hand.** The option adds no state, no neuron and no
-  setting. A cause counts as in the lesson of Sudoku (`inner.RULED_EACH`), which changes
-  no number here.
+  setting. A cause counts once for each of its literals that is alive, as in the lesson
+  of Sudoku (`inner.RULED_EACH`). With the 2,000 answers of a lesson this changes no
+  number: no cause adds to a target there (section 3). With too few answers a cause can
+  add to a target, and the number then depends on how a cause counts
+  (`tests/test_formula_count.py` has a case with 1 answer).
 
 **What the runs do not show.**
 

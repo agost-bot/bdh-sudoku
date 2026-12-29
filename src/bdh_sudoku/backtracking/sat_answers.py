@@ -346,19 +346,22 @@ def cause_roles(alive, force, decide, undecide, found, never=None, used=None, ea
     With `used`, the table of the answers of a count (answers, literals) that is True for
     a true literal (`true_literals`), `falsify` is the count of the removal of Sudoku
     (`sentences.ruled_times`): once for each cause that rules the literal out alone, and
-    once for each time that a literal which rules it out is written. A literal is ruled
-    out if no answer has it among the answers that fit the literals of the cause, or
-    that have the written literal. No sentence and no table of the literals that are never
-    together goes into it. `each` is that of `sentences.ruled_times`: a cause then counts
-    once for each of its literals that is alive. What writes a literal is by hand, as
-    with `never`. With answers of random values, and enough of them, no cause rules a
-    literal out alone, and a written literal rules out the other literal of its variable
-    only: the numbers are those of the hand-written sum. With too few of them, the count
-    has rules that the formulas do not have. With answers that have a rule between two
-    variables, the count removes more than the sentence does with their table: a variable
-    with a value removes what this value never goes with, and nothing is written for it.
-    A call with `never` and `used` is a `ValueError`: the removal has one of the two
-    counts. So is a table `used` with another number of literals than `alive`.
+    once for each time that a literal which rules it out is written. A cause rules a
+    literal out if three things hold in the state that has the literals of the cause as
+    they are, and each other literal alive: the literal is alive, an answer fits the
+    state, and no answer that fits has the literal. A written literal rules a literal out
+    if an answer has the written one, and no such answer has the other one. No sentence
+    and no table of the literals that are never together goes into it. `each` is that of
+    `sentences.ruled_times`: a cause then counts once for each of its literals that is
+    alive. What writes a literal is by hand, as with `never`. With answers of random
+    values, and enough of them, no cause rules a literal out alone, and a written literal
+    rules out the other literal of its variable only: the numbers are those of the
+    hand-written sum. With too few of them, the count has rules that the formulas do not
+    have. With answers that have a rule between two variables, the count removes more
+    than the sentence does with their table: a variable with a value removes what this
+    value never goes with, and nothing is written for it. A call with `never` and `used`
+    is a `ValueError`: the removal has one of the two counts. So is a table `used` with
+    another number of literals than `alive`.
 
     The answers give which literals share a cause. That a guess makes the first literal of
     its cause true is the rule of the search of the program, as the order of the guesses is.

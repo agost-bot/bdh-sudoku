@@ -111,6 +111,13 @@ def test_the_logs_are_the_runs_of_the_script():
     )
     for name in RUNS:
         assert read(name)
+    assert len(RUNS) == 7
+    flat = flat_of(FOLDER / "README.md")
+    for sentence in (
+        "`runs.sh` has the seven runs, and `logs/` their logs.",
+        "`logs/`: the seven logs. The first line of a log is its command.",
+    ):
+        assert sentence in flat, sentence
     other = REPO_DIR / "experiments" / "search_sentences" / "run.sh"
     assert (FOLDER / "run.sh").read_bytes() == other.read_bytes()
 

@@ -157,10 +157,11 @@ is. `experiments/search_sentences/README.md` has the runs. The first sentence ca
 count too (`Problems.forced`): the target `naked` of Sudoku is then "each answer inside
 the state has this candidate" (`sentences.forced`), in states that are made for the places
 of an answer. `experiments/forced_count/README.md` has the runs. The removal can be a
-count with no sentence too (`Problems.ruled`, `sentences.ruled_times`): "no answer has this
-candidate among the answers that fit one cause, or that have one written candidate". For
-Sudoku it removes more than the sentences (`experiments/removal_from_count/README.md`).
-For SAT it gives the numbers of the hand-written sum, target for target
+count with no sentence too (`Problems.ruled`, `sentences.ruled_times`): "the candidate is
+alive, an answer fits one cause or has one written candidate, and no such answer has the
+candidate". For Sudoku it removes more than the sentences
+(`experiments/removal_from_count/README.md`). For SAT, with the 2,000 answers of a lesson,
+it gives the numbers of the hand-written sum, target for target
 (`experiments/formula_count/README.md`).
 
 The training of a chain with gradient descent (`learn`):
@@ -6298,8 +6299,10 @@ def _formula_lesson(size, formulas, random, few, seed, problems=None):
     states are those of before. The targets of the test come from a count of the answers
     of the formulas of the test, as in the lesson of Sudoku with the count
     (`_ruled_states`): a rule that the count of the lesson has by chance, with too few
-    answers, is then wrong in the test. The facts have `ruled`, and the check has it for
-    the test (`_formula_count`).
+    answers, can then be wrong in the test. It is not wrong there if the answers of the
+    test have the same rule by chance, and a test with too few answers has rules of its
+    own (`experiments/formula_count/README.md`, section 6). The facts have `ruled`, and
+    the check has it for the test (`_formula_count`).
     """
     _answer_numbers(random, few)
     found = formula_causes(size, formulas, seed, problems)

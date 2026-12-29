@@ -27,17 +27,20 @@ literals of a pair. With one or more, the lesson fails: the line then has `faile
 `../search_sentences` has the runs with this argument.
 
 With `ruled=1`, the target of the chain `writes` is the count of the removal of Sudoku
-with no sentence (`../removal_from_count`, `sentences.ruled_times`): a literal is ruled
-out if no answer has it among the answers that fit the literals of one cause, or that
-have one written literal. The answers are those of the lesson, and with `together` its
-answers more too. A line of a chain then has `ruled` and `check_ruled`, the facts of the
-count in the states of the training and of the test (`inner._formula_count`): `answers`,
-`alone` (the targets to which a cause adds with no written literal), `pairs` and
-`outside` (the pairs of literals of which one, when it is written, rules the other one
-out, and those of them with no cause that has both), `on` and `most` (the targets above
-0 and the largest one), and `differ` (the targets that are not those of the hand-written
-sum: no training reads this). The targets of the test come from the answers of the
-formulas of the test. `../formula_count` has the runs with this argument.
+with no sentence (`../removal_from_count`, `sentences.ruled_times`). A cause rules a
+literal out if three things hold in the state that has the literals of the cause as they
+are, and each other literal alive: the literal is alive, an answer fits the state, and no
+answer that fits has the literal. A written literal rules a literal out if an answer has
+the written one, and no such answer has the other one. The answers are those of the
+lesson, and with `together` its answers more too. A line of a chain then has `ruled` and
+`check_ruled`, the facts of the count in the states of the training and of the test
+(`inner._formula_count`): `answers`, `alone` (the targets to which a cause adds with no
+written literal), `pairs` and `outside` (the pairs of literals of which one, when it is
+written, rules the other one out, and those of them with no cause that has both), `on`
+and `most` (the targets above 0 and the largest one), and `differ` (the targets that are
+not those of the hand-written sum: no training reads this). The targets of the test come
+from the answers of the formulas of the test. `../formula_count` has the runs with this
+argument.
 
 The teacher is the rule function of the normal search program (`trained.sat_roles`): it
 says what each neuron must give in a state of a search. No training of this script reads
