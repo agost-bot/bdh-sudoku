@@ -6252,13 +6252,15 @@ def test_the_units_from_the_outputs_in_parts(written, monkeypatch):
     def watch(layout, tables, block, sample):
         asked.append((block.name, len(sample[1])))
         parts = in_parts(layout, tables, block, sample)
-        # The parts are the outputs of each example, in the order of the examples.
+        # The parts are the outputs of each example, in the order of the examples, up to
+        # the rounding of the sums: a processor can add the numbers of a small table in
+        # another order than those of the whole table.
         with torch.no_grad():
             outputs = inner._forward(layout, tables, *sample)[0]
         whole = torch.cat([outputs[name] for name in block.targets], dim=1)
         pieces = list(parts())
         assert all(len(piece) <= 7 for piece in pieces) and len(pieces) > 1
-        assert torch.equal(torch.cat(pieces), whole)
+        torch.testing.assert_close(torch.cat(pieces), whole, rtol=1e-5, atol=1e-5)
         return parts
 
     monkeypatch.setattr(inner, "_in_parts", watch)

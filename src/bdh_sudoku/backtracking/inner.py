@@ -3954,10 +3954,11 @@ def _join_parts(layout, tables, block, apart=None, same=None, near=0.98):
 # The largest number of outputs, examples times neurons of a block, that `_units` holds
 # in one table: 2.4 GB of numbers of 4 bytes. With more, the examples go in parts
 # (`_in_parts`). The trainings of the earlier experiments are below it: the removal at 81
-# cells with the two sentences has 10,935 neurons in its training and about 50,000
-# examples for the units. The removal from the count at 81 cells with 24 spare units is
-# above it. The outputs of the parts are those of the whole table up to the rounding of
-# the sums: an output at the edge of a share of `_scale_out` can fall on the other side.
+# cells with the two sentences has 8,748 inner neurons in its training and about 50,000
+# examples for the units. The removal from the count at 81 cells has 24 spare neurons
+# more for each of its 324 causes, 16,524 inner neurons, and is above it. The outputs of
+# the parts are those of the whole table up to the rounding of the sums: an output at the
+# edge of a share of `_scale_out` can fall on the other side.
 WHOLE = 600_000_000
 
 

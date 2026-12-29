@@ -8,8 +8,9 @@ checks, and it does not stay right (`README.md`). Does it stay right with anothe
 of the training?
 
 The arguments are key=value. `returns`, `rate` and `eps` are options of `inner.learn` for
-the chain `writes`: the largest mean number of times that a mistake of the list comes back
-up to the next check, the size of a step, and the number `eps` of the optimizer, below
+the chain `writes`: the largest mean number of places that a mistake has, up to the next
+check, in the part of the batches that is drawn from the list of mistakes (a draw from the
+whole lesson can be a mistake too), the size of a step, and the number `eps` of the optimizer, below
 which a gradient moves a weight less. `cost` is the cost of the size of a weight of the
 chain, and `tries` is the largest number of trainings of the chain. Without one of them,
 the chain has what `inner.RULED_WRITES` has. Each other argument is one of
