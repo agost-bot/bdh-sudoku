@@ -898,9 +898,10 @@ def stepped(layout, tables, unit, fine=None):
         elif not np.array_equal(table, np.rint(table)):
             text = f"The block {block.name} has a weight that is no whole number"
             raise ValueError(f"{text}: the tables are not those of the stage of {', '.join(fine)}.")
-        if table.size and np.abs(table).max() >= 2**31 - 1:
+        table = np.rint(table)
+        if table.size and not -(2**31) <= table.min() <= table.max() < 2**31:
             raise ValueError(f"A weight of the block {block.name} does not fit into 32 bits.")
-        whole[block.name] = np.rint(table).astype(np.int64)
+        whole[block.name] = table.astype(np.int64)
     _join_same(layout, whole)
     for name, table in whole.items():
         # A sum of the output weights of neurons that became one can be too large.

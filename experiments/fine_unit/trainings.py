@@ -50,13 +50,15 @@ is solved, and its hand-written weights if not.
 3. `inputs`, for the maze of 16 cells or fewer: the same numbers for each input of the
    chain. The search is in no cell or in one cell, with each set of free cells: 53,248
    inputs for 12 cells. The targets are those of the links of the grid
-   (`maze_answers.link_roles`).
+   (`maze_answers.link_roles`). No search reaches some of these inputs: in 24,576 of them
+   the cell of the search is free. The random states of a lesson have such inputs too.
 4. `problems`: the model runs on made-up problems (`fine.texts`), some with no answer.
    `right` counts the runs that stop with the verdict of the hand-written model: an answer
    or none. For the Sudoku, a grid must also fit the rules and the clues. The Sudoku of
    16 cells takes no guess back in these problems, and the maze does.
-5. `closest`: in these runs, how near the sum of a pair comes to its threshold on each
-   side, in steps of the unit (`fine.closest`), or None for a side with no round.
+5. `closest`: in the runs of the check 4 only, how near the sum of a pair comes to its
+   threshold on each side, in steps of the unit (`fine.closest`), or None for a side with
+   no round. The checks 6 and 7 ask for right ends, and not for a distance.
 6. `script`: the check by runs of the training script of the task, on problems with an
    answer each. For the Sudoku: the puzzles of its comparison. For the maze: the mazes of
    the acceptance of `../wide_reads/train.py`, and the made-up mazes of the check 4 that
@@ -68,21 +70,32 @@ is solved, and its hand-written weights if not.
 `passes` is true with each of these: the model fits; no example of the lesson, of the test
 and of the inputs is wrong, with one example or more in each set, a largest error below
 0.4 and a nearest sum of 0.1 or more; each problem is right; each sum of a pair in the runs
-stays 0.1 of the unit or more from its threshold; and each run of the checks 6 and 7 is
-good. The numbers are compared before they are rounded for the line. A check that cannot
-give its numbers is in the line as `failed`, and the model does not pass. These limits were
-fixed before the first run of the result.
+of the check 4 stays 0.1 of the unit or more from its threshold; and each run of the checks
+6 and 7 is good. The numbers are compared before they are rounded for the line. A check
+that cannot give its numbers is in the line as `failed`, and the model does not pass. These
+limits were fixed before the first run of the result.
+
+**What a pass does not show.** The checks are examples and runs: they are no proof. A
+Sudoku model can pass each check and give a wrong verdict for a puzzle that no check has: a
+review built one by hand, with weights that are wrong for one set of 12 clues. A model can
+also fail the examples and be right in each run: a neuron of `writes` gives the number of
+the causes of a removal, and the search often needs only that there is one. So the examples
+show that a model gives the numbers that the lesson asks for, and the runs show its search
+on these problems.
 
 The part `whole` of the line has the checks 3, 4, 6 and 7 for the model with the whole
 numbers of the training, if the training gave some. It passes with these checks and with
 no wrong example of the test of the training.
 
+With the argument `copies`, the script writes the copy of the last stage of each training
+to this folder, as `<task>_<seed>_<training>.npz` with a table for each block.
+
 The arguments are key=value: `task` (sudoku or maze: sudoku), `seeds` (0), `device` (cpu,
 or cuda for the graphics card), `unit` (65536), `rest` (the share of the examples in which
 an inner neuron rests in the first part of the training: that of the chain without the
 argument), `problems` (300), `compare` (the puzzles or mazes of the check of the script:
-2000 for the Sudoku, 200 for the maze), `threads` (4) and `workers` (4, for the puzzles of
-the Sudoku).
+2000 for the Sudoku, 200 for the maze), `threads` (4), `workers` (4, for the puzzles of
+the Sudoku) and `copies` (a folder for the copies of the last stage: none).
 """
 
 import dataclasses
@@ -260,9 +273,9 @@ def closest_of(task, kernel, texts, runs, names, threads):
 class Study:
     """The trainings of the chain of the question of one run of `inner.train`."""
 
-    def __init__(self, task, unit, device, count, threads):
+    def __init__(self, task, unit, device, count, threads, copies=None):
         self.task, self.unit, self.device = task, unit, device
-        self.count, self.threads = count, threads
+        self.count, self.threads, self.copies = count, threads, copies
         self.trainings, self.examples = [], []
         self.learn, self.train, self.made = inner.learn, inner.train, inner.examples
         self.script = None
@@ -276,7 +289,8 @@ class Study:
     def given(self, layout, roles):
         """Keep the examples of the chain. `inner.train` makes those of the lesson first
         and those of its test second. A chain that learns from problems and their answers
-        has two more sets after these: the states of the teacher, as a check."""
+        can have two more sets after these: the states of the teacher, as a check of a
+        training that gave tables."""
         made = self.made(layout, roles)
         if self.mine(layout):
             self.examples.append(made)
@@ -375,7 +389,7 @@ class Study:
         if not chain["exact"]:
             return line | {"passes": False}
         try:
-            good = not chain.get("test_wrong_examples")
+            good = chain.get("test_wrong_examples") == 0
             if self.task == "maze" and size.rows * size.columns <= INPUT_CELLS:
                 narrow = one["layout"].narrow()
                 tables = {block.name: learned[self.task, block.name] for block in narrow.blocks}
@@ -404,6 +418,10 @@ class Study:
             text = "The training has no examples of a test."
             return line | {"failed": text, "passes": False}
         copy = last[-1]
+        if self.copies is not None and not rounded:
+            folder = Path(self.copies)
+            folder.mkdir(parents=True, exist_ok=True)
+            np.savez(folder / f"{self.task}_{seed}_{one['seed']}.npz", **copy)
         if rounded:
             copy = copy | {name: np.rint(copy[name]) for name in pairs}
         try:
@@ -519,6 +537,7 @@ def main():
     count = int(options.pop("problems", "300"))
     compare = int(options.pop("compare", "2000" if task == "sudoku" else "200"))
     threads, workers = int(options.pop("threads", "4")), int(options.pop("workers", "4"))
+    copies = options.pop("copies", None)
     if options:
         raise SystemExit(f"The script has no argument `{sorted(options)[0]}`.")
     if min(unit, count, compare, threads, workers) < 1:
@@ -528,7 +547,7 @@ def main():
     if chain.name != CHAINS[task]:
         raise SystemExit(f"The chain of the task {task} is not `{CHAINS[task]}`.")
     chain = dataclasses.replace(chain, **own)
-    study = Study(task, unit, device, count, threads)
+    study = Study(task, unit, device, count, threads, copies)
     script = module_of(HERE.parent / SCRIPTS[task], f"fine_unit_{task}")
     # A chain with no share of its own has that of the method (`inner.SHARED`).
     resting = inner.SHARED["rest"] if chain.rest is None else chain.rest
