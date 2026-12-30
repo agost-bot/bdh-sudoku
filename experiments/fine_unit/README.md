@@ -7,22 +7,34 @@ The model computes with whole numbers. A training gives weights with fractions, 
 are rounded to whole numbers before they go into the model. A rounded weight can make a sum
 wrong by 1, and the hand-written search reads 1 as "on". Here each learned neuron becomes a
 **pair** of neurons, and its weights are whole numbers of a small **unit**, 1/512 or 1/65,536.
-The readers of a pair get a step: nothing if the sum of the neuron is below half a unit, and
-the full output of the rule if it is half a unit or more. The two results:
+The readers of a pair get a step times the gate of the neuron: nothing if the sum of the neuron
+is below half a unit, and the gate if it is half a unit or more. The three results:
 
-1. **What a learned output must be.** The three tasks have 31 groups of learned neurons. With
-   29 of them as pairs at the same time, each run of the model is the same as the run of the
-   hand-written model, round by round: 300 made-up problems for each task, with a Sudoku of
-   81 cells, mazes of 16 by 16 cells and formulas of 50 variables. The other two groups are
-   the two counts of the Sudoku guess. They are pairs too if one of their readers reads one
-   count in the place of two: then each run is the same with all 31 groups as pairs. Two
-   rules came out. A neuron that writes a fact and the neuron that writes the copy of the
-   fact must both be pairs, or none of them. And a pair keeps the gate of its neuron: an
-   output that was a count because of its gate is a count with the pair too.
+1. **What a learned output must be.** The three tasks have 31 groups of learned neurons. The
+   pairs are those of one task at a time. With each learned group of a task as a pair at once,
+   but the two counts of the Sudoku guess, each run of the model is the same as the run of
+   the hand-written model, round by round: 15 groups of the Sudoku, the 6 of the maze and the
+   8 of the formulas, on 300 made-up problems for each task, with a Sudoku of 81 cells, mazes
+   of 16 by 16 cells and formulas of 50 variables. The two counts are pairs too if one of
+   their readers reads one count in the place of two: then each run is the same with all 17
+   groups of the Sudoku as pairs. Two rules came out. A neuron that writes a fact and the
+   neuron that writes the copy of the fact must write the same number: where they write a
+   count, both are pairs or none. And a pair keeps the gate of its neuron: an output that was
+   a count because of its gate is a count with the pair too.
 2. **Sums that are wrong by a known amount.** With the units 512 and 65,536, each sum of a
-   neuron with a pair was made wrong by 0.02, 0.30 and 0.45 of the unit, in four ways. In
-   each of the 672 cases, 336 at each size, each of the 300 runs is the same as the run of
-   the hand-written model. With sums that are wrong by 0.60 of the unit, no run is the same.
+   neuron with a pair was made wrong by 0.02, 0.30 and 0.45 of the unit in each round, in
+   three ways. In each of these 504 cases, 252 at each size, each of the 300 runs is the same
+   as the run of the hand-written model. With sums that are wrong by 0.60 of the unit in each
+   round, no run is the same. A fourth way, random errors of the weights, changed no run in
+   168 cases, but it is a weak test: the sums of most parts were wrong by much less than its
+   limit.
+3. **What this asks of a training.** A pair forgives an error of a sum below half a unit, and
+   no error above it. The error of a sum is the sum of the errors of the weights, each times
+   the output of its source. The outputs that a neuron of the full model reads in one round
+   add up to as much as 731. So weights in steps of 1/512 can make a sum wrong by 0.71 of
+   the unit in the worst case, and weights in steps of 1/65,536 by 0.006. And a weight from
+   a neuron that counts has its error times the count: errors that are small enough for 300
+   problems changed the run of another problem.
 
 The experiment does not show that a training gives sums that are this near to the sums of the
 rule. This is the next step. The section "What the experiment does not show" has the other
@@ -90,7 +102,8 @@ The runs of the hand-written model on the 300 problems of each task:
 
 `outputs.py` makes groups of learned neurons pairs with the unit 1 and runs the 300 problems.
 With the unit 1, the `x` of a pair is 1 where the `x` of the hand-written neuron is 1 or more.
-If each run is the same, no reader of these groups needs a larger number from the sum.
+If each run is the same, no reader of these groups needs a larger number from the sum in
+these runs.
 
 The result at the full size (`logs/outputs_full.log`). It is the same with each output set to
 0 at each rest.
@@ -126,19 +139,20 @@ pairs. Two other forms work:
 - `three_up` and `open` as pairs, and `two_up` as it is.
 - `fine.open_from_one_count`: `open` reads `two_up` only. A pair of `two_up` is 1 for a cell
   with 2 or more candidates by itself. The reader `pair` needs no change. With this model, all
-  17 groups of the Sudoku are pairs.
+  17 groups of the Sudoku are pairs. The pairs come after this change: the function refuses a
+  model with pairs.
 
 No hand-written neuron reads the two counts: their readers are learned neurons, so a training
 can find such a form.
 
 **A fact and its copy.** `elim` writes into the memory that a candidate is removed, and `trail`
 writes a copy on the level of the search. When the search takes back a guess, an eraser takes
-the number of the copy out of the memory. In the hand-written model the two write the same
-number, up to 17 in these runs: the number of the causes of the removal. As pairs they both
-write 1. If one of the two is a pair and the other is not, the two numbers are different, and
-a rest stays in the memory or too much is taken out. `false` and `trail` of the formulas are
-the same case. In the maze, `visit` and `step` both give 1 in the hand-written model, and each
-of them can be a pair alone.
+the number of the copy out of the memory. The rule is that the two write the same number. In
+the hand-written model they do, up to 17 in these runs: the number of the causes of the
+removal. As pairs they both write 1. If one of the two is a pair and the other is not, the two
+numbers are different, and a rest stays in the memory or too much is taken out. `false` and
+`trail` of the formulas are the same case. In the maze, `visit` and `step` both give 1 in the
+hand-written model, and each of them can be a pair alone.
 
 **Other numbers in same runs.** With all groups as pairs, these groups have other numbers than
 in the hand-written model, in runs that are the same: the neurons that write a fact (`elim`,
@@ -146,8 +160,9 @@ in the hand-written model, in runs that are the same: the neurons that write a f
 (`activity`), and the two counts. Each other group has the same number in each round.
 
 **The gate stays.** The gate of `force` of the formulas counts clauses. Its largest output is 7
-in these runs, with the pair too. The gate of each other learned group was 0 or 1 in the same
-runs: the largest output of each of them with pairs is 1.
+in these runs, with the pair too. In the runs that are the same, each other learned group as a
+pair has a largest output of 1, with one exception: `false` of the formulas as a pair without
+`trail` gives up to 3.
 
 **Readers outside the model.** `shared.maze_events` reads the output of `maze.step` to list the
 moves of a run. With a unit above 1, the first neuron of a pair gives a large number, and
@@ -165,73 +180,171 @@ The small Sudoku has no step back, so `elim` alone and `trail` alone give 300 sa
 neuron is the hand-written weight times the unit, as a trained weight in steps of 1/unit is.
 Then it makes each sum wrong by a share of the unit, and it runs the 300 problems.
 
-The four kinds of error:
+Three kinds of error have their full size in each round in which the task runs:
 
-- **Too large**: the sum of each neuron with a pair is too large by the share, in each round.
+- **Too large**: the sum of each neuron with a pair is too large by the share.
 - **Too small**: the sum is too small by the share.
-- **Random signs**: the sum is too large for a random half of the neurons and too small for
-  the other neurons.
-- **Random weights**: the weights from the neurons that the part can read have random errors,
-  also a weight that the hand-written rule does not have. A random half of these weights is
-  too large and the other half is too small. The errors are so large that the sum of a neuron
-  is too large by the share in one state of the neurons that it reads, and too small by the
-  share in another state. In most states it is wrong by less. This kind has errors that
-  change with the state. The first three kinds have the largest error in each round.
+- **Random signs**: the sum is too large for a random part of the neurons, about a half, and
+  too small for the other neurons.
+
+The fourth kind has errors that change with the state of the search:
+
+- **Random weights**: each weight from a neuron that the part can read has a random error,
+  also a weight that the hand-written rule does not have. For each neuron, a random half of
+  these weights is too large and the other half is too small. Here the share is a limit and
+  not the error of a run. The errors are so small that no sum is wrong by more than the
+  share with the largest output that each source has in the 300 runs of the hand-written
+  model. The script measures the largest error that a sum of each part has in the runs
+  (`fine.reached`).
 
 The sets of neurons with pairs:
 
-- **Border**: the groups that a hand-written neuron reads. The other learned neurons keep whole
-  numbers.
+- **Border**: the groups of the learned parts that are not an inner part of a chain of learned
+  parts (`inner.SHARED_CHAINS`). Hand-written neurons read most of these groups. The other
+  learned neurons keep whole numbers.
 - **Each**: each learned group but the two counts of the Sudoku. A learned neuron that reads
-  another learned neuron reads a pair then.
+  another learned neuron reads a pair then. The readers of the two counts read whole numbers.
 - **Each and the counts**, for the Sudoku: all 17 groups, with `open` from one count.
 
 A case is one task, one set, one unit, one share, one kind, with each output set to 0 at each
-rest or without it. The three tasks have 7 sets together. For each size this gives 336 cases
-with a share of 0.02, 0.30 or 0.45, and 56 cases with a share of 0.60, for the kinds "too
-large" and "too small".
+rest or without it. The three tasks have 7 sets together. For each size this gives 252 cases
+of the first three kinds and 84 cases of the kind "random weights", with a share of 0.02, 0.30
+or 0.45, and 56 cases with a share of 0.60, for the kinds "too large" and "too small".
 
-| Model | Cases with a share below one half | Cases where each of the 300 runs is the same |
-|---|---|---|
-| Small (`logs/errors_small.log`) | 336 | 336 |
-| Full (`logs/errors_full.log`) | 336 | the run is not finished |
-
-| Model | Cases with the share 0.60 | Cases where no run of the 300 is the same |
-|---|---|---|
-| Small | 56 | 56 |
-| Full | 56 | the run is not finished |
+| Model | Kinds | Share | Cases | Cases where each of the 300 runs is the same | Cases where no run is the same |
+|---|---|---|---|---|---|
+| Small | too large, too small, random signs | 0.02, 0.30, 0.45 | 252 | 252 | |
+| Small | random weights | limit 0.02, 0.30, 0.45 | 84 | 84 | |
+| Small | too large, too small | 0.60 | 56 | | 56 |
+| Full | too large, too small, random signs | 0.02, 0.30, 0.45 | 252 | 252 | |
+| Full | random weights | limit 0.02, 0.30, 0.45 | 84 | 84 | |
+| Full | too large, too small | 0.60 | 56 | | 56 |
 
 The threshold of a pair is one half of the unit. A sum of 0 with 0.45 of the unit more stays
 below it, and a sum of 1 unit with 0.45 less stays above it. With 0.60, a sum of 0 goes above
 the threshold, or a sum of 1 unit goes below it. The cases with 0.60 show that the comparison
-finds a wrong run: each of their runs has other neurons than the run of the hand-written
-model.
+finds a wrong run for these two kinds: each of their runs has other neurons than the run of
+the hand-written model. An error above one half does not change each run by a rule: on a
+neuron with a closed gate, or with a sum far below 0, it does nothing.
 
 The same pairs with the unit 1 and no error, and with the units 512 and 65,536 and no error,
-also give 300 same runs in each case. These 42 cases for each size are not in the counts of the
-tables.
+also give 300 same runs in each case. These 42 cases for each size are not in the table.
 
-In the cases with a share below one half, the groups with other numbers than in the
-hand-written model are those of the list above: the neurons that write a fact, their erasers,
-`activity`, and the two counts in the set with the counts.
+Over the cases with a share below one half and the cases with no error of a set together, the
+groups with other numbers than in the hand-written model are those of the list above: the
+neurons that write a fact, their erasers, `activity`, and the two counts in the set with the
+counts.
 
 Each weight of the models with the unit 65,536 fits into 32 bits, and each sum of their runs
 fits into 64 bits: the C program of the runs checks both.
+
+### The kind "random weights" is a weak test
+
+The largest error that a sum of a part has in the 300 runs, as a share of the unit, for the
+limit 0.45 and the unit 65,536, with each learned group as a pair (the last set of each task),
+without the test of the memory:
+
+| Model | Task | Smallest of the parts | Largest of the parts | One part |
+|---|---|---|---|---|
+| Small | Sudoku | 0.031 | 0.386 | `writes` 0.064 |
+| Small | Maze | 0.035 | 0.386 | `move` 0.115 |
+| Small | Formulas | 0.162 | 0.450 | `writes` 0.162 |
+| Full | Sudoku | 0.003 | 0.206 | `writes` 0.021 |
+| Full | Maze | 0.002 | 0.099 | `move` 0.007 |
+| Full | Formulas | 0.047 | 0.355 | `writes` 0.054 |
+
+The last column has the part `writes` of the Sudoku and of the formulas, which writes the
+facts, and the part `move` of the maze, which chooses the move.
+
+With the limit 0.02 the errors are smaller still. In 2 of the 84 cases of the full model, the
+largest error of each part is below 0.0005 of the unit: the maze with the set "border", the
+unit 65,536 and the limit 0.02, with the test of the memory and without it. These two cases
+test almost nothing.
+
+The limit takes each source at its largest output at the same time. For a part with many
+sources, the states of a search are far from this: most sources are off in a round. A part
+with a few sources comes near the limit. So the test of the threshold is the first three
+kinds, and this kind shows only that errors of this form, which change with the state, change
+no run while they stay small.
+
+### Errors that are right for the sample only
+
+The limit of the kind "random weights" holds for the 300 problems: it uses their largest
+outputs. `force` of the formulas counts clauses, and it gives 3 at most in the 300 small
+formulas. The formula with the clause "not 2" eight times gives 8. With the errors of the
+case of the unit 512 and the limit 0.45, a sum of the part `writes` is wrong by 0.70 of the
+unit on this formula, and the run is another one (the test
+`test_errors_for_some_problems_are_larger_on_another_problem`). The same formula with the
+clause two times runs as before.
+
+So a weight from a neuron that counts must be right for the largest count of any problem,
+and not for the counts of some examples.
+
+## The size of the unit
+
+The error of a sum is the sum of the errors of the weights, each times the output of its
+source. `errors.py` prints, for each learned part, the largest sum of the outputs that a
+neuron of the part reads in one round, in the model with the pairs of the set and the unit 1.
+If each weight is wrong by half a step of 1/unit at most, as after a rounding, then a sum is
+wrong by this number times half a step at most.
+
+The full model with each learned group as a pair, without the test of the memory:
+
+| Task | Part | Largest sum of the outputs in a round | Worst error of a sum, steps of 1/512 | Steps of 1/65,536 |
+|---|---|---|---|---|
+| Sudoku | `naked` | 729 | 0.71 | 0.0056 |
+| Sudoku | `hidden` | 729 | 0.71 | 0.0056 |
+| Sudoku | `empty_cell` | 730 | 0.71 | 0.0056 |
+| Sudoku | `no_place` | 730 | 0.71 | 0.0056 |
+| Sudoku | `sound` | 325 | 0.32 | 0.0025 |
+| Sudoku | `counters` | 730 | 0.71 | 0.0056 |
+| Sudoku | `kinds` | 162 | 0.16 | 0.0012 |
+| Sudoku | `pick_pair` | 24 | 0.02 | 0.0002 |
+| Sudoku | `pick_open` | 81 | 0.08 | 0.0006 |
+| Sudoku | `branch` | 731 | 0.71 | 0.0056 |
+| Sudoku | `can_branch` | 1 | 0.00 | 0.0000 |
+| Sudoku | `writes` | 324 | 0.32 | 0.0025 |
+| Maze | `option` | 251 | 0.25 | 0.0019 |
+| Maze | `move` | 4 | 0.00 | 0.0000 |
+| Maze | `can_move` | 1 | 0.00 | 0.0000 |
+| Maze | `arrived` | 1 | 0.00 | 0.0000 |
+| Maze | `enters` | 1 | 0.00 | 0.0000 |
+| Formulas | `free` | 101 | 0.10 | 0.0008 |
+| Formulas | `force` | 50 | 0.05 | 0.0004 |
+| Formulas | `empty` | 263 | 0.26 | 0.0020 |
+| Formulas | `sound` | 74 | 0.07 | 0.0006 |
+| Formulas | `pick` | 50 | 0.05 | 0.0004 |
+| Formulas | `can_branch` | 1 | 0.00 | 0.0000 |
+| Formulas | `writes` | 43 | 0.04 | 0.0003 |
+
+A worst error above 0.5 is above the threshold of a pair. The worst case needs each error at
+half a step and with the sign that adds up. Errors with random signs cancel for the most
+part. No case of this experiment has rounded weights: the table is a calculation from the
+measured sums.
+
+With the two counts of the Sudoku as whole numbers (the set "each"), the part `kinds` reads
+the counts and not their pairs: its largest sum is 1,215 then. With the test of the memory,
+the largest sum of the part `writes` of the Sudoku is 366.
 
 ## What the experiment does not show
 
 - **No training.** Each weight is the hand-written weight, with an error of a known size.
   The experiment shows what size of error does no harm. It does not show that a training
   gives errors of this size in each state of a search.
+- **No rounded weights.** A trained weight is rounded to a step of 1/unit. The section "The
+  size of the unit" has the worst case of this as a calculation. No run has such weights.
+- **Values between 0 and 1 inside a learned part.** A pair gives nothing or the gate. A trained
+  part with a layer of neurons of its own can use values between: two neurons with 0.4 each
+  that add up to 0.8. As pairs, both give nothing. So either the training has the step of
+  the pair in its own calculation, or only the last layer of the part gets pairs. The
+  hand-written weights of this experiment have no such values.
 - **The form of the two counts is not trained.** The model with `open` from one count is
   written by hand here. That a training finds it is not shown.
-- **Errors that change with the state.** A trained part can be wrong by different amounts in
-  different states. Only the kind "random weights" has this, and its errors are below the
-  share in most states. How large they are in the states of these runs was not measured.
-- **One layer.** Each learned neuron has the weights of one layer here. A learned part with a
-  layer of neurons of its own between its inputs and its outputs is not tested: there the
-  errors of the first layer go into the second layer, unless the neurons of the first layer
-  are pairs too.
+- **Errors that change with the state.** Only the kind "random weights" has them, and the
+  sums of most parts are wrong by much less than its limit.
+- **Problems outside the sample.** The limits of the errors and the measured sums are those of
+  300 made-up problems for each task. Another problem can give a larger output of a neuron
+  that counts.
 - **A fact and its copy can differ after a training.** Here the two neurons have the same
   error or errors below the threshold, so both write or none. Two trained neurons can be on
   different sides of their thresholds in a state, and then one writes and the other does not.
@@ -242,6 +355,9 @@ fits into 64 bits: the C program of the runs checks both.
 - **Made-up problems.** No puzzle of `data/train.csv` and no puzzle of the test set ran. The
   small Sudoku has no step back. The puzzles with no answer and a step back of the full
   Sudoku are 60 forms of one puzzle.
+- **The check of a trained part.** `experiments/wide_reads/train.py` checks a trained part
+  with `fast.FastKernel`. For a model with pairs it must use `fine.Kernel`: the reader of the
+  moves of a maze is wrong without it.
 - **More neurons.** A pair is one more neuron for each learned neuron. The full model has
   21,145 neurons. With a pair for each learned neuron it has 5,915 more for the Sudoku, 2,562
   more for the maze and 642 more for the formulas. The time of a run was not measured.
@@ -249,7 +365,8 @@ fits into 64 bits: the C program of the runs checks both.
 ## The files
 
 - `src/bdh_sudoku/backtracking/fine.py`: the pairs, the kernel for a model with pairs, the
-  models and the problems of the experiment, the errors, and the comparison of two runs.
+  models and the problems of the experiment, the errors, the comparison of two runs, and the
+  measurement of the error of a sum in a run.
 - `outputs.py`: the list of the learned outputs. `logs/outputs_small.log` and
   `logs/outputs_full.log` have its output.
 - `errors.py`: the runs with wrong sums. `logs/errors_small.log` and `logs/errors_full.log`

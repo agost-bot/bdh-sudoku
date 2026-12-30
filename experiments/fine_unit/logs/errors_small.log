@@ -3,100 +3,103 @@ size small: Sizes(order=2, rows=3, columns=4, variables=5, clauses=8), pool 8, 1
 sudoku: 300 problems (266 different), 300 runs stopped, 253 with an answer and 47 with none, 771 guesses, 0 steps back in 0 runs (0 of them with no answer)
   border: 258 pairs, the groups naked, sound, branch, can_branch, elim, trail
     unit 1, no error: 300 of 300 runs the same
+    largest sum of the outputs that a block reads in a round: naked 64, sound 65, branch 66, can_branch 1, writes 64
     unit 512, no error: 300 of 300 runs the same
     unit 512, error 0.02, too large: 300 of 300 runs the same
     unit 512, error 0.02, too small: 300 of 300 runs the same
     unit 512, error 0.02, random signs: 300 of 300 runs the same
-    unit 512, error 0.02, random weights: 300 of 300 runs the same
+    unit 512, error 0.02, random weights: 300 of 300 runs the same | largest error of a sum, by block: naked 0.016, sound 0.010, branch 0.018, can_branch 0.002, writes 0.014
     unit 512, error 0.30, too large: 300 of 300 runs the same
     unit 512, error 0.30, too small: 300 of 300 runs the same
     unit 512, error 0.30, random signs: 300 of 300 runs the same
-    unit 512, error 0.30, random weights: 300 of 300 runs the same
+    unit 512, error 0.30, random weights: 300 of 300 runs the same | largest error of a sum, by block: naked 0.182, sound 0.061, branch 0.154, can_branch 0.021, writes 0.049
     unit 512, error 0.45, too large: 300 of 300 runs the same
     unit 512, error 0.45, too small: 300 of 300 runs the same
     unit 512, error 0.45, random signs: 300 of 300 runs the same
-    unit 512, error 0.45, random weights: 300 of 300 runs the same
+    unit 512, error 0.45, random weights: 300 of 300 runs the same | largest error of a sum, by block: naked 0.277, sound 0.100, branch 0.201, can_branch 0.029, writes 0.066
     unit 512, error 0.60, too large, must change runs: 0 of 300 runs the same (300 with other neurons)
     unit 512, error 0.60, too small, must change runs: 0 of 300 runs the same (300 with other neurons)
     unit 65536, no error: 300 of 300 runs the same
     unit 65536, error 0.02, too large: 300 of 300 runs the same
     unit 65536, error 0.02, too small: 300 of 300 runs the same
     unit 65536, error 0.02, random signs: 300 of 300 runs the same
-    unit 65536, error 0.02, random weights: 300 of 300 runs the same
+    unit 65536, error 0.02, random weights: 300 of 300 runs the same | largest error of a sum, by block: naked 0.014, sound 0.008, branch 0.009, can_branch 0.001, writes 0.003
     unit 65536, error 0.30, too large: 300 of 300 runs the same
     unit 65536, error 0.30, too small: 300 of 300 runs the same
     unit 65536, error 0.30, random signs: 300 of 300 runs the same
-    unit 65536, error 0.30, random weights: 300 of 300 runs the same
+    unit 65536, error 0.30, random weights: 300 of 300 runs the same | largest error of a sum, by block: naked 0.173, sound 0.073, branch 0.133, can_branch 0.020, writes 0.047
     unit 65536, error 0.45, too large: 300 of 300 runs the same
     unit 65536, error 0.45, too small: 300 of 300 runs the same
     unit 65536, error 0.45, random signs: 300 of 300 runs the same
-    unit 65536, error 0.45, random weights: 300 of 300 runs the same
+    unit 65536, error 0.45, random weights: 300 of 300 runs the same | largest error of a sum, by block: naked 0.272, sound 0.132, branch 0.212, can_branch 0.028, writes 0.059
     unit 65536, error 0.60, too large, must change runs: 0 of 300 runs the same (300 with other neurons)
     unit 65536, error 0.60, too small, must change runs: 0 of 300 runs the same (300 with other neurons)
     other numbers in a same run of these cases: activity, sudoku.elim, sudoku.trail
   each: 738 pairs, the groups naked, hidden_row, hidden_column, hidden_box, empty_cell, no_place, sound, pair, open, pick_pair, pick_open, branch, can_branch, elim, trail
     unit 1, no error: 300 of 300 runs the same
+    largest sum of the outputs that a block reads in a round: naked 64, hidden 64, empty_cell 65, no_place 65, sound 65, kinds 80, pick_pair 9, pick_open 20, branch 66, can_branch 1, writes 64
     unit 512, no error: 300 of 300 runs the same
     unit 512, error 0.02, too large: 300 of 300 runs the same
     unit 512, error 0.02, too small: 300 of 300 runs the same
     unit 512, error 0.02, random signs: 300 of 300 runs the same
-    unit 512, error 0.02, random weights: 300 of 300 runs the same
+    unit 512, error 0.02, random weights: 300 of 300 runs the same | largest error of a sum, by block: naked 0.016, hidden 0.018, empty_cell 0.016, no_place 0.016, sound 0.006, kinds 0.020, pick_pair 0.020, pick_open 0.018, branch 0.018, can_branch 0.002, writes 0.012
     unit 512, error 0.30, too large: 300 of 300 runs the same
     unit 512, error 0.30, too small: 300 of 300 runs the same
     unit 512, error 0.30, random signs: 300 of 300 runs the same
-    unit 512, error 0.30, random weights: 300 of 300 runs the same
+    unit 512, error 0.30, random weights: 300 of 300 runs the same | largest error of a sum, by block: naked 0.182, hidden 0.182, empty_cell 0.158, no_place 0.176, sound 0.062, kinds 0.217, pick_pair 0.285, pick_open 0.230, branch 0.143, can_branch 0.021, writes 0.051
     unit 512, error 0.45, too large: 300 of 300 runs the same
     unit 512, error 0.45, too small: 300 of 300 runs the same
     unit 512, error 0.45, random signs: 300 of 300 runs the same
-    unit 512, error 0.45, random weights: 300 of 300 runs the same
+    unit 512, error 0.45, random weights: 300 of 300 runs the same | largest error of a sum, by block: naked 0.277, hidden 0.297, empty_cell 0.227, no_place 0.256, sound 0.107, kinds 0.355, pick_pair 0.410, pick_open 0.385, branch 0.219, can_branch 0.029, writes 0.066
     unit 512, error 0.60, too large, must change runs: 0 of 300 runs the same (300 with other neurons)
     unit 512, error 0.60, too small, must change runs: 0 of 300 runs the same (300 with other neurons)
     unit 65536, no error: 300 of 300 runs the same
     unit 65536, error 0.02, too large: 300 of 300 runs the same
     unit 65536, error 0.02, too small: 300 of 300 runs the same
     unit 65536, error 0.02, random signs: 300 of 300 runs the same
-    unit 65536, error 0.02, random weights: 300 of 300 runs the same
+    unit 65536, error 0.02, random weights: 300 of 300 runs the same | largest error of a sum, by block: naked 0.014, hidden 0.013, empty_cell 0.011, no_place 0.011, sound 0.005, kinds 0.015, pick_pair 0.019, pick_open 0.017, branch 0.010, can_branch 0.001, writes 0.003
     unit 65536, error 0.30, too large: 300 of 300 runs the same
     unit 65536, error 0.30, too small: 300 of 300 runs the same
     unit 65536, error 0.30, random signs: 300 of 300 runs the same
-    unit 65536, error 0.30, random weights: 300 of 300 runs the same
+    unit 65536, error 0.30, random weights: 300 of 300 runs the same | largest error of a sum, by block: naked 0.173, hidden 0.184, empty_cell 0.151, no_place 0.172, sound 0.050, kinds 0.213, pick_pair 0.271, pick_open 0.245, branch 0.205, can_branch 0.020, writes 0.042
     unit 65536, error 0.45, too large: 300 of 300 runs the same
     unit 65536, error 0.45, too small: 300 of 300 runs the same
     unit 65536, error 0.45, random signs: 300 of 300 runs the same
-    unit 65536, error 0.45, random weights: 300 of 300 runs the same
+    unit 65536, error 0.45, random weights: 300 of 300 runs the same | largest error of a sum, by block: naked 0.272, hidden 0.268, empty_cell 0.262, no_place 0.261, sound 0.100, kinds 0.337, pick_pair 0.435, pick_open 0.316, branch 0.199, can_branch 0.029, writes 0.056
     unit 65536, error 0.60, too large, must change runs: 0 of 300 runs the same (300 with other neurons)
     unit 65536, error 0.60, too small, must change runs: 0 of 300 runs the same (300 with other neurons)
     other numbers in a same run of these cases: activity, sudoku.elim, sudoku.trail
   each and the counts: 770 pairs, the groups naked, hidden_row, hidden_column, hidden_box, empty_cell, no_place, sound, two_up, three_up, pair, open, pick_pair, pick_open, branch, can_branch, elim, trail
     unit 1, no error: 300 of 300 runs the same
+    largest sum of the outputs that a block reads in a round: naked 64, hidden 64, empty_cell 65, no_place 65, sound 65, counters 65, kinds 32, pick_pair 9, pick_open 20, branch 66, can_branch 1, writes 64
     unit 512, no error: 300 of 300 runs the same
     unit 512, error 0.02, too large: 300 of 300 runs the same
     unit 512, error 0.02, too small: 300 of 300 runs the same
     unit 512, error 0.02, random signs: 300 of 300 runs the same
-    unit 512, error 0.02, random weights: 300 of 300 runs the same
+    unit 512, error 0.02, random weights: 300 of 300 runs the same | largest error of a sum, by block: naked 0.016, hidden 0.018, empty_cell 0.016, no_place 0.016, sound 0.006, counters 0.020, kinds 0.008, pick_pair 0.020, pick_open 0.018, branch 0.018, can_branch 0.002, writes 0.012
     unit 512, error 0.30, too large: 300 of 300 runs the same
     unit 512, error 0.30, too small: 300 of 300 runs the same
     unit 512, error 0.30, random signs: 300 of 300 runs the same
-    unit 512, error 0.30, random weights: 300 of 300 runs the same
+    unit 512, error 0.30, random weights: 300 of 300 runs the same | largest error of a sum, by block: naked 0.182, hidden 0.182, empty_cell 0.158, no_place 0.176, sound 0.062, counters 0.158, kinds 0.092, pick_pair 0.283, pick_open 0.215, branch 0.145, can_branch 0.020, writes 0.047
     unit 512, error 0.45, too large: 300 of 300 runs the same
     unit 512, error 0.45, too small: 300 of 300 runs the same
     unit 512, error 0.45, random signs: 300 of 300 runs the same
-    unit 512, error 0.45, random weights: 300 of 300 runs the same
+    unit 512, error 0.45, random weights: 300 of 300 runs the same | largest error of a sum, by block: naked 0.277, hidden 0.297, empty_cell 0.227, no_place 0.256, sound 0.107, counters 0.240, kinds 0.123, pick_pair 0.410, pick_open 0.338, branch 0.207, can_branch 0.031, writes 0.072
     unit 512, error 0.60, too large, must change runs: 0 of 300 runs the same (300 with other neurons)
     unit 512, error 0.60, too small, must change runs: 0 of 300 runs the same (300 with other neurons)
     unit 65536, no error: 300 of 300 runs the same
     unit 65536, error 0.02, too large: 300 of 300 runs the same
     unit 65536, error 0.02, too small: 300 of 300 runs the same
     unit 65536, error 0.02, random signs: 300 of 300 runs the same
-    unit 65536, error 0.02, random weights: 300 of 300 runs the same
+    unit 65536, error 0.02, random weights: 300 of 300 runs the same | largest error of a sum, by block: naked 0.014, hidden 0.013, empty_cell 0.011, no_place 0.011, sound 0.005, counters 0.011, kinds 0.006, pick_pair 0.019, pick_open 0.016, branch 0.010, can_branch 0.001, writes 0.003
     unit 65536, error 0.30, too large: 300 of 300 runs the same
     unit 65536, error 0.30, too small: 300 of 300 runs the same
     unit 65536, error 0.30, random signs: 300 of 300 runs the same
-    unit 65536, error 0.30, random weights: 300 of 300 runs the same
+    unit 65536, error 0.30, random weights: 300 of 300 runs the same | largest error of a sum, by block: naked 0.173, hidden 0.184, empty_cell 0.151, no_place 0.172, sound 0.050, counters 0.176, kinds 0.091, pick_pair 0.279, pick_open 0.230, branch 0.139, can_branch 0.019, writes 0.043
     unit 65536, error 0.45, too large: 300 of 300 runs the same
     unit 65536, error 0.45, too small: 300 of 300 runs the same
     unit 65536, error 0.45, random signs: 300 of 300 runs the same
-    unit 65536, error 0.45, random weights: 300 of 300 runs the same
+    unit 65536, error 0.45, random weights: 300 of 300 runs the same | largest error of a sum, by block: naked 0.272, hidden 0.268, empty_cell 0.262, no_place 0.261, sound 0.100, counters 0.248, kinds 0.121, pick_pair 0.386, pick_open 0.313, branch 0.216, can_branch 0.031, writes 0.064
     unit 65536, error 0.60, too large, must change runs: 0 of 300 runs the same (300 with other neurons)
     unit 65536, error 0.60, too small, must change runs: 0 of 300 runs the same (300 with other neurons)
     other numbers in a same run of these cases: activity, sudoku.elim, sudoku.three_up, sudoku.trail, sudoku.two_up
@@ -104,100 +107,103 @@ sudoku: 300 problems (266 different), 300 runs stopped, 253 with an answer and 4
 sudoku, with each output set to 0 at each rest: 300 problems (266 different), 300 runs stopped, 253 with an answer and 47 with none, 771 guesses, 0 steps back in 0 runs (0 of them with no answer)
   border: 258 pairs, the groups naked, sound, branch, can_branch, elim, trail
     unit 1, no error: 300 of 300 runs the same
+    largest sum of the outputs that a block reads in a round: naked 64, sound 65, branch 66, can_branch 1, writes 74
     unit 512, no error: 300 of 300 runs the same
     unit 512, error 0.02, too large: 300 of 300 runs the same
     unit 512, error 0.02, too small: 300 of 300 runs the same
     unit 512, error 0.02, random signs: 300 of 300 runs the same
-    unit 512, error 0.02, random weights: 300 of 300 runs the same
+    unit 512, error 0.02, random weights: 300 of 300 runs the same | largest error of a sum, by block: naked 0.016, sound 0.010, branch 0.018, can_branch 0.002, writes 0.014
     unit 512, error 0.30, too large: 300 of 300 runs the same
     unit 512, error 0.30, too small: 300 of 300 runs the same
     unit 512, error 0.30, random signs: 300 of 300 runs the same
-    unit 512, error 0.30, random weights: 300 of 300 runs the same
+    unit 512, error 0.30, random weights: 300 of 300 runs the same | largest error of a sum, by block: naked 0.182, sound 0.061, branch 0.154, can_branch 0.021, writes 0.051
     unit 512, error 0.45, too large: 300 of 300 runs the same
     unit 512, error 0.45, too small: 300 of 300 runs the same
     unit 512, error 0.45, random signs: 300 of 300 runs the same
-    unit 512, error 0.45, random weights: 300 of 300 runs the same
+    unit 512, error 0.45, random weights: 300 of 300 runs the same | largest error of a sum, by block: naked 0.277, sound 0.100, branch 0.201, can_branch 0.029, writes 0.072
     unit 512, error 0.60, too large, must change runs: 0 of 300 runs the same (300 with other neurons)
     unit 512, error 0.60, too small, must change runs: 0 of 300 runs the same (300 with other neurons)
     unit 65536, no error: 300 of 300 runs the same
     unit 65536, error 0.02, too large: 300 of 300 runs the same
     unit 65536, error 0.02, too small: 300 of 300 runs the same
     unit 65536, error 0.02, random signs: 300 of 300 runs the same
-    unit 65536, error 0.02, random weights: 300 of 300 runs the same
+    unit 65536, error 0.02, random weights: 300 of 300 runs the same | largest error of a sum, by block: naked 0.014, sound 0.008, branch 0.009, can_branch 0.001, writes 0.003
     unit 65536, error 0.30, too large: 300 of 300 runs the same
     unit 65536, error 0.30, too small: 300 of 300 runs the same
     unit 65536, error 0.30, random signs: 300 of 300 runs the same
-    unit 65536, error 0.30, random weights: 300 of 300 runs the same
+    unit 65536, error 0.30, random weights: 300 of 300 runs the same | largest error of a sum, by block: naked 0.173, sound 0.073, branch 0.133, can_branch 0.020, writes 0.047
     unit 65536, error 0.45, too large: 300 of 300 runs the same
     unit 65536, error 0.45, too small: 300 of 300 runs the same
     unit 65536, error 0.45, random signs: 300 of 300 runs the same
-    unit 65536, error 0.45, random weights: 300 of 300 runs the same
+    unit 65536, error 0.45, random weights: 300 of 300 runs the same | largest error of a sum, by block: naked 0.272, sound 0.132, branch 0.212, can_branch 0.028, writes 0.063
     unit 65536, error 0.60, too large, must change runs: 0 of 300 runs the same (300 with other neurons)
     unit 65536, error 0.60, too small, must change runs: 0 of 300 runs the same (300 with other neurons)
     other numbers in a same run of these cases: activity, sudoku.elim, sudoku.trail
   each: 738 pairs, the groups naked, hidden_row, hidden_column, hidden_box, empty_cell, no_place, sound, pair, open, pick_pair, pick_open, branch, can_branch, elim, trail
     unit 1, no error: 300 of 300 runs the same
+    largest sum of the outputs that a block reads in a round: naked 64, hidden 64, empty_cell 65, no_place 65, sound 65, kinds 80, pick_pair 9, pick_open 20, branch 66, can_branch 1, writes 74
     unit 512, no error: 300 of 300 runs the same
     unit 512, error 0.02, too large: 300 of 300 runs the same
     unit 512, error 0.02, too small: 300 of 300 runs the same
     unit 512, error 0.02, random signs: 300 of 300 runs the same
-    unit 512, error 0.02, random weights: 300 of 300 runs the same
+    unit 512, error 0.02, random weights: 300 of 300 runs the same | largest error of a sum, by block: naked 0.016, hidden 0.018, empty_cell 0.016, no_place 0.016, sound 0.006, kinds 0.020, pick_pair 0.020, pick_open 0.018, branch 0.018, can_branch 0.002, writes 0.012
     unit 512, error 0.30, too large: 300 of 300 runs the same
     unit 512, error 0.30, too small: 300 of 300 runs the same
     unit 512, error 0.30, random signs: 300 of 300 runs the same
-    unit 512, error 0.30, random weights: 300 of 300 runs the same
+    unit 512, error 0.30, random weights: 300 of 300 runs the same | largest error of a sum, by block: naked 0.182, hidden 0.182, empty_cell 0.158, no_place 0.176, sound 0.062, kinds 0.217, pick_pair 0.285, pick_open 0.230, branch 0.143, can_branch 0.021, writes 0.051
     unit 512, error 0.45, too large: 300 of 300 runs the same
     unit 512, error 0.45, too small: 300 of 300 runs the same
     unit 512, error 0.45, random signs: 300 of 300 runs the same
-    unit 512, error 0.45, random weights: 300 of 300 runs the same
+    unit 512, error 0.45, random weights: 300 of 300 runs the same | largest error of a sum, by block: naked 0.277, hidden 0.297, empty_cell 0.227, no_place 0.256, sound 0.107, kinds 0.355, pick_pair 0.410, pick_open 0.385, branch 0.219, can_branch 0.029, writes 0.070
     unit 512, error 0.60, too large, must change runs: 0 of 300 runs the same (300 with other neurons)
     unit 512, error 0.60, too small, must change runs: 0 of 300 runs the same (300 with other neurons)
     unit 65536, no error: 300 of 300 runs the same
     unit 65536, error 0.02, too large: 300 of 300 runs the same
     unit 65536, error 0.02, too small: 300 of 300 runs the same
     unit 65536, error 0.02, random signs: 300 of 300 runs the same
-    unit 65536, error 0.02, random weights: 300 of 300 runs the same
+    unit 65536, error 0.02, random weights: 300 of 300 runs the same | largest error of a sum, by block: naked 0.014, hidden 0.013, empty_cell 0.011, no_place 0.011, sound 0.005, kinds 0.015, pick_pair 0.019, pick_open 0.017, branch 0.010, can_branch 0.001, writes 0.003
     unit 65536, error 0.30, too large: 300 of 300 runs the same
     unit 65536, error 0.30, too small: 300 of 300 runs the same
     unit 65536, error 0.30, random signs: 300 of 300 runs the same
-    unit 65536, error 0.30, random weights: 300 of 300 runs the same
+    unit 65536, error 0.30, random weights: 300 of 300 runs the same | largest error of a sum, by block: naked 0.173, hidden 0.184, empty_cell 0.151, no_place 0.172, sound 0.050, kinds 0.213, pick_pair 0.271, pick_open 0.245, branch 0.205, can_branch 0.020, writes 0.042
     unit 65536, error 0.45, too large: 300 of 300 runs the same
     unit 65536, error 0.45, too small: 300 of 300 runs the same
     unit 65536, error 0.45, random signs: 300 of 300 runs the same
-    unit 65536, error 0.45, random weights: 300 of 300 runs the same
+    unit 65536, error 0.45, random weights: 300 of 300 runs the same | largest error of a sum, by block: naked 0.272, hidden 0.268, empty_cell 0.262, no_place 0.261, sound 0.100, kinds 0.337, pick_pair 0.435, pick_open 0.316, branch 0.200, can_branch 0.029, writes 0.065
     unit 65536, error 0.60, too large, must change runs: 0 of 300 runs the same (300 with other neurons)
     unit 65536, error 0.60, too small, must change runs: 0 of 300 runs the same (300 with other neurons)
     other numbers in a same run of these cases: activity, sudoku.elim, sudoku.trail
   each and the counts: 770 pairs, the groups naked, hidden_row, hidden_column, hidden_box, empty_cell, no_place, sound, two_up, three_up, pair, open, pick_pair, pick_open, branch, can_branch, elim, trail
     unit 1, no error: 300 of 300 runs the same
+    largest sum of the outputs that a block reads in a round: naked 64, hidden 64, empty_cell 65, no_place 65, sound 65, counters 65, kinds 32, pick_pair 9, pick_open 20, branch 66, can_branch 1, writes 74
     unit 512, no error: 300 of 300 runs the same
     unit 512, error 0.02, too large: 300 of 300 runs the same
     unit 512, error 0.02, too small: 300 of 300 runs the same
     unit 512, error 0.02, random signs: 300 of 300 runs the same
-    unit 512, error 0.02, random weights: 300 of 300 runs the same
+    unit 512, error 0.02, random weights: 300 of 300 runs the same | largest error of a sum, by block: naked 0.016, hidden 0.018, empty_cell 0.016, no_place 0.016, sound 0.006, counters 0.020, kinds 0.008, pick_pair 0.020, pick_open 0.018, branch 0.018, can_branch 0.002, writes 0.012
     unit 512, error 0.30, too large: 300 of 300 runs the same
     unit 512, error 0.30, too small: 300 of 300 runs the same
     unit 512, error 0.30, random signs: 300 of 300 runs the same
-    unit 512, error 0.30, random weights: 300 of 300 runs the same
+    unit 512, error 0.30, random weights: 300 of 300 runs the same | largest error of a sum, by block: naked 0.182, hidden 0.182, empty_cell 0.158, no_place 0.176, sound 0.062, counters 0.158, kinds 0.092, pick_pair 0.283, pick_open 0.215, branch 0.145, can_branch 0.020, writes 0.047
     unit 512, error 0.45, too large: 300 of 300 runs the same
     unit 512, error 0.45, too small: 300 of 300 runs the same
     unit 512, error 0.45, random signs: 300 of 300 runs the same
-    unit 512, error 0.45, random weights: 300 of 300 runs the same
+    unit 512, error 0.45, random weights: 300 of 300 runs the same | largest error of a sum, by block: naked 0.277, hidden 0.297, empty_cell 0.227, no_place 0.256, sound 0.107, counters 0.240, kinds 0.123, pick_pair 0.410, pick_open 0.338, branch 0.207, can_branch 0.031, writes 0.072
     unit 512, error 0.60, too large, must change runs: 0 of 300 runs the same (300 with other neurons)
     unit 512, error 0.60, too small, must change runs: 0 of 300 runs the same (300 with other neurons)
     unit 65536, no error: 300 of 300 runs the same
     unit 65536, error 0.02, too large: 300 of 300 runs the same
     unit 65536, error 0.02, too small: 300 of 300 runs the same
     unit 65536, error 0.02, random signs: 300 of 300 runs the same
-    unit 65536, error 0.02, random weights: 300 of 300 runs the same
+    unit 65536, error 0.02, random weights: 300 of 300 runs the same | largest error of a sum, by block: naked 0.014, hidden 0.013, empty_cell 0.011, no_place 0.011, sound 0.005, counters 0.011, kinds 0.006, pick_pair 0.019, pick_open 0.016, branch 0.010, can_branch 0.001, writes 0.003
     unit 65536, error 0.30, too large: 300 of 300 runs the same
     unit 65536, error 0.30, too small: 300 of 300 runs the same
     unit 65536, error 0.30, random signs: 300 of 300 runs the same
-    unit 65536, error 0.30, random weights: 300 of 300 runs the same
+    unit 65536, error 0.30, random weights: 300 of 300 runs the same | largest error of a sum, by block: naked 0.173, hidden 0.184, empty_cell 0.151, no_place 0.172, sound 0.050, counters 0.176, kinds 0.091, pick_pair 0.279, pick_open 0.230, branch 0.139, can_branch 0.019, writes 0.043
     unit 65536, error 0.45, too large: 300 of 300 runs the same
     unit 65536, error 0.45, too small: 300 of 300 runs the same
     unit 65536, error 0.45, random signs: 300 of 300 runs the same
-    unit 65536, error 0.45, random weights: 300 of 300 runs the same
+    unit 65536, error 0.45, random weights: 300 of 300 runs the same | largest error of a sum, by block: naked 0.272, hidden 0.268, empty_cell 0.262, no_place 0.261, sound 0.100, counters 0.248, kinds 0.121, pick_pair 0.386, pick_open 0.313, branch 0.216, can_branch 0.031, writes 0.069
     unit 65536, error 0.60, too large, must change runs: 0 of 300 runs the same (300 with other neurons)
     unit 65536, error 0.60, too small, must change runs: 0 of 300 runs the same (300 with other neurons)
     other numbers in a same run of these cases: activity, sudoku.elim, sudoku.three_up, sudoku.trail, sudoku.two_up
@@ -205,67 +211,69 @@ sudoku, with each output set to 0 at each rest: 300 problems (266 different), 30
 maze: 300 problems (246 different), 300 runs stopped, 271 with an answer and 29 with none, 912 guesses, 147 steps back in 76 runs (16 of them with no answer)
   border: 26 pairs, the groups can_move, arrived, visit, step
     unit 1, no error: 300 of 300 runs the same
+    largest sum of the outputs that a block reads in a round: can_move 1, arrived 1, enters 1
     unit 512, no error: 300 of 300 runs the same
     unit 512, error 0.02, too large: 300 of 300 runs the same
     unit 512, error 0.02, too small: 300 of 300 runs the same
     unit 512, error 0.02, random signs: 300 of 300 runs the same
-    unit 512, error 0.02, random weights: 300 of 300 runs the same
+    unit 512, error 0.02, random weights: 300 of 300 runs the same | largest error of a sum, by block: can_move 0.002, arrived 0.006, enters 0.002
     unit 512, error 0.30, too large: 300 of 300 runs the same
     unit 512, error 0.30, too small: 300 of 300 runs the same
     unit 512, error 0.30, random signs: 300 of 300 runs the same
-    unit 512, error 0.30, random weights: 300 of 300 runs the same
+    unit 512, error 0.30, random weights: 300 of 300 runs the same | largest error of a sum, by block: can_move 0.023, arrived 0.105, enters 0.031
     unit 512, error 0.45, too large: 300 of 300 runs the same
     unit 512, error 0.45, too small: 300 of 300 runs the same
     unit 512, error 0.45, random signs: 300 of 300 runs the same
-    unit 512, error 0.45, random weights: 300 of 300 runs the same
+    unit 512, error 0.45, random weights: 300 of 300 runs the same | largest error of a sum, by block: can_move 0.039, arrived 0.119, enters 0.045
     unit 512, error 0.60, too large, must change runs: 0 of 300 runs the same (300 with other neurons)
     unit 512, error 0.60, too small, must change runs: 0 of 300 runs the same (300 with other neurons)
     unit 65536, no error: 300 of 300 runs the same
     unit 65536, error 0.02, too large: 300 of 300 runs the same
     unit 65536, error 0.02, too small: 300 of 300 runs the same
     unit 65536, error 0.02, random signs: 300 of 300 runs the same
-    unit 65536, error 0.02, random weights: 300 of 300 runs the same
+    unit 65536, error 0.02, random weights: 300 of 300 runs the same | largest error of a sum, by block: can_move 0.002, arrived 0.007, enters 0.002
     unit 65536, error 0.30, too large: 300 of 300 runs the same
     unit 65536, error 0.30, too small: 300 of 300 runs the same
     unit 65536, error 0.30, random signs: 300 of 300 runs the same
-    unit 65536, error 0.30, random weights: 300 of 300 runs the same
+    unit 65536, error 0.30, random weights: 300 of 300 runs the same | largest error of a sum, by block: can_move 0.028, arrived 0.073, enters 0.029
     unit 65536, error 0.45, too large: 300 of 300 runs the same
     unit 65536, error 0.45, too small: 300 of 300 runs the same
     unit 65536, error 0.45, random signs: 300 of 300 runs the same
-    unit 65536, error 0.45, random weights: 300 of 300 runs the same
+    unit 65536, error 0.45, random weights: 300 of 300 runs the same | largest error of a sum, by block: can_move 0.037, arrived 0.125, enters 0.047
     unit 65536, error 0.60, too large, must change runs: 0 of 300 runs the same (300 with other neurons)
     unit 65536, error 0.60, too small, must change runs: 0 of 300 runs the same (300 with other neurons)
     other numbers in a same run of these cases: -
   each: 122 pairs, the groups option, move, can_move, arrived, visit, step
     unit 1, no error: 300 of 300 runs the same
+    largest sum of the outputs that a block reads in a round: option 13, move 4, can_move 1, arrived 1, enters 1
     unit 512, no error: 300 of 300 runs the same
     unit 512, error 0.02, too large: 300 of 300 runs the same
     unit 512, error 0.02, too small: 300 of 300 runs the same
     unit 512, error 0.02, random signs: 300 of 300 runs the same
-    unit 512, error 0.02, random weights: 300 of 300 runs the same
+    unit 512, error 0.02, random weights: 300 of 300 runs the same | largest error of a sum, by block: option 0.016, move 0.006, can_move 0.002, arrived 0.006, enters 0.002
     unit 512, error 0.30, too large: 300 of 300 runs the same
     unit 512, error 0.30, too small: 300 of 300 runs the same
     unit 512, error 0.30, random signs: 300 of 300 runs the same
-    unit 512, error 0.30, random weights: 300 of 300 runs the same
+    unit 512, error 0.30, random weights: 300 of 300 runs the same | largest error of a sum, by block: option 0.271, move 0.064, can_move 0.023, arrived 0.078, enters 0.033
     unit 512, error 0.45, too large: 300 of 300 runs the same
     unit 512, error 0.45, too small: 300 of 300 runs the same
     unit 512, error 0.45, random signs: 300 of 300 runs the same
-    unit 512, error 0.45, random weights: 300 of 300 runs the same
+    unit 512, error 0.45, random weights: 300 of 300 runs the same | largest error of a sum, by block: option 0.359, move 0.105, can_move 0.035, arrived 0.133, enters 0.045
     unit 512, error 0.60, too large, must change runs: 0 of 300 runs the same (300 with other neurons)
     unit 512, error 0.60, too small, must change runs: 0 of 300 runs the same (300 with other neurons)
     unit 65536, no error: 300 of 300 runs the same
     unit 65536, error 0.02, too large: 300 of 300 runs the same
     unit 65536, error 0.02, too small: 300 of 300 runs the same
     unit 65536, error 0.02, random signs: 300 of 300 runs the same
-    unit 65536, error 0.02, random weights: 300 of 300 runs the same
+    unit 65536, error 0.02, random weights: 300 of 300 runs the same | largest error of a sum, by block: option 0.016, move 0.005, can_move 0.002, arrived 0.006, enters 0.002
     unit 65536, error 0.30, too large: 300 of 300 runs the same
     unit 65536, error 0.30, too small: 300 of 300 runs the same
     unit 65536, error 0.30, random signs: 300 of 300 runs the same
-    unit 65536, error 0.30, random weights: 300 of 300 runs the same
+    unit 65536, error 0.30, random weights: 300 of 300 runs the same | largest error of a sum, by block: option 0.265, move 0.075, can_move 0.026, arrived 0.085, enters 0.036
     unit 65536, error 0.45, too large: 300 of 300 runs the same
     unit 65536, error 0.45, too small: 300 of 300 runs the same
     unit 65536, error 0.45, random signs: 300 of 300 runs the same
-    unit 65536, error 0.45, random weights: 300 of 300 runs the same
+    unit 65536, error 0.45, random weights: 300 of 300 runs the same | largest error of a sum, by block: option 0.386, move 0.115, can_move 0.035, arrived 0.161, enters 0.049
     unit 65536, error 0.60, too large, must change runs: 0 of 300 runs the same (300 with other neurons)
     unit 65536, error 0.60, too small, must change runs: 0 of 300 runs the same (300 with other neurons)
     other numbers in a same run of these cases: -
@@ -273,67 +281,69 @@ maze: 300 problems (246 different), 300 runs stopped, 271 with an answer and 29 
 maze, with each output set to 0 at each rest: 300 problems (246 different), 300 runs stopped, 271 with an answer and 29 with none, 912 guesses, 147 steps back in 76 runs (16 of them with no answer)
   border: 26 pairs, the groups can_move, arrived, visit, step
     unit 1, no error: 300 of 300 runs the same
+    largest sum of the outputs that a block reads in a round: can_move 1, arrived 1, enters 1
     unit 512, no error: 300 of 300 runs the same
     unit 512, error 0.02, too large: 300 of 300 runs the same
     unit 512, error 0.02, too small: 300 of 300 runs the same
     unit 512, error 0.02, random signs: 300 of 300 runs the same
-    unit 512, error 0.02, random weights: 300 of 300 runs the same
+    unit 512, error 0.02, random weights: 300 of 300 runs the same | largest error of a sum, by block: can_move 0.002, arrived 0.006, enters 0.002
     unit 512, error 0.30, too large: 300 of 300 runs the same
     unit 512, error 0.30, too small: 300 of 300 runs the same
     unit 512, error 0.30, random signs: 300 of 300 runs the same
-    unit 512, error 0.30, random weights: 300 of 300 runs the same
+    unit 512, error 0.30, random weights: 300 of 300 runs the same | largest error of a sum, by block: can_move 0.023, arrived 0.105, enters 0.031
     unit 512, error 0.45, too large: 300 of 300 runs the same
     unit 512, error 0.45, too small: 300 of 300 runs the same
     unit 512, error 0.45, random signs: 300 of 300 runs the same
-    unit 512, error 0.45, random weights: 300 of 300 runs the same
+    unit 512, error 0.45, random weights: 300 of 300 runs the same | largest error of a sum, by block: can_move 0.039, arrived 0.119, enters 0.045
     unit 512, error 0.60, too large, must change runs: 0 of 300 runs the same (300 with other neurons)
     unit 512, error 0.60, too small, must change runs: 0 of 300 runs the same (300 with other neurons)
     unit 65536, no error: 300 of 300 runs the same
     unit 65536, error 0.02, too large: 300 of 300 runs the same
     unit 65536, error 0.02, too small: 300 of 300 runs the same
     unit 65536, error 0.02, random signs: 300 of 300 runs the same
-    unit 65536, error 0.02, random weights: 300 of 300 runs the same
+    unit 65536, error 0.02, random weights: 300 of 300 runs the same | largest error of a sum, by block: can_move 0.002, arrived 0.007, enters 0.002
     unit 65536, error 0.30, too large: 300 of 300 runs the same
     unit 65536, error 0.30, too small: 300 of 300 runs the same
     unit 65536, error 0.30, random signs: 300 of 300 runs the same
-    unit 65536, error 0.30, random weights: 300 of 300 runs the same
+    unit 65536, error 0.30, random weights: 300 of 300 runs the same | largest error of a sum, by block: can_move 0.028, arrived 0.073, enters 0.029
     unit 65536, error 0.45, too large: 300 of 300 runs the same
     unit 65536, error 0.45, too small: 300 of 300 runs the same
     unit 65536, error 0.45, random signs: 300 of 300 runs the same
-    unit 65536, error 0.45, random weights: 300 of 300 runs the same
+    unit 65536, error 0.45, random weights: 300 of 300 runs the same | largest error of a sum, by block: can_move 0.037, arrived 0.125, enters 0.047
     unit 65536, error 0.60, too large, must change runs: 0 of 300 runs the same (300 with other neurons)
     unit 65536, error 0.60, too small, must change runs: 0 of 300 runs the same (300 with other neurons)
     other numbers in a same run of these cases: -
   each: 122 pairs, the groups option, move, can_move, arrived, visit, step
     unit 1, no error: 300 of 300 runs the same
+    largest sum of the outputs that a block reads in a round: option 13, move 4, can_move 1, arrived 1, enters 1
     unit 512, no error: 300 of 300 runs the same
     unit 512, error 0.02, too large: 300 of 300 runs the same
     unit 512, error 0.02, too small: 300 of 300 runs the same
     unit 512, error 0.02, random signs: 300 of 300 runs the same
-    unit 512, error 0.02, random weights: 300 of 300 runs the same
+    unit 512, error 0.02, random weights: 300 of 300 runs the same | largest error of a sum, by block: option 0.016, move 0.006, can_move 0.002, arrived 0.006, enters 0.002
     unit 512, error 0.30, too large: 300 of 300 runs the same
     unit 512, error 0.30, too small: 300 of 300 runs the same
     unit 512, error 0.30, random signs: 300 of 300 runs the same
-    unit 512, error 0.30, random weights: 300 of 300 runs the same
+    unit 512, error 0.30, random weights: 300 of 300 runs the same | largest error of a sum, by block: option 0.271, move 0.064, can_move 0.023, arrived 0.078, enters 0.033
     unit 512, error 0.45, too large: 300 of 300 runs the same
     unit 512, error 0.45, too small: 300 of 300 runs the same
     unit 512, error 0.45, random signs: 300 of 300 runs the same
-    unit 512, error 0.45, random weights: 300 of 300 runs the same
+    unit 512, error 0.45, random weights: 300 of 300 runs the same | largest error of a sum, by block: option 0.359, move 0.105, can_move 0.035, arrived 0.133, enters 0.045
     unit 512, error 0.60, too large, must change runs: 0 of 300 runs the same (300 with other neurons)
     unit 512, error 0.60, too small, must change runs: 0 of 300 runs the same (300 with other neurons)
     unit 65536, no error: 300 of 300 runs the same
     unit 65536, error 0.02, too large: 300 of 300 runs the same
     unit 65536, error 0.02, too small: 300 of 300 runs the same
     unit 65536, error 0.02, random signs: 300 of 300 runs the same
-    unit 65536, error 0.02, random weights: 300 of 300 runs the same
+    unit 65536, error 0.02, random weights: 300 of 300 runs the same | largest error of a sum, by block: option 0.016, move 0.005, can_move 0.002, arrived 0.006, enters 0.002
     unit 65536, error 0.30, too large: 300 of 300 runs the same
     unit 65536, error 0.30, too small: 300 of 300 runs the same
     unit 65536, error 0.30, random signs: 300 of 300 runs the same
-    unit 65536, error 0.30, random weights: 300 of 300 runs the same
+    unit 65536, error 0.30, random weights: 300 of 300 runs the same | largest error of a sum, by block: option 0.265, move 0.075, can_move 0.026, arrived 0.085, enters 0.036
     unit 65536, error 0.45, too large: 300 of 300 runs the same
     unit 65536, error 0.45, too small: 300 of 300 runs the same
     unit 65536, error 0.45, random signs: 300 of 300 runs the same
-    unit 65536, error 0.45, random weights: 300 of 300 runs the same
+    unit 65536, error 0.45, random weights: 300 of 300 runs the same | largest error of a sum, by block: option 0.386, move 0.115, can_move 0.035, arrived 0.161, enters 0.049
     unit 65536, error 0.60, too large, must change runs: 0 of 300 runs the same (300 with other neurons)
     unit 65536, error 0.60, too small, must change runs: 0 of 300 runs the same (300 with other neurons)
     other numbers in a same run of these cases: -
@@ -341,67 +351,69 @@ maze, with each output set to 0 at each rest: 300 problems (246 different), 300 
 sat: 300 problems (273 different), 300 runs stopped, 266 with an answer and 34 with none, 1121 guesses, 57 steps back in 50 runs (6 of them with no answer)
   border: 37 pairs, the groups force, sound, pick, can_branch, false, trail
     unit 1, no error: 300 of 300 runs the same
+    largest sum of the outputs that a block reads in a round: force 5, sound 7, pick 5, can_branch 1, writes 4
     unit 512, no error: 300 of 300 runs the same
     unit 512, error 0.02, too large: 300 of 300 runs the same
     unit 512, error 0.02, too small: 300 of 300 runs the same
     unit 512, error 0.02, random signs: 300 of 300 runs the same
-    unit 512, error 0.02, random weights: 300 of 300 runs the same
+    unit 512, error 0.02, random weights: 300 of 300 runs the same | largest error of a sum, by block: force 0.020, sound 0.012, pick 0.020, can_branch 0.012, writes 0.008
     unit 512, error 0.30, too large: 300 of 300 runs the same
     unit 512, error 0.30, too small: 300 of 300 runs the same
     unit 512, error 0.30, random signs: 300 of 300 runs the same
-    unit 512, error 0.30, random weights: 300 of 300 runs the same
+    unit 512, error 0.30, random weights: 300 of 300 runs the same | largest error of a sum, by block: force 0.299, sound 0.254, pick 0.299, can_branch 0.215, writes 0.129
     unit 512, error 0.45, too large: 300 of 300 runs the same
     unit 512, error 0.45, too small: 300 of 300 runs the same
     unit 512, error 0.45, random signs: 300 of 300 runs the same
-    unit 512, error 0.45, random weights: 300 of 300 runs the same
+    unit 512, error 0.45, random weights: 300 of 300 runs the same | largest error of a sum, by block: force 0.449, sound 0.256, pick 0.449, can_branch 0.432, writes 0.186
     unit 512, error 0.60, too large, must change runs: 0 of 300 runs the same (300 with other neurons)
     unit 512, error 0.60, too small, must change runs: 0 of 300 runs the same (300 with other neurons)
     unit 65536, no error: 300 of 300 runs the same
     unit 65536, error 0.02, too large: 300 of 300 runs the same
     unit 65536, error 0.02, too small: 300 of 300 runs the same
     unit 65536, error 0.02, random signs: 300 of 300 runs the same
-    unit 65536, error 0.02, random weights: 300 of 300 runs the same
+    unit 65536, error 0.02, random weights: 300 of 300 runs the same | largest error of a sum, by block: force 0.020, sound 0.015, pick 0.020, can_branch 0.015, writes 0.009
     unit 65536, error 0.30, too large: 300 of 300 runs the same
     unit 65536, error 0.30, too small: 300 of 300 runs the same
     unit 65536, error 0.30, random signs: 300 of 300 runs the same
-    unit 65536, error 0.30, random weights: 300 of 300 runs the same
+    unit 65536, error 0.30, random weights: 300 of 300 runs the same | largest error of a sum, by block: force 0.300, sound 0.288, pick 0.300, can_branch 0.207, writes 0.101
     unit 65536, error 0.45, too large: 300 of 300 runs the same
     unit 65536, error 0.45, too small: 300 of 300 runs the same
     unit 65536, error 0.45, random signs: 300 of 300 runs the same
-    unit 65536, error 0.45, random weights: 300 of 300 runs the same
+    unit 65536, error 0.45, random weights: 300 of 300 runs the same | largest error of a sum, by block: force 0.450, sound 0.298, pick 0.450, can_branch 0.299, writes 0.183
     unit 65536, error 0.60, too large, must change runs: 0 of 300 runs the same (300 with other neurons)
     unit 65536, error 0.60, too small, must change runs: 0 of 300 runs the same (300 with other neurons)
     other numbers in a same run of these cases: activity, sat.false, sat.trail, sat.unfalse, sat.untrail
   each: 50 pairs, the groups free, force, empty, sound, pick, can_branch, false, trail
     unit 1, no error: 300 of 300 runs the same
+    largest sum of the outputs that a block reads in a round: free 11, force 5, empty 15, sound 7, pick 5, can_branch 1, writes 4
     unit 512, no error: 300 of 300 runs the same
     unit 512, error 0.02, too large: 300 of 300 runs the same
     unit 512, error 0.02, too small: 300 of 300 runs the same
     unit 512, error 0.02, random signs: 300 of 300 runs the same
-    unit 512, error 0.02, random weights: 300 of 300 runs the same
+    unit 512, error 0.02, random weights: 300 of 300 runs the same | largest error of a sum, by block: free 0.018, force 0.020, empty 0.018, sound 0.018, pick 0.020, can_branch 0.012, writes 0.008
     unit 512, error 0.30, too large: 300 of 300 runs the same
     unit 512, error 0.30, too small: 300 of 300 runs the same
     unit 512, error 0.30, random signs: 300 of 300 runs the same
-    unit 512, error 0.30, random weights: 300 of 300 runs the same
+    unit 512, error 0.30, random weights: 300 of 300 runs the same | largest error of a sum, by block: free 0.299, force 0.299, empty 0.248, sound 0.250, pick 0.299, can_branch 0.209, writes 0.111
     unit 512, error 0.45, too large: 300 of 300 runs the same
     unit 512, error 0.45, too small: 300 of 300 runs the same
     unit 512, error 0.45, random signs: 300 of 300 runs the same
-    unit 512, error 0.45, random weights: 300 of 300 runs the same
+    unit 512, error 0.45, random weights: 300 of 300 runs the same | largest error of a sum, by block: free 0.395, force 0.449, empty 0.365, sound 0.270, pick 0.449, can_branch 0.250, writes 0.176
     unit 512, error 0.60, too large, must change runs: 0 of 300 runs the same (300 with other neurons)
     unit 512, error 0.60, too small, must change runs: 0 of 300 runs the same (300 with other neurons)
     unit 65536, no error: 300 of 300 runs the same
     unit 65536, error 0.02, too large: 300 of 300 runs the same
     unit 65536, error 0.02, too small: 300 of 300 runs the same
     unit 65536, error 0.02, random signs: 300 of 300 runs the same
-    unit 65536, error 0.02, random weights: 300 of 300 runs the same
+    unit 65536, error 0.02, random weights: 300 of 300 runs the same | largest error of a sum, by block: free 0.020, force 0.020, empty 0.020, sound 0.019, pick 0.020, can_branch 0.010, writes 0.008
     unit 65536, error 0.30, too large: 300 of 300 runs the same
     unit 65536, error 0.30, too small: 300 of 300 runs the same
     unit 65536, error 0.30, random signs: 300 of 300 runs the same
-    unit 65536, error 0.30, random weights: 300 of 300 runs the same
+    unit 65536, error 0.30, random weights: 300 of 300 runs the same | largest error of a sum, by block: free 0.265, force 0.300, empty 0.246, sound 0.255, pick 0.300, can_branch 0.229, writes 0.117
     unit 65536, error 0.45, too large: 300 of 300 runs the same
     unit 65536, error 0.45, too small: 300 of 300 runs the same
     unit 65536, error 0.45, random signs: 300 of 300 runs the same
-    unit 65536, error 0.45, random weights: 300 of 300 runs the same
+    unit 65536, error 0.45, random weights: 300 of 300 runs the same | largest error of a sum, by block: free 0.437, force 0.450, empty 0.407, sound 0.296, pick 0.450, can_branch 0.278, writes 0.162
     unit 65536, error 0.60, too large, must change runs: 0 of 300 runs the same (300 with other neurons)
     unit 65536, error 0.60, too small, must change runs: 0 of 300 runs the same (300 with other neurons)
     other numbers in a same run of these cases: activity, sat.false, sat.trail, sat.unfalse, sat.untrail
@@ -409,67 +421,69 @@ sat: 300 problems (273 different), 300 runs stopped, 266 with an answer and 34 w
 sat, with each output set to 0 at each rest: 300 problems (273 different), 300 runs stopped, 266 with an answer and 34 with none, 1121 guesses, 57 steps back in 50 runs (6 of them with no answer)
   border: 37 pairs, the groups force, sound, pick, can_branch, false, trail
     unit 1, no error: 300 of 300 runs the same
+    largest sum of the outputs that a block reads in a round: force 5, sound 7, pick 5, can_branch 1, writes 4
     unit 512, no error: 300 of 300 runs the same
     unit 512, error 0.02, too large: 300 of 300 runs the same
     unit 512, error 0.02, too small: 300 of 300 runs the same
     unit 512, error 0.02, random signs: 300 of 300 runs the same
-    unit 512, error 0.02, random weights: 300 of 300 runs the same
+    unit 512, error 0.02, random weights: 300 of 300 runs the same | largest error of a sum, by block: force 0.020, sound 0.012, pick 0.020, can_branch 0.012, writes 0.008
     unit 512, error 0.30, too large: 300 of 300 runs the same
     unit 512, error 0.30, too small: 300 of 300 runs the same
     unit 512, error 0.30, random signs: 300 of 300 runs the same
-    unit 512, error 0.30, random weights: 300 of 300 runs the same
+    unit 512, error 0.30, random weights: 300 of 300 runs the same | largest error of a sum, by block: force 0.299, sound 0.254, pick 0.299, can_branch 0.215, writes 0.129
     unit 512, error 0.45, too large: 300 of 300 runs the same
     unit 512, error 0.45, too small: 300 of 300 runs the same
     unit 512, error 0.45, random signs: 300 of 300 runs the same
-    unit 512, error 0.45, random weights: 300 of 300 runs the same
+    unit 512, error 0.45, random weights: 300 of 300 runs the same | largest error of a sum, by block: force 0.449, sound 0.256, pick 0.449, can_branch 0.432, writes 0.186
     unit 512, error 0.60, too large, must change runs: 0 of 300 runs the same (300 with other neurons)
     unit 512, error 0.60, too small, must change runs: 0 of 300 runs the same (300 with other neurons)
     unit 65536, no error: 300 of 300 runs the same
     unit 65536, error 0.02, too large: 300 of 300 runs the same
     unit 65536, error 0.02, too small: 300 of 300 runs the same
     unit 65536, error 0.02, random signs: 300 of 300 runs the same
-    unit 65536, error 0.02, random weights: 300 of 300 runs the same
+    unit 65536, error 0.02, random weights: 300 of 300 runs the same | largest error of a sum, by block: force 0.020, sound 0.015, pick 0.020, can_branch 0.015, writes 0.009
     unit 65536, error 0.30, too large: 300 of 300 runs the same
     unit 65536, error 0.30, too small: 300 of 300 runs the same
     unit 65536, error 0.30, random signs: 300 of 300 runs the same
-    unit 65536, error 0.30, random weights: 300 of 300 runs the same
+    unit 65536, error 0.30, random weights: 300 of 300 runs the same | largest error of a sum, by block: force 0.300, sound 0.288, pick 0.300, can_branch 0.207, writes 0.101
     unit 65536, error 0.45, too large: 300 of 300 runs the same
     unit 65536, error 0.45, too small: 300 of 300 runs the same
     unit 65536, error 0.45, random signs: 300 of 300 runs the same
-    unit 65536, error 0.45, random weights: 300 of 300 runs the same
+    unit 65536, error 0.45, random weights: 300 of 300 runs the same | largest error of a sum, by block: force 0.450, sound 0.298, pick 0.450, can_branch 0.299, writes 0.183
     unit 65536, error 0.60, too large, must change runs: 0 of 300 runs the same (300 with other neurons)
     unit 65536, error 0.60, too small, must change runs: 0 of 300 runs the same (300 with other neurons)
     other numbers in a same run of these cases: activity, sat.false, sat.trail, sat.unfalse, sat.untrail
   each: 50 pairs, the groups free, force, empty, sound, pick, can_branch, false, trail
     unit 1, no error: 300 of 300 runs the same
+    largest sum of the outputs that a block reads in a round: free 11, force 5, empty 15, sound 7, pick 5, can_branch 1, writes 4
     unit 512, no error: 300 of 300 runs the same
     unit 512, error 0.02, too large: 300 of 300 runs the same
     unit 512, error 0.02, too small: 300 of 300 runs the same
     unit 512, error 0.02, random signs: 300 of 300 runs the same
-    unit 512, error 0.02, random weights: 300 of 300 runs the same
+    unit 512, error 0.02, random weights: 300 of 300 runs the same | largest error of a sum, by block: free 0.018, force 0.020, empty 0.018, sound 0.018, pick 0.020, can_branch 0.012, writes 0.008
     unit 512, error 0.30, too large: 300 of 300 runs the same
     unit 512, error 0.30, too small: 300 of 300 runs the same
     unit 512, error 0.30, random signs: 300 of 300 runs the same
-    unit 512, error 0.30, random weights: 300 of 300 runs the same
+    unit 512, error 0.30, random weights: 300 of 300 runs the same | largest error of a sum, by block: free 0.299, force 0.299, empty 0.248, sound 0.250, pick 0.299, can_branch 0.209, writes 0.111
     unit 512, error 0.45, too large: 300 of 300 runs the same
     unit 512, error 0.45, too small: 300 of 300 runs the same
     unit 512, error 0.45, random signs: 300 of 300 runs the same
-    unit 512, error 0.45, random weights: 300 of 300 runs the same
+    unit 512, error 0.45, random weights: 300 of 300 runs the same | largest error of a sum, by block: free 0.395, force 0.449, empty 0.365, sound 0.270, pick 0.449, can_branch 0.250, writes 0.176
     unit 512, error 0.60, too large, must change runs: 0 of 300 runs the same (300 with other neurons)
     unit 512, error 0.60, too small, must change runs: 0 of 300 runs the same (300 with other neurons)
     unit 65536, no error: 300 of 300 runs the same
     unit 65536, error 0.02, too large: 300 of 300 runs the same
     unit 65536, error 0.02, too small: 300 of 300 runs the same
     unit 65536, error 0.02, random signs: 300 of 300 runs the same
-    unit 65536, error 0.02, random weights: 300 of 300 runs the same
+    unit 65536, error 0.02, random weights: 300 of 300 runs the same | largest error of a sum, by block: free 0.020, force 0.020, empty 0.020, sound 0.019, pick 0.020, can_branch 0.010, writes 0.008
     unit 65536, error 0.30, too large: 300 of 300 runs the same
     unit 65536, error 0.30, too small: 300 of 300 runs the same
     unit 65536, error 0.30, random signs: 300 of 300 runs the same
-    unit 65536, error 0.30, random weights: 300 of 300 runs the same
+    unit 65536, error 0.30, random weights: 300 of 300 runs the same | largest error of a sum, by block: free 0.265, force 0.300, empty 0.246, sound 0.255, pick 0.300, can_branch 0.229, writes 0.117
     unit 65536, error 0.45, too large: 300 of 300 runs the same
     unit 65536, error 0.45, too small: 300 of 300 runs the same
     unit 65536, error 0.45, random signs: 300 of 300 runs the same
-    unit 65536, error 0.45, random weights: 300 of 300 runs the same
+    unit 65536, error 0.45, random weights: 300 of 300 runs the same | largest error of a sum, by block: free 0.437, force 0.450, empty 0.407, sound 0.296, pick 0.450, can_branch 0.278, writes 0.162
     unit 65536, error 0.60, too large, must change runs: 0 of 300 runs the same (300 with other neurons)
     unit 65536, error 0.60, too small, must change runs: 0 of 300 runs the same (300 with other neurons)
     other numbers in a same run of these cases: activity, sat.false, sat.trail, sat.unfalse, sat.untrail

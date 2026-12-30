@@ -12,13 +12,19 @@ The errors, each for each share of `SHARES`:
 - "too large": the sum of each neuron is too large by the share, in each round.
 - "too small": too small by the share.
 - "random signs": too large for a random half of the neurons and too small for the others.
-- "random weights": the weights from the sources of the block have random errors, also a
-  weight that the hand-written rule does not have (`fine.weight_errors`). The sum of a neuron
-  is too large by the share in one state of its sources and too small by the share in
-  another.
+- "random weights": the weights from the sources of each block have random errors, also a
+  weight that the hand-written rule does not have (`fine.weight_errors`). The errors change
+  with the state of the search. The share is a limit: the errors are so small that no sum is
+  wrong by more than the share with the largest outputs that the sources have in these runs
+  of the hand-written model. The line of such a case has the largest error that a sum of
+  each block has in the runs, as a share of the unit (`fine.reached`).
 
 A share below one half must change no run: the threshold of a pair is one half. The shares of
 `PLANTED` are above one half. They must change runs: they show that the comparison can fail.
+
+For each set, a line has the largest sum of the outputs that a neuron of each block reads in
+a round, in the model with the pairs of the set. If each weight is rounded to a step of
+1 / unit, a sum is wrong by this number times half a step at most.
 
 The neurons with pairs, in three sets:
 
@@ -59,24 +65,33 @@ def blocks_of(task, groups):
 
 
 def errors(model, task, groups, size, kind, rng, largest):
-    """Return the extra edges of `fine.paired` for the errors of one case, or None for no
-    error. `size` is the error of a sum in the unit of the pairs, and `largest` has the
-    largest output of each neuron of the model in the runs of the hand-written model."""
+    """Return the errors of one case: the extra edges of `fine.paired`, or None for no error,
+    and the errors of the weights of each block as `fine.weight_errors` gives them, or None
+    for another kind. `size` is the error of a sum in the unit of the pairs, and `largest`
+    has the largest output of each neuron of the model in the runs of the hand-written
+    model."""
     if not size:
-        return None
+        return None, None
     on = model.groups[f"{task}.on"]
     if kind == "random weights":
         parts = []
         for block in blocks_of(task, groups):
             sources = trained.neurons(model, task, block)[1]
-            most = np.maximum(largest[sources], 1)
-            parts.append(fine.weight_errors(model, task, block, size, rng, most))
-        return tuple(np.concatenate(column) for column in zip(*parts, strict=True))
+            parts.append(fine.weight_errors(model, task, block, size, rng, largest[sources]))
+        return fine.extra_edges(parts), parts
     neurons = fine.group_neurons(model, task, groups)
     signs = {"too large": 1, "too small": -1}.get(kind)
     if signs is None:
         signs = rng.choice(np.array([-1, 1]), size=len(neurons))
-    return fine.bias_errors(neurons, on, size, signs)
+    return fine.bias_errors(neurons, on, size, signs), None
+
+
+def by_block(blocks, numbers, unit=None):
+    """Return a number for each block as a text. With `unit`, the numbers are shares of it."""
+    pairs = list(zip(blocks, numbers, strict=True))
+    if unit is None:
+        return ", ".join(f"{block.name} {number}" for block, number in pairs)
+    return ", ".join(f"{block.name} {number / unit:.3f}" for block, number in pairs)
 
 
 def main():
@@ -105,12 +120,15 @@ def main():
                 start = fine.open_from_one_count(model) if counts else model
                 print(f"  {which}: {len(neurons)} pairs, the groups {', '.join(groups)}")
                 changed = set()
+                blocks = blocks_of(task, groups)
+                rounds = base.runs.rounds
 
                 def case(unit, share, kind, neurons=neurons, groups=groups, start=start,
-                         base=base, wipe=wipe, changed=changed):
+                         base=base, wipe=wipe, changed=changed, blocks=blocks, rounds=rounds):
                     # The same errors with the test of the memory and without it.
                     rng = np.random.default_rng([fine.SEED, unit, int(1000 * share)])
-                    extra = errors(model, task, groups, int(share * unit), kind, rng, base.largest)
+                    size = int(share * unit)
+                    extra, parts = errors(model, task, groups, size, kind, rng, base.largest)
                     try:
                         second = fine.Kernel(fine.paired(start, neurons, on, unit, extra))
                     except ValueError as error:
@@ -118,7 +136,22 @@ def main():
                     result = fine.compare(base, second, texts, read, wipe)
                     if share < 0.5:
                         changed.update(result["changed"])
-                    return fine.verdict(result)
+                    text = fine.verdict(result)
+                    if result["same"] != result["runs"]:
+                        return text
+                    if parts is not None:
+                        found = fine.reached(second, texts, rounds, parts, wipe)
+                        most = found[:, 1:].max(axis=1)
+                        if most.max() > size:
+                            return f"{text} | AN ERROR OF A SUM IS ABOVE THE SHARE"
+                        shares = by_block(blocks, most, unit)
+                        text += f" | largest error of a sum, by block: {shares}"
+                    if not unit - 1:
+                        parts = [(*trained.neurons(model, task, block), None) for block in blocks]
+                        found = fine.reached(second, texts, rounds, parts, wipe)
+                        text += ("\n    largest sum of the outputs that a block reads in a round: "
+                                 f"{by_block(blocks, found[:, 0])}")
+                    return text
 
                 print(f"    unit 1, no error: {case(1, 0.0, '')}")
                 for unit in UNITS:

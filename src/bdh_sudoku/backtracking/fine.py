@@ -111,10 +111,13 @@ def cut_of(unit):
 
 def _whole(values, what):
     """Return some numbers as a flat array of 64-bit whole numbers. Numbers of another kind
-    are a `ValueError`: a fraction is not cut."""
+    are a `ValueError`: a fraction is not cut, and a number that does not fit is not changed
+    to another number."""
     values = np.asarray(values)
     if values.size and not np.issubdtype(values.dtype, np.integer):
         raise ValueError(f"{what} must be whole numbers.")
+    if values.size and int(values.max()) > np.iinfo(np.int64).max:
+        raise ValueError(f"{what} must fit into 64 bits.")
     return values.astype(np.int64).ravel()
 
 
@@ -147,9 +150,11 @@ def paired(model, neurons, on, unit=1, extra=None):
     neuron of `model`.
 
     A `ValueError`: a model that has pairs already, a unit below 1 or of 2**31 or more, a
-    number that is not a whole number, a neuron that is not in the model, a neuron that is
-    there twice, that is the key of a synapse, that has a constant input or an input from the
-    text, a neuron of `on` that is a pair itself, or an extra edge that does not go to a pair.
+    number that is not a whole number or does not fit into 64 bits, a weight to a pair that
+    does not fit into 32 bits, a neuron that is not in the model, a neuron that is there
+    twice, that is the key of a synapse, that has a constant input or an input from the text,
+    a neuron of `on` that is a pair itself, `extra` with another number of arrays than three,
+    or an extra edge that does not go to a pair.
     """
     if isinstance(model, Paired):
         raise ValueError("The model has pairs already: one call makes all pairs of a model.")
@@ -184,14 +189,23 @@ def paired(model, neurons, on, unit=1, extra=None):
     # The weights as 64-bit numbers before the product with the unit: an array of the model
     # can have a smaller kind of number.
     target, source, weight = (
-        np.asarray(part).astype(np.int64)
+        _whole(part, "The numbers of the edges of the model")
         for part in (model.gx_target, model.gx_source, model.gx_weight)
     )
-    weight = np.where(place[target] >= 0, weight * unit, weight)
+    into = place[target] >= 0
+    if (np.abs(weight[into]) >= 2**31).any():
+        raise ValueError("A weight to a pair does not fit into 32 bits.")
+    weight = np.where(into, weight * unit, weight)
     if extra is not None:
+        extra = tuple(extra)
+        if len(extra) != 3:
+            raise ValueError("The extra edges are three arrays of one length.")
         names = ("The targets", "The sources", "The weights")
-        more = [_whole(part, f"{name} of the extra edges") for part, name in zip(extra, names)]
-        if len({len(part) for part in more}) != 1 or len(more) != 3:
+        more = [
+            _whole(part, f"{name} of the extra edges")
+            for part, name in zip(extra, names, strict=True)
+        ]
+        if len({len(part) for part in more}) != 1:
             raise ValueError("The extra edges are three arrays of one length.")
         ends = np.concatenate(more[:2])
         if len(ends) and not 0 <= ends.min() <= ends.max() < count:
@@ -209,12 +223,13 @@ def paired(model, neurons, on, unit=1, extra=None):
     error = "An edge names a neuron that the model has not."
     gx = graph._coalesce([target], [source], [weight], size, size, error)
     gates = (
-        np.asarray(part).astype(np.int64)
+        _whole(part, "The numbers of the gates of the model")
         for part in (model.gy_target, model.gy_value, model.gy_weight)
     )
     gy = graph._coalesce(*([part] for part in _both(*gates, place, over)), size, size, error)
     gs_value, gs_key = (
-        np.asarray(part).astype(np.int64) for part in (model.gs_value, model.gs_key)
+        _whole(part, "The numbers of the synapses of the model")
+        for part in (model.gs_value, model.gs_key)
     )
     stored = place[gs_value] >= 0
     values = [gs_value, over[place[gs_value[stored]]]]
@@ -283,9 +298,14 @@ def open_from_one_count(model):
     less 2. `open` is their difference: 1 for a cell with 2 or more candidates. If `two_up`
     is a pair, it is 1 for such a cell by itself, and `open` needs no second number. `pair`
     reads `two_up` less `three_up` times the side: with both as pairs it is 1 for a cell with
-    exactly 2 candidates, as before. The model of this function is right only with `two_up`
-    as a pair.
+    exactly 2 candidates, as before. The model of this function is right if `two_up` is a
+    pair, or if `open` is a pair: a pair of `open` is 1 where `two_up` is 1 or more.
+
+    The pairs come after this function: a model with pairs is a `ValueError`, because the
+    function does not take away the copies of the edges that `paired` makes.
     """
+    if isinstance(model, Paired):
+        raise ValueError("The model has pairs already: change `open` before the pairs.")
     inside = np.zeros((2, model.count), dtype=bool)
     inside[0, model.groups["sudoku.open"]] = True
     inside[1, model.groups["sudoku.three_up"]] = True
@@ -403,8 +423,9 @@ def bias_errors(neurons, on, size, signs):
 
 def _spread(weights, largest, size):
     """Return whole numbers in the proportions of `weights` (rows, sources), which are 0 or
-    more. In each row, the numbers times `largest` add up to `size` or less, and to more than
-    `size` less the largest number of `largest`. A weight of 0 gives 0."""
+    more. In each row with a weight above 0, the numbers times `largest` add up to `size` or
+    less, and to more than `size` less the largest number of `largest`. A weight of 0 gives
+    0, so a row with no weight above 0 gives no number."""
     cost = (weights * largest).sum(axis=1, keepdims=True)
     amount = np.divide(weights * int(size), cost, out=np.zeros_like(weights), where=cost > 0)
     whole = np.floor(amount).astype(np.int64)
@@ -419,26 +440,139 @@ def _spread(weights, largest, size):
 
 
 def weight_errors(model, task, block, size, rng, largest=1):
-    """Return extra edges for `paired` that make the weights of a block wrong by random
-    amounts: edges from the sources of the block to each of its neurons, also where the
-    hand-written weight is 0.
+    """Return random errors of the weights of a block: the neurons of the block, the neurons
+    that the block can read (its sources, `trained.neurons`), and an array with the error of
+    the weight from each source to each neuron (neurons, sources), also where the
+    hand-written weight is 0. `extra_edges` makes edges for `paired` of them.
 
     An error is a whole number of the unit of the pair. A random half of the sources of a
-    neuron have an error above 0, and the others have an error below 0. `largest` is the
-    largest output of a source, one number or one for each source, and 1 at least. The
-    errors above 0 of one neuron, each times the largest output of its source, add up to
-    `size`, or to less than one largest output below it. The errors below 0 add up to the
-    same. So the sum of the neuron is too large by `size` in one state of its sources and
-    too small by `size` in another, and in no state it is wrong by more. If `size` is small
-    for the number of the sources, most of the errors are 0 and the others are 1 or -1.
+    neuron have an error above 0 or of 0, and the others have an error below 0 or of 0.
+    `largest` is a number for each source, or one for all, and 1 at least. The errors above
+    0 of one neuron, each times the number of its source, add up to `size`, or to less than
+    one such number below it. The errors below 0 add up to the same, if the neuron has two
+    sources or more.
+
+    So if `largest` has the largest output of each source in some runs, the sum of a neuron
+    is wrong by `size` at most in these runs. This is a limit and not the error of a run:
+    the outputs of a state of a search are mostly smaller, and `reached` measures the error.
+    In a run in which a source gives more than its number, the error can be larger. If
+    `size` is small for the number of the sources, most of the errors are 0 and the others
+    are 1 or -1.
     """
     targets, sources = trained.neurons(model, task, block)
-    draws = rng.uniform(-1.0, 1.0, size=(len(targets), len(sources)))
-    largest = np.broadcast_to(np.maximum(np.asarray(largest, dtype=np.int64), 1), draws.shape)
-    above = _spread(np.maximum(draws, 0.0), largest, size)
-    errors = above - _spread(np.maximum(-draws, 0.0), largest, size)
-    rows, columns = np.nonzero(errors)
-    return targets[rows], sources[columns], errors[rows, columns]
+    shape = (len(targets), len(sources))
+    # A random half of the sources of each neuron, with one more for an odd number.
+    order = rng.permuted(np.broadcast_to(np.arange(shape[1]), shape), axis=1)
+    above = order < (shape[1] + 1) // 2
+    draws = 1.0 - rng.uniform(0.0, 1.0, size=shape)
+    largest = np.broadcast_to(np.maximum(np.asarray(largest, dtype=np.int64), 1), shape)
+    errors = _spread(np.where(above, draws, 0.0), largest, size)
+    errors -= _spread(np.where(above, 0.0, draws), largest, size)
+    return targets, sources, errors
+
+
+def extra_edges(parts):
+    """Return the extra edges of `paired` for some blocks: `parts` has the result of
+    `weight_errors` for each block."""
+    edges = [[], [], []]
+    for targets, sources, errors in parts:
+        rows, columns = np.nonzero(errors)
+        for column, part in zip(edges, (targets[rows], sources[columns], errors[rows, columns])):
+            column.append(part)
+    return tuple(np.concatenate(column) for column in edges)
+
+
+# The number of rounds that `reached` takes at one time.
+_ROUNDS_AT_ONCE = 512
+
+
+def _unread(lines, place):
+    """Return the rounds of a run with the test of the memory whose outputs no round reads:
+    the test sets them to 0. `lines` are the lines of `FastKernel.firings`, and `place` is
+    the place of the neuron `quiet` in them. The rule is that of the C kernel: each time the
+    neuron starts to have an output, the outputs are set to 0 after the round, but not two
+    times in a row."""
+    rounds = lines[lines[:, 1] == place, 0]
+    unread, last, starts = [], -2, 0
+    for number in rounds.tolist():
+        if number != last + 1:
+            starts += 1
+            if starts & 1:
+                # The outputs are 0 after this round: the next round is a new start.
+                unread.append(number)
+                continue
+        last = number
+    return np.array(unread, dtype=np.int64)
+
+
+def reached(fast, texts, rounds, parts, wipe=False, threads=None):
+    """Return what the neurons of some blocks read in the runs of a model on some texts, and
+    how wrong their sums are.
+
+    `rounds` has the number of rounds of each run: a run with 0 or less is left out. `parts`
+    has three things for each block, as `weight_errors` gives them: the neurons of the
+    block, its sources, and the errors of the weights (neurons, sources) or None. A source
+    is a neuron of the model before the pairs, and a pair is one neuron: a model with pairs
+    needs a `Kernel`. No source has an input from the text.
+
+    The result has three whole numbers for each block (blocks, 3), each the largest of all
+    rounds of all runs:
+
+    - the sum of the outputs of the sources of the block;
+    - the error of the sum of a neuron of the block above 0: the errors of its weights times
+      the outputs of the sources;
+    - the same below 0, as a number above 0.
+
+    The rounds are those whose outputs the next round reads. With `wipe`, the test of the
+    memory of `shared.run` sets the outputs of some rounds to 0 before a round reads them.
+    """
+    model = fast.model
+    count = _before(model)
+    if count != model.count and not isinstance(fast, Kernel):
+        raise TypeError("A model with pairs needs the `Kernel` of this module.")
+    watched = np.unique(np.concatenate([part[1] for part in parts]))
+    if np.asarray(model.encoder)[:, watched].any():
+        raise ValueError("A source has an input from the text.")
+    quiet = int(np.ravel(model.groups["quiet"])[0]) if wipe else None
+    asked = watched
+    if wipe and quiet not in watched:
+        asked = np.concatenate([watched, [quiet]])
+    columns = [np.searchsorted(watched, part[1]) for part in parts]
+    tables = [None if part[2] is None else part[2].T.astype(np.float64) for part in parts]
+    lines = [shared.tokens_of(text) for text in texts]
+
+    def work(number):
+        found = np.zeros((len(parts), 3), dtype=np.int64)
+        limit = int(rounds[number])
+        if limit <= 0:
+            return found
+        fired = fast.firings(lines[number], limit, asked, wipe=quiet)
+        if wipe:
+            place = int(np.flatnonzero(asked == quiet)[0])
+            fired = fired[~np.isin(fired[:, 0], _unread(fired, place))]
+            fired = fired[fired[:, 1] < len(watched)]
+        dense = np.zeros((_ROUNDS_AT_ONCE, len(watched)))
+        for start in range(0, limit, _ROUNDS_AT_ONCE):
+            part = fired[np.searchsorted(fired[:, 0], start) :]
+            part = part[: np.searchsorted(part[:, 0], start + _ROUNDS_AT_ONCE)]
+            if not len(part):
+                continue
+            dense[part[:, 0] - start, part[:, 1]] = part[:, 2]
+            for block, (column, table) in enumerate(zip(columns, tables, strict=True)):
+                seen = dense[:, column]
+                found[block, 0] = max(found[block, 0], int(seen.sum(axis=1).max()))
+                if table is not None:
+                    sums = seen @ table
+                    found[block, 1] = max(found[block, 1], int(sums.max()))
+                    found[block, 2] = max(found[block, 2], int(-sums.min()))
+            dense[part[:, 0] - start, part[:, 1]] = 0.0
+        return found
+
+    result = np.zeros((len(parts), 3), dtype=np.int64)
+    with ThreadPoolExecutor(_threads(threads)) as pool:
+        for found in pool.map(work, range(len(texts))):
+            np.maximum(result, found, out=result)
+    return result
 
 
 def _before(model):

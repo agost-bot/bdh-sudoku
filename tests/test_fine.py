@@ -118,13 +118,37 @@ def test_the_learned_groups_are_the_groups_of_the_blocks():
         "false",
         "trail",
     )
-    # 31 groups in the three tasks, and each group that a program outside the model reads is
-    # one of them.
+    # 31 groups in the three tasks.
     counted = [len(fine.learned_groups(task, counts=True)) for task in trained.TASKS]
     assert counted == [17, 6, 8]
-    for name in fine.READ_OUTSIDE:
-        task, group = name.split(".")
-        assert group in fine.learned_groups(task)
+
+
+def test_the_learned_groups_that_the_readers_of_events_read(model, first, monkeypatch):
+    """`READ_OUTSIDE` has each learned group that a function of `shared` reads to list the
+    events of a run, with the name of the function."""
+    learned = {
+        f"{task}.{group}"
+        for task in trained.TASKS
+        for group in fine.learned_groups(task, counts=True)
+    }
+    asked = {}
+    firings = shared._firings
+
+    def watched(fast, text, rounds, names, wipe):
+        asked[reader] = set(names) & learned
+        return firings(fast, text, rounds, names, wipe)
+
+    monkeypatch.setattr(shared, "_firings", watched)
+    problems = {
+        "sudoku_events": trained.problems("sudoku", SIZE, 1, 1)[0],
+        "maze_events": np.asarray(trained.problems("maze", SIZE, 1, 1)[0]),
+        "sat_events": trained.problems("sat", SIZE, 1, 1)[0],
+    }
+    for reader, problem in problems.items():
+        getattr(shared, reader)(first, problem, 50)
+    assert sorted(asked) == sorted(problems)
+    found = {name: f"shared.{reader}" for reader, names in asked.items() for name in names}
+    assert found == fine.READ_OUTSIDE == {"maze.step": "shared.maze_events"}
 
 
 @pytest.mark.parametrize("task", trained.TASKS)
@@ -177,8 +201,9 @@ def test_a_pair_gives_the_step_of_the_rule_in_each_round(model, first, task):
             stops = [kernel.stopped(old, new) for old, new in zip(before, (one, two), strict=True)]
             assert stops == [step == rounds - 1] * 2
     # A neuron that writes a fact for more than one cause shows that the two numbers differ.
-    # The chosen runs of the formulas can have such a neuron or not.
-    assert smaller == (task == "sudoku") or task == "sat"
+    # The chosen runs of the Sudoku have such a neuron, and no neuron of the maze is one.
+    if task != "sat":
+        assert smaller == (task == "sudoku")
 
 
 def test_the_gate_of_a_pair_stays(model, first):
@@ -222,7 +247,7 @@ def test_an_error_below_one_half_changes_no_run_and_one_above_changes_runs(model
     def result_of(unit, size=0, signs=1):
         second = fine.Kernel(pairs_of(model, task, groups, unit, size, signs))
         result = fine.compare(base, second, lines, read)
-        assert result["same_outputs"] <= result["same"] and result["runs"] == PROBLEMS
+        assert result["runs"] == PROBLEMS
         return result
 
     for unit in (1, UNIT, 65_536):
@@ -362,10 +387,11 @@ def test_the_moves_of_a_maze_are_read_through_the_pairs(model, first):
 
 
 def test_the_counts_and_the_writers(model, first):
-    """With the hand-written weights the two counts of the Sudoku cannot be pairs. They can
-    with `open` as a pair too, or in the model in which `open` reads one count. A neuron
-    that writes a fact and the neuron that writes its copy on the level must write the same
-    number: the eraser takes back the number of the copy."""
+    """With the hand-written weights the two counts of the Sudoku cannot both be pairs, with
+    `open` as a pair or not. `three_up` and `open` can be pairs, and all three in the model
+    in which `open` reads one count. A neuron that writes a fact and the neuron that writes
+    its copy on the level must write the same number: the eraser takes back the number of
+    the copy."""
 
     def result_of(task, groups, start=None, wipe=False):
         lines = texts_of(task)
@@ -374,8 +400,8 @@ def test_the_counts_and_the_writers(model, first):
         second = fine.Kernel(pairs_of(model, task, groups, start=start))
         return fine.compare(base, second, lines, read, wipe)
 
-    assert result_of("sudoku", ("two_up",))["same"] == 0
-    assert result_of("sudoku", ("two_up", "three_up"))["same"] == 0
+    for groups in (("two_up",), ("two_up", "three_up"), ("two_up", "three_up", "open")):
+        assert kinds_of(result_of("sudoku", groups)) == {"neurons": PROBLEMS}
     assert kinds_of(result_of("sudoku", ("pair", "open"))) == {"same": PROBLEMS}
     both = result_of("sudoku", ("three_up", "open"))
     assert kinds_of(both) == {"same": PROBLEMS} and both["changed"] == ("sudoku.three_up",)
@@ -387,16 +413,23 @@ def test_the_counts_and_the_writers(model, first):
         assert kinds_of(result) == {"same": PROBLEMS}
         counts = {"sudoku.two_up", "sudoku.three_up"}
         assert set(result["changed"]) == WRITERS["sudoku"] | counts
-    # Without the pairs of the two counts, the model with one count for `open` is wrong.
-    assert result_of("sudoku", ("naked",), one_count)["same"] < PROBLEMS
+    # The model with one count for `open` is wrong with no pair of `two_up` or of `open`, and
+    # right with a pair of `open` alone: it is 1 where `two_up` is 1 or more.
+    wrong = result_of("sudoku", ("naked",), one_count)
+    assert kinds_of(wrong) == {"overflow": 24, "neurons": 16}
+    alone = result_of("sudoku", ("open",), one_count)
+    assert kinds_of(alone) == {"same": PROBLEMS} and alone["changed"] == ()
     with pytest.raises(ValueError, match="no edge"):
         fine.open_from_one_count(one_count)
+    # The pairs come after the change of `open`: the other order is refused.
+    with pytest.raises(ValueError, match="before the pairs"):
+        fine.open_from_one_count(pairs_of(model, "sudoku", ("two_up", "open")))
 
     alone = result_of("sat", ("false",))
-    # Some runs are the same, and some have a number that does not fit into 64 bits.
-    assert alone["same"] > 0 and alone["overflow"] > 0 and alone["first"] == 0
-    assert "with a number that does not fit into 64 bits" in fine.verdict(alone)
-    assert 0 < result_of("sat", ("trail",))["same"] < PROBLEMS
+    # Most runs are the same, and one has a number that does not fit into 64 bits.
+    assert kinds_of(alone) == {"overflow": 1, "neurons": 3, "same": 36}
+    assert "1 with a number that does not fit into 64 bits" in fine.verdict(alone)
+    assert kinds_of(result_of("sat", ("trail",))) == {"neurons": 4, "same": 36}
     together = result_of("sat", ("false", "trail"))
     assert kinds_of(together) == {"same": PROBLEMS} and together["backs"] > 0
     # The outputs of these writers are counts in the hand-written model, and 0 or 1 here.
@@ -434,7 +467,24 @@ def test_paired_refuses_what_cannot_be_a_pair(model):
     refuses("extra edge is not in the model", cell, on, extra=(cell, [model.count], [1]))
     refuses("weights of the extra edges must be whole", cell, on, extra=(cell, on, [0.5]))
     refuses("three arrays of one length", cell, on, extra=(cell, on, [1, 2]))
+    refuses("three arrays of one length", cell, on, extra=(cell, on, [1], [1]))
+    refuses("three arrays of one length", cell, on, extra=(cell, on))
+    # A number that does not fit is not changed to another number: 2**64 - 1 is not -1.
+    most = np.array([2**64 - 1], dtype=np.uint64)
+    refuses("extra edges must fit into 64 bits", cell, on, extra=(cell, on, most))
     refuses("pairs already", cell + 1, on, start=fine.paired(model, cell, on))
+    # A weight of the model with a fraction is not cut, and a weight to a pair must leave
+    # room for the unit.
+    mine = np.flatnonzero(model.gx_target == cell[0])[:1]
+    weight = model.gx_weight.astype(float)
+    weight[mine] += 0.75
+    refuses("edges of the model must be whole", cell, on, start=dataclasses.replace(
+        model, gx_weight=weight))
+    weight = model.gx_weight.astype(np.int64)
+    weight[mine] = 2**31
+    large = dataclasses.replace(model, gx_weight=weight)
+    refuses("does not fit into 32 bits", cell, on, start=large)
+    assert fine.paired(large, cell + 1, on).count == model.count + 1
     # The shape of `on`: one neuron, or one for each neuron of the pairs.
     two = model.groups["sudoku.naked"].ravel()[:2]
     assert fine.paired(model, two, np.repeat(on, 2)).count == model.count + 2
@@ -497,32 +547,25 @@ def test_an_edge_between_two_pairs_and_an_extra_edge(model):
     weight = edges(model, GX, reader[0], "to")[source[0]]
     on = model.groups["maze.on"]
     both = np.concatenate([source, reader])
-    for extra, more in ((None, 0), ((reader, source, [-2]), -2)):
+    assert weight == 1
+    for extra, expected in ((None, UNIT), ((reader, source, [-2]), UNIT - 2)):
         changed = fine.paired(model, both, on, UNIT, extra)
         low = dict(zip(changed.low.tolist(), changed.over.tolist(), strict=True))
-        expected = weight * UNIT + more
         for target in (reader[0], low[reader[0]]):
             into = edges(changed, GX, target, "to")
             assert into[source[0]] == expected and into[low[source[0]]] == -expected
-    assert weight != 0 and expected == weight * UNIT - 2
 
 
 def test_the_errors_of_the_weights_of_a_neuron_add_up_to_their_size(model):
     block = trained.block_of("sudoku", "kinds")
-    targets, sources = trained.neurons(model, "sudoku", block)
-    largest = np.random.default_rng(3).integers(1, 4, size=len(sources))
-    place = np.full(model.count, -1)
-    place[sources] = np.arange(len(sources))
-    row = np.full(model.count, -1)
-    row[targets] = np.arange(len(targets))
+    largest = np.random.default_rng(3).integers(1, 4, size=32)
     # 10 is small for the number of the sources: most of the errors are 0 then.
-    assert len(sources) > 20
     for size in (10, 153, 100_000):
-        found = fine.weight_errors(model, "sudoku", block, size, np.random.default_rng(4), largest)
-        assert set(found[0].tolist()) == set(targets.tolist())
-        assert set(found[1].tolist()) <= set(sources.tolist())
-        table = np.zeros((len(targets), len(sources)), dtype=np.int64)
-        table[row[found[0]], place[found[1]]] = found[2]
+        rng = np.random.default_rng(4)
+        targets, sources, table = fine.weight_errors(model, "sudoku", block, size, rng, largest)
+        for one, two in zip((targets, sources), trained.neurons(model, "sudoku", block)):
+            assert np.array_equal(one, two)
+        assert table.shape == (len(targets), 32) and table.dtype == np.int64
         # The state with the largest sum: each source with an error above 0 at its largest
         # output and each other source at 0. And the same for the smallest sum.
         above = np.maximum(table, 0) @ largest
@@ -532,13 +575,189 @@ def test_the_errors_of_the_weights_of_a_neuron_add_up_to_their_size(model):
         values = np.random.default_rng(5).integers(0, largest + 1, size=(200, len(sources)))
         wrong = values @ table.T
         assert (wrong <= above).all() and (wrong >= -below).all()
-        assert np.abs(wrong).max() < size
         if size == 10:
-            assert set(np.unique(found[2]).tolist()) <= {-2, -1, 1, 2}
+            assert set(np.unique(table).tolist()) <= {-2, -1, 0, 1, 2}
             assert (table == 0).mean() > 0.5
+        # One half of the sources of each neuron on each side: 16 of 32. A small error of a
+        # source can be 0.
+        for side in (table > 0, table < 0):
+            assert (side.sum(axis=1) <= 16).all()
+            if size > 10:
+                assert side.any(axis=1).all()
+            if size == 100_000:
+                assert (side.sum(axis=1) == 16).all()
+        edges_of = fine.extra_edges([(targets, sources, table), (targets[:2], sources, table[:2])])
+        assert len(edges_of[0]) == (table != 0).sum() + (table[:2] != 0).sum()
+        place = int(np.flatnonzero(table[1])[0])
+        mine = (edges_of[0] == targets[1]) & (edges_of[1] == sources[place])
+        assert edges_of[2][mine].tolist() == [table[1, place]] * 2
     # A largest output of 0 counts as 1, and one number is for each source.
-    plain = fine.weight_errors(model, "sudoku", block, 153, np.random.default_rng(4), 0)
-    assert np.abs(plain[2]).sum() == 2 * 153 * len(targets)
+    plain = fine.weight_errors(model, "sudoku", block, 153, np.random.default_rng(4), 0)[2]
+    assert np.abs(plain).sum() == 2 * 153 * len(targets)
+    # A neuron with no source on one side has no error on this side.
+    ones = np.ones((2, 3), dtype=np.int64)
+    assert not fine._spread(np.zeros((2, 3)), ones, 230).any()
+    weights = np.array([[1.0, 0.0, 0.0], [1.0, 1.0, 2.0]])
+    assert fine._spread(weights, ones * [[2], [1]], 7).tolist() == [[3, 0, 0], [2, 2, 3]]
+
+
+@pytest.mark.parametrize("wipe", [False, True])
+def test_the_error_that_a_sum_reaches_is_that_of_the_reference_rounds(
+    model, first, wipe, monkeypatch
+):
+    """`reached` against the reference rounds of `kernel.py`: the sum of each neuron of a
+    pair in the model with the errors, less its sum in the model without them, for the
+    outputs that each round reads. With the test of the memory, the outputs of some rounds
+    are set to 0 before a round reads them, by the rule of the C kernel."""
+    task, unit, size = "sat", UNIT, 230
+    lines = texts_of(task, 12)
+    read = model.groups[fine.READ[task]]
+    base = fine.trace(first, lines, read, ROUNDS, wipe)
+    groups = fine.learned_groups(task)
+    neurons = fine.group_neurons(model, task, groups)
+    on = model.groups[f"{task}.on"]
+    rng = np.random.default_rng(8)
+    parts = [
+        fine.weight_errors(model, task, block, size, rng, base.largest[sources])
+        for block in trained.BLOCKS[task]
+        for sources in [trained.neurons(model, task, block)[1]]
+    ]
+    plain = fine.paired(model, neurons, on, unit)
+    wrong = fine.paired(model, neurons, on, unit, fine.extra_edges(parts))
+    second = fine.Kernel(wrong)
+    assert kinds_of(fine.compare(base, second, lines, read, wipe)) == {"same": 12}
+    found = fine.reached(second, lines, base.runs.rounds, parts, wipe)
+    assert found.shape == (len(parts), 3) and found.dtype == np.int64
+    # The limit of `weight_errors` holds, and the largest error of all blocks is near it.
+    assert (found[:, 1:] <= size).all() and found[:, 1:].max() > 0.9 * size
+    assert (found[:, 1:].max(axis=1) > 0).all()
+
+    def sums(one, y):
+        return np.bincount(one.gx_target, one.gx_weight * y[one.gx_source], one.count)
+
+    quiet = int(model.groups["quiet"].ravel()[0])
+    expected = np.zeros((len(parts), 3), dtype=np.int64)
+    wipes = 0
+    for line, rounds in zip(lines, base.runs.rounds.tolist(), strict=True):
+        state = kernel.sparse_start(wrong, shared.tokens_of(line))
+        was_active, starts = False, 0
+        for _ in range(rounds):
+            state = kernel.sparse_step(wrong, state)
+            is_active = bool(state.y[quiet] > 0)
+            if wipe and is_active and not was_active:
+                starts += 1
+                if starts & 1:
+                    state = dataclasses.replace(state, y=np.zeros_like(state.y))
+                    is_active = False
+                    wipes += 1
+            was_active = is_active
+            # The next round reads this y.
+            error = (sums(wrong, state.y) - sums(plain, state.y))[: model.count]
+            y = state.y[: model.count].copy()
+            y[wrong.low] -= state.y[wrong.over]
+            for place, (targets, sources, _) in enumerate(parts):
+                numbers = (y[sources].sum(), error[targets].max(), -error[targets].min())
+                expected[place] = np.maximum(expected[place], numbers)
+    assert np.array_equal(found, expected)
+    assert wipes == (base.runs.wipes.sum() if wipe else 0) and (wipes > 0) == wipe
+    # The same with a few rounds at one time: a run has many parts then.
+    assert base.runs.rounds.min() > 30
+    monkeypatch.setattr(fine, "_ROUNDS_AT_ONCE", 7)
+    assert np.array_equal(fine.reached(second, lines, base.runs.rounds, parts, wipe), found)
+    # The sums of the outputs alone, with no table of errors.
+    alone = [(*part[:2], None) for part in parts]
+    alone = fine.reached(second, lines, base.runs.rounds, alone, wipe)
+    assert np.array_equal(alone[:, 0], found[:, 0]) and not alone[:, 1:].any()
+    # A run that is left out, and a model with pairs with the plain kernel.
+    assert not fine.reached(second, lines, np.zeros(12, dtype=np.int64), parts, wipe).any()
+    with pytest.raises(TypeError, match="needs the `Kernel`"):
+        fine.reached(fast.FastKernel(wrong), lines, base.runs.rounds, parts, wipe)
+
+
+def test_the_rounds_that_the_test_of_the_memory_sets_to_0(model, first, monkeypatch):
+    """The rule of the C kernel: the outputs are set to 0 after each round in which the
+    neuron `quiet` starts to have an output, but not two times in a row."""
+    lines = np.array(
+        [[3, 0, 1], [3, 1, 5], [4, 0, 1], [5, 0, 1], [9, 0, 1], [10, 0, 1], [12, 0, 1]]
+    )
+    # Round 3 is a start: set to 0. Round 4 is the next start: not two times in a row. Round
+    # 5 goes on. Round 9 is the third start: set to 0. Round 10 is the fourth start, and
+    # round 12 the fifth.
+    assert fine._unread(lines, 0).tolist() == [3, 9, 12]
+    assert fine._unread(lines[:0], 0).tolist() == []
+    # In the runs of the model, the number of these rounds is the number that the kernel gives.
+    texts = texts_of("maze", 6)
+    runs = shared.run(first, texts, model.groups["maze.path"], ROUNDS, wipe=True)
+    quiet = model.groups["quiet"]
+    for text, rounds, wipes in zip(texts, runs.rounds.tolist(), runs.wipes.tolist(), strict=True):
+        fired = first.firings(shared.tokens_of(text), rounds, quiet, wipe=quiet)
+        assert len(fine._unread(fired, 0)) == wipes > 0
+    # A source that is the neuron `quiet` itself: its place in the lines is found.
+    parts = [(quiet.ravel()[:1], np.append(model.groups["maze.move"].ravel(), quiet), None)]
+    assert fine.reached(first, texts, runs.rounds, parts, wipe=True)[0, 0] > 0
+    # `reached` leaves out the rounds that `_unread` names: with each round, nothing is left.
+    monkeypatch.setattr(fine, "_unread", lambda lines, place: np.unique(lines[:, 0]))
+    assert fine.reached(first, texts, runs.rounds, parts, wipe=True)[0, 0] == 0
+    assert fine.reached(first, texts, runs.rounds, parts)[0, 0] > 0
+
+
+def test_errors_for_some_problems_are_larger_on_another_problem(model, first, scripts):
+    """The errors of the weights have the size for the largest outputs of the runs of some
+    problems. `force` of the formulas counts clauses: it gives 3 at most in these runs. A
+    formula with the clause "not 2" eight times gives 8, and the sum of a neuron that reads
+    `force` is wrong by more than one half then: the run is another one."""
+    script = scripts["errors"]
+    task, unit, share = "sat", UNIT, 0.45
+    lines = texts_of(task, 300)
+    read = model.groups[fine.READ[task]]
+    base = fine.trace(first, lines, read, ROUNDS)
+    force = model.groups["sat.force"].ravel()
+    assert base.largest[force].max() == 3
+    groups = fine.learned_groups(task)
+    rng = np.random.default_rng([fine.SEED, unit, int(1000 * share)])
+    size = int(share * unit)
+    extra, parts = script.errors(model, task, groups, size, "random weights", rng, base.largest)
+    second = fine.Kernel(fine.paired(
+        model, fine.group_neurons(model, task, groups), model.groups["sat.on"], unit, extra))
+    assert kinds_of(fine.compare(base, second, lines, read)) == {"same": 300}
+    assert fine.reached(second, lines, base.runs.rounds, parts)[:, 1:].max() <= size
+    for count, same in ((2, True), (8, False)):
+        other = [shared.formula_text([[-2]] * count)]
+        new = fine.trace(first, other, read, ROUNDS)
+        assert new.largest[force].max() == count
+        result = fine.compare(new, second, other, read)
+        assert kinds_of(result) == ({"same": 1} if same else {"neurons": 1})
+        found = fine.reached(second, other, new.runs.rounds, parts)[:, 1:].max(axis=1)
+        most = found.max()
+        assert (most <= size) == same and (most < unit / 2) == same
+        if not same:
+            # The part `writes` is the last one. The text of the experiment has this number.
+            assert trained.BLOCKS[task][-1].name == "writes"
+            assert found.argmax() == len(found) - 1 and f"{most / unit:.2f}" == "0.70"
+
+
+def test_a_run_with_the_same_neurons_and_another_end(model, first):
+    """The kind `end` of `compare`: the same neurons in each round, and another number of
+    guesses at the end."""
+    lines = texts_of("maze", 6)
+    read = model.groups[fine.READ["maze"]]
+    base = fine.trace(first, lines, read, ROUNDS)
+    assert kinds_of(fine.compare(base, fine.Kernel(model), lines, read)) == {"same": 6}
+    watched = base.runs.watched.copy()
+    watched[2:4, 0] += 1
+    other = dataclasses.replace(base, runs=dataclasses.replace(base.runs, watched=watched))
+    result = fine.compare(other, fine.Kernel(model), lines, read)
+    assert kinds_of(result) == {"end": 2, "same": 4}
+    assert fine.verdict(result) == "4 of 6 runs the same (2 with the same neurons and another end)"
+    rounds = base.runs.rounds.copy()
+    rounds[0] -= 1
+    other = dataclasses.replace(base, runs=dataclasses.replace(base.runs, rounds=rounds))
+    # One round less for the first run: the model does not stop by this limit, and the
+    # outputs of the rounds up to it are no longer those of the whole run.
+    assert kinds_of(fine.compare(other, fine.Kernel(model), lines, read)) == {
+        "neurons": 1,
+        "same": 5,
+    }
 
 
 def test_the_errors_of_a_sum_are_edges_from_the_threshold_neuron():
@@ -704,16 +923,23 @@ def test_the_script_of_the_list_has_the_counts_and_the_reader_outside(scripts, m
     assert lines[lines.index(outside[0]) - 1].startswith("  step (block enters")
 
 
+def reached_of(line):
+    """The largest error of a sum of each block in a line of the script of the errors, as a
+    share of the unit, by the name of the block."""
+    words = line.split(" | largest error of a sum, by block: ")[1].split(", ")
+    return {word.split(" ")[0]: float(word.split(" ")[1]) for word in words}
+
+
 def test_the_script_of_the_errors_runs_each_case(scripts, monkeypatch, capsys):
     script = scripts["errors"]
     monkeypatch.setattr(script, "UNITS", (UNIT,))
     monkeypatch.setattr(script, "SHARES", (0.45,))
-    lines = run(script, monkeypatch, capsys, "size=small", "problems=16", "tasks=maze,sudoku")
+    lines = run(script, monkeypatch, capsys, "size=small", "problems=16")
     parts = parts_of(lines)
     assert [(task, wipe) for task, wipe, _, _ in parts] == [
-        (task, wipe) for task in ("maze", "sudoku") for wipe in (False, True)
+        (task, wipe) for task in trained.TASKS for wipe in (False, True)
     ]
-    assert parts[0][2].startswith("maze: 16 problems (16 different), 16 runs stopped, ")
+    assert parts[2][2].startswith("maze: 16 problems (16 different), 16 runs stopped, ")
     heads = (
         "unit 1, no error",
         "unit 512, no error",
@@ -725,9 +951,16 @@ def test_the_script_of_the_errors_runs_each_case(scripts, monkeypatch, capsys):
         "unit 512, error 0.60, too small, must change runs",
     )
     border = {
-        "maze": "border: 26 pairs, the groups can_move, arrived, visit, step",
         "sudoku": "border: 258 pairs, the groups naked, sound, branch, can_branch, elim, trail",
+        "maze": "border: 26 pairs, the groups can_move, arrived, visit, step",
+        "sat": "border: 37 pairs, the groups force, sound, pick, can_branch, false, trail",
     }
+    writers = {
+        "sudoku": "activity, sudoku.elim, sudoku.trail",
+        "maze": "-",
+        "sat": "activity, sat.false, sat.trail, sat.unfalse, sat.untrail",
+    }
+    counts = ", sudoku.three_up, sudoku.trail, sudoku.two_up"
     for task, _, _, below in parts:
         sets = [line.strip() for line in below if " pairs, the groups " in line]
         assert sets[0] == border[task]
@@ -738,17 +971,69 @@ def test_the_script_of_the_errors_runs_each_case(scripts, monkeypatch, capsys):
             assert "two_up, three_up" in sets[2] and "two_up" not in sets[1]
         cases = [line.strip() for line in below if line.startswith("    unit ")]
         assert [line.split(": ")[0] for line in cases] == list(heads) * len(sets)
-        for line in cases:
+        blocks = [
+            [block.name for block in script.blocks_of(task, line.split("groups ")[1].split(", "))]
+            for line in sets
+        ]
+        assert [len(names) for names in blocks][:2] == {
+            "sudoku": [5, 11],
+            "maze": [3, 5],
+            "sat": [5, 7],
+        }[task]
+        for number, line in enumerate(cases):
+            names = blocks[number // len(heads)]
             if "must change runs" in line:
-                assert ": 0 of 16 runs the same (" in line
+                assert line.endswith(": 0 of 16 runs the same (16 with other neurons)")
+            elif "random weights" in line:
+                # The errors of the weights are there: the sum of a neuron of each block is
+                # wrong in a run, by the share at most, and one sum by a tenth of a unit.
+                assert ": 16 of 16 runs the same | largest error of a sum, by block: " in line
+                shares = reached_of(line)
+                assert list(shares) == names
+                assert 0 < min(shares.values()) and 0.1 < max(shares.values()) <= 0.45
             else:
                 assert line.endswith(": 16 of 16 runs the same")
+        sums = [line.strip() for line in below if "largest sum of the outputs" in line]
+        assert len(sums) == len(sets)
+        for line, names in zip(sums, blocks, strict=True):
+            words = line.split("in a round: ")[1].split(", ")
+            assert [word.split(" ")[0] for word in words] == names
+            assert all(int(word.split(" ")[1]) >= 1 for word in words)
+        assert below[below.index("    " + sums[0]) - 1].startswith("    unit 1, no error: ")
         other = [line.strip() for line in below if "other numbers in a same run" in line]
-        assert len(other) == len(sets)
-        writers = "-" if task == "maze" else "activity, sudoku.elim, sudoku.trail"
-        assert other[0] == f"other numbers in a same run of these cases: {writers}"
+        ends = [writers[task]] * 2 + [writers[task].replace(", sudoku.trail", counts)]
+        assert other == [
+            f"other numbers in a same run of these cases: {end}" for end in ends[: len(sets)]
+        ]
+    # The sum of the outputs that the block `can_branch` of the Sudoku reads: one cell is
+    # the cell of the guess.
+    assert "can_branch 1," in "\n".join(parts[0][3])
     with pytest.raises(SystemExit, match="usage"):
         run(script, monkeypatch, capsys, "problems=0")
+
+
+def test_the_script_of_the_errors_says_an_error_above_the_share(scripts, monkeypatch, capsys):
+    """The outputs of some sources are larger than the script takes them to be: `force` of
+    the formulas gives 2 and the script takes 1. The errors of its weights are too large
+    then, and the line of a case with such an error says so."""
+    script = scripts["errors"]
+    monkeypatch.setattr(script, "UNITS", (UNIT,))
+    monkeypatch.setattr(script, "SHARES", (0.45,))
+    errors = script.errors
+
+    def smaller(model, task, groups, size, kind, rng, largest):
+        return errors(model, task, groups, size, kind, rng, np.minimum(largest, 0))
+
+    monkeypatch.setattr(script, "errors", smaller)
+    lines = run(script, monkeypatch, capsys, "size=small", "problems=16", "tasks=sat")
+    cases = [line for line in lines if "random weights: " in line]
+    assert len(cases) == 4
+    said = [line.endswith(" | AN ERROR OF A SUM IS ABOVE THE SHARE") for line in cases]
+    assert any(said)
+    for line, one in zip(cases, said, strict=True):
+        # A case with no such error has the errors of its blocks, as it has them without
+        # the change.
+        assert one or max(reached_of(line).values()) <= 0.45
 
 
 TASK_NAMES = {"sudoku": "Sudoku", "maze": "Maze", "sat": "Formulas"}
@@ -834,49 +1119,144 @@ def test_the_text_has_the_numbers_of_the_logs_of_the_list(place, name):
         if task == "sat":
             assert gates == {"force": 7, "false": 3, "each group at once": 7}
             assert "Its largest output is 7\nin these runs, with the pair too." in text
+            assert "`false` of the formulas as a pair without\n`trail` gives up to 3." in text
         else:
             assert gates == {}
         if task == "sudoku":
             assert "  elim (block writes, a sum with other inputs): largest output 17" in below
-            assert "number, up to 17 in these runs" in text
+            assert "they do, up to 17 in these runs" in text
     if name == "small":
         assert "`false` alone and `trail` alone of the formulas give 290 same runs each." in text
+
+
+# The learned part of each task in the last column of the table of the kind "random weights".
+ONE_PART = {"sudoku": "writes", "maze": "move", "sat": "writes"}
+
+
+def numbers_of(line, mark):
+    """The number of each part in a line of the script of the errors, after the words
+    `mark`, by the name of the part."""
+    words = line.split(mark)[1].split(", ")
+    return {word.split(" ")[0]: float(word.split(" ")[1]) for word in words}
 
 
 @pytest.mark.parametrize("name", ["small", "full"])
 def test_the_text_has_the_numbers_of_the_logs_of_the_errors(scripts, name):
     script = scripts["errors"]
     parts, text = log_parts(f"errors_{name}")
-    plain, wrong, planted, sets = [], [], [], 0
-    for task, _, head, below in parts:
+    title = name.title()
+    heads = ["unit 1, no error"]
+    for unit in script.UNITS:
+        heads.append(f"unit {unit}, no error")
+        heads += [
+            f"unit {unit}, error {share:.2f}, {kind}"
+            for share in script.SHARES
+            for kind in script.KINDS
+        ]
+        heads += [
+            f"unit {unit}, error {share:.2f}, {kind}, must change runs"
+            for share in script.PLANTED
+            for kind in script.KINDS[:2]
+        ]
+    assert len(heads) == 31
+    plain, first, weights, planted, sets = 0, 0, 0, 0, 0
+    reached, sums, most, nothing = [], [], 0, []
+    for task, wipe, head, below in parts:
         assert " 300 problems (" in head and ", 300 runs stopped, " in head
         names = [line.split(":")[0].strip() for line in below if " pairs, the groups " in line]
         assert tuple(names) == (script.SETS if fine.AMOUNTS[task] else script.SETS[:2])
         sets += len(names)
+        groups = [line.split("groups ")[1].split(", ") for line in below if " groups " in line]
+        blocks = [[block.name for block in script.blocks_of(task, one)] for one in groups]
         cases = [line.strip() for line in below if line.startswith("    unit ")]
-        assert len(cases) == len(names) * (1 + len(script.UNITS) * 15)
-        for line in cases:
+        # Each case of each set is there one time, in the order of the script.
+        assert [line.split(": ")[0] for line in cases] == heads * len(names)
+        for number, line in enumerate(cases):
+            mine = blocks[number // len(heads)]
             if "must change runs" in line:
-                planted.append(line)
+                assert line.endswith(": 0 of 300 runs the same (300 with other neurons)")
+                planted += 1
+            elif "random weights" in line:
+                assert ": 300 of 300 runs the same | largest error of a sum, by block: " in line
+                found = numbers_of(line, "by block: ")
+                share = float(line.split("error ")[1].split(",")[0])
+                assert list(found) == mine and max(found.values()) <= share
+                # A line has three places after the point: 0.000 is below 0.0005.
+                nothing.append((task, line.split(":")[0]) if not max(found.values()) else None)
+                weights += 1
             else:
-                (plain if ", no error: " in line else wrong).append(line)
+                assert line.endswith(": 300 of 300 runs the same")
+                plain += ", no error" in line
+                first += ", no error" not in line
+        lines = [line for line in below if "largest sum of the outputs" in line]
+        assert len(lines) == len(names)
+        for line, mine in zip(lines, blocks, strict=True):
+            assert below[below.index(line) - 1].startswith("    unit 1, no error: ")
+            assert list(numbers_of(line, "in a round: ")) == mine
         other = [line.split(": ")[1] for line in below if "other numbers in a same run" in line]
         assert len(other) == len(names)
         for one, which in zip(other, names, strict=True):
             allowed = WITH_COUNTS if which == script.SETS[2] else OTHER[task]
             assert set(one.split(", ")) <= set(allowed.split(", ")) | {"-"}
-    assert sets == 14
-    assert all(line.endswith(": 300 of 300 runs the same") for line in plain + wrong)
-    end = ": 0 of 300 runs the same (300 with other neurons)"
-    assert all(line.endswith(end) for line in planted)
-    assert (len(plain), len(wrong), len(planted)) == (42, 336, 56)
-    shares = {line.split("error ")[1].split(",")[0] for line in wrong}
-    assert shares == {f"{share:.2f}" for share in script.SHARES}
-    assert f"| {name.title()} (`logs/errors_{name}.log`) | 336 | 336 |" in text
-    assert f"| {name.title()} | 56 | 56 |" in text
-    assert "each of the 672 cases, 336 at each size" in text
+        if wipe:
+            continue
+        # The tables of the text: the last set of the task, without the test of the memory.
+        last = len(heads) * (len(names) - 1)
+        line = cases[last + heads.index("unit 65536, error 0.45, random weights")]
+        found = numbers_of(line, "by block: ")
+        reached.append(
+            f"| {title} | {TASK_NAMES[task]} | {min(found.values()):.3f} "
+            f"| {max(found.values()):.3f} | `{ONE_PART[task]}` {found[ONE_PART[task]]:.3f} |"
+        )
+        for block, number in numbers_of(lines[-1], "in a round: ").items():
+            most = max(most, int(number))
+            sums.append(
+                f"| {TASK_NAMES[task]} | `{block}` | {int(number):,} | {number / 1024:.2f} "
+                f"| {number / 131072:.4f} |"
+            )
+    assert (sets, plain, first, weights, planted) == (14, 42, 252, 84, 56)
+    # The cases of the kind "random weights" in which the errors do almost nothing.
+    nothing = [one for one in nothing if one]
+    if name == "full":
+        assert nothing == [("maze", "unit 65536, error 0.02, random weights")] * 2
+        assert "In 2 of the 84 cases of the full model" in text
+    else:
+        assert nothing == []
+    kinds = "too large, too small, random signs"
+    for row in (
+        f"| {title} | {kinds} | 0.02, 0.30, 0.45 | 252 | 252 | |",
+        f"| {title} | random weights | limit 0.02, 0.30, 0.45 | 84 | 84 | |",
+        f"| {title} | too large, too small | 0.60 | 56 | | 56 |",
+        *reached,
+    ):
+        assert row in text, row
+    assert len(reached) == 3
+    assert "In each of these 504 cases, 252 at each size, each of the 300 runs" in text
+    assert "changed no run in\n   168 cases" in text
     assert "These 42 cases for each size" in text
     assert "The three tasks have 7 sets together." in text
+    if name == "full":
+        for row in sums:
+            assert row in text, row
+        assert f"add up to as much as {most:,}. So" in text
+        assert f"wrong by {most / 1024:.2f} of\n   the unit in the worst case" in text
+        assert f"steps of 1/65,536 by {most / 131072:.3f}. And" in text
+        assert most / 1024 > 0.5 > most / 131072
+        # The two other numbers of the section: the set "each", and the test of the memory.
+        each = [line for _, _, _, below in parts[:2] for line in below if "kinds 1215," in line]
+        assert len(each) == 2 and "its largest sum is 1,215 then" in text
+        assert [
+            numbers_of(line, "in a round: ")["writes"]
+            for _, _, _, below in parts[:2]
+            for line in below
+            if "largest sum of the outputs" in line
+        ] == [324] * 3 + [366] * 3
+        assert "the largest sum of the part `writes` of the Sudoku is 366." in text
+    else:
+        # The largest output of `force` in the small formulas, and the error of the test
+        # `test_errors_for_some_problems_are_larger_on_another_problem`.
+        assert "it gives 3 at most in the 300 small\nformulas" in text
+        assert "a sum of the part `writes` is wrong by 0.70 of the\nunit" in text
 
 
 def test_the_text_has_the_number_of_the_pairs_of_the_full_model(full):
@@ -890,4 +1270,6 @@ def test_the_text_has_the_number_of_the_pairs_of_the_full_model(full):
     assert f"it has {counts[0]:,} more for the Sudoku, {counts[1]:,}\n  more for the maze" in text
     assert f"and {counts[2]:,} more for the formulas" in text
     groups = [len(fine.learned_groups(task, counts=True)) for task in trained.TASKS]
-    assert sum(groups) == 31 and "have 31 groups of learned neurons. With\n   29 of them" in text
+    assert groups == [17, 6, 8] and "have 31 groups of learned neurons." in text
+    assert "15 groups of the Sudoku, the 6 of the maze and the\n   8 of the formulas" in text
+    assert "with all 17\n   groups of the Sudoku as pairs" in text
