@@ -298,7 +298,9 @@ def test_the_texts_of_the_experiment_and_the_logs(logs):
         "For a maze it reads the ways of 2,000 made-up mazes, the 200 of the runs and 1,800 more",
         "The links of a maze come from the ways of 2,000 made-up mazes: the 200 mazes of the "
         "runs and 1,800 more, drawn with them.",
-        "A test has this case with the ways of 10 mazes (`tests/test_wide_reads.py`).",
+        "A test has this case with the ways of 25 mazes (`tests/test_wide_reads.py`).",
+        "A lesson has values for other groups too: `can_move` and `arrived` of the maze are "
+        "targets that no list names as a source. The rule gives them to no block.",
         "**The earlier runs of the seeds 30 to 35.**",
         "and the 5 rejected trainings of section 4 come with the rule",
         "Now one rule gives the groups of the 12 blocks",
@@ -633,6 +635,20 @@ def test_the_second_draw_of_seeds(logs, draw):
         "each problem of its comparison: 144,000 comparisons of a model with a formula and "
         "96,000 with a maze. None of the 9 rejected models does."
     ) in flat
+    # The seeds of the logs of which one is 5 higher than another one.
+    seeds = [*logs[LOGS[0]][4], *draw[DRAW[0]][4]]
+    assert [(low, low + 5) for low in seeds if low + 5 in seeds] == [(30, 35), (35, 40), (40, 45)]
+    assert (
+        "the 400 test mazes of a seed are the first 400 of the 2,000 lesson mazes of the seed 5 "
+        "higher. So the lesson of the seed 35 has the test mazes of the seed 30, the lesson of "
+        "the seed 40 those of the seed 35, and the lesson of the seed 45 those of the seed 40. "
+        "The two draws so share the mazes of one test. A sum of examples over the seeds is thus "
+        "not a count of different examples. The formulas do not have this: the test formulas of "
+        "a seed are not the first lesson formulas of the seed 5 higher."
+    ) in flat
+    assert all(", lesson 2000, " in log[1] for log in draw.values())
+    name = "def test_the_test_mazes_of_a_seed_are_lesson_mazes_of_the_seed_5_higher():"
+    assert name in (REPO_DIR / "tests" / "test_wide_reads.py").read_text()
     # The descents of each log.
     more, fewer = {"sat": 0, "maze": 0}, {"sat": 0, "maze": 0}
     for found, names, seeds in ((logs, LOGS, "30 to 35"), (draw, DRAW, "40 to 45")):

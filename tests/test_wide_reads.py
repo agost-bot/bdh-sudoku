@@ -256,6 +256,33 @@ def test_the_problems_of_the_acceptance_have_a_seed_of_their_own(script, monkeyp
     assert [seed for *_, seed in seen] == [11, 16]
 
 
+def test_the_test_mazes_of_a_seed_are_lesson_mazes_of_the_seed_5_higher():
+    """The test of a lesson has the problems of the seed u + 5, a fifth as many as the
+    lesson. For the maze, these are the first lesson mazes of the training with the seed
+    5 higher, with their ways. For the formulas they are another list of formulas."""
+    place, mazes = trained.TASKS.index("maze"), inner.PROBLEMS["maze"]
+    for low in (30, 35, 40):
+        grids, ways = mazes.fresh(400, SIZE, low + 10 * place)
+        lesson, lesson_ways = mazes.draw(2000, SIZE, low + 5 + 10 * place)
+        assert np.array_equal(np.asarray(grids), np.asarray(lesson)[:400])
+        assert len(ways) == 400 and len(lesson_ways) == 2000
+        assert all(np.array_equal(one, other) for one, other in zip(ways, lesson_ways))
+        # The lesson of the same seed is another draw.
+        own = mazes.draw(2000, SIZE, low + 10 * place)[0]
+        assert not np.array_equal(np.asarray(grids), np.asarray(own)[:400])
+    place, formulas = trained.TASKS.index("sat"), inner.PROBLEMS["sat"]
+    for low in (30, 35, 40):
+        test = [_clauses(one) for one in formulas.fresh(400, SIZE, low + 10 * place)[0]]
+        lesson = formulas.draw(2000, SIZE, low + 5 + 10 * place)[0]
+        assert len(test) == 400 and len(lesson) == 2000
+        assert test != [_clauses(one) for one in lesson[:400]]
+
+
+def _clauses(formula):
+    """Return a formula as a tuple of tuples of whole numbers."""
+    return tuple(tuple(int(literal) for literal in clause) for clause in formula)
+
+
 @pytest.mark.parametrize("task", ["sat", "maze"])
 def test_no_lesson_has_the_seed_of_an_acceptance(task, script, models, monkeypatch):
     """The lesson of a training with the seed t has the problems of the seeds u and u + 5,
@@ -263,13 +290,14 @@ def test_no_lesson_has_the_seed_of_an_acceptance(task, script, models, monkeypat
     t that the arguments of the script allow, u + 5 is under the seeds of the acceptance.
     The training is that of the module: it ends here when it asks for its second set."""
     module = {"sat": sat_answers, "maze": maze_answers}[task]
-    planted, seen = module.planted, []
+    planted, seen, counts = module.planted, [], []
 
     class Seen(Exception):
         pass
 
     def recorded(count, size, seed):
         seen.append(seed)
+        counts.append(count)
         if len(seen) == 2:
             raise Seen
         return planted(count, size, seed)
@@ -288,6 +316,8 @@ def test_no_lesson_has_the_seed_of_an_acceptance(task, script, models, monkeypat
     place = trained.TASKS.index(task)
     assert place > 0 and seen == [most + 10 * place, most + 10 * place + 5]
     assert seen[1] < script.ACCEPT <= seen[1] + script.STRIDE
+    # The second set is that of the test of the lesson: a fifth as many problems.
+    assert counts == [200, 40]
     # The same for the task with the last place, which has the largest seeds.
     assert most + 10 * (len(trained.TASKS) - 1) + 5 < script.ACCEPT
 

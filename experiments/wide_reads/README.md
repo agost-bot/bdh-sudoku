@@ -183,7 +183,7 @@ answer each. The training is **accepted** if each of the 200 runs is good:
 The links of a maze come from the ways of 2,000 made-up mazes: the 200 mazes of the runs and 1,800
 more, drawn with them. So the acceptance of the maze reads more answers than it has runs. It needs
 them: with the ways of few mazes, some steps of the grid are in no way, and a right run with such a
-step is then not good. A test has this case with the ways of 10 mazes
+step is then not good. A test has this case with the ways of 25 mazes
 (`tests/test_wide_reads.py`).
 
 The problems are drawn as those of a lesson, with a seed that no lesson has. The same problem can
@@ -331,6 +331,15 @@ gives the answer of the program and makes its guesses or moves for each problem 
 144,000 comparisons of a model with a formula and 96,000 with a maze. None of the 9 rejected models
 does.
 
+**What the seeds share.** For the maze, the test of a lesson has mazes of another seed: the 400
+test mazes of a seed are the first 400 of the 2,000 lesson mazes of the seed 5 higher. So the
+lesson of the seed 35 has the test mazes of the seed 30, the lesson of the seed 40 those of the
+seed 35, and the lesson of the seed 45 those of the seed 40. The two draws so share the mazes of
+one test. A sum of examples over the seeds is thus not a count of different examples. The formulas
+do not have this: the test formulas of a seed are not the first lesson formulas of the seed 5
+higher. The problems of the acceptance have other seeds than each lesson and each test
+(`tests/test_wide_reads.py`).
+
 **The descents of both draws.** The descents of each chain of a log together, with the trainings of
 the log:
 
@@ -357,8 +366,9 @@ a check that a lesson cannot give: runs of the model on problems with an answer.
 
 Still by hand:
 
-- The groups of a task. The rule gives a block the groups that the lists name for the chains of the
-  task. A group of the model that no list names is in no lesson, so no block can read it.
+- The groups of a task. The rule gives a block the groups that the lists name as sources for the
+  chains of the task. A lesson has values for other groups too: `can_move` and `arrived` of the
+  maze are targets that no list names as a source. The rule gives them to no block.
 - The chains: which blocks train together, which are inner, and which inner block a block reads.
 - The examples of a lesson and the settings of each chain.
 - Sudoku. The lessons of two of its three chains that train from answers have one given group

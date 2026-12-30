@@ -1904,7 +1904,7 @@ chains: the rule gives a target to another block only if a list names it as a so
   of the 28 trainings, which have 0 wrong examples of 19,192,942 and from 0 to 188 good runs
   of 200.
 - **The limits.** Limit 2, the layout: the choice of the groups of each of these 12 blocks is
-  gone. Still by hand: the groups that the lessons of a task have, the chains with their inner
+  gone. Still by hand: the groups that the lists name as sources, the chains with their inner
   blocks, the examples, the settings, and each block of Sudoku. Limit 1, the targets: nothing
   changes.
 
