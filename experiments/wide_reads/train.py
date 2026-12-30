@@ -1,7 +1,7 @@
 """Train the rule chains of a task with no list of what a block reads, and let runs of the
 model accept a training.
 
-    python train.py task=sat size=full seeds=20,21,22,23,24,25 device=cuda compare=200 threads=16
+    python train.py task=sat size=full seeds=30,31,32,33,34,35 device=cuda compare=2000 threads=4
 
 **The question.** The module has a list of what each block of a chain reads
 (`trained.BLOCKS`), and each list is written by hand. Can one rule that knows no task
@@ -35,12 +35,11 @@ ends the seed.
 The arguments are key=value: `task` (sat or maze: sat), `size` (small or full: small),
 `seeds` (0), `reads` (wide, or own for the lists of the module: wide), `tries` (8, as
 many as a chain has trainings: `inner.SHARED`), `runs` (the problems of the acceptance:
-200), `lesson` (the problems of a lesson: 2000),
-`device` (cpu, or cuda for the graphics card), `compare` (the largest number of the
-problems of each set of a comparison: 0, no comparison) and `threads` (those of the runs:
-each processor). A seed is from 0 to 9999, `compare` is 0 or more, `tries` is from 1 to
-49, and `runs`, `lesson` and `threads` are 1 or more. An argument that is there twice is
-an error.
+200), `lesson` (the problems of a lesson: 2000), `device` (cpu, or cuda for the graphics
+card), `compare` (the largest number of the problems of each set of a comparison: 0, no
+comparison) and `threads` (those of the runs: each processor). A seed is from 0 to 9999,
+`compare` is 0 or more, `tries` is from 1 to 49, and `runs`, `lesson` and `threads` are 1
+or more. An argument that is there twice is an error.
 
 The links of a maze are those of the ways of the made-up mazes of the acceptance: `lesson`
 of them, or `runs` if this is more. With few mazes, some steps of the grid are in no way,
@@ -48,8 +47,10 @@ and a right run with such a step is not good. The line of the hand-written model
 it: the acceptance is too strict if this model has a run that is not good.
 
 The first line of the output has the arguments. The second line has what each block
-reads: its own sources, and its groups more. Then, for each seed: a line with the good
-runs of the hand-written model on the problems of the acceptance (`"model": "hand"`), and
+reads: its own sources, and its groups more. With `compare`, a line with the comparison
+of the hand-written model follows (`"model": "hand"`, and no seed). Then, for each seed:
+a line with the good runs of the hand-written model on the problems of the acceptance
+(`"model": "hand"`), and
 for each training the line of each chain, as in the training script of the task, and a
 line of the model (`"model": "learned"`): `solved` (the solved chains), `more` (the
 weights that are not 0 from a group more, for each block that has one), `runs` and `good`,

@@ -1871,6 +1871,32 @@ Sudoku have for the removal of candidates. For a formula it is the removal of a 
 
 `experiments/formula_count/README.md` has the runs.
 
+### What a block reads, from one rule
+
+`experiments/wide_reads` gives what a block reads by one rule that knows no task, for the 7
+blocks of the formulas and the 5 blocks of the maze that train from answers. Until now a list
+written by hand gave it for each block. By the rule, a block reads each group of neurons for
+which the lessons of its task have values, but the groups that its own chain makes.
+
+- **A lesson cannot check the reads.** A lesson has single states, and a model runs in rounds.
+  With the rule, a training can find whole numbers that are right in each state and wrong in a
+  run. So runs of the model accept a training: the model with the learned tables must solve
+  each of 200 made-up problems that have an answer. The check reads the problem and the run.
+  It asks no search program and no teacher.
+- **The runs.** Each of the 24 runs of a seed ends with an accepted training, 20 of them at the
+  first one: six seeds for each of the two tasks at each of two sizes, 29 trainings. The model
+  of each accepted training gives the answer of the normal program and makes its guesses or
+  moves in the same order, for each of 120,000 compared problems. The maze has 7 different
+  trainings of its larger chain at the two sizes, not 14.
+- **What the runs reject.** The 5 rejected trainings have 0 wrong examples of 27,442,388 in
+  their lessons, their tests and the states of the teacher, and from 3 to 181 good runs of 200.
+- **The limits.** Limit 2, the layout: the choice of the groups of each of these 12 blocks is
+  gone. Still by hand: the groups that the lessons of a task have, the chains with their inner
+  blocks, the examples, the settings, and each block of Sudoku. Limit 1, the targets: nothing
+  changes.
+
+`experiments/wide_reads/README.md` has the runs.
+
 ## Tests
 
 Most tests use made-up data. Some tests read real files. One test reads the real results in
@@ -1904,6 +1930,7 @@ Ten tests read the logs, the notes, the script of the runs or the text of
 `experiments/removal_from_count/`.
 Ten tests are for `experiments/removal_at_81/`: its scripts, its logs, its notes and its text.
 Seven tests read the logs or the text of `experiments/formula_count/`.
+Four tests read the logs or the text of `experiments/wide_reads/`.
 A last test reads two
 files of `results/inner/` with the saved outputs of the notebook of the inner neurons. This
 command does the tests that use only the CPU:
