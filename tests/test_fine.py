@@ -2,13 +2,16 @@
 
 import dataclasses
 import importlib.util
+import json
 import re
+import sys
+import types
 
 import numpy as np
 import pytest
 from test_guess_turns import run
 
-from bdh_sudoku.backtracking import fast, fine, kernel, search, shared, trained
+from bdh_sudoku.backtracking import fast, fine, inner, kernel, search, shared, trained
 from bdh_sudoku.paths import REPO_DIR
 
 FOLDER = REPO_DIR / "experiments" / "fine_unit"
@@ -1377,3 +1380,771 @@ def test_the_text_has_the_number_of_the_pairs_of_the_full_model(full):
     assert groups == [17, 6, 8] and "have 31 groups of learned neurons." in text
     assert "15 groups of the Sudoku, the 6 of the maze and the\n   8 of the formulas" in text
     assert "with all 17\n   groups of the Sudoku as pairs" in text
+
+
+# ---- The weights of a training in fine steps ---------------------------------------------------
+
+
+def chain_of(model, task, chain, spare=2):
+    """A chain of a task with the layout of a training, the layout of the model, and the
+    hand-written tables in the first places of each group of the layout of the training."""
+    layout = inner.Layout(task, chain, inner.sizes_of(model, task), spare)
+    narrow = layout.narrow()
+    tables = {}
+    for block in layout.blocks:
+        wide = np.zeros(layout.shape(block), dtype=np.float32)
+        lines, columns = [], []
+        for name in block.targets:
+            begin, (first, end) = layout.rows(block)[name][0], narrow.rows(block)[name]
+            lines.append(np.arange(begin, begin + end - first))
+        for name in block.sources:
+            begin, (first, end) = layout.columns(block)[name][0], narrow.columns(block)[name]
+            columns.append(np.arange(begin, begin + end - first))
+        if block.bias:
+            columns.append([wide.shape[1] - 1])
+        hand = trained.hand(model, task, block)
+        wide[np.ix_(np.concatenate(lines), np.concatenate(columns))] = hand
+        tables[block.name] = wide
+    return layout, narrow, tables
+
+
+def forward(layout, tables, given, pairs=(), cut=1):
+    """The sums of the neurons with a target of a chain, with whole numbers, and the
+    outputs of each group: the outputs of the inner neurons are their sums where these are
+    above 0. An inner neuron of a block of `pairs` gives 1 for a sum of `cut` or more and 0
+    if not: the key `near` of the outputs then has the smallest distance of such a sum
+    from `cut`, and the key `nears` has it for each example."""
+    values, sums = dict(given), {}
+    for block in layout.blocks:
+        parts = [values[name] for name in block.sources]
+        if block.bias:
+            parts.append(np.ones((len(parts[0]), 1), dtype=np.int64))
+        total = np.concatenate(parts, axis=1).astype(np.int64) @ tables[block.name].T
+        if block.name in layout.inner:
+            output = np.maximum(total, 0)
+            if block.name in pairs:
+                output = (total >= cut).astype(np.int64)
+                nears = np.abs(total - cut).min(axis=1)
+                values["nears"] = np.minimum(nears, values.get("nears", nears))
+                values["near"] = int(values["nears"].min())
+            for name, (begin, end) in layout.rows(block).items():
+                values[name] = output[:, begin:end]
+        else:
+            sums[block.name] = total
+    return sums, values
+
+
+def same_graph(one, two):
+    """If two models have the same edges, gates and synapses, in any order."""
+    for names in (GX, GY, ("gs_value", "gs_key")):
+        parts = [[np.asarray(getattr(each, name)) for name in names] for each in (one, two)]
+        orders = [np.lexsort(part[:2][::-1]) for part in parts]
+        for first, second in zip(*parts, strict=True):
+            if not np.array_equal(first[orders[0]], second[orders[1]]):
+                return False
+    return one.count == two.count
+
+
+def test_the_tables_of_a_training_go_to_the_model_in_fine_steps(model, first):
+    """`placed` and `wire` against `paired`: the model with the hand-written inner block
+    and with fractions in the weights of `writes` is the hand-written model with pairs and
+    with the same fractions as extra edges."""
+    task, unit = "sudoku", UNIT
+    layout, narrow, tables = chain_of(model, task, inner.RULED_WRITES)
+    assert [block.name for block in layout.blocks] == ["hidden", "writes"]
+    assert layout.shape(layout.blocks[0]) == (640, 64) and narrow.shape(narrow.blocks[0])[0] == 320
+    block = trained.block_of(task, "writes")
+    hand = trained.hand(model, task, block)
+    rng = np.random.default_rng(3)
+    # Whole steps of the unit, and a quarter of a step more or less, which the rounding
+    # takes away. Each number is exact as a float32.
+    steps = rng.integers(-2, 3, hand.shape) * (rng.random(hand.shape) < 0.2)
+    less = rng.integers(-1, 2, hand.shape) / (4 * unit)
+    wide = layout.shape(layout.blocks[1])
+    lines, columns = np.nonzero(tables["writes"] != 0)
+    fractions = np.zeros(wide, dtype=np.float64)
+    # The places of the hand-written table in the table of the training.
+    column = np.concatenate(
+        [
+            np.arange(begin, begin + narrow.width[name])
+            for name, (begin, _) in layout.columns(layout.blocks[1]).items()
+        ]
+    )
+    fractions[:, column] = steps / unit + less
+    tables["writes"] = (tables["writes"] + fractions).astype(np.float32)
+    stored = tables["writes"][:, column].astype(np.float64)
+    assert np.array_equal(stored, hand + steps / unit + less)
+    # A second neuron with the input weights of the first inner neuron, in a spare place:
+    # the two share the output weights of the first one, a quarter and three quarters.
+    spare = layout.rows(layout.blocks[0])["hidden_row"][1] - 1
+    assert not tables["hidden"][spare].any() and tables["hidden"][0].any()
+    tables["hidden"][spare] = tables["hidden"][0]
+    begin = layout.columns(layout.blocks[1])["hidden_row"][0]
+    out = tables["writes"][:, begin].copy()
+    assert out.any()
+    tables["writes"][:, begin + spare] = 0.75 * out
+    tables["writes"][:, begin] = 0.25 * out
+    # A neuron with input weights and no output weight is not in use.
+    tables["hidden"][spare - 1, :3] = 2
+    found, in_use = fine.placed(layout, tables, unit)
+    assert in_use == {"hidden_row+hidden_column+hidden_box": 192}
+    # The same weights in the layout of the training: the second neuron has left.
+    wide = fine.stepped(layout, tables, unit)
+    assert {name: table.shape for name, table in wide.items()} == {
+        "hidden": (640, 64),
+        "writes": (128, 832),
+    }
+    assert not wide["writes"][:, begin + spare].any() and wide["hidden"][spare].any()
+    assert np.array_equal(inner._narrow(layout, wide)[0]["writes"], found["writes"])
+    assert set(found) == {"hidden", "writes"} and found["writes"].dtype == np.int64
+    assert np.array_equal(found["hidden"], trained.hand(model, task, narrow.blocks[0]))
+    # Each weight is rounded first, and then the two neurons become one: the weight of the
+    # one neuron is the sum of the two rounded parts. This is not always the rounded sum.
+    expected = hand * unit + steps
+    # An inner neuron with no input weight gives 0: its output weights are left out.
+    first_place = narrow.columns(narrow.blocks[1])["hidden_row"][0]
+    idle = first_place + np.flatnonzero(~trained.hand(model, task, narrow.blocks[0]).any(axis=1))
+    assert len(idle) == 320 - 192 and expected[:, idle].any()
+    expected[:, idle] = 0
+    place = first_place
+    parts = [np.rint(share * out.astype(np.float64) * unit) for share in (0.25, 0.75)]
+    both = (parts[0] + parts[1]).astype(np.int64)
+    assert (both != expected[:, place]).any() and np.abs(both - expected[:, place]).max() == 1
+    expected[:, place] = both
+    assert np.array_equal(found["writes"], expected)
+    wired = fine.wire(model, task, narrow.split(found), unit, ("writes",))
+    targets, sources = trained.neurons(model, task, block)
+    on = model.groups[f"{task}.on"]
+    steps = expected - hand * unit
+    other = fine.paired(model, targets, on, unit, fine.extra_edges([(targets, sources, steps)]))
+    assert isinstance(wired, fine.Paired) and same_graph(wired, other)
+    assert np.array_equal(wired.low, targets) and len(wired.over) == 128
+    # An edge of a neuron of `writes` from a neuron that is no source of its block is
+    # multiplied by the unit: the hand-written model has such edges.
+    assert trained.other_inputs(model, task, block) > 0
+    cand = set(model.groups["sudoku.cand"].ravel().tolist())
+    mine = edges(model, GX, targets[0], "to")
+    new = edges(wired, GX, targets[0], "to")
+    outside = [source for source in mine if source in cand]
+    assert outside and all(new[source] == unit * mine[source] for source in outside)
+    # The errors of the sums are below one half here, and each run is the same.
+    lines = texts_of(task)
+    read = model.groups[fine.READ[task]]
+    base = fine.trace(first, lines, read, ROUNDS)
+    assert np.abs(steps).sum(axis=1).max() < CUT
+    assert kinds_of(fine.compare(base, fine.Kernel(wired), lines, read)) == {"same": PROBLEMS}
+    # With no block in fine steps, the model is that of `inner.wire`, with no pair.
+    whole = {name: trained.hand(model, task, one) for name, one in zip(found, narrow.blocks)}
+    plain = fine.wire(model, task, whole, unit, ())
+    assert len(plain.over) == 0 and same_graph(plain, model)
+
+
+def test_placed_says_when_the_neurons_do_not_fit_and_refuses_wrong_tables(model):
+    task = "sudoku"
+    layout, narrow, tables = chain_of(model, task, inner.RULED_WRITES)
+    rows = layout.rows(layout.blocks[0])
+    begin = layout.columns(layout.blocks[1])["hidden_row"][0]
+    # 129 more neurons in use, each with other input weights: 321 neurons for 320 places.
+    free = np.flatnonzero(~tables["hidden"].any(axis=1))[:129]
+    assert len(free) == 129 and rows["hidden_box"][1] == 640
+    for number, line in enumerate(free):
+        tables["hidden"][line, number % 64] = 2 + number // 64
+        tables["writes"][0, begin + line] = 0.5
+    found, in_use = fine.placed(layout, tables, UNIT)
+    assert found is None and in_use == {"hidden_row+hidden_column+hidden_box": 321}
+    tables["writes"][0, begin + free[-1]] = 0
+    found, in_use = fine.placed(layout, tables, UNIT)
+    assert in_use == {"hidden_row+hidden_column+hidden_box": 320}
+    assert found["writes"].shape == (128, 512) and (found["writes"] == CUT).sum() == 128
+    # A weight below half a step is 0 after the rounding, and its neuron is not in use.
+    tables["writes"][0, begin + free[0]] = 0.4 / UNIT
+    assert fine.placed(layout, tables, UNIT)[1] == {"hidden_row+hidden_column+hidden_box": 319}
+
+    def refuses(text, change, unit=UNIT):
+        wrong = {name: table.copy() for name, table in tables.items()}
+        change(wrong)
+        with pytest.raises(ValueError, match=text):
+            fine.placed(layout, wrong, unit)
+
+    refuses("is no whole number", lambda wrong: wrong["hidden"].__setitem__((0, 0), 0.5))
+    refuses("is no number", lambda wrong: wrong["writes"].__setitem__((0, 0), np.nan))
+    refuses("is no number", lambda wrong: wrong["hidden"].__setitem__((0, 0), np.inf))
+    refuses("has no table", lambda wrong: wrong.pop("writes"))
+    refuses("has a wrong form", lambda wrong: wrong.__setitem__("writes", wrong["writes"][:5]))
+    refuses("does not fit into 32 bits", lambda wrong: wrong["writes"].__setitem__((0, 0), 2**22))
+    refuses("does not fit into 32 bits", lambda wrong: wrong["hidden"].__setitem__((0, 0), 2**31))
+    refuses("The unit must be 1 or more", lambda wrong: None, unit=0)
+    with pytest.raises(ValueError, match="The chain has no block naked"):
+        fine.placed(layout, tables, UNIT, ("naked",))
+    # With the inner block in fine steps, the block with a target must have whole numbers.
+    with pytest.raises(ValueError, match="writes has a weight that is no whole number"):
+        fine.placed(layout, tables, UNIT, ("hidden",))
+    # The largest weight that fits in its unit.
+    tables["writes"][0, 0] = 2**21
+    assert fine.placed(layout, tables, UNIT)[0]["writes"][0, 0] == 2**30
+
+
+def test_wire_refuses_fractions_and_a_block_with_no_table(model):
+    task = "sudoku"
+    block = trained.block_of(task, "writes")
+    hand = trained.hand(model, task, block)
+    with pytest.raises(ValueError, match="must have whole numbers"):
+        fine.wire(model, task, {"writes": hand * 0.5}, UNIT, ("writes",))
+    with pytest.raises(ValueError, match="The block writes has no table"):
+        fine.wire(model, task, {}, UNIT, ("writes",))
+    with pytest.raises(ValueError, match="have a wrong form"):
+        fine.wire(model, task, {"writes": hand[:, :5]}, UNIT, ("writes",))
+    # A table that is in the unit already is not multiplied again.
+    wired = fine.wire(model, task, {"writes": hand * UNIT}, UNIT, ("writes",))
+    targets = trained.neurons(model, task, block)[0]
+    assert same_graph(wired, fine.paired(model, targets, model.groups[f"{task}.on"], UNIT))
+
+
+@pytest.mark.parametrize("task, most", [("sudoku", 40), ("maze", 300)])
+def test_the_errors_of_the_examples_are_those_of_whole_numbers(model, task, most):
+    """`example_errors` against sums with whole numbers: random states of the given
+    groups, with the sums of the hand-written weights as the targets, and weights of the
+    neurons with a target that are wrong by known steps, `most` steps at most. A neuron
+    of the maze has few sources that are on in an example, so its steps are larger."""
+    chain = inner.RULED_WRITES if task == "sudoku" else inner.ANSWER_MAZE[0]
+    layout, narrow, tables = chain_of(model, task, chain, spare=1)
+    unit = UNIT
+    hand = {block.name: trained.hand(model, task, block) for block in narrow.blocks}
+    rng = np.random.default_rng(5)
+    count = 400
+    given = {
+        name: (rng.random((count, narrow.width[name])) < 0.3).astype(np.int8)
+        for name in narrow.given
+    }
+    goals, values = forward(narrow, hand, given)
+    taught = [block for block in narrow.blocks if block.name not in narrow.inner]
+    assert all(goal.any() for goal in goals.values())
+    assert [block.linear for block in taught] == ([True] if task == "sudoku" else [False, True])
+    stepped = {name: table.copy() for name, table in hand.items()}
+    for block in taught:
+        table = hand[block.name] * unit
+        wrong = rng.integers(-most, most + 1, table.shape) * (rng.random(table.shape) < 0.3)
+        if block.bias:
+            # The weight of the bias is in the sum of each example.
+            wrong[:, -1] = np.clip(wrong[:, -1], -40, 40)
+        stepped[block.name] = table + wrong
+    sums, _ = forward(narrow, stepped, given)
+    errors = np.zeros(count)
+    for block in taught:
+        error = (sums[block.name] - unit * goals[block.name]).astype(np.float64)
+        if not block.linear:
+            # A sum below a target of 0 is no error: relu makes it 0.
+            error = np.where(goals[block.name] > 0, error, np.maximum(sums[block.name], 0))
+        errors = np.maximum(errors, np.abs(error).max(axis=1))
+    expected = (count, int((2 * errors >= unit).sum()), errors.max() / unit, None)
+    found = fine.example_errors(narrow, stepped, unit, given, goals, "cpu")
+    assert found == expected and 0 < expected[1] < count and expected[2] > 0.5
+    # With the hand-written weights in the unit, no sum is wrong.
+    exact = {name: table * (1 if name in narrow.inner else unit) for name, table in hand.items()}
+    assert fine.example_errors(narrow, exact, unit, given, goals, "cpu") == (count, 0, 0.0, None)
+    # A soft example does not count: here each example with an error of one half or more.
+    soft = np.where(2 * errors >= unit, 0.5, 1.0).astype(np.float32)[:, None]
+    found = fine.example_errors(narrow, stepped, unit, given, goals | {inner.SOFT: soft}, "cpu")
+    rest = errors[2 * errors < unit]
+    assert found == (len(rest), 0, rest.max() / unit, None) and found[2] < 0.5
+    # An error of exactly one half is wrong: one weight of one neuron, from the first
+    # source that gives 1 in an example and no more in each example.
+    half = {name: table.copy() for name, table in exact.items()}
+    name = taught[-1].name
+    inputs = np.concatenate([values[source] for source in taught[-1].sources], axis=1)
+    source = int(np.flatnonzero(inputs.max(axis=0) == 1)[0])
+    half[name][0, source] += unit // 2
+    found = fine.example_errors(narrow, half, unit, given, goals, "cpu")
+    assert found[2] == 0.5 and found[1] == (inputs[:, source] == 1).sum() > 0
+    half[name][0, source] -= 1
+    found = fine.example_errors(narrow, half, unit, given, goals, "cpu")
+    assert found[1] == 0 and found[2] == (unit // 2 - 1) / unit
+    if task == "maze":
+        # A block with relu: a sum below a target of 0 is no error. Half of the weights
+        # of `can_move` are below 0 here, and its target is its output.
+        signed = {name: table.copy() for name, table in hand.items()}
+        signed["can_move"][:, ::2] *= -1
+        sums, _ = forward(narrow, signed, given)
+        below = int((sums["can_move"] < 0).sum())
+        assert 0 < below < count and not taught[0].linear and taught[0].name == "can_move"
+        output = sums | {"can_move": np.maximum(sums["can_move"], 0)}
+        own = {
+            name: table * (1 if name in narrow.inner else unit) for name, table in signed.items()
+        }
+        assert fine.example_errors(narrow, own, unit, given, output, "cpu") == (count, 0, 0.0, None)
+        # The same sum is an error for a target above 0.
+        other = output | {"can_move": output["can_move"] + (sums["can_move"] < 0)}
+        result = fine.example_errors(narrow, own, unit, given, other, "cpu")
+        assert result[:2] == (count, below) and result[2] >= 2
+    with pytest.raises(ValueError, match="the same number of examples"):
+        short = {key: value[:5] for key, value in goals.items()}
+        fine.example_errors(narrow, stepped, unit, given, short, "cpu")
+    with pytest.raises(OverflowError, match="too large for exact numbers"):
+        large = {key: table * 2.0**45 for key, table in stepped.items()}
+        fine.example_errors(narrow, large, unit, given, goals, "cpu")
+
+
+@pytest.mark.parametrize("task, size", [("sat", 100), ("sat", -100), ("sat", -CUT), ("maze", 37)])
+def test_the_nearest_sum_of_a_pair_is_that_of_the_reference_rounds(
+    model, first, task, size, monkeypatch
+):
+    """`closest` against the reference rounds of `kernel.py`: the sum of the second neuron
+    of each pair is the sum of the pair less its threshold."""
+    lines = texts_of(task, 10)
+    read = model.groups[fine.READ[task]]
+    base = fine.trace(first, lines, read, ROUNDS)
+    groups = fine.learned_groups(task)
+    wrong = pairs_of(model, task, groups, UNIT, abs(size), 1 if size > 0 else -1)
+    second = fine.Kernel(wrong)
+    assert kinds_of(fine.compare(base, second, lines, read)) == {"same": 10}
+    on = int(model.groups[f"{task}.on"].ravel()[0])
+    found = fine.closest(second, lines, base.runs.rounds, on)
+    assert found.shape == (len(wrong.over), 2) and found.dtype == np.int64
+    none = np.iinfo(np.int64).max
+    expected = np.full((len(wrong.over), 2), none, dtype=np.int64)
+    rounds_on = 0
+    for line, rounds in zip(lines, base.runs.rounds.tolist(), strict=True):
+        state = kernel.sparse_start(wrong, shared.tokens_of(line))
+        for _ in range(rounds):
+            state = kernel.sparse_step(wrong, state)
+            if state.y[on] <= 0:
+                continue
+            rounds_on += 1
+            # The next round reads this y.
+            sums = np.bincount(
+                wrong.gx_target, wrong.gx_weight * state.y[wrong.gx_source], wrong.count
+            ).astype(np.int64)[wrong.over]
+            expected[:, 0] = np.minimum(expected[:, 0], np.where(sums >= 0, sums, none))
+            expected[:, 1] = np.minimum(expected[:, 1], np.where(sums < 0, -sums, none))
+    expected[expected == none] = -1
+    assert rounds_on > 100 and np.array_equal(found, expected)
+    # A sum of the rule is a whole number of units, and each sum is wrong by `size`: a pair
+    # that gives its step has one unit or more, and a pair that gives none has 0 or less.
+    # With an error of one half below, a sum of one unit is exactly the threshold: the
+    # pair gives its step, and the distance is 0.
+    on_side, off_side = found[found[:, 0] >= 0, 0], found[found[:, 1] >= 0, 1]
+    assert len(on_side) and len(off_side) == len(found)
+    assert on_side.min() == UNIT - CUT + size and off_side.min() == CUT - size
+    # The same with a few rounds at one time, and with the plain kernel of the model.
+    monkeypatch.setattr(fine, "_ROUNDS_AT_ONCE", 7)
+    assert np.array_equal(fine.closest(second, lines, base.runs.rounds, on), found)
+    plain = fast.FastKernel(wrong)
+    assert np.array_equal(fine.closest(plain, lines, base.runs.rounds, on), found)
+    # A run that is left out has no round, and a model with no pair has no line.
+    assert (fine.closest(second, lines, np.zeros(10, dtype=np.int64), on) == -1).all()
+    assert fine.closest(first, lines, base.runs.rounds, on).shape == (0, 2)
+    # The rounds before the neuron `on` has an output do not count: with the neuron `on`
+    # of another task, which has no output in these runs, no round counts.
+    other = "sudoku" if task != "sudoku" else "sat"
+    off = int(model.groups[f"{other}.on"].ravel()[0])
+    assert (fine.closest(second, lines, base.runs.rounds, off) == -1).all()
+
+
+def test_an_inner_block_in_fine_steps(model, first):
+    """The maze makes whole numbers of the input weights of its inner block `move` last.
+    With these weights in fine steps, the neurons of `move` are pairs, and the blocks with
+    a target have whole numbers."""
+    task, unit, pairs = "maze", UNIT, ("move",)
+    layout, narrow, tables = chain_of(model, task, inner.ANSWER_MAZE[0])
+    names = [block.name for block in narrow.blocks]
+    assert names == ["option", "move", "can_move", "enters"] and set(narrow.inner) == set(names[:2])
+    hand = {block.name: trained.hand(model, task, block) for block in narrow.blocks}
+    rng = np.random.default_rng(11)
+    # Errors of whole steps where the hand-written rule has a weight, 50 steps at most.
+    steps = rng.integers(-50, 51, hand["move"].shape) * (hand["move"] != 0)
+    assert np.abs(steps).sum(axis=1).max() < CUT and (hand["move"] != 0).sum(axis=1).max() > 1
+    lines = np.arange(hand["move"].shape[0])
+    tables["move"][np.ix_(lines, np.arange(hand["move"].shape[1]))] += steps / unit
+    found, in_use = fine.placed(layout, tables, unit, pairs)
+    assert {name: table.dtype for name, table in found.items()} == dict.fromkeys(names, np.int64)
+    # 14 of the 48 hand-written neurons of each inner block never fire in a grid of 3 by
+    # 4: a move out of the grid. The neurons in use go to the first places, so the tables
+    # are not those of the hand-written model place by place.
+    assert in_use == {"option": 34, "move": 34}
+    assert not found["move"][34:].any() and found["move"][:34].any(axis=1).all()
+    kept = np.sort(found["move"][found["move"] != 0])
+    assert set(kept.tolist()) <= set((hand["move"] * unit + steps).ravel().tolist())
+    with pytest.raises(ValueError, match="move has a weight that is no whole number"):
+        fine.placed(layout, tables, unit)
+    wired = fine.wire(model, task, narrow.split(found), unit, pairs)
+    targets = trained.neurons(model, task, trained.block_of(task, "move"))[0]
+    assert np.array_equal(wired.low, targets) and len(wired.over) == 48
+    texts = texts_of(task)
+    read = model.groups[fine.READ[task]]
+    # The inner neurons have other places, so the runs are not the same neuron by neuron.
+    # Each run has the same number of rounds, the same end, and the same steps back.
+    base = shared.run(first, texts, read, ROUNDS)
+    runs = shared.run(fine.Kernel(wired), texts, read, ROUNDS)
+    assert base.rounds.min() > 0 and base.watched[:, 1].sum() > 0
+    for name in ("rounds", "active", "watched"):
+        assert np.array_equal(getattr(runs, name), getattr(base, name))
+    # The examples: the outputs of the pairs are 0 and 1, and the sums of the blocks with a
+    # target are whole numbers. The targets are the sums of the hand-written weights.
+    count = 400
+    given = {
+        name: (rng.random((count, narrow.width[name])) < 0.3).astype(np.int8)
+        for name in narrow.given
+    }
+    goals, plain = forward(narrow, hand, given)
+    assert max(plain[name].max() for name in ("option", "move")) == 1
+    # The same sums as the hand-written tables with these errors, in their own places: the
+    # sums of the neurons with a target, and the nearest sum of a pair to its threshold.
+    stepped = hand | {"move": hand["move"] * unit + steps}
+    expected, reference = forward(narrow, stepped, given, pairs, CUT)
+    sums, values = forward(narrow, found, given, pairs, CUT)
+    assert all(np.array_equal(sums[name], goals[name]) for name in goals)
+    assert all(np.array_equal(sums[name], expected[name]) for name in goals)
+    most = np.abs(steps).sum(axis=1).max()
+    assert CUT - most <= values["near"] == reference["near"] < CUT
+    result = fine.example_errors(narrow, found, unit, given, goals, "cpu", pairs)
+    assert result == (count, 0, 0.0, values["near"] / unit)
+    # A sum of exactly the threshold gives the step: each weight above 0 is the threshold
+    # here, and the outputs are those of the hand-written rule. One step less, and a
+    # neuron with one source gives no step.
+    edge = hand | {"move": np.where(hand["move"] > 0, CUT, hand["move"] * unit)}
+    result = fine.example_errors(narrow, edge, unit, given, goals, "cpu", pairs)
+    assert result == (count, 0, 0.0, 0.0)
+    edge = hand | {"move": np.where(hand["move"] > 0, CUT - 1, hand["move"] * unit)}
+    result = fine.example_errors(narrow, edge, unit, given, goals, "cpu", pairs)
+    assert result[1] > 0 and result[2] >= 1 and result[3] == 1 / unit
+    # A weight that is wrong by more than one half: a neuron of `move` then gives a step
+    # in examples in which the hand-written neuron gives none, and a sum of whole numbers
+    # of a block with a target is wrong by one unit or more.
+    wrong = {name: table.copy() for name, table in found.items()}
+    neuron, source = np.argwhere(found["move"] < 0)[0].tolist()
+    wrong["move"][neuron, source] += 2 * unit
+    sums, values = forward(narrow, wrong, given, pairs, CUT)
+    errors = np.zeros(count)
+    for block in narrow.blocks[2:]:
+        error = (sums[block.name] - goals[block.name]).astype(np.float64)
+        if not block.linear:
+            error = np.where(goals[block.name] > 0, error, np.maximum(sums[block.name], 0))
+        errors = np.maximum(errors, np.abs(error).max(axis=1))
+    assert 0 < (errors > 0).sum() < count and errors.max() >= 1
+    result = fine.example_errors(narrow, wrong, unit, given, goals, "cpu", pairs)
+    assert result == (count, int((errors > 0).sum()), errors.max(), values["near"] / unit)
+    # A soft example does not count: here each example with an error, and each example
+    # with the nearest sum of all. The smallest distance is then that of the others.
+    left = (errors > 0) | (values["nears"] == values["near"])
+    soft = np.where(left, 0.5, 1.0).astype(np.float32)[:, None]
+    near = int(values["nears"][~left].min())
+    assert near > values["near"] and 0 < left.sum() < count
+    result = fine.example_errors(
+        narrow, wrong, unit, given, goals | {inner.SOFT: soft}, "cpu", pairs
+    )
+    assert result == (int((~left).sum()), 0, 0.0, near / unit)
+
+
+# ---- The script of the trainings ---------------------------------------------------------------
+
+
+@pytest.fixture(scope="module")
+def trainings():
+    """The script of the trainings as a module, under a name of its own."""
+    spec = importlib.util.spec_from_file_location("fine_unit_trainings", FOLDER / "trainings.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_a_grid_of_a_run_must_fit_the_rules_and_the_clues(trainings):
+    good = np.array([1, 2, 3, 4, 3, 4, 1, 2, 2, 1, 4, 3, 4, 3, 2, 1])
+    # Each row and each column has each digit, and the first box has the 2 twice.
+    boxes = np.array([1, 2, 3, 4, 2, 3, 4, 1, 3, 4, 1, 2, 4, 1, 2, 3])
+    rows = good.copy()
+    rows[[0, 4]] = rows[[4, 0]]
+    empty = good.copy()
+    empty[5] = 0
+    grids = np.array([good, good, good, boxes, rows, empty])
+    clues = np.zeros((6, 16), dtype=np.int64)
+    clues[1, [0, 15]] = [1, 1]
+    clues[2, 15] = 2
+    assert trainings.fits(grids, clues, 2).tolist() == [True, True, False, False, False, False]
+    texts = [shared.sudoku_text(line) for line in clues]
+    assert texts[1].split()[0] == "1" and texts[1].split()[1] == "."
+    assert np.array_equal(trainings.clues_of(texts), clues)
+    # The grid of a run: the digit of a cell with one answer neuron, and 0 for each other.
+    active = np.zeros((2, 16 * 4 + 2), dtype=bool)
+    active[0, np.arange(16) * 4 + good - 1] = True
+    active[1, np.arange(16) * 4 + good - 1] = True
+    active[1, [0, 1]] = True
+    active[1, 4 * 5 + good[5] - 1] = False
+    found = trainings.grids_of(types.SimpleNamespace(active=active), 4)
+    assert np.array_equal(found[0], good) and found[1, 0] == 0 and found[1, 5] == 0
+    assert np.array_equal(np.delete(found[1], [0, 5]), np.delete(good, [0, 5]))
+
+
+def test_the_check_of_the_problems_counts_the_right_ends(trainings, model, first, monkeypatch):
+    task, count = "sudoku", 60
+    texts = fine.texts(task, SIZE, count, trainings.PROBLEMS)
+    read = model.groups[fine.READ[task]]
+    hand = shared.run(first, texts, read, ROUNDS)
+    answers = int(hand.active[:, -2].sum())
+    assert 0 < answers < count
+    line, runs = trainings.problems_of(task, SIZE, hand, first, texts, 2)
+    expected = {"problems": count, "stopped": count, "verdict": count, "right": count}
+    assert {key: line[key] for key in expected} == expected
+    assert line["guesses"] == hand.watched[:, 0].sum() and np.array_equal(runs.rounds, hand.rounds)
+    # A model with sums that are wrong by 0.6 of a unit: most runs are not right. A run can
+    # have a right end by chance, so the script has the checks of the sums too.
+    groups = fine.learned_groups(task)
+    wrong = fine.Kernel(pairs_of(model, task, groups, UNIT, 307))
+    assert trainings.problems_of(task, SIZE, hand, wrong, texts, 2)[0]["right"] < count // 4
+    # A run with the verdict of the hand-written model and a grid against the rules or a
+    # clue is not right. A run with no answer needs no grid.
+    real = shared.run
+    with_answer = np.flatnonzero(hand.active[:, -2])
+    none = np.flatnonzero(hand.active[:, -1])
+
+    def changed(*arguments, **more):
+        runs = real(*arguments, **more)
+        active = runs.active.copy()
+        # Two cells of a row change their digits: the rows keep each digit.
+        for number in with_answer[:3]:
+            cells = active[number, :-2].reshape(16, 4)
+            cells[[0, 1]] = cells[[1, 0]]
+        active[none[0], :8] = True
+        return dataclasses.replace(runs, active=active)
+
+    monkeypatch.setattr(shared, "run", changed)
+    line = trainings.problems_of(task, SIZE, hand, first, texts, 2)[0]
+    assert (line["verdict"], line["right"]) == (count, count - 3)
+    # A run that does not stop, and a number that is too large for the kernel.
+    limit = int(np.median(hand.rounds))
+    monkeypatch.setattr(shared, "run", lambda *a, **more: real(*a[:3], limit, **more))
+    line = trainings.problems_of(task, SIZE, hand, first, texts, 2)[0]
+    assert 0 < line["stopped"] == line["right"] < count
+    # A run that does not stop is not right, also if the other run did not stop either.
+    short = shared.run(first, texts, read)
+    assert (short.rounds > 0).sum() == line["stopped"]
+    assert trainings.problems_of(task, SIZE, short, first, texts, 2)[0]["right"] == line["stopped"]
+
+    def overflow(*arguments, **more):
+        raise OverflowError("too large")
+
+    monkeypatch.setattr(shared, "run", overflow)
+    line, runs = trainings.problems_of(task, SIZE, hand, first, texts, 2)
+    assert line == {"problems": count, "overflow": True, "right": 0} and runs is None
+
+
+def study_lines(trainings, model, task, capsys, change=None, last=True, whole=True, bad=()):
+    """The lines of the script for one made-up training of a task: the copies of its stages
+    are the hand-written tables, with `change` for the copy of the last stage. Without
+    `last` the training stops before its last stage, and without `whole` it has no whole
+    numbers. The check of the script is bad for the kernels with a name of `bad`."""
+    chain = inner.RULED_WRITES if task == "sudoku" else inner.ANSWER_MAZE[0]
+    layout, narrow, tables = chain_of(model, task, chain)
+    hand = {block.name: trained.hand(model, task, block) for block in narrow.blocks}
+    rng = np.random.default_rng(2)
+
+    def examples_of(count):
+        given = {
+            name: (rng.random((count, narrow.width[name])) < 0.3).astype(np.float32)
+            for name in narrow.given
+        }
+        goals = forward(narrow, hand, given)[0]
+        return given, {name: goal.astype(np.float32) for name, goal in goals.items()}
+
+    lesson, test = examples_of(300), examples_of(100)
+    stages = [["hidden"], ["writes"]]
+    if task == "maze":
+        stages = [["option"], ["can_move", "enters"], ["move"]]
+    study = trainings.Study(task, UNIT, "cpu", 30, 10, 2, 1)
+
+    def learn(layout, given, targets, keep=None, seed=None):
+        for number, names in enumerate(stages if last else stages[:-1]):
+            copy = {name: table.copy() for name, table in tables.items()}
+            if change is not None and number == len(stages) - 1:
+                change(copy, layout, narrow)
+            keep(names, copy)
+        return (dict(hand) if whole else None), {"rounds": [0]}
+
+    def train(size, model, tasks, chains, seed):
+        study.given(layout, lesson)
+        study.given(layout, test)
+        found, facts = study.learned(layout, *lesson, seed=seed + 7)
+        learned = {(task, name): table for name, table in hand.items()} if whole else {}
+        fact = {"chain": trainings.CHAINS[task], "exact": whole, "tried": [{"seed": seed + 7}]}
+        return learned, [fact]
+
+    study.learn, study.train, study.made = learn, train, lambda layout, roles: roles
+    study.script = lambda model, kernel, seed, size: {
+        "good": kernel.__name__ not in bad,
+        "kernel": kernel.__name__,
+    }
+    capsys.readouterr()
+    learned, facts = study.trained(SIZE, model, (task,), {}, seed=3)
+    assert len(learned) == (len(hand) if whole else 0) and len(facts) == 1
+    lines = [json.loads(text) for text in capsys.readouterr().out.splitlines()]
+    assert [line.get("model", "training") for line in lines] == ["hand", "training"]
+    assert lines[0]["script"]["kernel"] == "FastKernel" and lines[1]["training"] == 10
+    return lines[1]
+
+
+@pytest.mark.parametrize("task", ["sudoku", "maze"])
+def test_the_lines_of_a_training_with_the_hand_written_tables(trainings, model, task, capsys):
+    line = study_lines(trainings, model, task, capsys)
+    assert line["seed"] == 3 and line["chain"] == trainings.CHAINS[task]
+    whole, second = line["whole"], line["fine"]
+    right = {"problems": 30, "stopped": 30, "verdict": 30, "right": 30}
+    assert whole["passes"] and whole["exact"] and whole["script"]["kernel"] == "Kernel"
+    assert {key: whole["problems"][key] for key in right} == right
+    assert second["passes"] and second["fits"] and second["unit"] == UNIT
+    assert {key: second["problems"][key] for key in right} == right
+    assert second["copy_mistakes"] == {"first": 0, "last": 0}
+    # A sum of the hand-written rule is a whole number of units: one half from a threshold.
+    near = None if task == "sudoku" else 0.5
+    assert second["lesson"] == {"examples": 300, "wrong": 0, "largest": 0.0, "nearest": near}
+    assert second["test"] == {"examples": 100, "wrong": 0, "largest": 0.0, "nearest": near}
+    groups = {"sudoku": ["elim", "trail"], "maze": ["move"]}[task]
+    assert second["closest"] == {name: {"on": 0.5, "off": 0.5} for name in groups}
+    assert second["stages"][-1] == list(trainings.LAST[task])
+
+
+def test_each_limit_of_a_training_alone(trainings, model, capsys, monkeypatch):
+    """The limit of the largest error of the examples, the limit of the nearest sum in the
+    runs, and the limit of the nearest sum of an inner pair in the examples: each one
+    alone decides if a training passes, with the two others far from their limits."""
+
+    def by(amount):
+        def change(copy, layout, narrow):
+            copy["writes"][0, 0] += amount
+
+        return change
+
+    real = (fine.closest, fine.example_errors)
+    monkeypatch.setattr(fine, "closest", lambda *a, **more: np.full_like(real[0](*a, **more), CUT))
+    line = study_lines(trainings, model, "sudoku", capsys, by(0.375))["fine"]
+    assert (line["lesson"]["largest"], line["closest"]["elim"]["off"]) == (0.375, 0.5)
+    assert line["passes"]
+    line = study_lines(trainings, model, "sudoku", capsys, by(0.4375))["fine"]
+    assert (line["lesson"]["largest"], line["closest"]["elim"]["off"]) == (0.4375, 0.5)
+    assert not line["passes"] and (trainings.LARGEST, trainings.NEAR) == (0.4, 0.1)
+    monkeypatch.setattr(fine, "closest", real[0])
+    monkeypatch.setattr(fine, "example_errors", lambda *a, **more: (300, 0, 0.0, None))
+    line = study_lines(trainings, model, "sudoku", capsys, by(0.375))["fine"]
+    assert line["closest"]["elim"]["off"] == 0.125 and line["passes"]
+    line = study_lines(trainings, model, "sudoku", capsys, by(0.4375))["fine"]
+    assert line["closest"]["elim"]["off"] == 0.0625 and not line["passes"]
+    monkeypatch.setattr(fine, "example_errors", lambda *a, **more: (300, 0, 0.0, 51 / UNIT))
+    assert not study_lines(trainings, model, "maze", capsys)["fine"]["passes"]
+    monkeypatch.setattr(fine, "example_errors", lambda *a, **more: (300, 0, 0.0, 52 / UNIT))
+    line = study_lines(trainings, model, "maze", capsys)["fine"]
+    assert line["passes"] and line["lesson"]["nearest"] == round(52 / UNIT, 4)
+    monkeypatch.setattr(fine, "example_errors", lambda *a, **more: (300, 1, 0.0, None))
+    assert not study_lines(trainings, model, "maze", capsys)["fine"]["passes"]
+    monkeypatch.setattr(fine, "example_errors", real[1])
+    # One problem that is not right, and a bad check of the script: each one alone.
+    line = study_lines(trainings, model, "maze", capsys, bad=("Kernel",))
+    assert not line["whole"]["passes"] and not line["fine"]["passes"]
+    assert line["fine"]["problems"]["right"] == line["whole"]["problems"]["right"] == 30
+    problems = trainings.problems_of
+
+    def one_less(*arguments):
+        found, runs = problems(*arguments)
+        return found | {"right": found["right"] - 1}, runs
+
+    monkeypatch.setattr(trainings, "problems_of", one_less)
+    line = study_lines(trainings, model, "maze", capsys)
+    assert not line["whole"]["passes"] and not line["fine"]["passes"]
+    assert line["fine"]["script"]["good"] and line["fine"]["lesson"]["wrong"] == 0
+
+
+def test_the_lines_of_a_training_that_does_not_pass(trainings, model, capsys):
+    task = "sudoku"
+    begin = 0
+
+    def by(amount):
+        """A weight of the first neuron of `writes` from its first source, wrong by this."""
+
+        def change(copy, layout, narrow):
+            copy["writes"][0, begin] += amount
+
+        return change
+
+    # An error of 0.25 is below the limits of the examples. The sum of the pair in the
+    # runs then comes nearer to its threshold than 0.1 only if the error is above 0.4.
+    line = study_lines(trainings, model, task, capsys, by(0.25))["fine"]
+    assert line["lesson"]["largest"] == 0.25 and line["lesson"]["wrong"] == 0
+    assert line["closest"]["elim"]["off"] == 0.25 and line["passes"]
+    line = study_lines(trainings, model, task, capsys, by(0.4375))["fine"]
+    assert line["lesson"] == {"examples": 300, "wrong": 0, "largest": 0.4375, "nearest": None}
+    assert line["problems"]["right"] == 30 and line["closest"]["elim"]["off"] == 0.0625
+    assert not line["passes"]
+    line = study_lines(trainings, model, task, capsys, by(0.625))["fine"]
+    assert line["lesson"]["wrong"] > 0 and line["test"]["wrong"] > 0 and not line["passes"]
+    # A training that stops before its last stage, and a copy that is not of that stage.
+    line = study_lines(trainings, model, task, capsys, last=False)
+    assert line["fine"]["failed"] == "The training has no copy of its last stage."
+    assert not line["fine"]["passes"] and line["fine"]["stages"] == [["hidden"]]
+    assert line["whole"]["passes"]
+
+    def inner_fraction(copy, layout, narrow):
+        copy["hidden"][0, 0] += 0.5
+
+    line = study_lines(trainings, model, task, capsys, inner_fraction)["fine"]
+    assert "hidden has a weight that is no whole number" in line["failed"] and not line["passes"]
+
+    def too_wide(copy, layout, narrow):
+        free = np.flatnonzero(~copy["hidden"].any(axis=1))[:129]
+        first = layout.columns(layout.blocks[1])["hidden_row"][0]
+        for number, row in enumerate(free):
+            copy["hidden"][row, number % 64] = 2 + number // 64
+            copy["writes"][0, first + row] = 0.001
+
+    # The examples are then those of the neurons of the training: 129 weights of 0.001.
+    line = study_lines(trainings, model, task, capsys, too_wide)["fine"]
+    assert line["in_use"] == {"hidden_row+hidden_column+hidden_box": 321}
+    assert not line["fits"] and not line["passes"] and "problems" not in line
+    assert line["lesson"]["wrong"] == 0 and 0 < line["lesson"]["largest"] < 0.5
+    # A training with no whole numbers: the second model has its own checks.
+    line = study_lines(trainings, model, task, capsys, whole=False)
+    assert line["whole"] == {"exact": False, "tried": [{"seed": 10}], "passes": False}
+    assert line["fine"]["passes"] and line["solved"] == {"writes": False}
+
+
+def test_the_script_of_the_trainings_checks_its_arguments(trainings, monkeypatch):
+    calls = []
+
+    def loaded(path, name):
+        def main(**more):
+            chain = more["writes"] if more else inner.ANSWER_MAZE[0]
+            calls.append((path.name, path.parent.name, list(sys.argv[1:]), chain))
+            calls.append((inner.learn, inner.train, inner.examples))
+
+        return types.SimpleNamespace(main=main, ACCEPT=0)
+
+    monkeypatch.setattr(trainings, "module_of", loaded)
+    for name in ("learn", "train", "examples", "ANSWER_MAZE"):
+        monkeypatch.setattr(inner, name, getattr(inner, name))
+    real = (inner.learn, inner.train, inner.examples)
+
+    def run(*arguments):
+        monkeypatch.setattr(sys, "argv", ["trainings.py", *arguments])
+        trainings.main()
+
+    for arguments, text in (
+        (("unit=4", "unit=8"), "twice"),
+        (("task=sat",), "sudoku or maze"),
+        (("device=gpu",), "cpu or cuda"),
+        (("size=full",), "no argument `size`"),
+        (("unit=0",), "1 or more"),
+        (("problems=0",), "1 or more"),
+    ):
+        with pytest.raises(SystemExit, match=text):
+            run(*arguments)
+    assert not calls and (inner.learn, inner.train, inner.examples) == real
+    run("seeds=400,401", "device=cuda", "threads=3")
+    (file, folder, arguments, chain), patched = calls
+    assert (file, folder) == ("learn.py", "never_both")
+    assert arguments == [*trainings.SUDOKU.split(), "seeds=400,401", "device=cuda", "compare=0",
+                         "threads=3", "workers=4"]
+    assert chain == dataclasses.replace(inner.RULED_WRITES, tries=1)
+    assert all(new != old for new, old in zip(patched, real, strict=True))
+    calls.clear()
+    run("task=maze", "seeds=30", "rest=0.0")
+    (file, folder, arguments, chain), _ = calls[-2:]
+    assert (file, folder) == ("train.py", "maze_ways")
+    assert arguments == ["size=small", "seeds=30", "device=cpu", "compare=0", "threads=4"]
+    assert (chain.name, chain.tries, chain.rest) == ("moves", 1, 0.0)
+    assert inner.ANSWER_MAZE[1].name == "arrived" and len(inner.ANSWER_MAZE) == 2

@@ -42,6 +42,12 @@ of `shared.py` that read the guesses of a run (`shared.maze_events` reads `maze.
 `experiments/fine_unit/README.md` has the list of the learned outputs of the three tasks and
 what the readers of each need.
 
+`stepped`, `placed` and `wire` put the weights of a training into a model: the weights of
+some blocks in steps of 1/unit, with a pair for each neuron of these blocks. They are the
+blocks of the last stage of the whole numbers of a training: the blocks with a target, or an
+inner block. `example_errors` says how wrong the sums of such weights are in the examples of
+a lesson, and `closest` how near the sums of the pairs come to their thresholds in runs.
+
 `hand_model` and `texts` give the models and the made-up problems of the experiment.
 `bias_errors` and `weight_errors` make sums that are wrong by a known amount, for a test with
 no training. `outputs` reads the outputs of a run with the pairs taken together. `trace` keeps
@@ -803,3 +809,341 @@ def verdict(result):
     text = f"{result['same']} of {result['runs']} runs the same"
     other = [f"{result[kind]} {words}" for kind, words in WORDS.items() if result[kind]]
     return f"{text} ({', '.join(other)})" if other else text
+
+
+# ---- The weights of a training in fine steps ---------------------------------------------------
+
+
+def _join_same(layout, tables):
+    """Make one neuron of the inner neurons of a pool with the same input weights, in the
+    tables of whole numbers of a layout: the output weights of the first of them become the
+    sum of the output weights of all of them, and the others get output weights of 0. The
+    blocks go in the order of the rounds: the input weights of a later block are output
+    weights of an earlier one. Return the number of the neurons that left."""
+    gone = 0
+    for block in layout.blocks:
+        if block.name not in layout.inner:
+            continue
+        same = {}
+        for pool, lines, reader, columns in inner._readers(layout, block):
+            if pool not in same:
+                keys = tables[block.name][lines]
+                group = np.unique(keys, axis=0, return_inverse=True)[1].ravel()
+                first = np.full(int(group.max()) + 1 if len(group) else 0, len(lines))
+                np.minimum.at(first, group, np.arange(len(lines)))
+                same[pool] = (group, first)
+                gone += len(lines) - len(first)
+            group, first = same[pool]
+            part = tables[reader.name][:, columns]
+            total = np.zeros((len(part), len(first)), dtype=np.int64)
+            np.add.at(total, (slice(None), group), part)
+            part = np.zeros_like(part)
+            part[:, first] = total
+            tables[reader.name][:, columns] = part
+    return gone
+
+
+def _fine_of(layout, fine):
+    """Return the names of the blocks of a chain with their weights in fine steps: those
+    of `fine`, or each block with a target if `fine` is None."""
+    names = [block.name for block in layout.blocks]
+    if fine is None:
+        return tuple(name for name in names if name not in layout.inner)
+    fine = tuple(fine)
+    if set(fine) - set(names):
+        raise ValueError(f"The chain has no block {sorted(set(fine) - set(names))[0]}.")
+    return fine
+
+
+def stepped(layout, tables, unit, fine=None):
+    """Return the tables of a training of a chain as whole numbers for neurons with pairs,
+    in the layout of the training.
+
+    `layout` is the layout of the training, and `tables` has its tables with fractions: the
+    copy that `keep` of `inner.learn` gets in a stage of the whole numbers. `fine` has the
+    names of the blocks of this stage: the weights of each other block are whole numbers in
+    the copy, and the weights of these blocks are not yet. With None, they are the blocks
+    with a target. The result has, for each block of the layout:
+
+    - a block of `fine`: each weight times `unit`, as the nearest whole number. The
+      neurons of such a block are for pairs of this unit (`wire`);
+    - each other block: its whole numbers.
+
+    Each weight is rounded first. Then the inner neurons of a pool with the same input
+    weights become one neuron.
+
+    A `ValueError`: a block with no table, a weight that is no number, a weight of a block
+    that is not of `fine` and that is no whole number, or a weight that does not fit into
+    32 bits in its unit.
+    """
+    unit = operator.index(unit)
+    if not 1 <= unit < 2**31:
+        raise ValueError("The unit must be 1 or more and below 2**31.")
+    fine = _fine_of(layout, fine)
+    whole = {}
+    for block in layout.blocks:
+        if block.name not in tables:
+            raise ValueError(f"The block {block.name} has no table.")
+        table = np.asarray(tables[block.name], dtype=np.float64)
+        if table.shape != layout.shape(block):
+            raise ValueError(f"The table of the block {block.name} has a wrong form.")
+        if not np.isfinite(table).all():
+            raise ValueError(f"The block {block.name} has a weight that is no number.")
+        if block.name in fine:
+            table = table * unit
+        elif not np.array_equal(table, np.rint(table)):
+            text = f"The block {block.name} has a weight that is no whole number"
+            raise ValueError(f"{text}: the tables are not those of the stage of {', '.join(fine)}.")
+        if table.size and np.abs(table).max() >= 2**31 - 1:
+            raise ValueError(f"A weight of the block {block.name} does not fit into 32 bits.")
+        whole[block.name] = np.rint(table).astype(np.int64)
+    _join_same(layout, whole)
+    return whole
+
+
+def placed(layout, tables, unit, fine=None):
+    """Return the tables of `stepped` in the places of the model, and the number of the
+    inner neurons in use of each pool: the neurons in use go to the places of
+    `layout.narrow()` (`inner._narrow`). The tables are None if a pool has more neurons in
+    use than places."""
+    return inner._narrow(layout, stepped(layout, tables, unit, fine))
+
+
+def wire(model, task, tables, unit, fine):
+    """Return the model with the learned tables of some blocks of a task: a `Paired`.
+
+    `tables` has a table of whole numbers (neurons, sources) for each block, by its name
+    (`trained.wire`). The blocks of `fine` have their weights in steps of 1 / `unit`: the
+    weight w is the whole number w times `unit`, as `placed` gives it. Each neuron of such a
+    block becomes a pair with this unit (`paired`). So a hand-written input of such a neuron
+    from a neuron that is no source of its block is multiplied by the unit, and each reader
+    of the neuron gets its step. Each other block has plain neurons with whole-number
+    weights.
+
+    A `ValueError`: a table that has no whole numbers, a block of `fine` with no table, or
+    what `trained.wire` and `paired` refuse.
+    """
+    fine = tuple(fine)
+    if set(fine) - set(tables):
+        raise ValueError(f"The block {sorted(set(fine) - set(tables))[0]} has no table.")
+    learned = {}
+    for name, table in tables.items():
+        table = np.asarray(table)
+        if not np.issubdtype(table.dtype, np.integer):
+            raise ValueError(f"The table of the block {name} must have whole numbers.")
+        table = table.astype(np.int64)
+        learned[task, name] = (np.zeros_like(table) if name in fine else table, table)
+    # The model with no edge from a source of a block of `fine` to its neurons: the pairs
+    # multiply each edge that is there by the unit, and these weights have their unit.
+    plain = {key: both[0] for key, both in learned.items()}
+    wired = inner.wire(model, plain, shared.sizes(model))
+    parts = []
+    for name in fine:
+        targets, sources = trained.neurons(model, task, trained.block_of(task, name))
+        parts.append((targets, sources, learned[task, name][1]))
+    if not parts:
+        return paired(wired, np.zeros(0, dtype=np.int64), np.zeros(0, dtype=np.int64), unit)
+    neurons = np.concatenate([part[0] for part in parts])
+    on = int(np.ravel(model.groups[f"{task}.on"])[0])
+    return paired(wired, neurons, on, unit, extra_edges(parts))
+
+
+def _most(layout, tables, given, unit, fine):
+    """Return a number that no sum of `example_errors` is above, in the unit of the pairs:
+    the sums of the blocks of `fine` in their steps, and the sums of each other block with
+    a target times the unit. The bound goes through the chain, as in `inner._bound`: an
+    inner pair gives 1 at most, and each other inner neuron gives its sum at most."""
+    import torch
+
+    high = {name: float(value.max()) if value.numel() else 0.0 for name, value in given.items()}
+    most = 0.0
+    for block in layout.blocks:
+        table = tables[block.name].abs()
+        # A block of `late` reads the outputs of the second state, where there is one.
+        late = block.name in layout.chain.late
+        tops = [
+            high.get(inner.later(name), high[name]) if late else high[name]
+            for name in block.sources
+        ]
+        parts = [
+            table.new_full((layout.width[name],), top)
+            for name, top in zip(block.sources, tops, strict=True)
+        ]
+        if block.bias:
+            parts.append(table.new_ones(1))
+        sums = table @ torch.cat(parts)
+        scale = 1 if block.name in fine or block.name in layout.inner else unit
+        most = max(most, float(sums.max()) * scale if sums.numel() else 0.0)
+        if block.name in layout.inner:
+            for name, (begin, end) in layout.rows(block).items():
+                top = float(sums[begin:end].max()) if end > begin else 0.0
+                high[name] = min(top, 1.0) if block.name in fine else top
+    return most
+
+
+def example_errors(layout, tables, unit, given, targets, device=None, fine=None):
+    """Return how wrong the sums of some tables are in some examples: the number of the
+    examples that count, the number of them with an error of a sum of half a unit or more,
+    the largest error of a sum as a share of the unit, and the smallest distance of a sum
+    of an inner pair from its threshold as a share of the unit (None with no such pair).
+
+    `layout` and `tables` are `layout.narrow()` and the tables of `placed` with this unit
+    and these blocks `fine`, or the layout of the training and the tables of `stepped`:
+    steps of 1 / `unit` for the blocks of `fine`, whose neurons are pairs, and whole
+    numbers for each other block. `given` and `targets` are examples
+    of the chain (`inner.examples`). The outputs are those of the model:
+
+    - an inner neuron that is a pair gives 1 if its sum is the threshold of the pair or
+      more (`cut_of`), and 0 if not. A training has no target for it. So the function
+      gives how near its sum comes to the threshold, in the examples that count;
+    - each other inner neuron gives its sum where this is above 0.
+
+    The error of a sum of a neuron with a target is that of the trainings
+    (`inner._errors`): the sum less its target, and for a target of 0 of a block with relu
+    only what the sum is above 0. For a pair, with an error below one half, the pair gives
+    the step of the target, also with a hand-written input of a whole number on top. The
+    sum of a neuron that is no pair is a whole number: an error of it is one unit or more.
+    A soft example does not count (`inner.SOFT`).
+
+    The numbers are exact: each sum is a whole number of steps below 2**52. Larger numbers
+    are an `OverflowError`.
+    """
+    import torch
+
+    device = trained._device(device)
+    unit = operator.index(unit)
+    fine = _fine_of(layout, fine)
+    cut = cut_of(unit)
+    used = {
+        name: torch.as_tensor(np.asarray(table), dtype=torch.float64, device=device)
+        for name, table in tables.items()
+    }
+    given = {name: torch.as_tensor(value, device=device) for name, value in given.items()}
+    targets = {name: torch.as_tensor(value, device=device) for name, value in targets.items()}
+    count = len(next(iter(given.values())))
+    if any(len(value) != count for value in (*given.values(), *targets.values())):
+        raise ValueError("The tables of the examples do not have the same number of examples.")
+    if not _most(layout, used, given, unit, fine) < 2**52:
+        raise OverflowError("The sums are too large for exact numbers.")
+    part = max(1, inner._part(used) // 2)
+    counted, wrong, worst, nearest = 0, 0, 0.0, None
+    with torch.no_grad():
+        for begin in range(0, count, part):
+            piece = slice(begin, begin + part)
+            values = {name: value[piece].double() for name, value in given.items()}
+            size = len(values[next(iter(values))])
+            counts = torch.ones(size, dtype=torch.bool, device=device)
+            if inner.SOFT in targets:
+                # A soft example has a factor that is not 1 as a float32 (`inner._batch`).
+                counts = (targets[inner.SOFT][piece].to(torch.float32) == 1).all(dim=1)
+            errors = torch.zeros(size, dtype=torch.float64, device=device)
+            for block in layout.blocks:
+                late = block.name in layout.chain.late
+                parts = [
+                    values.get(inner.later(name), values[name]) if late else values[name]
+                    for name in block.sources
+                ]
+                if block.bias:
+                    parts.append(errors.new_ones((size, 1)))
+                total = torch.cat(parts, dim=1) @ used[block.name].T
+                if block.name in layout.inner:
+                    output = torch.relu(total)
+                    if block.name in fine:
+                        output = (total >= cut).double()
+                        near = (total - cut).abs()[counts]
+                        if near.numel():
+                            near = float(near.min())
+                            nearest = near if nearest is None else min(near, nearest)
+                    for name, (first, end) in layout.rows(block).items():
+                        values[name] = output[:, first:end]
+                    continue
+                # The errors of a block of whole numbers go to the unit of the pairs.
+                scale = unit if block.name in fine else 1
+                goal = targets[block.name][piece].double() * scale
+                error = total - goal
+                if not block.linear:
+                    error = torch.where(goal > 0, error, torch.relu(total))
+                error = error.abs().amax(dim=1) * (unit // scale)
+                errors = torch.maximum(errors, error)
+            errors = errors[counts]
+            counted += len(errors)
+            wrong += int((2 * errors >= unit).sum())
+            worst = max(worst, float(errors.max()) if len(errors) else 0.0)
+    return counted, wrong, worst / unit, None if nearest is None else nearest / unit
+
+
+def closest(fast, texts, rounds, on, threads=None):
+    """Return how near the sum of each pair of a model comes to its threshold in the runs of
+    the model on some texts: two whole numbers for each pair (pairs, 2), in steps of the
+    unit of the pairs.
+
+    - The smallest sum less the threshold, of the rounds in which the sum is the threshold
+      or more: the pair gives its step in such a round.
+    - The smallest threshold less the sum, of the rounds in which the sum is below the
+      threshold.
+
+    A number is -1 if no round is of its kind. The sum of a pair has each input of its
+    neuron: the learned ones and the hand-written ones. Only the rounds count that read an
+    output of the neuron `on` of the thresholds: in the other rounds a pair has no
+    threshold. `rounds` has the number of rounds of each run, as for `reached`. The runs
+    have no test of the memory.
+
+    The numbers are exact below 2**52: a larger sum is an `OverflowError`. A source of a
+    pair with an input from the text is a `ValueError`.
+    """
+    model = fast.model
+    over = np.asarray(getattr(model, "over", ()), dtype=np.int64)
+    result = np.full((len(over), 2), -1, dtype=np.int64)
+    if not len(over):
+        return result
+    place = np.full(model.count, -1, dtype=np.int64)
+    place[over] = np.arange(len(over))
+    into = place[model.gx_target] >= 0
+    watched = np.unique(np.concatenate([model.gx_source[into], [int(on)]]))
+    if np.asarray(model.encoder)[:, watched].any():
+        raise ValueError("A source of a pair has an input from the text.")
+    # The sum of the second neuron of a pair is the sum of the pair less its threshold.
+    table = np.zeros((len(watched), len(over)))
+    lines = np.searchsorted(watched, model.gx_source[into])
+    np.add.at(table, (lines, place[model.gx_target[into]]), model.gx_weight[into])
+    most = float(np.abs(table).sum(axis=0).max())
+    column = int(np.searchsorted(watched, int(on)))
+    tokens = [shared.tokens_of(text) for text in texts]
+    none = np.iinfo(np.int64).max
+
+    def work(number):
+        found = np.full((len(over), 2), none, dtype=np.int64)
+        limit = int(rounds[number])
+        if limit <= 0:
+            return found
+        # The outputs of each neuron, and not those of a pair as one neuron.
+        fired = fast_firings(fast, tokens[number], limit, watched)
+        if len(fired) and most * float(fired[:, 2].max()) >= 2.0**52:
+            raise OverflowError("A sum of a pair is too large for an exact number.")
+        dense = np.zeros((_ROUNDS_AT_ONCE, len(watched)))
+        for start in range(0, limit, _ROUNDS_AT_ONCE):
+            part = fired[np.searchsorted(fired[:, 0], start) :]
+            part = part[: np.searchsorted(part[:, 0], start + _ROUNDS_AT_ONCE)]
+            if not len(part):
+                continue
+            dense[part[:, 0] - start, part[:, 1]] = part[:, 2]
+            seen = dense[dense[:, column] > 0]
+            if len(seen):
+                sums = np.rint(seen @ table).astype(np.int64)
+                found[:, 0] = np.minimum(found[:, 0], np.where(sums >= 0, sums, none).min(axis=0))
+                found[:, 1] = np.minimum(found[:, 1], np.where(sums < 0, -sums, none).min(axis=0))
+            dense[part[:, 0] - start, part[:, 1]] = 0.0
+        return found
+
+    least = np.full((len(over), 2), none, dtype=np.int64)
+    with ThreadPoolExecutor(_threads(threads)) as pool:
+        for found in pool.map(work, range(len(texts))):
+            np.minimum(least, found, out=least)
+    return np.where(least == none, -1, least)
+
+
+def fast_firings(kernel, tokens, rounds, neurons):
+    """Return the outputs of some neurons of a model in a run that are not 0, with the two
+    neurons of a pair as two neurons: the lines of `fast.FastKernel.firings`, also for a
+    `Kernel`, which gives a pair as one neuron."""
+    return fast.FastKernel.firings(kernel, tokens, rounds, neurons)
