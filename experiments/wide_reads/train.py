@@ -18,8 +18,9 @@ neuron gives its output one round after the groups that it reads. With the wider
 training can find whole numbers that are right in each state of its lesson and wrong in a
 run. So runs of the model accept a training: the model with the learned tables runs on
 problems that have an answer each, and the training is accepted if each run is good. The
-problems are drawn as those of a lesson, with a seed that no lesson has. No search program
-and no teacher gets a question:
+problems are drawn as those of a lesson, with a seed that no lesson has. The same problem
+can be in a lesson and in the acceptance: at the small size, there are few different
+problems. No search program and no teacher gets a question:
 
 - A run on a formula is good if it stops with a value for each variable, and these values
   make each clause of the formula true.
@@ -37,8 +38,14 @@ many as a chain has trainings: `inner.SHARED`), `runs` (the problems of the acce
 200), `lesson` (the problems of a lesson: 2000),
 `device` (cpu, or cuda for the graphics card), `compare` (the largest number of the
 problems of each set of a comparison: 0, no comparison) and `threads` (those of the runs:
-each processor). A seed and `compare` are 0 or more, and `tries`, `runs`, `lesson` and
-`threads` are 1 or more. An argument that is there twice is an error.
+each processor). A seed is from 0 to 9999, `compare` is 0 or more, `tries` is from 1 to
+49, and `runs`, `lesson` and `threads` are 1 or more. An argument that is there twice is
+an error.
+
+The links of a maze are those of the ways of the made-up mazes of the acceptance: `lesson`
+of them, or `runs` if this is more. With few mazes, some steps of the grid are in no way,
+and a right run with such a step is not good. The line of the hand-written model shows
+it: the acceptance is too strict if this model has a run that is not good.
 
 The first line of the output has the arguments. The second line has what each block
 reads: its own sources, and its groups more. Then, for each seed: a line with the good
@@ -74,7 +81,10 @@ TASKS = {
 # The training k of a seed s has the seed s + STRIDE * (k - 1). `inner.train` gives the
 # trainings of one chain the seeds s, s + 1000, s + 2000 and so on, for the first weights.
 STRIDE = 10_000
-# The problems of the acceptance of a seed s have the seed ACCEPT + s: no lesson has it.
+# The problems of the acceptance of a seed s have the seed ACCEPT + s. No lesson has it:
+# the lesson of a training with the seed t has the problems of the seeds t and t + 5
+# (`inner.PROBLEMS`), and t + 5 is under ACCEPT for each seed and each training that the
+# arguments allow.
 ACCEPT = 500_000
 
 
@@ -211,6 +221,8 @@ def main():
             raise SystemExit(f"The argument `{name}` is 1 or more.")
     if len(set(seeds)) != len(seeds) or max(seeds) >= STRIDE:
         raise SystemExit(f"The argument `seeds` has numbers under {STRIDE}, each one time.")
+    if tries >= ACCEPT // STRIDE:
+        raise SystemExit(f"The argument `tries` is {ACCEPT // STRIDE - 1} at most.")
     script, (_, chains, key) = script_of(task), TASKS[task]
     size = inner.SMALL_SIZES if size_name == "small" else shared.Sizes(3, **shared.BASE)
     model = shared.build(
