@@ -11,7 +11,7 @@ import numpy as np
 import pytest
 from test_guess_turns import run
 
-from bdh_sudoku.backtracking import fast, fine, inner, kernel, search, shared, trained
+from bdh_sudoku.backtracking import fast, fine, inner, kernel, maze, search, shared, trained
 from bdh_sudoku.paths import REPO_DIR
 
 FOLDER = REPO_DIR / "experiments" / "fine_unit"
@@ -1408,6 +1408,21 @@ def chain_of(model, task, chain, spare=2):
     return layout, narrow, tables
 
 
+def cell_order(tables):
+    """The tables of the chain of the moves of the maze with the four directions in the
+    order of the cells, from the hand-written tables in the first places of each group: a
+    chain that learns from mazes and their ways has this order. The option of the place j
+    of a cell has the direction j of `maze.CELL_ORDER`, and its move enters the neighbor
+    in this direction. The table of `move` stays: the first option of a cell is the move."""
+    order = [maze.DIRECTIONS.index(way) for way in maze.CELL_ORDER]
+    cells = SIZE.rows * SIZE.columns
+    places = (np.arange(cells)[:, None] * 4 + np.array(order)).ravel()
+    new = {name: table.copy() for name, table in tables.items()}
+    new["option"][: len(places)] = tables["option"][places]
+    new["enters"][:, : len(places)] = tables["enters"][:, places]
+    return new
+
+
 def forward(layout, tables, given, pairs=(), cut=1):
     """The sums of the neurons with a target of a chain, with whole numbers, and the
     outputs of each group: the outputs of the inner neurons are their sums where these are
@@ -1576,6 +1591,21 @@ def test_placed_says_when_the_neurons_do_not_fit_and_refuses_wrong_tables(model)
     refuses("The unit must be 1 or more", lambda wrong: None, unit=0)
     with pytest.raises(ValueError, match="The chain has no block naked"):
         fine.placed(layout, tables, UNIT, ("naked",))
+    # Two neurons with the same input weights become one, and the sum of their output
+    # weights must fit too: each of the two fits alone.
+    double = {name: table.copy() for name, table in tables.items()}
+    double["hidden"][free[1]] = double["hidden"][free[0]]
+    double["writes"][0, begin + free[:2]] = 2**30 / UNIT
+    with pytest.raises(ValueError, match="writes does not fit into 32 bits"):
+        fine.placed(layout, double, UNIT)
+    double["writes"][0, begin + free[1]] = 2**30 / UNIT - 1
+    found = fine.placed(layout, double, UNIT)[0]
+    assert found["writes"].max() == 2**31 - UNIT
+    # A chain whose blocks read more groups in the training than in the model.
+    loose = next(chain for chain in inner.SHARED_CHAINS["sudoku"] if chain.loose)
+    wide = inner.Layout(task, loose, inner.sizes_of(model, task), 2)
+    with pytest.raises(ValueError, match=f"The chain {loose.name} has blocks of `loose`"):
+        fine.placed(wide, {}, UNIT)
     # With the inner block in fine steps, the block with a target must have whole numbers.
     with pytest.raises(ValueError, match="writes has a weight that is no whole number"):
         fine.placed(layout, tables, UNIT, ("hidden",))
@@ -1594,6 +1624,14 @@ def test_wire_refuses_fractions_and_a_block_with_no_table(model):
         fine.wire(model, task, {}, UNIT, ("writes",))
     with pytest.raises(ValueError, match="have a wrong form"):
         fine.wire(model, task, {"writes": hand[:, :5]}, UNIT, ("writes",))
+    # A number that does not fit into 32 bits, also one that would be -1 in 64 bits, and
+    # also for a block that is not in fine steps.
+    for kind, number in ((np.uint64, 2**64 - 1), (np.int64, 2**31), (np.int64, -(2**31) - 1)):
+        large = hand.astype(kind)
+        large[0, 0] = number
+        for pairs in (("writes",), ()):
+            with pytest.raises(ValueError, match="writes does not fit into 32 bits"):
+                fine.wire(model, task, {"writes": large}, UNIT, pairs)
     # A table that is in the unit already is not multiplied again.
     wired = fine.wire(model, task, {"writes": hand * UNIT}, UNIT, ("writes",))
     targets = trained.neurons(model, task, block)[0]
@@ -1927,29 +1965,55 @@ def test_the_check_of_the_problems_counts_the_right_ends(trainings, model, first
     assert line == {"problems": count, "overflow": True, "right": 0} and runs is None
 
 
-def study_lines(trainings, model, task, capsys, change=None, last=True, whole=True, bad=()):
+def study_lines(trainings, model, task, capsys, change=None, **more):
     """The lines of the script for one made-up training of a task: the copies of its stages
-    are the hand-written tables, with `change` for the copy of the last stage. Without
-    `last` the training stops before its last stage, and without `whole` it has no whole
-    numbers. The check of the script is bad for the kernels with a name of `bad`."""
+    are the hand-written tables, with `change` for the copy of the last stage. More
+    arguments:
+
+    - `last` False: the training stops before its last stage.
+    - `whole` False: the training has no whole numbers.
+    - `bad`, `raises`: the check of the script is bad, or raises an `OverflowError`, for
+      the kernels with these names.
+    - `unit`: the unit of the pairs. `sets`: the number of the sets of examples that the
+      training makes: the lesson, the test, and a set with other targets. `soft`: each
+      example of the test is a soft one.
+    - `quiet`: a given group and a neuron of it that is off in each example of the lesson.
+    - `test_wrong`: the wrong examples of the test in the facts of the training.
+    - `none`: the script makes no training of the chain.
+    - `directions`: "hand" for the maze with the order of the directions of the
+      hand-written model. Without it, the tables have the order of the cells
+      (`cell_order`), as the targets of the check of each input.
+    """
+    last, whole = more.pop("last", True), more.pop("whole", True)
+    bad, raises = more.pop("bad", ()), more.pop("raises", ())
+    unit, sets, soft = more.pop("unit", UNIT), more.pop("sets", 2), more.pop("soft", False)
+    quiet, test_wrong = more.pop("quiet", None), more.pop("test_wrong", 0)
+    none, directions = more.pop("none", False), more.pop("directions", "cells")
+    assert not more
     chain = inner.RULED_WRITES if task == "sudoku" else inner.ANSWER_MAZE[0]
     layout, narrow, tables = chain_of(model, task, chain)
     hand = {block.name: trained.hand(model, task, block) for block in narrow.blocks}
+    if task == "maze" and directions == "cells":
+        tables, hand = cell_order(tables), cell_order(hand)
     rng = np.random.default_rng(2)
 
-    def examples_of(count):
+    def examples_of(count, off=None):
         given = {
             name: (rng.random((count, narrow.width[name])) < 0.3).astype(np.float32)
             for name in narrow.given
         }
+        if off is not None:
+            given[off[0]][:, off[1]] = 0
         goals = forward(narrow, hand, given)[0]
         return given, {name: goal.astype(np.float32) for name, goal in goals.items()}
 
-    lesson, test = examples_of(300), examples_of(100)
+    lesson, test = examples_of(300, quiet), examples_of(100)
+    if soft:
+        test = (test[0], test[1] | {inner.SOFT: np.full((100, 1), 0.5, dtype=np.float32)})
     stages = [["hidden"], ["writes"]]
     if task == "maze":
         stages = [["option"], ["can_move", "enters"], ["move"]]
-    study = trainings.Study(task, UNIT, "cpu", 30, 10, 2, 1)
+    study = trainings.Study(task, unit, "cpu", 30, 2)
 
     def learn(layout, given, targets, keep=None, seed=None):
         for number, names in enumerate(stages if last else stages[:-1]):
@@ -1960,45 +2024,229 @@ def study_lines(trainings, model, task, capsys, change=None, last=True, whole=Tr
         return (dict(hand) if whole else None), {"rounds": [0]}
 
     def train(size, model, tasks, chains, seed):
-        study.given(layout, lesson)
-        study.given(layout, test)
-        found, facts = study.learned(layout, *lesson, seed=seed + 7)
+        # A set after the test is not that of the test: here it has targets of 0.
+        other = (test[0], {name: np.zeros_like(goal) for name, goal in test[1].items()})
+        for examples in (lesson, test, other, other)[:sets]:
+            study.given(layout, examples)
+        if not none:
+            study.learned(layout, *lesson, seed=seed + 7)
         learned = {(task, name): table for name, table in hand.items()} if whole else {}
         fact = {"chain": trainings.CHAINS[task], "exact": whole, "tried": [{"seed": seed + 7}]}
-        return learned, [fact]
+        return learned, [fact | {"test_wrong_examples": test_wrong}]
 
-    study.learn, study.train, study.made = learn, train, lambda layout, roles: roles
-    study.script = lambda model, kernel, seed, size: {
-        "good": kernel.__name__ not in bad,
-        "kernel": kernel.__name__,
-    }
+    def made(layout, roles):
+        # The examples of the training are made already. The inputs of the maze are roles.
+        return roles if isinstance(roles, tuple) else inner.examples(layout, roles)
+
+    def script(model, kernel, seed, size):
+        if kernel.__name__ in raises:
+            raise OverflowError("a number of the check is too large")
+        return {"good": kernel.__name__ not in bad, "kernel": kernel.__name__}
+
+    study.learn, study.train, study.made, study.script = learn, train, made, script
     capsys.readouterr()
     learned, facts = study.trained(SIZE, model, (task,), {}, seed=3)
     assert len(learned) == (len(hand) if whole else 0) and len(facts) == 1
     lines = [json.loads(text) for text in capsys.readouterr().out.splitlines()]
-    assert [line.get("model", "training") for line in lines] == ["hand", "training"]
-    assert lines[0]["script"]["kernel"] == "FastKernel" and lines[1]["training"] == 10
+    assert len(lines) == 2 and lines[0]["model"] == "hand"
+    assert lines[0]["script"]["kernel"] == "FastKernel" and lines[0]["passes"]
+    assert lines[0]["problems"]["right"] == 30
+    assert none or lines[1]["training"] == 10
     return lines[1]
+
+
+def test_the_dense_puzzles_of_the_small_sudoku(trainings, model, first, monkeypatch):
+    full = trainings.full_grids(2)
+    assert full.shape == (288, 16) and len({tuple(grid) for grid in full}) == 288
+    assert trainings.fits(full, np.zeros_like(full), 2).all()
+    with pytest.raises(ValueError, match="for a Sudoku of 16 cells"):
+        trainings.full_grids(3)
+    quiz, answers = trainings.dense_puzzles(2)
+    assert quiz.shape == answers.shape == (288 * 17, 16)
+    assert np.array_equal(quiz[:288], full) and np.array_equal(answers[:288], full)
+    one = quiz[288:]
+    assert ((one == 0).sum(axis=1) == 1).all() and len({tuple(line) for line in one}) == 288 * 16
+    # Each cell of each grid is the empty cell of one puzzle, with the grid as the answer.
+    assert np.array_equal((one == 0).argmax(axis=1), np.tile(np.arange(16), 288))
+    assert ((one == answers[288:]) | (one == 0)).all()
+    assert np.array_equal(answers[288:].reshape(288, 16, 16)[:, 7], full)
+    # 15 clues act on the last cell of this puzzle at one time.
+    many = [4, 1, 3, 2, 2, 3, 1, 4, 3, 4, 2, 1, 1, 2, 4, 0]
+    assert (quiz == many).all(axis=1).sum() == 1
+    assert trainings.dense_of(first, 2, 2) == {"puzzles": 4896, "answer": 4896, "good": True}
+    # A run with another grid, a run that does not stop and a run that fails are not good.
+    real = shared.solve
+
+    def changed(*arguments, **more):
+        result = real(*arguments, **more)
+        digits, rounds = result.digits.copy(), result.rounds.copy()
+        done, failed = result.done.copy(), result.failed.copy()
+        digits[[3, 300], 5] = digits[[3, 300], 5] % 4 + 1
+        rounds[7], done[11], failed[13] = 0, False, True
+        return dataclasses.replace(result, digits=digits, rounds=rounds, done=done, failed=failed)
+
+    monkeypatch.setattr(shared, "solve", changed)
+    assert trainings.dense_of(first, 2, 2) == {"puzzles": 4896, "answer": 4891, "good": False}
+    monkeypatch.setattr(shared, "solve", real)
+    # Sums that are wrong by 0.6 of a unit: no run with one empty cell has its answer.
+    wrong = fine.Kernel(pairs_of(model, "sudoku", fine.learned_groups("sudoku"), UNIT, 307))
+    line = trainings.dense_of(wrong, 2, 2)
+    assert line["answer"] <= 288 and not line["good"]
+
+
+def test_each_input_of_the_chain_of_the_maze(trainings):
+    roles = trainings.maze_inputs(SIZE)
+    cells = SIZE.rows * SIZE.columns
+    count = (cells + 1) * 2**cells
+    assert sorted(roles) == ["arrived", "can_move", "enters", "free", "here"]
+    assert roles["here"].shape == roles["free"].shape == roles["enters"].shape == (count, cells)
+    # No place in the first inputs, and one place in each other: with each set of free
+    # cells, each one time.
+    places = roles["here"].sum(axis=1)
+    assert (places[: 2**cells] == 0).all() and (places[2**cells :] == 1).all()
+    both = np.concatenate([roles["here"], roles["free"]], axis=1)
+    assert len(np.unique(both, axis=0)) == count
+    assert not roles["enters"][: 2**cells].any() and not roles["can_move"][: 2**cells].any()
+    # The targets are those of the hand-written rule with the order of the cells.
+    here, free = roles["here"][2**cells :], roles["free"][2**cells :]
+    hand = trained.maze_roles(
+        here, free, np.zeros_like(here), SIZE.rows, SIZE.columns, maze.CELL_ORDER
+    )
+    assert np.array_equal(roles["enters"][2**cells :], hand["enters"].astype(np.int64))
+    moves = hand["can_move"].reshape(-1).astype(np.int64)
+    assert np.array_equal(roles["can_move"][2**cells :, 0], moves) and 0 < moves.mean() < 1
+    with pytest.raises(ValueError, match="for a maze of 16 cells or fewer"):
+        trainings.maze_inputs(dataclasses.replace(SIZE, rows=17, columns=1))
+
+
+def test_the_checks_of_the_scripts_count_the_good_runs(trainings, model, first, monkeypatch):
+    """The check by runs of each task, with the hand-written model and with sums that are
+    wrong by 0.6 of a unit. The limit of the rounds of a run is small here: a run of the
+    wrong model can go on to the limit."""
+    monkeypatch.setattr(shared, "ROUNDS", 3000)
+    # The maze: the mazes of the acceptance of a seed, and the made-up mazes with a way.
+    spec = importlib.util.spec_from_file_location(
+        "fine_unit_wide_reads_test", FOLDER.parent / "wide_reads" / "train.py"
+    )
+    wide = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(wide)
+    kept = wide.FastKernel
+    check = trainings.maze_script(wide, 20, 200, 30, 2)
+    texts = fine.texts("maze", SIZE, 30, trainings.PROBLEMS + 3)
+    runs = shared.run(first, texts, model.groups[fine.READ["maze"]], ROUNDS)
+    ways = int(runs.active[:, -2].sum())
+    assert 0 < ways < 30
+    line = check(model, fast.FastKernel, 3, SIZE)
+    assert line == {"mazes": 20, "ways": 20, "made_up": ways, "made_up_ways": ways, "good": True}
+    # The runs have the kernel that the check gets: one for each of its two kinds of maze.
+    built = []
+
+    class Counted(fast.FastKernel):
+        def __init__(self, *arguments, **more):
+            built.append(self)
+            super().__init__(*arguments, **more)
+
+    assert check(model, Counted, 3, SIZE) == line and len(built) == 2
+    wrong = pairs_of(model, "maze", fine.learned_groups("maze"), UNIT, 307)
+    line = check(wrong, fine.Kernel, 3, SIZE)
+    assert line["ways"] < 20 and line["made_up_ways"] < ways and not line["good"]
+    assert (line["mazes"], line["made_up"]) == (20, ways) and wide.FastKernel is kept
+    # One bad run of each kind of maze alone: the first call has the mazes of the
+    # acceptance, and the second call has the made-up mazes.
+    for bad in (1, 2):
+        calls = []
+
+        def good_mazes(model, grids, linked, threads, bad=bad):
+            calls.append(len(grids))
+            return len(grids) - (len(calls) == bad)
+
+        monkeypatch.setattr(wide, "good_mazes", good_mazes)
+        line = check(model, fast.FastKernel, 3, SIZE)
+        assert calls == [20, ways] and not line["good"]
+        assert (line["ways"], line["made_up_ways"]) == (20 - (bad == 1), ways - (bad == 2))
+    monkeypatch.undo()
+    monkeypatch.setattr(shared, "ROUNDS", 3000)
+    # The Sudoku: the puzzles of a seed are drawn one time, with the arguments of the
+    # comparison of the script.
+    quiz, answers = trainings.dense_puzzles(2)
+    quiz, answers, calls = quiz[288:400], answers[288:400], []
+
+    def puzzles(*arguments):
+        calls.append(arguments)
+        return quiz, answers if arguments[3] == 1003 else np.roll(answers, 1, axis=0)
+
+    learn = types.SimpleNamespace(
+        plain=types.SimpleNamespace(boxes=lambda side: f"boxes of {side}"),
+        tasks=types.SimpleNamespace(puzzles=puzzles),
+    )
+    check = trainings.sudoku_script(learn, 112, 2, 3)
+    line = check(model, fast.FastKernel, 3, SIZE)
+    assert line == {"puzzles": 112, "answer": 112, "guesses": 0, "good": True}
+    assert check(model, fine.Kernel, 3, SIZE) == line
+    assert calls == [("boxes of 4", "sudoku", 112, 1003, "comparison", 0.0, 0.0, 3)]
+    wrong = pairs_of(model, "sudoku", fine.learned_groups("sudoku"), UNIT, 307)
+    line = check(wrong, fine.Kernel, 3, SIZE)
+    assert line["answer"] < 112 and not line["good"] and len(calls) == 1
+    # Another seed has other puzzles: here with answers of other puzzles.
+    line = check(model, fast.FastKernel, 4, SIZE)
+    assert line["answer"] < 112 and not line["good"] and calls[1][3] == 1004
 
 
 @pytest.mark.parametrize("task", ["sudoku", "maze"])
 def test_the_lines_of_a_training_with_the_hand_written_tables(trainings, model, task, capsys):
     line = study_lines(trainings, model, task, capsys)
     assert line["seed"] == 3 and line["chain"] == trainings.CHAINS[task]
-    whole, second = line["whole"], line["fine"]
+    whole = line["whole"]
     right = {"problems": 30, "stopped": 30, "verdict": 30, "right": 30}
     assert whole["passes"] and whole["exact"] and whole["script"]["kernel"] == "Kernel"
     assert {key: whole["problems"][key] for key in right} == right
-    assert second["passes"] and second["fits"] and second["unit"] == UNIT
-    assert {key: second["problems"][key] for key in right} == right
-    assert second["copy_mistakes"] == {"first": 0, "last": 0}
+    assert whole["test_wrong_examples"] == 0 and "closest" not in whole
     # A sum of the hand-written rule is a whole number of units: one half from a threshold.
+    # The model with the rounded weights is the same model here.
     near = None if task == "sudoku" else 0.5
-    assert second["lesson"] == {"examples": 300, "wrong": 0, "largest": 0.0, "nearest": near}
-    assert second["test"] == {"examples": 100, "wrong": 0, "largest": 0.0, "nearest": near}
     groups = {"sudoku": ["elim", "trail"], "maze": ["move"]}[task]
-    assert second["closest"] == {name: {"on": 0.5, "off": 0.5} for name in groups}
-    assert second["stages"][-1] == list(trainings.LAST[task])
+    for name in ("fine", "rounded"):
+        second = line[name]
+        assert second["passes"] and second["fits"] and second["unit"] == UNIT
+        assert {key: second["problems"][key] for key in right} == right
+        assert second["copy_mistakes"] == {"first": 0, "last": 0}
+        assert second["lesson"] == {"examples": 300, "wrong": 0, "largest": 0.0, "nearest": near}
+        assert second["test"] == {"examples": 100, "wrong": 0, "largest": 0.0, "nearest": near}
+        assert second["closest"] == {group: {"on": CUT, "off": CUT} for group in groups}
+        assert second["stages"][-1] == list(trainings.LAST[task])
+        assert second["wrong_after_cycles"] == [0] and second["script"]["kernel"] == "Kernel"
+    if task == "sudoku":
+        # Each full grid, and each of them with one empty cell.
+        dense = {"puzzles": 4896, "answer": 4896, "good": True}
+        for name in ("whole", "fine", "rounded"):
+            assert line[name].get("dense") == dense and "inputs" not in line[name]
+    else:
+        # Each input of the chain: 13 places of the search with each set of free cells.
+        inputs = {"examples": 13 * 4096, "wrong": 0, "largest": 0.0}
+        assert whole.get("inputs") == inputs | {"nearest": None}
+        for name in ("fine", "rounded"):
+            assert line[name].get("inputs") == inputs | {"nearest": 0.5}
+            assert "dense" not in line[name] and "dense" not in whole
+        # The hand-written model has another order of the directions than the targets of
+        # the inputs, which have that of a training from mazes and their ways. The check
+        # counts each input with another move, and the runs have the same verdicts.
+        line = study_lines(trainings, model, task, capsys, directions="hand")
+        cells = SIZE.rows * SIZE.columns
+        free = ((np.arange(2**cells)[:, None] >> np.arange(cells)) & 1).astype(bool)
+        here = np.repeat(np.eye(cells, dtype=bool), 2**cells, axis=0)
+        free = np.tile(free, (cells, 1))
+        moves = [
+            trained.maze_roles(here, free, np.zeros_like(here), SIZE.rows, SIZE.columns, order)
+            for order in (maze.DIRECTIONS, maze.CELL_ORDER)
+        ]
+        other = int((moves[0]["enters"] != moves[1]["enters"]).any(axis=1).sum())
+        assert other == 7168
+        for name in ("whole", "fine", "rounded"):
+            inputs = line[name].get("inputs", {})
+            assert inputs.get("wrong") == other and not line[name]["passes"]
+            assert inputs["largest"] == 1 and line[name]["problems"]["right"] == 30
+            assert line[name]["script"]["good"]
+        assert line["fine"]["lesson"]["wrong"] == line["fine"]["test"]["wrong"] == 0
 
 
 def test_each_limit_of_a_training_alone(trainings, model, capsys, monkeypatch):
@@ -2013,26 +2261,57 @@ def test_each_limit_of_a_training_alone(trainings, model, capsys, monkeypatch):
         return change
 
     real = (fine.closest, fine.example_errors)
-    monkeypatch.setattr(fine, "closest", lambda *a, **more: np.full_like(real[0](*a, **more), CUT))
+
+    def far(*arguments, **more):
+        return np.full_like(real[0](*arguments, **more), CUT)
+
+    monkeypatch.setattr(fine, "closest", far)
     line = study_lines(trainings, model, "sudoku", capsys, by(0.375))["fine"]
-    assert (line["lesson"]["largest"], line["closest"]["elim"]["off"]) == (0.375, 0.5)
+    assert (line["lesson"]["largest"], line["closest"]["elim"]["off"]) == (0.375, CUT)
     assert line["passes"]
     line = study_lines(trainings, model, "sudoku", capsys, by(0.4375))["fine"]
-    assert (line["lesson"]["largest"], line["closest"]["elim"]["off"]) == (0.4375, 0.5)
+    assert (line["lesson"]["largest"], line["closest"]["elim"]["off"]) == (0.4375, CUT)
     assert not line["passes"] and (trainings.LARGEST, trainings.NEAR) == (0.4, 0.1)
     monkeypatch.setattr(fine, "closest", real[0])
     monkeypatch.setattr(fine, "example_errors", lambda *a, **more: (300, 0, 0.0, None))
     line = study_lines(trainings, model, "sudoku", capsys, by(0.375))["fine"]
-    assert line["closest"]["elim"]["off"] == 0.125 and line["passes"]
+    assert line["closest"]["elim"]["off"] == 64 and line["passes"]
     line = study_lines(trainings, model, "sudoku", capsys, by(0.4375))["fine"]
-    assert line["closest"]["elim"]["off"] == 0.0625 and not line["passes"]
+    assert line["closest"]["elim"]["off"] == 32 and not line["passes"]
+    # The limit of the runs is for the steps themselves, and not for a rounded share: with
+    # the unit 65,536, a distance of 6,553 steps is 0.09999 and does not pass.
+    for steps, passes in ((6553, False), (6554, True)):
+
+        def near(*arguments, steps=steps, **more):
+            return np.full_like(real[0](*arguments, **more), steps)
+
+        monkeypatch.setattr(fine, "closest", near)
+        line = study_lines(trainings, model, "sudoku", capsys, unit=65536)["fine"]
+        assert line["closest"]["trail"] == {"on": steps, "off": steps}
+        assert line["passes"] == passes and line["unit"] == 65536
+    monkeypatch.setattr(fine, "closest", real[0])
     monkeypatch.setattr(fine, "example_errors", lambda *a, **more: (300, 0, 0.0, 51 / UNIT))
     assert not study_lines(trainings, model, "maze", capsys)["fine"]["passes"]
     monkeypatch.setattr(fine, "example_errors", lambda *a, **more: (300, 0, 0.0, 52 / UNIT))
     line = study_lines(trainings, model, "maze", capsys)["fine"]
-    assert line["passes"] and line["lesson"]["nearest"] == round(52 / UNIT, 4)
+    assert line["passes"] and line["lesson"]["nearest"] == round(52 / UNIT, 6)
     monkeypatch.setattr(fine, "example_errors", lambda *a, **more: (300, 1, 0.0, None))
     assert not study_lines(trainings, model, "maze", capsys)["fine"]["passes"]
+    # A set with no example that counts does not pass.
+    monkeypatch.setattr(fine, "example_errors", lambda *a, **more: (0, 0, 0.0, None))
+    assert not study_lines(trainings, model, "sudoku", capsys)["fine"]["passes"]
+
+    # A number of the examples that is too large: the line says so, with the numbers that
+    # the model has already, and the model of the training has its own checks.
+    def too_large(*arguments, **more):
+        raise OverflowError("a sum is too large")
+
+    monkeypatch.setattr(fine, "example_errors", too_large)
+    line = study_lines(trainings, model, "sudoku", capsys)
+    for name in ("fine", "rounded"):
+        assert line[name]["failed"] == "OverflowError: a sum is too large"
+        assert not line[name]["passes"] and line[name]["fits"] and "problems" not in line[name]
+    assert line["whole"]["passes"]
     monkeypatch.setattr(fine, "example_errors", real[1])
     # One problem that is not right, and a bad check of the script: each one alone.
     line = study_lines(trainings, model, "maze", capsys, bad=("Kernel",))
@@ -2042,7 +2321,9 @@ def test_each_limit_of_a_training_alone(trainings, model, capsys, monkeypatch):
 
     def one_less(*arguments):
         found, runs = problems(*arguments)
-        return found | {"right": found["right"] - 1}, runs
+        # The line of the hand-written model has the other kernel.
+        less = isinstance(arguments[3], fine.Kernel)
+        return found | {"right": found["right"] - less}, runs
 
     monkeypatch.setattr(trainings, "problems_of", one_less)
     line = study_lines(trainings, model, "maze", capsys)
@@ -2066,18 +2347,66 @@ def test_the_lines_of_a_training_that_does_not_pass(trainings, model, capsys):
     # runs then comes nearer to its threshold than 0.1 only if the error is above 0.4.
     line = study_lines(trainings, model, task, capsys, by(0.25))["fine"]
     assert line["lesson"]["largest"] == 0.25 and line["lesson"]["wrong"] == 0
-    assert line["closest"]["elim"]["off"] == 0.25 and line["passes"]
-    line = study_lines(trainings, model, task, capsys, by(0.4375))["fine"]
+    assert line["closest"]["elim"]["off"] == 128 and line["passes"]
+    both = study_lines(trainings, model, task, capsys, by(0.4375))
+    line = both["fine"]
     assert line["lesson"] == {"examples": 300, "wrong": 0, "largest": 0.4375, "nearest": None}
-    assert line["problems"]["right"] == 30 and line["closest"]["elim"]["off"] == 0.0625
-    assert not line["passes"]
-    line = study_lines(trainings, model, task, capsys, by(0.625))["fine"]
+    assert line["problems"]["right"] == 30 and line["closest"]["elim"]["off"] == 32
+    # A training counts an example as wrong from an error of 0.3: these are the examples
+    # of the lesson with the changed source.
+    mistakes = line["copy_mistakes"]
+    assert not line["passes"] and mistakes["first"] == 0 and 60 < mistakes["last"] < 120
+    # The model with the rounded weights has the whole number of the rule there: it passes.
+    line = both["rounded"]
+    assert line["lesson"]["largest"] == 0 and line["closest"]["elim"]["off"] == CUT
+    assert line["passes"] and line["copy_mistakes"] == {"first": 0, "last": 0}
+    both = study_lines(trainings, model, task, capsys, by(0.625))
+    line = both["fine"]
     assert line["lesson"]["wrong"] > 0 and line["test"]["wrong"] > 0 and not line["passes"]
+    # The rounded weight is one more than that of the rule.
+    line = both["rounded"]
+    assert line["lesson"]["largest"] == 1
+    assert line["lesson"]["wrong"] == both["fine"]["lesson"]["wrong"]
+    assert not line["passes"] and line["dense"]["answer"] < 4896
+    # An error in the examples of the test alone: a neuron that is off in the lesson.
+    line = study_lines(trainings, model, task, capsys, by(0.625), quiet=("naked", 0))["fine"]
+    assert line["lesson"]["wrong"] == 0 and line["lesson"]["largest"] == 0
+    assert line["test"]["wrong"] > 0 and not line["passes"]
+    # A training with no examples of a test, or with soft examples only in it.
+    line = study_lines(trainings, model, task, capsys, sets=1)
+    assert line["fine"].get("failed") == line["rounded"].get("failed")
+    assert line["fine"].get("failed") == "The training has no examples of a test."
+    assert not line["fine"]["passes"] and line["whole"]["passes"]
+    # The sets after the first two are not those of the lesson and of the test.
+    line = study_lines(trainings, model, task, capsys, sets=4)["fine"]
+    assert line["passes"] and line["test"]["wrong"] == 0 and line["test"]["examples"] == 100
+    line = study_lines(trainings, model, task, capsys, soft=True)["fine"]
+    assert line["test"] == {"examples": 0, "wrong": 0, "largest": 0.0, "nearest": None}
+    assert line["lesson"]["examples"] == 300 and not line["passes"]
+    # A check that raises is a failed check of its model, and the others go on.
+    line = study_lines(trainings, model, task, capsys, raises=("Kernel",))
+    for name in ("whole", "fine", "rounded"):
+        failed = line[name].get("script", {})
+        assert failed.get("failed") == "OverflowError: a number of the check is too large"
+        assert not failed["good"] and "failed" not in line[name]
+        assert not line[name]["passes"] and line[name]["dense"]["good"]
+    # A wrong example of the test of the training: the whole numbers do not pass.
+    line = study_lines(trainings, model, task, capsys, test_wrong=1)
+    assert not line["whole"]["passes"] and line["whole"]["test_wrong_examples"] == 1
+    assert line["fine"]["passes"] and line["whole"]["problems"]["right"] == 30
+    # A script that makes no training of the chain says so.
+    line = study_lines(trainings, model, task, capsys, none=True)
+    assert line == {
+        "seed": 3,
+        "chain": "writes",
+        "solved": {"writes": True},
+        "failed": "The training script made no training of the chain.",
+    }
     # A training that stops before its last stage, and a copy that is not of that stage.
     line = study_lines(trainings, model, task, capsys, last=False)
     assert line["fine"]["failed"] == "The training has no copy of its last stage."
     assert not line["fine"]["passes"] and line["fine"]["stages"] == [["hidden"]]
-    assert line["whole"]["passes"]
+    assert line["whole"]["passes"] and line["rounded"] == line["fine"]
 
     def inner_fraction(copy, layout, narrow):
         copy["hidden"][0, 0] += 0.5
@@ -2099,7 +2428,12 @@ def test_the_lines_of_a_training_that_does_not_pass(trainings, model, capsys):
     assert line["lesson"]["wrong"] == 0 and 0 < line["lesson"]["largest"] < 0.5
     # A training with no whole numbers: the second model has its own checks.
     line = study_lines(trainings, model, task, capsys, whole=False)
-    assert line["whole"] == {"exact": False, "tried": [{"seed": 10}], "passes": False}
+    assert line["whole"] == {
+        "exact": False,
+        "tried": [{"seed": 10}],
+        "test_wrong_examples": 0,
+        "passes": False,
+    }
     assert line["fine"]["passes"] and line["solved"] == {"writes": False}
 
 

@@ -24,39 +24,58 @@ small runs of `../removal_from_count` for the Sudoku, and `../maze_ways/train.py
 maze. A training calls a function before each stage (`keep` of `inner.learn`), with a copy
 of its weights. The script keeps the copy of the last stage: each other weight of the chain
 is a whole number there, and the weights of the last stage are not yet pulled. From this
-copy it makes the second model (`fine.placed`, `fine.wire`). Each other learned chain of
-the task has its whole numbers in the second model if its training is solved, and its
-hand-written weights if not.
+copy it makes two models (`fine.placed`, `fine.wire`), each with a pair for each neuron of
+the last stage:
 
-**The checks of the second model**, each with its number in the part `fine` of the line of
-a seed:
+- `fine`: the weights of the last stage in steps of 1/unit.
+- `rounded`: the same weights as the nearest whole numbers. This model differs from the
+  first one in the fractions only, so it says what the fractions are for. It is not the
+  model of the training: a training pulls the weights before it rounds them, its neurons
+  are no pairs, and it joins fewer neurons.
 
-1. `fits`: its inner neurons in use fit into the places of the model. A second model
-   that does not fit has the check 2 only, with the neurons of the training: this says if
-   the places are all that it lacks.
+Each other learned chain of the task has its whole numbers in these models if its training
+is solved, and its hand-written weights if not.
+
+**The checks of these models**, each with its numbers in its part of the line of a seed:
+
+1. `fits`: the inner neurons in use fit into the places of the model, by the count of
+   `inner._narrow`. The count can have a neuron that never fires, so a model that does not
+   fit by it can need fewer places. Such a model has the checks 2 and 3 only, with the
+   neurons of the training. There, `nearest` counts a pair with no reader too.
 2. `lesson`, `test`: the examples of the training and of its test (`fine.example_errors`),
    with the outputs of the pairs. `wrong` counts the examples with an error of a sum of
    half a unit or more, and `largest` is the largest error, as a share of the unit.
    `nearest` is for the maze, whose pairs are inner neurons with no target: how near a
    sum of a pair comes to its threshold, as a share of the unit.
-3. `problems`: the model runs on made-up problems (`fine.texts`), some with no answer.
+3. `inputs`, for the maze of 16 cells or fewer: the same numbers for each input of the
+   chain. The search is in no cell or in one cell, with each set of free cells: 53,248
+   inputs for 12 cells. The targets are those of the links of the grid
+   (`maze_answers.link_roles`).
+4. `problems`: the model runs on made-up problems (`fine.texts`), some with no answer.
    `right` counts the runs that stop with the verdict of the hand-written model: an answer
    or none. For the Sudoku, a grid must also fit the rules and the clues. The Sudoku of
    16 cells takes no guess back in these problems, and the maze does.
-4. `closest`: in these runs, how near the sum of a pair comes to its threshold, as a share
-   of the unit (`fine.closest`): `on` for the rounds with the step, `off` for the others.
-5. `script`: the check by runs of the training script of the task, on problems with an
+5. `closest`: in these runs, how near the sum of a pair comes to its threshold on each
+   side, in steps of the unit (`fine.closest`), or None for a side with no round.
+6. `script`: the check by runs of the training script of the task, on problems with an
    answer each. For the Sudoku: the puzzles of its comparison. For the maze: the mazes of
-   the acceptance of `../wide_reads/train.py`.
+   the acceptance of `../wide_reads/train.py`, and the made-up mazes of the check 4 that
+   have a way, with the same rule for a good run.
+7. `dense`, for the Sudoku of 16 cells: each of the 288 full grids, and each of them with
+   one empty cell, 4,896 puzzles. A run is good if it stops with the full grid. Many clues
+   act at one time here, which the puzzles of the other checks do not have.
 
-`passes` is true with each of these: the model fits; no example of the lesson or of the
-test is wrong, with a largest error below 0.4 and a nearest sum of 0.1 or more; each
-problem is right; each sum of a pair in the runs stays 0.1 of the unit or more from its
-threshold; and each run of the check of the script is good. These numbers were fixed
-before the first run.
+`passes` is true with each of these: the model fits; no example of the lesson, of the test
+and of the inputs is wrong, with one example or more in each set, a largest error below
+0.4 and a nearest sum of 0.1 or more; each problem is right; each sum of a pair in the runs
+stays 0.1 of the unit or more from its threshold; and each run of the checks 6 and 7 is
+good. The numbers are compared before they are rounded for the line. A check that cannot
+give its numbers is in the line as `failed`, and the model does not pass. These limits were
+fixed before the first run of the result.
 
-The part `whole` of the line has the checks 3 and 5 for the model with the whole numbers
-of the same training, if the training gave some.
+The part `whole` of the line has the checks 3, 4, 6 and 7 for the model with the whole
+numbers of the training, if the training gave some. It passes with these checks and with
+no wrong example of the test of the training.
 
 The arguments are key=value: `task` (sudoku or maze: sudoku), `seeds` (0), `device` (cpu,
 or cuda for the graphics card), `unit` (65536), `rest` (the share of the examples in which
@@ -74,21 +93,24 @@ from pathlib import Path
 
 import numpy as np
 
-from bdh_sudoku.backtracking import fast, fine, inner, shared, trained
+from bdh_sudoku.backtracking import fast, fine, inner, maze, maze_answers, shared, trained
 
 HERE = Path(__file__).resolve().parent
 # The chain of the question of each task, and the training script.
 CHAINS = {"sudoku": "writes", "maze": "moves"}
+SCRIPTS = {"sudoku": "never_both/learn.py", "maze": "maze_ways/train.py"}
 # The blocks of the last stage of the whole numbers of each chain: their neurons are the
 # pairs of the second model.
 LAST = {"sudoku": ("writes",), "maze": ("move",)}
-SCRIPTS = {"sudoku": "never_both/learn.py", "maze": "maze_ways/train.py"}
 # The arguments of the small runs of `../removal_from_count`, without the seed.
 SUDOKU = "size=small task=sudoku share=0.0 marks=1 forced=1 together=2000 ruled=1 pool=8"
-# The limits of the check `passes`.
+# The limits of the check `passes`, as shares of the unit: the largest error of an example
+# is below LARGEST, and a sum of a pair stays NEAR or more from its threshold.
 LARGEST, NEAR = 0.4, 0.1
 # The seed of the made-up problems of a seed s is PROBLEMS + s.
 PROBLEMS = fine.SEED + 100
+# The largest number of cells of a maze with the check of each input.
+INPUT_CELLS = 16
 
 
 def module_of(path, name):
@@ -129,6 +151,72 @@ def clues_of(texts):
     return np.array([[0 if word == "." else int(word) for word in text.split()] for text in texts])
 
 
+def full_grids(order):
+    """Return each full grid of a Sudoku of 16 cells (grids, cells): 288 grids. A larger
+    Sudoku has too many."""
+    if order != 2:
+        raise ValueError("The full grids are for a Sudoku of 16 cells.")
+    side, grids, grid = order * order, [], [0] * order**4
+
+    def free(cell, digit):
+        row, column = divmod(cell, side)
+        top, left = row - row % order, column - column % order
+        same = [row * side + other for other in range(column)]
+        same += [other * side + column for other in range(row)]
+        same += [r * side + c for r in range(top, row) for c in range(left, left + order)]
+        return all(grid[other] != digit for other in same)
+
+    def fill(cell):
+        if cell == len(grid):
+            grids.append(list(grid))
+            return
+        for digit in range(1, side + 1):
+            if free(cell, digit):
+                grid[cell] = digit
+                fill(cell + 1)
+        grid[cell] = 0
+
+    fill(0)
+    return np.array(grids)
+
+
+def dense_puzzles(order):
+    """Return the dense puzzles of a Sudoku of 16 cells and their answers: each full grid,
+    and each full grid with one empty cell."""
+    full = full_grids(order)
+    cells = full.shape[1]
+    answers = np.repeat(full, cells, axis=0)
+    one = answers.copy()
+    one[np.arange(len(one)), np.tile(np.arange(cells), len(full))] = 0
+    return np.concatenate([full, one]), np.concatenate([full, answers])
+
+
+def dense_of(kernel, order, threads):
+    """Return the check of a model by the dense puzzles: the runs that stop with the
+    answer of the puzzle."""
+    quiz, answers = dense_puzzles(order)
+    result = shared.solve(kernel, quiz, shared.ROUNDS, threads)
+    good = (result.rounds > 0) & result.done & ~result.failed
+    good &= (result.digits == answers).all(axis=1)
+    return {"puzzles": len(quiz), "answer": int(good.sum()), "good": bool(good.all())}
+
+
+def maze_inputs(size):
+    """Return each input of the chain `moves` of a maze, as roles for `inner.examples`: the
+    search is in no cell or in one cell (`here`), with each set of free cells (`free`). The
+    targets are those of the links of the grid: the first free cell that a link from the
+    place of the search enters (`maze_answers.link_roles`), and none with no place."""
+    cells = size.rows * size.columns
+    if cells > INPUT_CELLS:
+        raise ValueError(f"The check of each input is for a maze of {INPUT_CELLS} cells or fewer.")
+    free = ((np.arange(2**cells)[:, None] >> np.arange(cells)) & 1).astype(bool)
+    here = np.concatenate([np.zeros((1, cells), dtype=bool), np.eye(cells, dtype=bool)])
+    here, free = np.repeat(here, len(free), axis=0), np.tile(free, (cells + 1, 1))
+    linked = maze_answers.known_links(size.rows, size.columns)
+    roles = maze_answers.link_roles(here, free, np.zeros_like(here), linked)
+    return {"here": here, "free": free} | roles
+
+
 def problems_of(task, size, hand, kernel, texts, threads):
     """Return the check of a model by its runs on made-up problems: `right`, the runs that
     stop with the verdict of the hand-written model (`hand`, its runs), and for the Sudoku
@@ -150,20 +238,21 @@ def problems_of(task, size, hand, kernel, texts, threads):
     return line | {"backs": int(runs.watched[:, 1].sum())}, runs
 
 
-def closest_of(model, task, kernel, unit, texts, runs, names, threads):
+def closest_of(task, kernel, texts, runs, names, threads):
     """Return how near the sums of the pairs of some groups come to their thresholds in
-    some runs, as shares of the unit of the pairs (`fine.closest`): the smallest of each
-    kind for each group, or None if no round is of the kind."""
-    on = int(np.ravel(model.groups[f"{task}.on"])[0])
+    some runs, in steps of the unit of the pairs (`fine.closest`): the smallest number of
+    each side for each group, or None if no round is of the side."""
+    groups = kernel.model.groups
+    on = int(np.ravel(groups[f"{task}.on"])[0])
     near = fine.closest(kernel, texts, runs.rounds, on, threads)
     line, low = {}, list(kernel.model.low)
     for name in names:
-        places = [low.index(neuron) for neuron in np.ravel(model.groups[f"{task}.{name}"])]
-        part = near[places]
+        part = near[[low.index(neuron) for neuron in np.ravel(groups[f"{task}.{name}"])]]
         line[name] = {
-            kind: None if not (part[:, column] >= 0).any()
-            else round(float(part[part[:, column] >= 0, column].min()) / unit, 4)
-            for column, kind in enumerate(("on", "off"))
+            side: int(part[part[:, column] >= 0, column].min())
+            if (part[:, column] >= 0).any()
+            else None
+            for column, side in enumerate(("on", "off"))
         }
     return line
 
@@ -171,9 +260,9 @@ def closest_of(model, task, kernel, unit, texts, runs, names, threads):
 class Study:
     """The trainings of the chain of the question of one run of `inner.train`."""
 
-    def __init__(self, task, unit, device, count, compare, threads, workers):
+    def __init__(self, task, unit, device, count, threads):
         self.task, self.unit, self.device = task, unit, device
-        self.count, self.compare, self.threads, self.workers = count, compare, threads, workers
+        self.count, self.threads = count, threads
         self.trainings, self.examples = [], []
         self.learn, self.train, self.made = inner.learn, inner.train, inner.examples
         self.script = None
@@ -185,8 +274,9 @@ class Study:
         return (layout.task, layout.chain.name) == (self.task, CHAINS[self.task])
 
     def given(self, layout, roles):
-        """Keep the examples of the chain: `inner.train` makes those of the lesson and then
-        those of its test, before the training."""
+        """Keep the examples of the chain. `inner.train` makes those of the lesson first
+        and those of its test second. A chain that learns from problems and their answers
+        has two more sets after these: the states of the teacher, as a check."""
         made = self.made(layout, roles)
         if self.mine(layout):
             self.examples.append(made)
@@ -210,7 +300,7 @@ class Study:
         return tables, facts
 
     def trained(self, size, model, tasks, chains, **options):
-        """Run the trainings of a seed, and print the lines of the second model."""
+        """Run the trainings of a seed, and print the lines of the models."""
         self.trainings.clear()
         self.examples.clear()
         learned, facts = self.train(size, model, tasks, chains, **options)
@@ -219,100 +309,147 @@ class Study:
         read = model.groups[fine.READ[self.task]]
         hand = shared.run(fast.FastKernel(model), texts, read, shared.ROUNDS, self.threads)
         line = {"seed": seed, "model": "hand", "summary": fine.summary(texts, hand)}
-        line["script"] = self.script(model, fast.FastKernel, seed, size)
-        print(json.dumps(line), flush=True)
+        more, good = self.runs(size, model, fast.FastKernel, texts, hand, seed)
+        print(json.dumps(line | more | {"passes": good}), flush=True)
         solved = {fact["chain"]: fact["exact"] for fact in facts}
+        if not self.trainings:
+            line = {"seed": seed, "chain": CHAINS[self.task], "solved": solved}
+            line["failed"] = "The training script made no training of the chain."
+            print(json.dumps(line), flush=True)
         for one in self.trainings:
             line = {"seed": seed, "training": one["seed"], "chain": CHAINS[self.task]}
             line |= {"solved": solved}
-            line["whole"] = self.whole(size, model, learned, facts, texts, hand, seed)
-            line["fine"] = self.second(size, model, learned, one, texts, hand, seed)
+            line["whole"] = self.whole(size, model, learned, facts, one, texts, hand, seed)
+            for name in ("fine", "rounded"):
+                line[name] = self.second(
+                    size, model, learned, one, texts, hand, seed, name == "rounded"
+                )
             print(json.dumps(line), flush=True)
         self.trainings.clear()
         self.examples.clear()
         return learned, facts
 
-    def whole(self, size, model, learned, facts, texts, hand, seed):
+    def errors(self, layout, tables, unit, pairs, given, goals):
+        """Return the numbers of the examples of a model for a line, and if they pass."""
+        device = trained._device(self.device)
+        count, wrong, largest, nearest = fine.example_errors(
+            layout, tables, unit, given, goals, device, pairs
+        )
+        line = {"examples": count, "wrong": wrong, "largest": round(largest, 6)}
+        line["nearest"] = None if nearest is None else round(nearest, 6)
+        good = count > 0 and wrong == 0 and largest < LARGEST
+        return line, bool(good and (nearest is None or nearest >= NEAR))
+
+    def inputs(self, layout, tables, unit, pairs, size):
+        """Return the check of each input of the chain of the maze."""
+        given, goals = self.made(layout, maze_inputs(size))
+        return self.errors(layout, tables, unit, pairs, given, goals)
+
+    def runs(self, size, model, kernel, texts, hand, seed, groups=()):
+        """Return the checks by runs of a model, and if each of them passes."""
+        built = kernel(model)
+        line = {}
+        line["problems"], runs = problems_of(self.task, size, hand, built, texts, self.threads)
+        good = runs is not None and line["problems"]["right"] == len(texts)
+        if groups and runs is not None:
+            line["closest"] = closest_of(self.task, built, texts, runs, groups, self.threads)
+            near = [steps for both in line["closest"].values() for steps in both.values()]
+            good = good and all(steps is None or steps >= NEAR * self.unit for steps in near)
+        checks = [("script", lambda: self.script(model, kernel, seed, size))]
+        if self.task == "sudoku" and size.order == 2:
+            checks.append(("dense", lambda: dense_of(built, size.order, self.threads)))
+        for name, check in checks:
+            try:
+                line[name] = check()
+            except (OverflowError, ValueError) as error:
+                line[name] = {"failed": f"{type(error).__name__}: {error}", "good": False}
+            good = good and line[name]["good"]
+        return line, bool(good)
+
+    def whole(self, size, model, learned, facts, one, texts, hand, seed):
         """Return the checks of the model with the whole numbers of the training."""
         chain = next(fact for fact in facts if fact["chain"] == CHAINS[self.task])
+        keys = ("in_use", "places", "wrong_examples", "test_wrong_examples")
         line = {"exact": chain["exact"], "tried": chain.get("tried")}
-        line |= {key: chain[key] for key in ("in_use", "places") if key in chain}
+        line |= {key: chain[key] for key in keys if key in chain}
         if not chain["exact"]:
             return line | {"passes": False}
-        wired = inner.wire(model, learned, size)
-        kernel = fine.Kernel(wired)
-        line["problems"], _ = problems_of(self.task, size, hand, kernel, texts, self.threads)
-        line["script"] = self.script(wired, fine.Kernel, seed, size)
-        good = line["problems"]["right"] == len(texts) and line["script"]["good"]
-        return line | {"passes": bool(good)}
+        try:
+            good = not chain.get("test_wrong_examples")
+            if self.task == "maze" and size.rows * size.columns <= INPUT_CELLS:
+                narrow = one["layout"].narrow()
+                tables = {block.name: learned[self.task, block.name] for block in narrow.blocks}
+                line["inputs"], passed = self.inputs(narrow, tables, 1, (), size)
+                good = good and passed
+            more, passed = self.runs(
+                size, inner.wire(model, learned, size), fine.Kernel, texts, hand, seed
+            )
+        except (OverflowError, ValueError) as error:
+            return line | {"failed": f"{type(error).__name__}: {error}", "passes": False}
+        return line | more | {"passes": bool(good and passed)}
 
-    def second(self, size, model, learned, one, texts, hand, seed):
+    def second(self, size, model, learned, one, texts, hand, seed, rounded=False):
         """Return the checks of the model with the weights of the last stage of a training
-        in fine steps (the text at the head of the file)."""
+        in fine steps, or with `rounded` as the nearest whole numbers (the text at the head
+        of the file)."""
         import torch
 
         layout, facts, pairs = one["layout"], one["facts"], LAST[self.task]
         line = {"unit": self.unit, "stages": [names for names, _ in one["copies"]]}
-        line |= {"stopped": facts.get("stopped"), "rounds": facts.get("rounds")}
+        line |= {"stopped": facts.get("stopped"), "wrong_after_cycles": facts.get("rounds")}
         last = [tables for names, tables in one["copies"] if names == sorted(pairs)]
         if not last:
             return line | {"failed": "The training has no copy of its last stage.", "passes": False}
-        device = trained._device(self.device)
-        # The examples of the lesson that the copies get wrong, by the limit of a training.
-        line["copy_mistakes"] = {}
-        for name, copy in (("first", one["copies"][0][1]), ("last", last[-1])):
-            used = {key: torch.as_tensor(table, device=device) for key, table in copy.items()}
-            given = {key: torch.as_tensor(v, device=device) for key, v in one["given"].items()}
-            goals = {key: torch.as_tensor(v, device=device) for key, v in one["targets"].items()}
-            far = inner._mistakes(
-                layout, used, given, goals, inner.FAR, torch.float32, inner._part(used)
-            )
-            line["copy_mistakes"][name] = int(far.sum())
-            del used, given, goals, far
+        if len(self.examples) < 2:
+            text = "The training has no examples of a test."
+            return line | {"failed": text, "passes": False}
+        copy = last[-1]
+        if rounded:
+            copy = copy | {name: np.rint(copy[name]) for name in pairs}
         try:
-            wide = fine.stepped(layout, last[-1], self.unit, pairs)
-            tables, line["in_use"] = fine.placed(layout, last[-1], self.unit, pairs)
-        except ValueError as error:
-            return line | {"failed": str(error), "passes": False}
-        narrow = layout.narrow()
-        line["places"] = {"+".join(pool): narrow.places(pool) for pools in narrow.pools.values()
-                          for pool in pools}
-        line["fits"] = tables is not None
-        sets = [("lesson", (one["given"], one["targets"]))]
-        if len(self.examples) >= 2:
-            sets.append(("test", self.examples[1]))
-        good = True
-        for name, (given, goals) in sets:
-            # A model that does not fit has the check of its examples with the neurons of
-            # the training: this says if the places are all that it lacks.
+            device = trained._device(self.device)
+            # The examples of the lesson that the copies get wrong as a training counts
+            # them: with the relu of each inner neuron, and by the limit of a training.
+            line["copy_mistakes"] = {}
+            for name, tables in (("first", one["copies"][0][1]), ("last", copy)):
+                used = {key: torch.as_tensor(table, device=device) for key, table in tables.items()}
+                given = {key: torch.as_tensor(v, device=device) for key, v in one["given"].items()}
+                goals = {
+                    key: torch.as_tensor(v, device=device) for key, v in one["targets"].items()
+                }
+                far = inner._mistakes(
+                    layout, used, given, goals, inner.FAR, torch.float32, inner._part(used)
+                )
+                line["copy_mistakes"][name] = int(far.sum())
+                del used, given, goals, far
+            wide = fine.stepped(layout, copy, self.unit, pairs)
+            tables, line["in_use"] = fine.placed(layout, copy, self.unit, pairs)
+            narrow = layout.narrow()
+            pools = [pool for pools in narrow.pools.values() for pool in pools]
+            line["places"] = {"+".join(pool): narrow.places(pool) for pool in pools}
+            line["fits"] = good = tables is not None
+            # A model that does not fit has the checks of its examples with the neurons of
+            # the training.
             form = (narrow, tables) if line["fits"] else (layout, wide)
-            count, wrong, largest, nearest = fine.example_errors(
-                *form, self.unit, given, goals, device, pairs
-            )
-            line[name] = {"examples": count, "wrong": wrong, "largest": round(largest, 4)}
-            line[name]["nearest"] = None if nearest is None else round(nearest, 4)
-            good = good and wrong == 0 and largest < LARGEST
-            good = good and (nearest is None or nearest >= NEAR)
-        if not line["fits"]:
-            return line | {"passes": False}
-        whole = {name: table for (task, name), table in learned.items() if task == self.task}
-        whole |= narrow.split(tables)
-        groups = [group for name in pairs for group in trained.block_of(self.task, name).targets]
-        try:
+            sets = (("lesson", (one["given"], one["targets"])), ("test", self.examples[1]))
+            for name, (given, goals) in sets:
+                line[name], passed = self.errors(*form, self.unit, pairs, given, goals)
+                good = good and passed
+            if self.task == "maze" and size.rows * size.columns <= INPUT_CELLS:
+                line["inputs"], passed = self.inputs(*form, self.unit, pairs, size)
+                good = good and passed
+            if not line["fits"]:
+                return line | {"passes": False}
+            whole = {name: table for (task, name), table in learned.items() if task == self.task}
+            whole |= narrow.split(tables)
+            groups = [
+                group for name in pairs for group in trained.block_of(self.task, name).targets
+            ]
             wired = fine.wire(model, self.task, whole, self.unit, pairs)
-            kernel = fine.Kernel(wired)
+            more, passed = self.runs(size, wired, fine.Kernel, texts, hand, seed, groups)
         except (OverflowError, ValueError) as error:
-            return line | {"failed": str(error), "passes": False}
-        line["problems"], runs = problems_of(self.task, size, hand, kernel, texts, self.threads)
-        if runs is not None:
-            line["closest"] = closest_of(
-                model, self.task, kernel, self.unit, texts, runs, groups, self.threads
-            )
-        line["script"] = self.script(wired, fine.Kernel, seed, size)
-        near = [value for both in line.get("closest", {}).values() for value in both.values()]
-        good = good and line["problems"]["right"] == len(texts) and line["script"]["good"]
-        good = good and runs is not None and all(v is None or v >= NEAR for v in near)
-        return line | {"passes": bool(good)}
+            return line | {"failed": f"{type(error).__name__}: {error}", "passes": False}
+        return line | more | {"passes": bool(good and passed)}
 
 
 def sudoku_script(learn, count, threads, workers):
@@ -340,20 +477,29 @@ def sudoku_script(learn, count, threads, workers):
     return check
 
 
-def maze_script(wide, count, lesson, threads):
+def maze_script(wide, count, lesson, problems, threads):
     """Return the check by runs of the maze: the acceptance of `../wide_reads/train.py`
-    for a seed, on mazes with a way each. A run is good if it stops with a way from the
-    start to the goal, by links of the ways of the mazes of the acceptance. The function
-    of that script reads the moves of a run, so it gets the kernel of the model."""
+    for a seed, on mazes with a way each, and the same rule for the made-up mazes of a seed
+    that have a way. A run is good if it stops with a way from the start to the goal: by
+    links of the ways of the mazes of the acceptance for these, and by links of the grid
+    for the made-up mazes. The function of that script reads the moves of a run, so it
+    gets the kernel of the model."""
 
     def check(model, kernel, seed, size):
         good_runs = wide.problems_of("maze", size, count, lesson, seed)
+        drawn = np.array(trained.problems("maze", size, problems, PROBLEMS + seed))
+        grids = maze.checked_mazes(drawn, size.rows, size.columns)
+        grids = grids.reshape(-1, size.rows, size.columns)
+        grids = grids[[maze.escape(grid) is not None for grid in grids]]
+        linked = maze_answers.known_links(size.rows, size.columns)
         kept, wide.FastKernel = wide.FastKernel, kernel
         try:
             good = good_runs(model, threads)
+            made = wide.good_mazes(model, grids, linked, threads)
         finally:
             wide.FastKernel = kept
-        return {"mazes": count, "ways": good, "good": good == count}
+        line = {"mazes": count, "ways": good, "made_up": len(grids), "made_up_ways": made}
+        return line | {"good": good == count and made == len(grids)}
 
     return check
 
@@ -382,9 +528,11 @@ def main():
     if chain.name != CHAINS[task]:
         raise SystemExit(f"The chain of the task {task} is not `{CHAINS[task]}`.")
     chain = dataclasses.replace(chain, **own)
-    study = Study(task, unit, device, count, compare, threads, workers)
+    study = Study(task, unit, device, count, threads)
     script = module_of(HERE.parent / SCRIPTS[task], f"fine_unit_{task}")
-    head = f"task {task}, chain {chain.name}, unit {unit}, rest {chain.rest}"
+    # A chain with no share of its own has that of the method (`inner.SHARED`).
+    resting = inner.SHARED["rest"] if chain.rest is None else chain.rest
+    head = f"task {task}, chain {chain.name}, unit {unit}, rest {resting}"
     head = f"{head}, tries {chain.tries}, problems {count}, compare {compare}"
     print(f"{head}, device {device}", flush=True)
     if task == "sudoku":
@@ -396,7 +544,7 @@ def main():
     else:
         inner.ANSWER_MAZE = (chain, *inner.ANSWER_MAZE[1:])
         wide = module_of(HERE.parent / "wide_reads" / "train.py", "fine_unit_wide_reads")
-        study.script = maze_script(wide, compare, 2000, threads)
+        study.script = maze_script(wide, compare, 2000, count, threads)
         sys.argv[1:] = ["size=small", f"seeds={seeds}", f"device={device}", "compare=0"]
         sys.argv += [f"threads={threads}"]
         study.patch()

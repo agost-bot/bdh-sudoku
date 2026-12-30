@@ -874,11 +874,15 @@ def stepped(layout, tables, unit, fine=None):
 
     A `ValueError`: a block with no table, a weight that is no number, a weight of a block
     that is not of `fine` and that is no whole number, or a weight that does not fit into
-    32 bits in its unit.
+    32 bits in its unit, before or after the neurons become one. A chain with blocks of
+    `loose` is a `ValueError` too: its blocks read more groups in the training than in the
+    model, and the function does not take these away (`inner._tighten`).
     """
     unit = operator.index(unit)
     if not 1 <= unit < 2**31:
         raise ValueError("The unit must be 1 or more and below 2**31.")
+    if layout.chain.loose:
+        raise ValueError(f"The chain {layout.chain.name} has blocks of `loose`.")
     fine = _fine_of(layout, fine)
     whole = {}
     for block in layout.blocks:
@@ -898,6 +902,10 @@ def stepped(layout, tables, unit, fine=None):
             raise ValueError(f"A weight of the block {block.name} does not fit into 32 bits.")
         whole[block.name] = np.rint(table).astype(np.int64)
     _join_same(layout, whole)
+    for name, table in whole.items():
+        # A sum of the output weights of neurons that became one can be too large.
+        if table.size and not -(2**31) <= int(table.min()) <= int(table.max()) < 2**31:
+            raise ValueError(f"A weight of the block {name} does not fit into 32 bits.")
     return whole
 
 
@@ -920,8 +928,8 @@ def wire(model, task, tables, unit, fine):
     of the neuron gets its step. Each other block has plain neurons with whole-number
     weights.
 
-    A `ValueError`: a table that has no whole numbers, a block of `fine` with no table, or
-    what `trained.wire` and `paired` refuse.
+    A `ValueError`: a table that has no whole numbers, a weight that does not fit into 32
+    bits, a block of `fine` with no table, or what `trained.wire` and `paired` refuse.
     """
     fine = tuple(fine)
     if set(fine) - set(tables):
@@ -931,6 +939,9 @@ def wire(model, task, tables, unit, fine):
         table = np.asarray(table)
         if not np.issubdtype(table.dtype, np.integer):
             raise ValueError(f"The table of the block {name} must have whole numbers.")
+        # Before the change of the type: a number above 2**63 would become another number.
+        if table.size and not -(2**31) <= int(table.min()) <= int(table.max()) < 2**31:
+            raise ValueError(f"A weight of the block {name} does not fit into 32 bits.")
         table = table.astype(np.int64)
         learned[task, name] = (np.zeros_like(table) if name in fine else table, table)
     # The model with no edge from a source of a block of `fine` to its neurons: the pairs
@@ -1078,11 +1089,13 @@ def closest(fast, texts, rounds, on, threads=None):
     unit of the pairs.
 
     - The smallest sum less the threshold, of the rounds in which the sum is the threshold
-      or more: the pair gives its step in such a round.
+      or more: the pair gives its step in such a round if its gate is open.
     - The smallest threshold less the sum, of the rounds in which the sum is below the
       threshold.
 
-    A number is -1 if no round is of its kind. The sum of a pair has each input of its
+    These are the two sides of the threshold, before the gate: a round with a closed gate
+    counts too, so a number can be smaller than the distance that decides an output. A
+    number is -1 if no round is of its kind. The sum of a pair has each input of its
     neuron: the learned ones and the hand-written ones. Only the rounds count that read an
     output of the neuron `on` of the thresholds: in the other rounds a pair has no
     threshold. `rounds` has the number of rounds of each run, as for `reached`. The runs
