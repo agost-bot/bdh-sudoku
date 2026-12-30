@@ -26,7 +26,8 @@ problems. No search program and no teacher gets a question:
   make each clause of the formula true.
 - A run in a maze is good if it stops, and its moves make a way from the start to the
   goal: no wall, no cell two times, each step a step of a way of the made-up mazes, and
-  the cells that the model marks are the cells of this way.
+  the cells that the model marks are the cells of this way. A move that the run takes
+  back has the same check: no wall, and a step of a way of the made-up mazes.
 
 A seed has `tries` trainings at most. The training k of the seed s has the seed
 s + 10000 (k - 1): another lesson and other first weights. The first accepted training
@@ -42,9 +43,11 @@ comparison) and `threads` (those of the runs: each processor). A seed is from 0 
 or more. An argument that is there twice is an error.
 
 The links of a maze are those of the ways of the made-up mazes of the acceptance: `lesson`
-of them, or `runs` if this is more. With few mazes, some steps of the grid are in no way,
-and a right run with such a step is not good. The line of the hand-written model shows
-it: the acceptance is too strict if this model has a run that is not good.
+of them, or `runs` if this is more. So the acceptance of the maze reads the answers of
+more mazes than it runs: with the numbers of the logs, the ways of 2000 mazes, of which
+200 are run. With few mazes, some steps of the grid are in no way, and a right run with
+such a step is not good. The line of the hand-written model shows it: the acceptance is
+too strict if this model has a run that is not good.
 
 The first line of the output has the arguments. The second line has what each block
 reads: its own sources, and its groups more. With `compare`, a line with the comparison
@@ -60,6 +63,7 @@ this comparison. The last line of a seed has `accepted`: the number of its accep
 training, or null.
 """
 
+import contextlib
 import importlib.util
 import json
 import os
@@ -83,9 +87,10 @@ TASKS = {
 # trainings of one chain the seeds s, s + 1000, s + 2000 and so on, for the first weights.
 STRIDE = 10_000
 # The problems of the acceptance of a seed s have the seed ACCEPT + s. No lesson has it:
-# the lesson of a training with the seed t has the problems of the seeds t and t + 5
-# (`inner.PROBLEMS`), and t + 5 is under ACCEPT for each seed and each training that the
-# arguments allow.
+# the lesson of a training with the seed t has the problems of the seeds u and u + 5
+# (`inner.PROBLEMS`), where u is t + 10 n and n is the place of the task in
+# `trained.TASKS` (`inner.train`). u + 5 is under ACCEPT for each seed and each training
+# that the arguments allow.
 ACCEPT = 500_000
 
 
@@ -109,14 +114,16 @@ def good_formulas(model, formulas, threads):
     )
 
 
-def way_of(events, start):
+def way_of(events, start, walls, linked):
     """Return the way that the moves of a run make, as a list of cells, or None if the
     moves make none. `events` has the moves and the moves that the run takes back, in the
-    form of `maze.escape`. A move back must leave the last cell of the way, and no cell is
-    in the way two times."""
+    form of `maze.escape`. Each move goes from the last cell of the way to a cell that is
+    no wall (`walls`, for each cell), by a link of `linked`: a move that the run takes
+    back later too. A move back must leave the last cell of the way, and no cell is in the
+    way two times."""
     way = [start]
     for kind, cell in events:
-        if kind == "move" and cell not in way:
+        if kind == "move" and cell not in way and not walls[cell] and linked[way[-1], cell]:
             way.append(cell)
         elif kind == "back" and len(way) > 1 and way[-1] == cell:
             way.pop()
@@ -128,10 +135,10 @@ def way_of(events, start):
 def good_mazes(model, grids, linked, threads):
     """Return the number of the good runs of a model in some mazes (mazes, rows, columns).
 
-    A run is good if it stops with `done` and without `failed`, and if its moves make a
-    way (`way_of`) from the start to the goal with no wall, in which each step is a link
-    of `linked` (`maze_answers.links`), and if the cells that the model marks are the
-    cells of this way.
+    A run is good if it stops with `done` and without `failed`, if each of its moves goes
+    to a cell that is no wall by a link of `linked` (`maze_answers.links`), if the moves
+    make a way from the start to the goal (`way_of`), and if the cells that the model
+    marks are the cells of this way. A move that the run takes back is a move too.
     """
     fast = FastKernel(model)
     result = shared.walk(fast, grids, shared.ROUNDS, threads)
@@ -141,13 +148,13 @@ def good_mazes(model, grids, linked, threads):
             continue
         tokens = np.asarray(grid).ravel()
         start = int(np.flatnonzero(tokens == maze.START)[0])
-        way = way_of(shared.maze_events(fast, grid, int(result.rounds[number])), start)
-        if way is None or tokens[way[-1]] != maze.GOAL or (tokens[way] == maze.WALL).any():
+        events = shared.maze_events(fast, grid, int(result.rounds[number]))
+        way = way_of(events, start, tokens == maze.WALL, linked)
+        if way is None or tokens[way[-1]] != maze.GOAL:
             continue
         marked = np.zeros(len(tokens), dtype=bool)
         marked[way] = True
-        steps = linked[way[:-1], way[1:]].all()
-        good += bool(steps and np.array_equal(np.asarray(result.path[number], dtype=bool), marked))
+        good += bool(np.array_equal(np.asarray(result.path[number], dtype=bool), marked))
     return good
 
 
@@ -188,6 +195,19 @@ def compare_of(task, script, count, threads):
     if task == "sat":
         return lambda model, kind: script.compare(model, count, threads)
     return lambda model, kind: script.compare(model, count, threads, kind)
+
+
+@contextlib.contextmanager
+def blocks_of(task, blocks):
+    """Give a task other blocks for the time of a `with`: the trainings, the learned
+    tables and the model with them read `trained.BLOCKS`. After the `with`, the module has
+    its own blocks again, after an error too."""
+    kept = trained.BLOCKS
+    trained.BLOCKS = dict(kept) | {task: tuple(blocks)}
+    try:
+        yield
+    finally:
+        trained.BLOCKS = kept
 
 
 def main():
@@ -231,12 +251,23 @@ def main():
     )
     names = [name for chain in chains for name in (*chain.inner, *chain.taught)]
     own = {name: trained.block_of(task, name).sources for name in names}
-    more = {name: () for name in names}
+    blocks, more = trained.BLOCKS[task], {name: () for name in names}
     if reads == "wide":
         blocks, more = inner.wide_blocks(model, task, chains)
-        # From here on, the task has the blocks with the wider reads: the trainings, the
-        # learned tables and the model with them.
-        trained.BLOCKS = dict(trained.BLOCKS) | {task: blocks}
+    given = (task, size, size_name, model, chains, key, script, own, more)
+    numbers = (reads, seeds, tries, runs, lesson, count, device, threads)
+    # In the `with`, the task has the blocks with the wider reads.
+    with blocks_of(task, blocks):
+        seeds_of(*given, *numbers)
+
+
+def seeds_of(
+    task, size, size_name, model, chains, key, script, own, more,
+    reads, seeds, tries, runs, lesson, count, device, threads,
+):
+    """Print the lines of the output: the head, and the trainings of each seed (the text at
+    the head of the file). `own` and `more` have the own sources and the groups more of
+    each block, and `key` is the name of the comparison in a line."""
     head = f"task {task}, {size_name} size, reads {reads}, tries {tries}, runs {runs}"
     print(f"{head}, device {device}, lesson {lesson}, compare {count}", flush=True)
     told = {name: {"own": list(own[name]), "more": list(more[name])} for name in own}

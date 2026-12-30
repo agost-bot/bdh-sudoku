@@ -112,6 +112,9 @@ def test_what_each_block_reads_by_the_rule(task, models):
     before = tuple(trained.BLOCKS[task])
     blocks, more = inner.wide_blocks(models[task], task, CHAINS[task])
     assert more == MORE[task] and tuple(trained.BLOCKS[task]) == before
+    # The chains can come from something that gives them one time only.
+    assert inner.wide_blocks(models[task], task, iter(CHAINS[task])) == (blocks, more)
+    assert inner.given_groups(task, iter(CHAINS[task])) == GIVEN[task]
     assert [block.name for block in blocks] == [block.name for block in before]
     given = inner.given_groups(task, CHAINS[task])
     by_name = {block.name: block for block in before}
@@ -167,8 +170,14 @@ def test_a_group_with_hand_written_weights_to_a_block_is_no_group_more(models):
 
 def test_the_way_that_the_moves_of_a_run_make(script):
     """A move adds a cell, and a move back leaves the last cell. Each other list of moves
-    makes no way."""
-    way_of = script.way_of
+    makes no way. A move into a wall or by a step that is no link makes no way, also if
+    the run takes the move back."""
+    cells = 10
+    open_links = np.ones((cells, cells), dtype=bool)
+
+    def way_of(events, start, walls=(), links=open_links):
+        return script.way_of(events, start, np.isin(np.arange(cells), walls), links)
+
     assert way_of([], 3) == [3]
     assert way_of([("move", 4), ("move", 5)], 3) == [3, 4, 5]
     assert way_of([("move", 4), ("back", 4), ("move", 7)], 3) == [3, 7]
@@ -183,6 +192,18 @@ def test_the_way_that_the_moves_of_a_run_make(script):
     assert way_of([("error", 0), ("move", 4)], 3) is None
     # A cell that the run left can be in the way again.
     assert way_of([("move", 4), ("back", 4), ("move", 4)], 3) == [3, 4]
+    # A wall: in the way, and in a move that the run takes back. Another wall is no error.
+    assert way_of([("move", 4), ("move", 5)], 3, walls=[5]) is None
+    assert way_of([("move", 4), ("back", 4), ("move", 7)], 3, walls=[4]) is None
+    assert way_of([("move", 4), ("back", 4), ("move", 7)], 3, walls=[5, 8]) == [3, 7]
+    # A step that is no link: in the way, and in a move that the run takes back. A link
+    # has a direction, and a move back needs no link.
+    links = maze_answers.links([[3, 4, 5], [3, 7]], cells)
+    assert way_of([("move", 4), ("move", 5)], 3, links=links) == [3, 4, 5]
+    assert way_of([("move", 4), ("back", 4), ("move", 7)], 3, links=links) == [3, 7]
+    assert way_of([("move", 7), ("move", 4)], 3, links=links) is None
+    assert way_of([("move", 5), ("back", 5), ("move", 7)], 3, links=links) is None
+    assert way_of([("move", 4), ("move", 5)], 3, links=links.T) is None
 
 
 @pytest.mark.parametrize("task", ["sat", "maze"])
@@ -201,9 +222,8 @@ def test_each_run_of_the_hand_written_model_is_good(task, script, models):
 
 
 def test_the_problems_of_the_acceptance_have_a_seed_of_their_own(script, monkeypatch):
-    """The problems of the acceptance of the seed s have the seed 500000 + s. The lesson of
-    a training with the seed t has the problems of the seeds t and t + 5: the largest t
-    that the arguments allow, with its 5, is under 500000."""
+    """The problems of the acceptance of the seed s have the seed 500000 + s. The next test
+    has the seeds of the problems of a lesson."""
     seen = []
 
     def formulas(count, size, seed):
@@ -224,14 +244,46 @@ def test_the_problems_of_the_acceptance_have_a_seed_of_their_own(script, monkeyp
         ("maze", 50, SIZE, 500_004),
         ("maze", 70, SIZE, 500_004),
     ]
-    # The largest seed and the largest number of trainings that the script takes.
-    most_seed, most_tries = script.STRIDE - 1, 49
-    assert most_seed + script.STRIDE * (most_tries - 1) + 5 < script.ACCEPT
-    assert most_seed + script.STRIDE * most_tries + 5 >= script.ACCEPT
     drawn = inner.PROBLEMS["sat"]
     seen.clear()
     drawn.draw(3, SIZE, 11), drawn.fresh(3, SIZE, 11)
     assert [seed for *_, seed in seen] == [11, 16]
+
+
+@pytest.mark.parametrize("task", ["sat", "maze"])
+def test_no_lesson_has_the_seed_of_an_acceptance(task, script, models, monkeypatch):
+    """The lesson of a training with the seed t has the problems of the seeds u and u + 5,
+    where u is t + 10 n and n is the place of the task in `trained.TASKS`. For the largest
+    t that the arguments of the script allow, u + 5 is under the seeds of the acceptance.
+    The training is that of the module: it ends here when it asks for its second set."""
+    module = {"sat": sat_answers, "maze": maze_answers}[task]
+    planted, seen = module.planted, []
+
+    class Seen(Exception):
+        pass
+
+    def recorded(count, size, seed):
+        seen.append(seed)
+        if len(seen) == 2:
+            raise Seen
+        return planted(count, size, seed)
+
+    monkeypatch.setattr(module, "planted", recorded)
+    # The largest seed and the largest number of trainings that the script takes.
+    most_seed, most_tries = script.STRIDE - 1, script.ACCEPT // script.STRIDE - 1
+    assert (most_seed, most_tries) == (9_999, 49)
+    most = most_seed + script.STRIDE * (most_tries - 1)
+    states = {"random": 50, "few": 50 if task == "sat" else 0}
+    with pytest.raises(Seen):
+        inner.train(
+            SIZE, models[task], (task,), {task: CHAINS[task]}, searches=200, seed=most,
+            device="cpu", **states,
+        )  # fmt: skip
+    place = trained.TASKS.index(task)
+    assert place > 0 and seen == [most + 10 * place, most + 10 * place + 5]
+    assert seen[1] < script.ACCEPT <= seen[1] + script.STRIDE
+    # The same for the task with the last place, which has the largest seeds.
+    assert most + 10 * (len(trained.TASKS) - 1) + 5 < script.ACCEPT
 
 
 def test_the_good_runs_on_formulas(script, models, monkeypatch):
@@ -268,7 +320,8 @@ def test_the_good_runs_on_formulas(script, models, monkeypatch):
 def test_the_good_runs_in_mazes(script, models, monkeypatch):
     """A run is good if it stops with `done` and without `failed`, and if its moves make
     a way from the start to the goal with no wall, whose steps are links, and whose cells
-    are the cells that the model marks. Each case but the first two lacks one of these."""
+    are the cells that the model marks. A move that the run takes back is a move too: it
+    goes to no wall, and by a link. Each case but the first two lacks one of these."""
     assert (SIZE.rows, SIZE.columns) == (3, 4)
     grid = np.full((3, 4), maze.WALL, dtype=np.uint8)
     grid[0, :3] = maze.START, maze.FREE, maze.GOAL
@@ -279,6 +332,10 @@ def test_the_good_runs_in_mazes(script, models, monkeypatch):
     way = [("move", 1), ("move", 2)]
     back = [("move", 1), ("move", 5), ("back", 5), ("move", 2)]
     wall = [("move", 4), ("move", 5), ("move", 1), ("move", 2)]
+    # Moves that the run takes back: into the wall of the cell 4, by a link, and to the
+    # cell 5, which is no wall, by a step that is no link.
+    wall_back = [("move", 4), ("back", 4), ("move", 1), ("move", 2)]
+    step_back = [("move", 5), ("back", 5), ("move", 1), ("move", 2)]
     # Each case: the moves, the cells that the model marks, `done` and `failed`, and if
     # the run is good. The run of the case k stops in the round 30 + k: the third case
     # has no stop.
@@ -297,7 +354,12 @@ def test_the_good_runs_in_mazes(script, models, monkeypatch):
         # The model marks one cell more, and one cell less.
         (way, [0, 1, 2, 5], True, False, False),
         (way, [0, 2], True, False, False),
+        # A wall and a step that is no link, in a move that the run takes back.
+        (wall_back, [0, 1, 2], True, False, False),
+        (step_back, [0, 1, 2], True, False, False),
     ]
+    assert linked[0, 4] and grid.ravel()[4] == maze.WALL
+    assert not linked[0, 5] and grid.ravel()[5] == maze.FREE
     rounds = np.array([-1 if number == 2 else 30 + number for number in range(len(cases))])
     marks = np.zeros((len(cases), cells), dtype=bool)
     for number, case in enumerate(cases):
@@ -324,7 +386,7 @@ def test_the_good_runs_in_mazes(script, models, monkeypatch):
     assert script.good_mazes(models["maze"], grids, linked, 2) == 2
     assert sum(case[4] for case in cases) == 2
     # The function reads the moves of the runs that stop with `done` and without `failed`.
-    assert asked == [30, 31, 35, 36, 37, 38, 39, 40]
+    assert asked == [30, 31, 35, 36, 37, 38, 39, 40, 41, 42]
     # Each case alone, and the two cases of the links with other links.
     for number, case in enumerate(cases):
         one = types.SimpleNamespace(
@@ -338,6 +400,10 @@ def test_the_good_runs_in_mazes(script, models, monkeypatch):
         if number in (0, 8):
             other = maze_answers.links([[0, 2]], cells)
             assert script.good_mazes(models["maze"], grids[:1], other, 2) == (number == 8)
+        if number == 12:
+            # With the link from the start to the cell 5, the run is good.
+            other = maze_answers.links([[0, 1, 2], [0, 5]], cells)
+            assert script.good_mazes(models["maze"], grids[:1], other, 2) == 1
 
 
 def test_the_comparison_of_a_task(script):
@@ -411,7 +477,10 @@ def test_the_lines_of_the_script(task, script, models, monkeypatch, capsys):
         assert given.count == model.count and size == SIZE and len(learned) == len(own)
         return WIRED
 
-    monkeypatch.setattr(trained, "BLOCKS", dict(trained.BLOCKS))
+    # The script gives the task other blocks for its trainings, and the module has its own
+    # table again after them: this test does not put it back between two runs.
+    module = trained.BLOCKS
+    monkeypatch.setattr(trained, "BLOCKS", module)
     monkeypatch.setattr(inner, "train", made_up)
     monkeypatch.setattr(inner, "wire", wire)
     monkeypatch.setattr(script, "problems_of", problems_of)
@@ -441,7 +510,7 @@ def test_the_lines_of_the_script(task, script, models, monkeypatch, capsys):
         assert blocks == wide and blocks != own
         assert tasks == (task,) and some == {task: chains}
         assert options == {"searches": 30, "device": "cuda", "seed": options["seed"]} | states
-    assert tuple(trained.BLOCKS[task]) == wide
+    assert trained.BLOCKS is module and tuple(trained.BLOCKS[task]) == own
     lines = [json.loads(line) for line in lines]
     count = len(chains)
     # A seed: the line of the hand-written model, then each training, then the result.
@@ -485,7 +554,6 @@ def test_the_lines_of_the_script(task, script, models, monkeypatch, capsys):
     counted.clear()
     goods |= {6: [9, 9]}
     asked["compare"] = 0
-    monkeypatch.setattr(trained, "BLOCKS", dict(trained.BLOCKS) | {task: own})
     head, reads, *lines = run(
         script, monkeypatch, capsys, f"task={task}", "seeds=6", "reads=own", "runs=9",
         "lesson=30", "threads=3",
@@ -493,10 +561,27 @@ def test_the_lines_of_the_script(task, script, models, monkeypatch, capsys):
     assert head == (
         f"task {task}, small size, reads own, tries 8, runs 9, device cpu, lesson 30, compare 0"
     )
-    assert all(not one["more"] for one in json.loads(reads)["reads"].values())
-    assert [call[0] for call in calls] == [own] and tuple(trained.BLOCKS[task]) == own
+    assert json.loads(reads) == {
+        "reads": {name: {"own": list(by_name[name].sources), "more": []} for name in more}
+    }
+    assert [call[0] for call in calls] == [own] and trained.BLOCKS is module
     assert len(lines) == 1 + count + 2 and key not in json.loads(lines[-2])
     assert json.loads(lines[-1]) == {"seed": 6, "accepted": 1}
+    # An error in a training: the module has its own table after it too.
+    calls.clear()
+
+    def broken(*given, **named):
+        calls.append(tuple(trained.BLOCKS[task]))
+        raise RuntimeError("A training with an error.")
+
+    monkeypatch.setattr(inner, "train", broken)
+    goods |= {6: [9]}
+    with pytest.raises(RuntimeError, match="A training with an error."):
+        run(
+            script, monkeypatch, capsys, f"task={task}", "seeds=6", "runs=9", "lesson=30",
+            "threads=3",
+        )  # fmt: skip
+    assert calls == [wide] and trained.BLOCKS is module
 
 
 def test_the_weights_from_the_groups_more(script, models, monkeypatch):

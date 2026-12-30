@@ -1288,7 +1288,7 @@ def wide_blocks(model, task, chains):
     right in each state, and wrong in a run of the model. Nothing in a lesson shows this:
     runs of the model show it (`experiments/wide_reads`).
     """
-    by_name = {block.name: block for block in trained.BLOCKS[task]}
+    by_name, chains = {block.name: block for block in trained.BLOCKS[task]}, tuple(chains)
     given, sizes, more = given_groups(task, chains), sizes_of(model, task), {}
     for chain in chains:
         names = (*chain.inner, *chain.taught)
