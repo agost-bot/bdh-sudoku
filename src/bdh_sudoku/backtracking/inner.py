@@ -1248,6 +1248,69 @@ class Layout:
         return sum(self.slots[name] for name in pool)
 
 
+def given_groups(task, chains):
+    """Return the given groups of some chains of a task, each one time, in their order.
+
+    A given group is a group that a lesson gives to a block of one of the chains: a source
+    of a block of a chain that is no target of an inner block of the same chain. The
+    target of a chain can be a given group of another chain.
+    """
+    by_name = {block.name: block for block in trained.BLOCKS[task]}
+    given = []
+    for chain in chains:
+        blocks = [by_name[name] for name in (*chain.inner, *chain.taught)]
+        made = {name for one in chain.inner for name in by_name[one].targets}
+        given += [name for block in blocks for name in block.sources if name not in made]
+    return tuple(dict.fromkeys(given))
+
+
+def wide_blocks(model, task, chains):
+    """Return the blocks of a task with wider reads for the blocks of some chains, and the
+    groups more of each of these blocks.
+
+    `trained.BLOCKS` has a list of what each block reads, and each list is written by
+    hand. Here one rule gives the groups more, and it knows no task: each block of the
+    chains reads, after its own sources, each given group of the chains (`given_groups`)
+    that is no target of a block of its own chain. One kind of group is left out: a group
+    from which the hand-written model has weights to the neurons of the block. A normal
+    training leaves these weights written by hand (`trained.other_inputs`), and
+    `trained.wire` would remove them with the group as a source.
+
+    The first result has each block of `trained.BLOCKS[task]`, in its order: a module that
+    has it as the blocks of the task trains and wires the chains with the wider reads. The
+    second result is a dictionary from the name of a block of the chains to its groups
+    more. The own sources of a block stay: a block of a chain reads the inner blocks of
+    the chain through them.
+
+    The lists say more than which groups matter. In the model, an inner neuron gives its
+    output one round after the groups that it reads. A lesson has single states: a block
+    that reads an inner block and also the groups of that block can learn a rule that is
+    right in each state, and wrong in a run of the model. Nothing in a lesson shows this:
+    runs of the model show it (`experiments/wide_reads`).
+    """
+    by_name, chains = {block.name: block for block in trained.BLOCKS[task]}, tuple(chains)
+    given, sizes, more = given_groups(task, chains), sizes_of(model, task), {}
+    for chain in chains:
+        names = (*chain.inner, *chain.taught)
+        targets = {name for one in names for name in by_name[one].targets}
+        for name in names:
+            block = by_name[name]
+            extra = tuple(g for g in given if g not in block.sources and g not in targets)
+            wide = dataclasses.replace(block, sources=block.sources + extra)
+            table, begin, free = np.asarray(trained.hand(model, task, wide)), 0, []
+            for group in wide.sources:
+                part = table[:, begin : begin + sizes[group]]
+                if group in extra and not part.any():
+                    free.append(group)
+                begin += sizes[group]
+            more[name] = tuple(free)
+    blocks = tuple(
+        dataclasses.replace(block, sources=block.sources + more.get(block.name, ()))
+        for block in trained.BLOCKS[task]
+    )
+    return blocks, more
+
+
 def sizes_of(model, task):
     """Return the number of neurons of each group of a task in a model for three tasks."""
     first = f"{task}."
