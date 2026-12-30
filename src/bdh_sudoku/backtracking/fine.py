@@ -150,11 +150,15 @@ def paired(model, neurons, on, unit=1, extra=None):
     neuron of `model`.
 
     A `ValueError`: a model that has pairs already, a unit below 1 or of 2**31 or more, a
-    number that is not a whole number or does not fit into 64 bits, a weight to a pair that
-    does not fit into 32 bits, a neuron that is not in the model, a neuron that is there
+    number that is not a whole number or does not fit into 64 bits, a weight of the model
+    that does not fit into 32 bits, a neuron that is not in the model, a neuron that is there
     twice, that is the key of a synapse, that has a constant input or an input from the text,
     a neuron of `on` that is a pair itself, `extra` with another number of arrays than three,
     or an extra edge that does not go to a pair.
+
+    The weights of the result are not checked here: a weight times the unit, or with an
+    extra edge, can be too large for 32 bits. The kernel refuses such a model
+    (`fast.FastKernel`).
     """
     if isinstance(model, Paired):
         raise ValueError("The model has pairs already: one call makes all pairs of a model.")
@@ -192,10 +196,16 @@ def paired(model, neurons, on, unit=1, extra=None):
         _whole(part, "The numbers of the edges of the model")
         for part in (model.gx_target, model.gx_source, model.gx_weight)
     )
-    into = place[target] >= 0
-    if (np.abs(weight[into]) >= 2**31).any():
-        raise ValueError("A weight to a pair does not fit into 32 bits.")
-    weight = np.where(into, weight * unit, weight)
+    gates = [
+        _whole(part, "The numbers of the gates of the model")
+        for part in (model.gy_target, model.gy_value, model.gy_weight)
+    ]
+    # With weights of 32 bits, the product with the unit fits into 64 bits, and so does the
+    # opposite of a weight. The smallest number of 64 bits has no opposite.
+    for part in (weight, gates[2]):
+        if len(part) and not -(2**31) <= part.min() <= part.max() < 2**31:
+            raise ValueError("A weight of the model does not fit into 32 bits.")
+    weight = np.where(place[target] >= 0, weight * unit, weight)
     if extra is not None:
         extra = tuple(extra)
         if len(extra) != 3:
@@ -222,10 +232,6 @@ def paired(model, neurons, on, unit=1, extra=None):
     size = count + pairs
     error = "An edge names a neuron that the model has not."
     gx = graph._coalesce([target], [source], [weight], size, size, error)
-    gates = (
-        _whole(part, "The numbers of the gates of the model")
-        for part in (model.gy_target, model.gy_value, model.gy_weight)
-    )
     gy = graph._coalesce(*([part] for part in _both(*gates, place, over)), size, size, error)
     gs_value, gs_key = (
         _whole(part, "The numbers of the synapses of the model")
@@ -509,11 +515,14 @@ def reached(fast, texts, rounds, parts, wipe=False, threads=None):
     """Return what the neurons of some blocks read in the runs of a model on some texts, and
     how wrong their sums are.
 
-    `rounds` has the number of rounds of each run: a run with 0 or less is left out. `parts`
-    has three things for each block, as `weight_errors` gives them: the neurons of the
-    block, its sources, and the errors of the weights (neurons, sources) or None. A source
-    is a neuron of the model before the pairs, and a pair is one neuron: a model with pairs
-    needs a `Kernel`. No source has an input from the text.
+    `rounds` has the number of rounds of each run: a run with 0 or less is left out. For a
+    run that stops, this is the number of `shared.run`: the round with this number reads the
+    outputs of the last round of the count. A smaller number counts the outputs of its last
+    round too, as if a next round read them. `parts` has three things for each block, as
+    `weight_errors` gives them: the neurons of the block, its sources, and the errors of the
+    weights (neurons, sources) or None. A source is a neuron of the model before the pairs,
+    and a pair is one neuron: a model with pairs needs a `Kernel`. No source has an input
+    from the text.
 
     The result has three whole numbers for each block (blocks, 3), each the largest of all
     rounds of all runs:
@@ -525,6 +534,10 @@ def reached(fast, texts, rounds, parts, wipe=False, threads=None):
 
     The rounds are those whose outputs the next round reads. With `wipe`, the test of the
     memory of `shared.run` sets the outputs of some rounds to 0 before a round reads them.
+
+    The sums are calculated with 64-bit fractions, which are exact for whole numbers below
+    2**53. An `OverflowError`: the errors of a neuron, each times the largest output of a
+    run, can add up to 2**52 or more.
     """
     model = fast.model
     count = _before(model)
@@ -539,6 +552,12 @@ def reached(fast, texts, rounds, parts, wipe=False, threads=None):
         asked = np.concatenate([watched, [quiet]])
     columns = [np.searchsorted(watched, part[1]) for part in parts]
     tables = [None if part[2] is None else part[2].T.astype(np.float64) for part in parts]
+    # The largest sum of the sizes of the errors of a neuron. As a fraction it is right to
+    # some parts in 2**53: the check below leaves room for this.
+    most = max(
+        (float(np.abs(table).sum(axis=0).max()) for table in tables if table is not None),
+        default=0.0,
+    )
     lines = [shared.tokens_of(text) for text in texts]
 
     def work(number):
@@ -551,6 +570,8 @@ def reached(fast, texts, rounds, parts, wipe=False, threads=None):
             place = int(np.flatnonzero(asked == quiet)[0])
             fired = fired[~np.isin(fired[:, 0], _unread(fired, place))]
             fired = fired[fired[:, 1] < len(watched)]
+        if len(fired) and most * float(fired[:, 2].max()) >= 2.0**52:
+            raise OverflowError("A sum of the errors can be too large for an exact number.")
         dense = np.zeros((_ROUNDS_AT_ONCE, len(watched)))
         for start in range(0, limit, _ROUNDS_AT_ONCE):
             part = fired[np.searchsorted(fired[:, 0], start) :]
