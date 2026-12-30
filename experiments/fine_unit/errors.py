@@ -1,29 +1,32 @@
 """Whole searches with learned sums that are wrong by a known amount, and no training.
 
-The script takes the hand-written model. It makes learned outputs into pairs with a fine unit
+The script takes the hand-written model. It makes learned neurons into pairs with a fine unit
 (`fine.paired`): each weight to such a neuron is multiplied by the unit, as a trained weight in
-steps of 1 / unit would be stored. Then it adds an error to each sum, a share of the unit of
-the rule, and runs the model on made-up problems. A run is the same as the run of the
-hand-written model if both stop in the same round with the same answer, and the same neurons
-have an output in each round.
+steps of 1 / unit is stored. Then it adds an error to each sum, a share of the unit of the
+rule, and runs the model on made-up problems. `fine.compare` says for each run if it is the
+same as the run of the hand-written model: the two stop in the same round with the same
+answer, and the same neurons have an output in each round.
 
 The errors, each for each share of `SHARES`:
 
 - "too large": the sum of each neuron is too large by the share, in each round.
 - "too small": too small by the share.
 - "random signs": too large for a random half of the neurons and too small for the others.
-- "random weights": each weight from a source of the block has a random error, also a weight
-  that the hand-written rule does not have. The errors of the weights of one neuron add up
-  to the share at most, for the largest outputs of its sources.
+- "random weights": the weights from the sources of the block have random errors, also a
+  weight that the hand-written rule does not have (`fine.weight_errors`). The sum of a neuron
+  is too large by the share in one state of its sources and too small by the share in
+  another.
 
 A share below one half must change no run: the threshold of a pair is one half. The shares of
 `PLANTED` are above one half. They must change runs: they show that the comparison can fail.
 
-The neurons with pairs, in two sets:
+The neurons with pairs, in three sets:
 
 - "border": the groups that a hand-written neuron reads. The neurons of the inner blocks of
   the chains (`inner.SHARED_CHAINS`) keep their whole numbers.
-- "each": each learned group whose readers need 0 or 1 only (`fine.learned_groups`).
+- "each": each learned group but the two counts of the Sudoku (`fine.AMOUNTS`).
+- "each and the counts", for the Sudoku: each learned group, in the model in which `open`
+  reads one count (`fine.open_from_one_count`).
 
 Run it from the root of the repository:
 
@@ -47,7 +50,7 @@ SHARES = (0.02, 0.30, 0.45)
 # Shares above the threshold of a pair: each must change runs.
 PLANTED = (0.60,)
 KINDS = ("too large", "too small", "random signs", "random weights")
-SETS = ("border", "each")
+SETS = ("border", "each", "each and the counts")
 
 
 def blocks_of(task, groups):
@@ -86,37 +89,36 @@ def main():
     size, pool = fine.SIZES[name]
     model = fine.hand_model(name)
     first = fast.FastKernel(model)
-    rounds = fine.ROUNDS[name]
     print(f"size {name}: {size}, pool {pool}, {model.count} neurons")
     for task in tasks:
         texts = fine.texts(task, size, count, fine.SEED + 10 * trained.TASKS.index(task))
         read = model.groups[fine.READ[task]]
         on = model.groups[f"{task}.on"]
         for wipe in (False, True):
-            base = fine.trace(first, texts, read, rounds, wipe)
+            base = fine.trace(first, texts, read, fine.ROUNDS[name], wipe)
             how = ", with each output set to 0 at each rest" if wipe else ""
             print(f"\n{task}{how}: {fine.summary(texts, base.runs)}")
-            for which in SETS:
-                groups = fine.learned_groups(task, inner_too=which == "each")
+            for which in SETS[: 3 if fine.AMOUNTS[task] else 2]:
+                counts = which == SETS[2]
+                groups = fine.learned_groups(task, inner_too=which != SETS[0], counts=counts)
                 neurons = fine.group_neurons(model, task, groups)
+                start = fine.open_from_one_count(model) if counts else model
                 print(f"  {which}: {len(neurons)} pairs, the groups {', '.join(groups)}")
+                changed = set()
 
-                def case(unit, share, kind, neurons=neurons, groups=groups, base=base, wipe=wipe):
+                def case(unit, share, kind, neurons=neurons, groups=groups, start=start,
+                         base=base, wipe=wipe, changed=changed):
                     # The same errors with the test of the memory and without it.
                     rng = np.random.default_rng([fine.SEED, unit, int(1000 * share)])
                     extra = errors(model, task, groups, int(share * unit), kind, rng, base.largest)
-                    changed = fine.paired(model, neurons, on, unit, extra)
                     try:
-                        second = fast.FastKernel(changed)
+                        second = fine.Kernel(fine.paired(start, neurons, on, unit, extra))
                     except ValueError as error:
                         return f"no run: {error}"
-                    result = fine.compare(base, second, texts, read, rounds, wipe)
-                    text = f"{result['same_neurons']} of {result['runs']} runs the same"
-                    if result["same_end"] != result["same_neurons"]:
-                        text += f" ({result['same_end']} end in the same way)"
-                    if result["overflow"]:
-                        text += " (a number of a run does not fit into 64 bits)"
-                    return text
+                    result = fine.compare(base, second, texts, read, wipe)
+                    if share < 0.5:
+                        changed.update(result["changed"])
+                    return fine.verdict(result)
 
                 print(f"    unit 1, no error: {case(1, 0.0, '')}")
                 for unit in UNITS:
@@ -129,6 +131,8 @@ def main():
                         for kind in KINDS[:2]:
                             print(f"    unit {unit}, error {share:.2f}, {kind}, must change runs: "
                                   f"{case(unit, share, kind)}")
+                print(f"    other numbers in a same run of these cases: "
+                      f"{', '.join(sorted(changed)) or '-'}")
 
 
 if __name__ == "__main__":

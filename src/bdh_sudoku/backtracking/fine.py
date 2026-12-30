@@ -1,4 +1,4 @@
-"""A learned output as a pair of neurons: an exact 0 or 1 from a sum that is a little wrong.
+"""A learned output as a pair of neurons: an exact step from a sum that is a little wrong.
 
 A learned neuron of `trained.py` has whole-number weights. Its input is then exact, and the
 hand-written search reads it as it is. This module is for learned weights in a finer unit, for
@@ -6,17 +6,22 @@ example steps of 1/65,536. The sum of such weights can be 1.02 where the rule sa
 cannot read that: a rest of 0.02 is an output where the rule says none.
 
 `paired` changes a model so that a neuron T becomes a pair of neurons, T and a new neuron
-`over`. With the unit D and the threshold c = D / 2, and Z the sum of the inputs of T in the
-unit 1 / D:
+`over`. With the unit D and the threshold c = D / 2, with Z the sum of the inputs of T in the
+unit 1 / D, and with h the output of the neuron `on` of the thresholds:
 
-    x of T      = relu(Z - c + 1)
-    x of `over` = relu(Z - c)
+    x of T      = relu(Z + (1 - c) * h)
+    x of `over` = relu(Z - c * h)
 
-Both read the same inputs in the same round, and each reader of T reads `over` with the
-opposite weight. The reader gets the difference. All numbers are whole numbers, so the
-difference is exactly 1 if Z is c or more, and exactly 0 if not. A sum that is wrong by less
-than half a unit of the rule gives the output of the rule. The pair adds no round: T fires in
-the round in which it fired before.
+Both read the same inputs in the same round and have the same gate g, and each reader of T
+reads `over` with the opposite weight. The reader gets the difference of the two outputs. All
+numbers are whole numbers. So, while h is 1, the difference is exactly g if Z is c or more, and
+exactly 0 if not: a step at the threshold, times the gate that T had before. A sum that is
+wrong by less than half a unit of the rule gives the step of the rule. While h is 0, the two
+have the same x, and the difference is 0. The pair adds no round: T fires in the round in which
+it fired before.
+
+The gate is not changed. For most learned neurons it is 0 or 1, and the difference is then 0
+or 1. The gate of `force` of the formulas is a count, and so is the difference.
 
 What a pair copies, for each neuron T:
 
@@ -30,9 +35,12 @@ A neuron that is the key of a synapse cannot be a pair: the Hebbian rule multipl
 the key into the synapse when it writes and again when it reads, and the difference of two
 products is not the product of the difference. `paired` refuses such a neuron.
 
-The output of a pair is 0 or 1. A neuron whose readers need a larger number (a count) cannot
-be a pair with one threshold. `experiments/fine_unit/README.md` has the list of the learned
-outputs of the three tasks and what the readers of each need.
+A program that reads the outputs of a run must take the difference too. `Kernel` is the C
+kernel for a model with pairs: its `firings` gives each pair as its one neuron. The functions
+of `shared.py` that read the guesses of a run (`shared.maze_events` reads `maze.step`) need it.
+
+`experiments/fine_unit/README.md` has the list of the learned outputs of the three tasks and
+what the readers of each need.
 
 `hand_model` and `texts` give the models and the made-up problems of the experiment.
 `bias_errors` and `weight_errors` make sums that are wrong by a known amount, for a test with
@@ -43,31 +51,45 @@ counts the runs that are the same.
 
 import dataclasses
 import hashlib
+import operator
 import os
 from concurrent.futures import ThreadPoolExecutor
 
 import numpy as np
 
-from bdh_sudoku.backtracking import graph, inner, maze, shared, trained
+from bdh_sudoku.backtracking import fast, graph, inner, maze, shared, trained
 
 # The sizes of the two models of the experiment, and the places of the pool of the Sudoku of
 # each. The small one is the model of the small trainings. The full one has a Sudoku of 81
-# cells: the search of the small Sudoku takes no guess back.
+# cells: the search of the small Sudoku takes almost no guess back.
 SIZES = {
     "small": (inner.SMALL_SIZES, 8),
     "full": (shared.Sizes(3, 16, 16, 50, 240), 0),
 }
-# The limit of rounds of a run of each model. The longest run of the hand-written models is
+# The limit of rounds of a run of the hand-written model of each size. Its longest run is
 # much shorter.
 ROUNDS = {"small": 200_000, "full": 4_000_000}
 # The group that says the answer of each task.
 READ = {"sudoku": "sudoku.answer", "maze": "maze.path", "sat": "sat.answer"}
 # The seed of the made-up problems of the experiment.
 SEED = 7_000
-# The learned groups whose readers need a number larger than 1 (the list of
-# `experiments/fine_unit/outputs.py`): they cannot be pairs. Each is a neuron of an inner block
-# of a chain of `inner.SHARED_CHAINS`: only learned neurons read it.
+# The two counts of the guess of the Sudoku. With the hand-written weights of their readers
+# they cannot be pairs: `open` reads the difference of the two numbers. They can be pairs in
+# the model of `open_from_one_count`. Only learned neurons read them.
 AMOUNTS = {"sudoku": ("two_up", "three_up"), "maze": (), "sat": ()}
+# The learned groups that a program outside the model reads, with the function that reads
+# each. Such a program needs the `Kernel` of this module for a model with pairs.
+READ_OUTSIDE = {"maze.step": "shared.maze_events"}
+# A puzzle of 81 cells with no solution: the plain search `search.search` finds none. The
+# search of the hand-written model takes back 58 guesses before it says so. It is no puzzle of
+# the dataset: each puzzle of the dataset has a solution.
+NO_ANSWER = (
+    "100007090030020008009600500005300900010080002600004000300000010040000007007000309"
+)
+
+
+# The two fields of a `Paired` with the neurons of its pairs.
+PAIR = ("low", "over")
 
 
 @dataclasses.dataclass(frozen=True)
@@ -82,9 +104,18 @@ class Paired(graph.Model):
 
 
 def cut_of(unit):
-    """Return the threshold of a pair for the unit 1 / `unit`: the smallest sum that gives 1.
-    It is half of the unit of the rule, and 1 for the unit 1."""
+    """Return the threshold of a pair for the unit 1 / `unit`: the smallest sum that gives the
+    step. It is half of the unit of the rule, and 1 for the unit 1."""
     return (int(unit) + 1) // 2
+
+
+def _whole(values, what):
+    """Return some numbers as a flat array of 64-bit whole numbers. Numbers of another kind
+    are a `ValueError`: a fraction is not cut."""
+    values = np.asarray(values)
+    if values.size and not np.issubdtype(values.dtype, np.integer):
+        raise ValueError(f"{what} must be whole numbers.")
+    return values.astype(np.int64).ravel()
 
 
 def _both(first, second, weight, place, over):
@@ -112,37 +143,60 @@ def paired(model, neurons, on, unit=1, extra=None):
     neuron for each neuron of `neurons`, or one for all. `unit` is the number D: each weight
     of gx to a neuron of `neurons` is multiplied by it. `extra` has more edges of gx to these
     neurons, in the unit 1 / D: three arrays, the targets, the sources and the weights. A
-    test gives the errors of the weights in this way.
+    test gives the errors of the weights in this way. Each neuron of the arguments is a
+    neuron of `model`.
 
-    A `ValueError`: a neuron that is there twice, that is the key of a synapse, that has a
-    constant input or an input from the text, or a neuron of `on` that is a pair itself.
+    A `ValueError`: a model that has pairs already, a unit below 1 or of 2**31 or more, a
+    number that is not a whole number, a neuron that is not in the model, a neuron that is
+    there twice, that is the key of a synapse, that has a constant input or an input from the
+    text, a neuron of `on` that is a pair itself, or an extra edge that does not go to a pair.
     """
-    neurons = np.asarray(neurons, dtype=np.int64).ravel()
+    if isinstance(model, Paired):
+        raise ValueError("The model has pairs already: one call makes all pairs of a model.")
+    try:
+        unit = operator.index(unit)
+    except TypeError:
+        raise ValueError("The unit must be a whole number.") from None
+    if not 1 <= unit < 2**31:
+        raise ValueError("The unit must be 1 or more and below 2**31.")
+    neurons = _whole(neurons, "The neurons of the pairs")
     count, pairs = model.count, len(neurons)
-    if unit < 1:
-        raise ValueError("The unit must be 1 or more.")
     if pairs and not 0 <= neurons.min() <= neurons.max() < count:
         raise ValueError("A neuron of a pair is not in the model.")
     if len(np.unique(neurons)) != pairs:
         raise ValueError("A neuron can be one pair only.")
-    on = np.broadcast_to(np.asarray(on, dtype=np.int64).ravel(), neurons.shape)
-    place = np.full(count + pairs, -1, dtype=np.int64)
+    on = _whole(on, "The neurons of the thresholds")
+    if len(on) and not 0 <= on.min() <= on.max() < count:
+        raise ValueError("A neuron of a threshold is not in the model.")
+    on = np.broadcast_to(on, neurons.shape)
+    place = np.full(count, -1, dtype=np.int64)
     place[neurons] = np.arange(pairs)
     over = count + np.arange(pairs)
     if (place[model.gs_key] >= 0).any():
         raise ValueError("A neuron that is the key of a synapse cannot be a pair.")
-    if model.drive[neurons].any() or np.asarray(model.encoder)[:, neurons].any():
+    if np.asarray(model.drive)[neurons].any() or np.asarray(model.encoder)[:, neurons].any():
         raise ValueError("A neuron with a constant input or an input from the text is no pair.")
     if (place[on] >= 0).any():
         raise ValueError("The neuron of a threshold cannot be a pair.")
     sizes = shared.sizes(model)
     cut = cut_of(unit)
 
-    target, source = model.gx_target, model.gx_source
-    weight = np.where(place[target] >= 0, model.gx_weight * int(unit), model.gx_weight)
+    # The weights as 64-bit numbers before the product with the unit: an array of the model
+    # can have a smaller kind of number.
+    target, source, weight = (
+        np.asarray(part).astype(np.int64)
+        for part in (model.gx_target, model.gx_source, model.gx_weight)
+    )
+    weight = np.where(place[target] >= 0, weight * unit, weight)
     if extra is not None:
-        more = [np.asarray(part, dtype=np.int64).ravel() for part in extra]
-        if len(more[0]) and (place[more[0]] < 0).any():
+        names = ("The targets", "The sources", "The weights")
+        more = [_whole(part, f"{name} of the extra edges") for part, name in zip(extra, names)]
+        if len({len(part) for part in more}) != 1 or len(more) != 3:
+            raise ValueError("The extra edges are three arrays of one length.")
+        ends = np.concatenate(more[:2])
+        if len(ends) and not 0 <= ends.min() <= ends.max() < count:
+            raise ValueError("A neuron of an extra edge is not in the model.")
+        if (place[more[0]] < 0).any():
             raise ValueError("An extra edge must go to a neuron of a pair.")
         target, source, weight = (
             np.concatenate(both) for both in zip((target, source, weight), more, strict=True)
@@ -154,16 +208,21 @@ def paired(model, neurons, on, unit=1, extra=None):
     size = count + pairs
     error = "An edge names a neuron that the model has not."
     gx = graph._coalesce([target], [source], [weight], size, size, error)
-    gates = _both(model.gy_target, model.gy_value, model.gy_weight, place, over)
-    gy = graph._coalesce(*([part] for part in gates), size, size, error)
-    stored = place[model.gs_value] >= 0
-    values = [model.gs_value, over[place[model.gs_value[stored]]]]
-    keys = [model.gs_key, model.gs_key[stored]]
+    gates = (
+        np.asarray(part).astype(np.int64)
+        for part in (model.gy_target, model.gy_value, model.gy_weight)
+    )
+    gy = graph._coalesce(*([part] for part in _both(*gates, place, over)), size, size, error)
+    gs_value, gs_key = (
+        np.asarray(part).astype(np.int64) for part in (model.gs_value, model.gs_key)
+    )
+    stored = place[gs_value] >= 0
+    values = [gs_value, over[place[gs_value[stored]]]]
+    keys = [gs_key, gs_key[stored]]
     ones = [np.ones(len(part), dtype=np.int64) for part in values]
     gs_value, gs_key, _ = graph._coalesce(values, keys, ones, size, size, error)
 
     fields = {field.name: getattr(model, field.name) for field in dataclasses.fields(model)}
-    fields.pop("low", None), fields.pop("over", None)
     encoder = np.asarray(model.encoder)
     fields |= {
         "count": size,
@@ -172,12 +231,69 @@ def paired(model, neurons, on, unit=1, extra=None):
             [encoder, np.zeros((encoder.shape[0], pairs), dtype=encoder.dtype)], axis=1
         ),
         "sizes": sizes,
-        "low": np.concatenate([getattr(model, "low", neurons[:0]), neurons]),
-        "over": np.concatenate([getattr(model, "over", neurons[:0]), over]),
+        "low": neurons,
+        "over": over,
     }
     names = ("gx_target", "gx_source", "gx_weight", "gy_target", "gy_value", "gy_weight")
     fields |= dict(zip(names, (*gx, *gy), strict=True)) | {"gs_value": gs_value, "gs_key": gs_key}
     return Paired(**fields)
+
+
+class Kernel(fast.FastKernel):
+    """The C kernel of a model with pairs. `firings` gives each pair as its one neuron: the
+    output of the first neuron less the output of the second. So a program that reads the
+    outputs of a run, such as `shared.maze_events`, reads the model with the pairs as it
+    reads the model before. A model with no pair runs as with `fast.FastKernel`."""
+
+    def firings(self, tokens, rounds, neurons, wipe=None):
+        """Return the outputs of some neurons that are not 0, as `FastKernel.firings` does,
+        in the order of the rounds and then of the places in `neurons`. `neurons` are
+        neurons of the model before the pairs, each one time."""
+        model = self.model
+        low, over = (np.asarray(getattr(model, name, ()), dtype=np.int64) for name in PAIR)
+        neurons = np.asarray(neurons, dtype=np.int64).ravel()
+        count = model.count - len(over)
+        if len(neurons) and not 0 <= neurons.min() <= neurons.max() < count:
+            raise ValueError("A neuron number is not in the model before the pairs.")
+        if len(np.unique(neurons)) != len(neurons):
+            raise ValueError("A neuron is there twice.")
+        place = np.full(count, -1, dtype=np.int64)
+        place[low] = np.arange(len(low))
+        mine = np.flatnonzero(place[neurons] >= 0)
+        asked = np.concatenate([neurons, over[place[neurons[mine]]]])
+        lines = super().firings(tokens, rounds, asked, wipe=wipe)
+        if not len(lines):
+            return lines
+        position, value = lines[:, 1].copy(), lines[:, 2].copy()
+        second = position >= len(neurons)
+        value[second] = -value[second]
+        position[second] = mine[position[second] - len(neurons)]
+        keys, inverse = np.unique(lines[:, 0] * len(neurons) + position, return_inverse=True)
+        total = np.zeros(len(keys), dtype=np.int64)
+        np.add.at(total, inverse.ravel(), value)
+        keys, total = keys[total != 0], total[total != 0]
+        return np.stack([keys // len(neurons), keys % len(neurons), total], axis=1)
+
+
+def open_from_one_count(model):
+    """Return the hand-written model in which `open` of the Sudoku reads `two_up` only: the
+    edges from `three_up` to `open` are not there.
+
+    `two_up` is the number of the candidates of a cell less 1, and `three_up` is this number
+    less 2. `open` is their difference: 1 for a cell with 2 or more candidates. If `two_up`
+    is a pair, it is 1 for such a cell by itself, and `open` needs no second number. `pair`
+    reads `two_up` less `three_up` times the side: with both as pairs it is 1 for a cell with
+    exactly 2 candidates, as before. The model of this function is right only with `two_up`
+    as a pair.
+    """
+    inside = np.zeros((2, model.count), dtype=bool)
+    inside[0, model.groups["sudoku.open"]] = True
+    inside[1, model.groups["sudoku.three_up"]] = True
+    keep = ~(inside[0][model.gx_target] & inside[1][model.gx_source])
+    if keep.all():
+        raise ValueError("The model has no edge from `three_up` to `open`.")
+    edges = {name: getattr(model, name)[keep] for name in ("gx_target", "gx_source", "gx_weight")}
+    return dataclasses.replace(model, **edges)
 
 
 def hand_model(name):
@@ -187,12 +303,32 @@ def hand_model(name):
     return shared.build(*sizes, pool=pool)
 
 
+def _shuffled(clues, order, rng):
+    """Return a puzzle with the rows, the columns and the digits of another one in a random
+    order that keeps the rules of the Sudoku, and with rows and columns changed over or
+    not. The new puzzle has a solution if and only if the first one has."""
+    side = order * order
+    lines = [
+        np.concatenate([band * order + rng.permutation(order) for band in rng.permutation(order)])
+        for _ in range(2)
+    ]
+    grid = np.asarray(clues).reshape(side, side)[lines[0]][:, lines[1]]
+    if rng.integers(2):
+        grid = grid.T
+    return np.concatenate([[0], rng.permutation(side) + 1])[grid].ravel().astype(np.uint8)
+
+
 def texts(task, size, count, seed):
     """Return the texts of `count` made-up problems of a task for a model with the sizes
-    `size`. The Sudoku puzzles are those of `trained.problems`, in four parts: as they are,
-    with half of their clues, with one more clue with a random digit in an empty cell, and
-    with both changes. The mazes and the formulas are those of `trained.problems`: some
-    mazes have no way out and some formulas have no answer."""
+    `size`.
+
+    The mazes and the formulas are those of `trained.problems`: some mazes have no way out
+    and some formulas have no answer. The Sudoku puzzles are those of `trained.problems`, in
+    four kinds in turn: as they are, with a quarter of their clues, with one more clue with a
+    random digit in an empty cell, and with both changes. For 81 cells there is a fifth
+    kind: the puzzle `NO_ANSWER` with its rows, columns and digits in a random order. The
+    search takes back many guesses on it before it finds that there is no solution.
+    """
     drawn = trained.problems(task, size, count, seed)
     if task == "maze":
         tokens = maze.checked_mazes(np.array(drawn), size.rows, size.columns)
@@ -201,13 +337,18 @@ def texts(task, size, count, seed):
         return [shared.formula_text(formula) for formula in drawn]
     rng = np.random.default_rng(seed + 1)
     side = size.order**2
+    hard = np.array([int(digit) for digit in NO_ANSWER], dtype=np.uint8)
+    kinds = 5 if size.order == 3 else 4
     result = []
     for number, clues in enumerate(drawn):
         clues = np.array(clues)
+        kind = number % kinds
+        if kind == 4:
+            clues = _shuffled(hard, size.order, rng)
         given = np.flatnonzero(clues)
-        if number % 4 in (1, 3):
-            clues[rng.choice(given, size=len(given) // 2, replace=False)] = 0
-        if number % 4 in (2, 3):
+        if kind in (1, 3):
+            clues[rng.choice(given, size=len(given) - len(given) // 4, replace=False)] = 0
+        if kind in (2, 3):
             clues[rng.choice(np.flatnonzero(clues == 0))] = rng.integers(1, side + 1)
         result.append(shared.sudoku_text(clues))
     return result
@@ -216,28 +357,32 @@ def texts(task, size, count, seed):
 def summary(texts, runs):
     """Return the runs of `shared.run` on some problems as a text: the number of the
     problems and of the different ones, of the runs that stop, of the runs with an answer
-    and with none, of the guesses, and of the steps back."""
-    ends = runs.active[:, -2:].sum(axis=0)
+    and with none, of the guesses and of the steps back, of the runs with a step back, and
+    of the runs with a step back and no answer."""
+    answer, none = runs.active[:, -2], runs.active[:, -1]
+    back = runs.watched[:, 1] > 0
     return (
         f"{len(texts)} problems ({len(set(texts))} different),"
         f" {int((runs.rounds > 0).sum())} runs stopped,"
-        f" {int(ends[0])} with an answer and {int(ends[1])} with none,"
+        f" {int(answer.sum())} with an answer and {int(none.sum())} with none,"
         f" {int(runs.watched[:, 0].sum())} guesses, {int(runs.watched[:, 1].sum())} steps back"
+        f" in {int(back.sum())} runs ({int((back & none).sum())} of them with no answer)"
     )
 
 
-def learned_groups(task, inner_too=True):
-    """Return the names of the learned groups of a task that can be pairs: each group of
-    `trained.BLOCKS` that is not in `AMOUNTS`. With `inner_too` False, the groups of the
-    inner blocks of the chains of `inner.SHARED_CHAINS` are left out: the result has the
-    groups that a hand-written neuron reads."""
+def learned_groups(task, inner_too=True, counts=False):
+    """Return the names of the learned groups of a task: each group of `trained.BLOCKS`.
+    With `counts` False, the groups of `AMOUNTS` are left out: the others can be pairs in the
+    hand-written model. With `inner_too` False, the groups of the inner blocks of the chains
+    of `inner.SHARED_CHAINS` are left out: the result has the groups that a hand-written
+    neuron reads."""
     inside = {name for chain in inner.SHARED_CHAINS[task] for name in chain.inner}
     return tuple(
         group
         for block in trained.BLOCKS[task]
         if inner_too or block.name not in inside
         for group in block.targets
-        if group not in AMOUNTS[task]
+        if counts or group not in AMOUNTS[task]
     )
 
 
@@ -256,29 +401,49 @@ def bias_errors(neurons, on, size, signs):
     return neurons, on, signs * int(size)
 
 
-def weight_errors(model, task, block, size, rng, largest=1):
-    """Return extra edges for `paired` that make each weight of a block wrong by a random
-    amount: an edge from each source of the block to each of its neurons, also where the
-    hand-written weight is 0. An error is a whole number of the unit of the pair. The sizes
-    of the errors of one neuron, each times the largest output of its source, add up to
-    `size` or less, and to more than `size` less the largest output of a source: thus the
-    sum of a neuron is wrong by `size` at most, in each state. `largest` is the largest
-    output of a source of the block, one number or one for each source. If `size` is small
-    for the number of the sources, most of the errors are 0 and the others are 1 or -1."""
-    targets, sources = trained.neurons(model, task, block)
-    draws = rng.uniform(-1.0, 1.0, size=(len(targets), len(sources)))
-    largest = np.broadcast_to(np.asarray(largest, dtype=np.int64), draws.shape)
-    amount = np.abs(draws) / (np.abs(draws) * largest).sum(axis=1, keepdims=True) * int(size)
+def _spread(weights, largest, size):
+    """Return whole numbers in the proportions of `weights` (rows, sources), which are 0 or
+    more. In each row, the numbers times `largest` add up to `size` or less, and to more than
+    `size` less the largest number of `largest`. A weight of 0 gives 0."""
+    cost = (weights * largest).sum(axis=1, keepdims=True)
+    amount = np.divide(weights * int(size), cost, out=np.zeros_like(weights), where=cost > 0)
     whole = np.floor(amount).astype(np.int64)
     # The parts that the rounding loses: one more for the sources with the largest lost
-    # parts, while the sum of the sizes stays at `size` or below.
-    left = int(size) - (whole * largest).sum(axis=1, keepdims=True)
-    order = np.argsort(whole - amount, axis=1)
-    cost = np.cumsum(np.take_along_axis(largest, order, axis=1), axis=1)
-    np.put_along_axis(whole, order, np.take_along_axis(whole, order, axis=1) + (cost <= left), 1)
-    errors = np.where(draws < 0, -whole, whole)
+    # parts, while the sum stays at `size` or below.
+    left = np.where(cost > 0, int(size), 0) - (whole * largest).sum(axis=1, keepdims=True)
+    order = np.argsort(np.where(weights > 0, whole - amount, 1.0), axis=1)
+    step = np.cumsum(np.take_along_axis(largest, order, axis=1), axis=1)
+    more = (step <= left) & np.take_along_axis(weights > 0, order, axis=1)
+    np.put_along_axis(whole, order, np.take_along_axis(whole, order, axis=1) + more, axis=1)
+    return whole
+
+
+def weight_errors(model, task, block, size, rng, largest=1):
+    """Return extra edges for `paired` that make the weights of a block wrong by random
+    amounts: edges from the sources of the block to each of its neurons, also where the
+    hand-written weight is 0.
+
+    An error is a whole number of the unit of the pair. A random half of the sources of a
+    neuron have an error above 0, and the others have an error below 0. `largest` is the
+    largest output of a source, one number or one for each source, and 1 at least. The
+    errors above 0 of one neuron, each times the largest output of its source, add up to
+    `size`, or to less than one largest output below it. The errors below 0 add up to the
+    same. So the sum of the neuron is too large by `size` in one state of its sources and
+    too small by `size` in another, and in no state it is wrong by more. If `size` is small
+    for the number of the sources, most of the errors are 0 and the others are 1 or -1.
+    """
+    targets, sources = trained.neurons(model, task, block)
+    draws = rng.uniform(-1.0, 1.0, size=(len(targets), len(sources)))
+    largest = np.broadcast_to(np.maximum(np.asarray(largest, dtype=np.int64), 1), draws.shape)
+    above = _spread(np.maximum(draws, 0.0), largest, size)
+    errors = above - _spread(np.maximum(-draws, 0.0), largest, size)
     rows, columns = np.nonzero(errors)
     return targets[rows], sources[columns], errors[rows, columns]
+
+
+def _before(model):
+    """Return the number of the neurons of a model before its pairs."""
+    return model.count - len(getattr(model, "over", ()))
 
 
 def outputs(fast, tokens, rounds, wipe=False):
@@ -287,48 +452,78 @@ def outputs(fast, tokens, rounds, wipe=False):
     The result is two arrays in the order of the rounds: a key, which is the round times the
     number of neurons of the model before the pairs plus the number of the neuron, and the
     output. The output of a pair is the difference of its two neurons. `wipe` is the test of
-    the memory of `shared.run`.
+    the memory of `shared.run`. A model with pairs needs a `Kernel`.
     """
     model = fast.model
-    none = np.zeros(0, dtype=np.int64)
-    low, over = (np.asarray(getattr(model, name, none)) for name in ("low", "over"))
-    count = model.count - len(over)
+    count = _before(model)
+    if count != model.count and not isinstance(fast, Kernel):
+        raise TypeError("A model with pairs needs the `Kernel` of this module.")
     watched = model.groups["quiet"] if wipe else None
-    lines = fast.firings(tokens, int(rounds), np.arange(model.count), wipe=watched)
-    neuron, value = lines[:, 1].copy(), lines[:, 2].copy()
-    second = neuron >= count
-    value[second] = -value[second]
-    neuron[second] = low[neuron[second] - count]
-    keys, inverse = np.unique(lines[:, 0] * count + neuron, return_inverse=True)
-    total = np.zeros(len(keys), dtype=np.int64)
-    np.add.at(total, inverse.ravel(), value)
-    return keys[total != 0], total[total != 0]
+    lines = fast.firings(tokens, int(rounds), np.arange(count), wipe=watched)
+    keys = lines[:, 0] * count + lines[:, 1]
+    order = np.argsort(keys, kind="stable")
+    return keys[order], lines[order, 2]
+
+
+def labels(model):
+    """Return the names of the groups of a model in the order of the alphabet, with "no
+    group" at the end, and the place of the name of each neuron of the model before the
+    pairs. A neuron of two groups has the name of the later one."""
+    names = sorted(model.groups)
+    label = np.full(_before(model), len(names), dtype=np.int64)
+    for place, name in enumerate(names):
+        label[np.ravel(model.groups[name])] = place
+    return (*names, "no group"), label
+
+
+@dataclasses.dataclass(frozen=True)
+class Marks:
+    """One run in a short form. `neurons` is a hash of the neurons with an output in each
+    round. `numbers` has a hash of these outputs for each group of `labels` (groups,).
+    `negative` is True if an output is below 0: a pair whose second neuron gives more than
+    its first. `largest` is the largest output of each neuron (neurons,)."""
+
+    neurons: bytes
+    numbers: np.ndarray
+    negative: bool
+    largest: np.ndarray
+
+
+def _marks(fast, tokens, rounds, wipe, label, groups):
+    """Return the `Marks` of one run. `label` and `groups` are the places of the names of
+    `labels` and their number."""
+    keys, total = outputs(fast, tokens, rounds, wipe)
+    count = _before(fast.model)
+    largest = np.zeros(count, dtype=np.int64)
+    np.maximum.at(largest, keys % count, total)
+    mine = label[keys % count]
+    order = np.argsort(mine, kind="stable")
+    ends = np.searchsorted(mine[order], np.arange(groups + 1))
+    numbers = total[order]
+    hashes = [
+        hashlib.blake2b(numbers[start:stop].tobytes(), digest_size=8).digest()
+        for start, stop in zip(ends[:-1], ends[1:], strict=True)
+    ]
+    return Marks(
+        hashlib.sha256(keys.tobytes()).digest(),
+        np.frombuffer(b"".join(hashes), dtype=np.uint64),
+        bool((total < 0).any()),
+        largest,
+    )
 
 
 @dataclasses.dataclass(frozen=True)
 class Trace:
     """The runs of a model on some texts, in a short form, for a comparison.
 
-    `runs` is the result of `shared.run`. `marks` has two numbers for each text: a hash of
-    the neurons with an output in each round of its run, and a hash of these outputs. A run
-    that did not stop has None. `largest` is the largest output of each neuron in the runs
-    that stopped (neurons,).
+    `runs` is the result of `shared.run`. `marks` has the `Marks` of the run of each text,
+    or None for a run that did not stop. `largest` is the largest output of each neuron in
+    the runs that stopped (neurons,).
     """
 
     runs: object
     marks: tuple
     largest: np.ndarray
-
-
-def _marks(fast, tokens, rounds, wipe):
-    """Return the two hashes of `Trace.marks` for one run, and the largest output of each
-    neuron of the model before the pairs."""
-    keys, total = outputs(fast, tokens, rounds, wipe)
-    count = fast.model.count - len(getattr(fast.model, "over", ()))
-    largest = np.zeros(count, dtype=np.int64)
-    np.maximum.at(largest, keys % count, total)
-    hashes = (hashlib.sha256(part.tobytes()).digest() for part in (keys, total))
-    return *hashes, largest
 
 
 def _threads(threads):
@@ -341,71 +536,115 @@ def trace(fast, texts, read, max_rounds, wipe=False, threads=None):
     that `shared.run` reads at the end, and `max_rounds` is the limit of rounds of a run."""
     runs = shared.run(fast, texts, read, max_rounds, threads, wipe)
     lines = [shared.tokens_of(text) for text in texts]
-    count = fast.model.count - len(getattr(fast.model, "over", ()))
-    largest = np.zeros(count, dtype=np.int64)
+    names, label = labels(fast.model)
 
     def work(number):
         if runs.rounds[number] <= 0:
             return None
-        return _marks(fast, lines[number], int(runs.rounds[number]), wipe)
+        return _marks(fast, lines[number], int(runs.rounds[number]), wipe, label, len(names))
 
     with ThreadPoolExecutor(_threads(threads)) as pool:
-        found = list(pool.map(work, range(len(texts))))
-    for one in found:
+        marks = tuple(pool.map(work, range(len(texts))))
+    largest = np.zeros(_before(fast.model), dtype=np.int64)
+    for one in marks:
         if one is not None:
-            np.maximum(largest, one[2], out=largest)
-    marks = tuple(None if one is None else one[:2] for one in found)
+            np.maximum(largest, one.largest, out=largest)
     return Trace(runs, marks, largest)
 
 
-def compare(first, second, texts, read, max_rounds, wipe=False, threads=None):
-    """Run a model with pairs on each text and compare the runs with those of the model
-    before the pairs. `first` is the `Trace` of that model for the same texts and the same
-    arguments, and `second` is the `FastKernel` of the model with the pairs. Return a
-    dictionary:
+# What a run of the second model of `compare` can be, in the order of the checks.
+KINDS = ("first", "overflow", "negative", "neurons", "late", "end", "same")
 
-    - `runs`: the number of texts, and `stopped`: the runs of the first model that stopped by
-      themselves before `max_rounds`.
-    - `same_end`: the runs where both models stop in the same round, with the same outputs of
-      the neurons `read`, of `done` and of `failed` at the end, and with the same numbers of
-      guesses and of steps back.
-    - `same_neurons`: of these, the runs in which the same neurons have an output in each
-      round, among the neurons of the first model. A pair counts as its one neuron.
-    - `same_outputs`: of these, the runs in which each such output is the same number too.
+
+def compare(first, second, texts, read, wipe=False, threads=None):
+    """Run a model with pairs on each text and compare each run with the run of the model
+    before the pairs. `first` is the `Trace` of that model for the same texts and the same
+    `wipe`, and `second` is the `Kernel` of the model with the pairs.
+
+    The run of the second model on a text has a limit of rounds: the number of rounds of the
+    run of the first model. A run that needs more rounds is not the same. Each run is
+    exactly one of the kinds of `KINDS`, the first that is true:
+
+    - `first`: the run of the first model did not stop.
+    - `overflow`: a number of the run of the second model does not fit into 64 bits.
+    - `negative`: a pair has an output below 0 in a round up to the limit.
+    - `neurons`: another set of neurons has an output above 0 in a round up to the limit,
+      among the neurons of the first model. A pair counts as its one neuron.
+    - `late`: the same neurons have an output in each round, and the run does not stop by
+      the limit.
+    - `end`: it stops in another round, or with other outputs of the neurons `read`, of
+      `done` or of `failed` at the end, or with another number of guesses or of steps back.
+    - `same`: none of these. The runs are the same.
+
+    Return a dictionary with the number of the runs of each kind, and:
+
+    - `runs`: the number of texts.
+    - `same_outputs`: the same runs in which each output is the same number too.
+    - `changed`: the names of the groups (`labels`) with another number in a same run.
+    - `largest`: the largest output of each neuron in the same runs (neurons,).
     - `guesses`, `backs`: the sums of the guesses and of the steps back of the first model.
-    - `overflow`: True if a number of a run of the second model does not fit into 64 bits. The
-      C kernel then ends the runs with an error, and no run counts as the same.
     """
     one = first.runs
-    stopped = one.rounds > 0
-    try:
-        two = shared.run(second, texts, read, max_rounds, threads, wipe)
-    except OverflowError:
-        overflow = True
-        same = np.zeros(len(texts), dtype=bool)
-    else:
-        overflow = False
-        same = stopped & (one.rounds == two.rounds)
-        same &= (one.watched == two.watched).all(axis=1) & (one.active == two.active).all(axis=1)
     lines = [shared.tokens_of(text) for text in texts]
+    names, label = labels(second.model)
 
     def work(number):
-        return _marks(second, lines[number], int(one.rounds[number]), wipe)[:2]
+        limit = int(one.rounds[number])
+        if limit <= 0:
+            return "first", None
+        try:
+            two = shared.run(second, [texts[number]], read, limit, 1, wipe)
+            marks = _marks(second, lines[number], limit, wipe, label, len(names))
+        except OverflowError:
+            return "overflow", None
+        if marks.negative:
+            return "negative", None
+        if marks.neurons != first.marks[number].neurons:
+            return "neurons", None
+        if two.rounds[0] <= 0:
+            return "late", None
+        if not (
+            two.rounds[0] == limit
+            and (two.watched[0] == one.watched[number]).all()
+            and (two.active[0] == one.active[number]).all()
+        ):
+            return "end", None
+        return "same", marks
 
     with ThreadPoolExecutor(_threads(threads)) as pool:
-        found = list(pool.map(work, np.flatnonzero(same).tolist()))
-    neurons = values = 0
-    for number, (keys, total) in zip(np.flatnonzero(same).tolist(), found, strict=True):
-        if keys == first.marks[number][0]:
-            neurons += 1
-            values += total == first.marks[number][1]
-    return {
-        "runs": len(texts),
-        "stopped": int(stopped.sum()),
-        "same_end": int(same.sum()),
-        "same_neurons": int(neurons),
-        "same_outputs": int(values),
+        found = list(pool.map(work, range(len(texts))))
+    result = {kind: 0 for kind in KINDS} | {"runs": len(texts), "same_outputs": 0}
+    changed = np.zeros(len(names), dtype=bool)
+    largest = np.zeros(_before(second.model), dtype=np.int64)
+    for number, (kind, marks) in enumerate(found):
+        result[kind] += 1
+        if kind == "same":
+            other = marks.numbers != first.marks[number].numbers
+            changed |= other
+            result["same_outputs"] += not other.any()
+            np.maximum(largest, marks.largest, out=largest)
+    return result | {
+        "changed": tuple(name for name, other in zip(names, changed, strict=True) if other),
+        "largest": largest,
         "guesses": int(one.watched[:, 0].sum()) if len(texts) else 0,
         "backs": int(one.watched[:, 1].sum()) if len(texts) else 0,
-        "overflow": overflow,
     }
+
+
+# The words of `verdict` for the kinds of `KINDS` of a run that is not the same.
+WORDS = {
+    "first": "where the first model does not stop",
+    "overflow": "with a number that does not fit into 64 bits",
+    "negative": "with an output of a pair below 0",
+    "neurons": "with other neurons",
+    "late": "with the same neurons that do not stop in time",
+    "end": "with the same neurons and another end",
+}
+
+
+def verdict(result):
+    """Return the result of `compare` as a text: the number of the same runs, and the
+    number of the runs of each other kind."""
+    text = f"{result['same']} of {result['runs']} runs the same"
+    other = [f"{result[kind]} {words}" for kind, words in WORDS.items() if result[kind]]
+    return f"{text} ({', '.join(other)})" if other else text

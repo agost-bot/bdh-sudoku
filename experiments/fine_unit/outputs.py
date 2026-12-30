@@ -3,12 +3,17 @@
 For each group of neurons that a block of `trained.BLOCKS` learns, the script says:
 
 - the largest output of a neuron of the group in the runs of the hand-written model,
-- which groups read it by an edge of gx, which gates read its attention value, and whether it
-  is the value or the key of a synapse,
-- whether a 0 or a 1 is enough for its readers. The test: the group becomes pairs with the
-  unit 1 (`fine.paired`), so each of its neurons gives 1 where it gave 1 or more. The model
-  with the pairs and the hand-written model run the same problems. If each run is the same,
-  round by round, no reader needs the larger number.
+- which groups read it by an edge of gx, which gates read its attention value, the keys of
+  its synapses, its gate, and the program outside the model that reads it, if there is one,
+- whether the runs are the same if the group is pairs with the unit 1 (`fine.paired`). The
+  input `x` of each of its neurons is then 1 where it was 1 or more. The model with the pairs
+  and the hand-written model run the same problems, and `fine.compare` compares each run. A
+  line of the result also has the largest output of the group with the pairs, and the groups
+  that have another number in a run that is the same.
+
+Then the script makes more than one group pairs at once: the groups of a block with more than
+one group, each group but the two counts of the Sudoku, and each group with the two counts
+in the model of `fine.open_from_one_count`.
 
 Run it from the root of the repository, with the size "small" or "full" and the number of
 problems of each task:
@@ -17,12 +22,9 @@ problems of each task:
 
 `tasks=sudoku,maze` runs a part of the tasks. Each comparison runs two times: as it is, and
 with the test of the memory of `shared.run`, which sets each output to 0 at each rest of the
-search. The groups of a block with more than one group are also pairs together: the neurons
-that write a fact and its copy on the level must write the same number.
+search.
 
-The problems are made up (`fine.texts`). Of four Sudoku puzzles, one is as it is, one has half of
-its clues, so the search must guess, one has one more clue with a random digit, so it often has
-no answer, and one has both changes, so the search often guesses and steps back.
+The problems are made up (`fine.texts`).
 """
 
 import sys
@@ -61,18 +63,6 @@ def readers(model, task, neurons, names):
     return f"{text} | its gate: {gate}", bool(mine[model.gs_key].any())
 
 
-def verdict(result):
-    """Return the result of a comparison of `fine.compare` as a text."""
-    runs = result["runs"]
-    text = f"{result['same_neurons']} of {runs} runs the same"
-    if result["same_end"] != result["same_neurons"]:
-        text += f" ({result['same_end']} end in the same way)"
-    if result["overflow"]:
-        text += " (a number of a run does not fit into 64 bits)"
-    enough = result["same_neurons"] == runs == result["stopped"]
-    return f"{text}: {'0 or 1 is enough' if enough else 'the readers need more'}"
-
-
 def main():
     options = dict(word.split("=") for word in sys.argv[1:])
     name, count = options.get("size", "small"), int(options.get("problems", 300))
@@ -83,7 +73,6 @@ def main():
         raise SystemExit("usage: outputs.py size=small|full problems=<1 or more> [tasks=a,b]")
     size, pool = fine.SIZES[name]
     model = fine.hand_model(name)
-    rounds = fine.ROUNDS[name]
     first = fast.FastKernel(model)
     names = group_names(model)
     print(f"size {name}: {size}, pool {pool}, {model.count} neurons")
@@ -92,13 +81,20 @@ def main():
         read = model.groups[fine.READ[task]]
         on = model.groups[f"{task}.on"]
         for wipe in (False, True):
-            base = fine.trace(first, texts, read, rounds, wipe)
+            base = fine.trace(first, texts, read, fine.ROUNDS[name], wipe)
             how = ", with each output set to 0 at each rest" if wipe else ""
             print(f"\n{task}{how}: {fine.summary(texts, base.runs)}")
 
-            def as_bits(neurons, base=base, wipe=wipe):
-                second = fast.FastKernel(fine.paired(model, neurons, on))
-                return verdict(fine.compare(base, second, texts, read, rounds, wipe))
+            def as_pairs(groups, changed=model, base=base, wipe=wipe):
+                neurons = fine.group_neurons(model, task, groups)
+                second = fine.Kernel(fine.paired(changed, neurons, on))
+                result = fine.compare(base, second, texts, read, wipe)
+                text = f"    as pairs: {fine.verdict(result)}"
+                if result["same"]:
+                    largest = int(result["largest"][neurons].max(initial=0))
+                    other = ", ".join(result["changed"]) or "-"
+                    text += f" | largest output {largest} | other numbers in: {other}"
+                return text
 
             for block in trained.BLOCKS[task]:
                 kind = "a sum with other inputs" if block.linear else "relu of its sum"
@@ -108,12 +104,22 @@ def main():
                     largest = int(base.largest[neurons].max(initial=0))
                     print(f"  {group} (block {block.name}, {kind}): largest output {largest}")
                     if not wipe:
+                        outside = fine.READ_OUTSIDE.get(f"{task}.{group}", "-")
+                        text += f" | read outside the model by: {outside}"
                         print(f"    {text}{' | IT IS THE KEY OF A SYNAPSE' if is_key else ''}")
-                    print(f"    as 0 or 1: {as_bits(neurons)}")
+                    print(as_pairs([group]))
                 if len(block.targets) > 1:
-                    neurons = fine.group_neurons(model, task, block.targets)
                     print(f"  {' and '.join(block.targets)} together")
-                    print(f"    as 0 or 1: {as_bits(neurons)}")
+                    print(as_pairs(block.targets))
+            counts = fine.AMOUNTS[task]
+            print(f"  each group{' but the two counts' if counts else ''} at once")
+            print(as_pairs(fine.learned_groups(task)))
+            if counts:
+                print("  three_up and open together")
+                print(as_pairs(["three_up", "open"]))
+                print("  each group at once, with open from one count")
+                every = fine.learned_groups(task, counts=True)
+                print(as_pairs(every, fine.open_from_one_count(model)))
 
 
 if __name__ == "__main__":

@@ -1,192 +1,212 @@
 size small: Sizes(order=2, rows=3, columns=4, variables=5, clauses=8), pool 8, 1885 neurons
 
-sudoku: 300 problems (300 different), 300 runs stopped, 225 with an answer and 75 with none, 420 guesses, 0 steps back
+sudoku: 300 problems (266 different), 300 runs stopped, 253 with an answer and 47 with none, 771 guesses, 0 steps back in 0 runs (0 of them with no answer)
   naked (block naked, relu of its sum): largest output 1
-    edges to: answer, elim, trail | gates of: - | keys of its synapses: - | its gate: plain
-    as 0 or 1: 300 of 300 runs the same: 0 or 1 is enough
+    edges to: answer, elim, trail | gates of: - | keys of its synapses: - | its gate: plain | read outside the model by: -
+    as pairs: 300 of 300 runs the same | largest output 1 | other numbers in: -
   hidden_row (block hidden, relu of its sum): largest output 1
-    edges to: elim, trail | gates of: - | keys of its synapses: - | its gate: plain
-    as 0 or 1: 300 of 300 runs the same: 0 or 1 is enough
+    edges to: elim, trail | gates of: - | keys of its synapses: - | its gate: plain | read outside the model by: -
+    as pairs: 300 of 300 runs the same | largest output 1 | other numbers in: -
   hidden_column (block hidden, relu of its sum): largest output 1
-    edges to: elim, trail | gates of: - | keys of its synapses: - | its gate: plain
-    as 0 or 1: 300 of 300 runs the same: 0 or 1 is enough
+    edges to: elim, trail | gates of: - | keys of its synapses: - | its gate: plain | read outside the model by: -
+    as pairs: 300 of 300 runs the same | largest output 1 | other numbers in: -
   hidden_box (block hidden, relu of its sum): largest output 1
-    edges to: elim, trail | gates of: - | keys of its synapses: - | its gate: plain
-    as 0 or 1: 300 of 300 runs the same: 0 or 1 is enough
+    edges to: elim, trail | gates of: - | keys of its synapses: - | its gate: plain | read outside the model by: -
+    as pairs: 300 of 300 runs the same | largest output 1 | other numbers in: -
   hidden_row and hidden_column and hidden_box together
-    as 0 or 1: 300 of 300 runs the same: 0 or 1 is enough
+    as pairs: 300 of 300 runs the same | largest output 1 | other numbers in: -
   empty_cell (block empty_cell, relu of its sum): largest output 1
-    edges to: sound | gates of: - | keys of its synapses: - | its gate: plain
-    as 0 or 1: 300 of 300 runs the same: 0 or 1 is enough
+    edges to: sound | gates of: - | keys of its synapses: - | its gate: plain | read outside the model by: -
+    as pairs: 300 of 300 runs the same | largest output 1 | other numbers in: -
   no_place (block no_place, relu of its sum): largest output 1
-    edges to: sound | gates of: - | keys of its synapses: - | its gate: plain
-    as 0 or 1: 300 of 300 runs the same: 0 or 1 is enough
+    edges to: sound | gates of: - | keys of its synapses: - | its gate: plain | read outside the model by: -
+    as pairs: 300 of 300 runs the same | largest output 1 | other numbers in: -
   sound (block sound, relu of its sum): largest output 1
-    edges to: done, failed, pop, push | gates of: - | keys of its synapses: - | its gate: plain
-    as 0 or 1: 300 of 300 runs the same: 0 or 1 is enough
+    edges to: done, failed, pop, push | gates of: - | keys of its synapses: - | its gate: plain | read outside the model by: -
+    as pairs: 300 of 300 runs the same | largest output 1 | other numbers in: -
   two_up (block counters, relu of its sum): largest output 3
-    edges to: open, pair | gates of: - | keys of its synapses: - | its gate: plain
-    as 0 or 1: 0 of 300 runs the same (289 end in the same way): the readers need more
+    edges to: open, pair | gates of: - | keys of its synapses: - | its gate: plain | read outside the model by: -
+    as pairs: 0 of 300 runs the same (300 with other neurons)
   three_up (block counters, relu of its sum): largest output 2
-    edges to: open, pair | gates of: - | keys of its synapses: - | its gate: plain
-    as 0 or 1: 0 of 300 runs the same (a number of a run does not fit into 64 bits): the readers need more
+    edges to: open, pair | gates of: - | keys of its synapses: - | its gate: plain | read outside the model by: -
+    as pairs: 0 of 300 runs the same (192 with a number that does not fit into 64 bits, 108 with other neurons)
   two_up and three_up together
-    as 0 or 1: 0 of 300 runs the same (289 end in the same way): the readers need more
+    as pairs: 0 of 300 runs the same (300 with other neurons)
   pair (block kinds, relu of its sum): largest output 1
-    edges to: pick_open, pick_pair | gates of: - | keys of its synapses: - | its gate: plain
-    as 0 or 1: 300 of 300 runs the same: 0 or 1 is enough
+    edges to: pick_open, pick_pair | gates of: - | keys of its synapses: - | its gate: plain | read outside the model by: -
+    as pairs: 300 of 300 runs the same | largest output 1 | other numbers in: -
   open (block kinds, relu of its sum): largest output 1
-    edges to: pick_open | gates of: - | keys of its synapses: - | its gate: plain
-    as 0 or 1: 300 of 300 runs the same: 0 or 1 is enough
+    edges to: pick_open | gates of: - | keys of its synapses: - | its gate: plain | read outside the model by: -
+    as pairs: 300 of 300 runs the same | largest output 1 | other numbers in: -
   pair and open together
-    as 0 or 1: 300 of 300 runs the same: 0 or 1 is enough
+    as pairs: 300 of 300 runs the same | largest output 1 | other numbers in: -
   pick_pair (block pick_pair, relu of its sum): largest output 1
-    edges to: branch | gates of: - | keys of its synapses: - | its gate: plain
-    as 0 or 1: 300 of 300 runs the same: 0 or 1 is enough
+    edges to: branch | gates of: - | keys of its synapses: - | its gate: plain | read outside the model by: -
+    as pairs: 300 of 300 runs the same | largest output 1 | other numbers in: -
   pick_open (block pick_open, relu of its sum): largest output 1
-    edges to: branch | gates of: - | keys of its synapses: - | its gate: plain
-    as 0 or 1: 300 of 300 runs the same: 0 or 1 is enough
+    edges to: branch | gates of: - | keys of its synapses: - | its gate: plain | read outside the model by: -
+    as pairs: 300 of 300 runs the same | largest output 1 | other numbers in: -
   branch (block branch, relu of its sum): largest output 1
-    edges to: can_branch, decide | gates of: - | keys of its synapses: - | its gate: plain
-    as 0 or 1: 300 of 300 runs the same: 0 or 1 is enough
+    edges to: can_branch, decide | gates of: - | keys of its synapses: - | its gate: plain | read outside the model by: -
+    as pairs: 300 of 300 runs the same | largest output 1 | other numbers in: -
   can_branch (block can_branch, relu of its sum): largest output 1
-    edges to: done, push | gates of: - | keys of its synapses: - | its gate: plain
-    as 0 or 1: 300 of 300 runs the same: 0 or 1 is enough
-  elim (block writes, a sum with other inputs): largest output 11
-    edges to: activity | gates of: cand, elim, trail | keys of its synapses: bias | its gate: reads elim, start, unelim
-    as 0 or 1: 300 of 300 runs the same: 0 or 1 is enough
-  trail (block writes, a sum with other inputs): largest output 11
-    edges to: - | gates of: unelim, untrail | keys of its synapses: depth | its gate: reads elim, start, unelim
-    as 0 or 1: 300 of 300 runs the same: 0 or 1 is enough
+    edges to: done, push | gates of: - | keys of its synapses: - | its gate: plain | read outside the model by: -
+    as pairs: 300 of 300 runs the same | largest output 1 | other numbers in: -
+  elim (block writes, a sum with other inputs): largest output 10
+    edges to: activity | gates of: cand, elim, trail | keys of its synapses: bias | its gate: reads elim, start, unelim | read outside the model by: -
+    as pairs: 300 of 300 runs the same | largest output 1 | other numbers in: activity, sudoku.elim
+  trail (block writes, a sum with other inputs): largest output 10
+    edges to: - | gates of: unelim, untrail | keys of its synapses: depth | its gate: reads elim, start, unelim | read outside the model by: -
+    as pairs: 300 of 300 runs the same | largest output 1 | other numbers in: sudoku.trail
   elim and trail together
-    as 0 or 1: 300 of 300 runs the same: 0 or 1 is enough
+    as pairs: 300 of 300 runs the same | largest output 1 | other numbers in: activity, sudoku.elim, sudoku.trail
+  each group but the two counts at once
+    as pairs: 300 of 300 runs the same | largest output 1 | other numbers in: activity, sudoku.elim, sudoku.trail
+  three_up and open together
+    as pairs: 300 of 300 runs the same | largest output 1 | other numbers in: sudoku.three_up
+  each group at once, with open from one count
+    as pairs: 300 of 300 runs the same | largest output 1 | other numbers in: activity, sudoku.elim, sudoku.three_up, sudoku.trail, sudoku.two_up
 
-sudoku, with each output set to 0 at each rest: 300 problems (300 different), 300 runs stopped, 225 with an answer and 75 with none, 420 guesses, 0 steps back
+sudoku, with each output set to 0 at each rest: 300 problems (266 different), 300 runs stopped, 253 with an answer and 47 with none, 771 guesses, 0 steps back in 0 runs (0 of them with no answer)
   naked (block naked, relu of its sum): largest output 1
-    as 0 or 1: 300 of 300 runs the same: 0 or 1 is enough
+    as pairs: 300 of 300 runs the same | largest output 1 | other numbers in: -
   hidden_row (block hidden, relu of its sum): largest output 1
-    as 0 or 1: 300 of 300 runs the same: 0 or 1 is enough
+    as pairs: 300 of 300 runs the same | largest output 1 | other numbers in: -
   hidden_column (block hidden, relu of its sum): largest output 1
-    as 0 or 1: 300 of 300 runs the same: 0 or 1 is enough
+    as pairs: 300 of 300 runs the same | largest output 1 | other numbers in: -
   hidden_box (block hidden, relu of its sum): largest output 1
-    as 0 or 1: 300 of 300 runs the same: 0 or 1 is enough
+    as pairs: 300 of 300 runs the same | largest output 1 | other numbers in: -
   hidden_row and hidden_column and hidden_box together
-    as 0 or 1: 300 of 300 runs the same: 0 or 1 is enough
+    as pairs: 300 of 300 runs the same | largest output 1 | other numbers in: -
   empty_cell (block empty_cell, relu of its sum): largest output 1
-    as 0 or 1: 300 of 300 runs the same: 0 or 1 is enough
+    as pairs: 300 of 300 runs the same | largest output 1 | other numbers in: -
   no_place (block no_place, relu of its sum): largest output 1
-    as 0 or 1: 300 of 300 runs the same: 0 or 1 is enough
+    as pairs: 300 of 300 runs the same | largest output 1 | other numbers in: -
   sound (block sound, relu of its sum): largest output 1
-    as 0 or 1: 300 of 300 runs the same: 0 or 1 is enough
+    as pairs: 300 of 300 runs the same | largest output 1 | other numbers in: -
   two_up (block counters, relu of its sum): largest output 3
-    as 0 or 1: 0 of 300 runs the same (289 end in the same way): the readers need more
+    as pairs: 0 of 300 runs the same (300 with other neurons)
   three_up (block counters, relu of its sum): largest output 2
-    as 0 or 1: 0 of 300 runs the same (a number of a run does not fit into 64 bits): the readers need more
+    as pairs: 0 of 300 runs the same (206 with a number that does not fit into 64 bits, 94 with other neurons)
   two_up and three_up together
-    as 0 or 1: 0 of 300 runs the same (289 end in the same way): the readers need more
+    as pairs: 0 of 300 runs the same (300 with other neurons)
   pair (block kinds, relu of its sum): largest output 1
-    as 0 or 1: 300 of 300 runs the same: 0 or 1 is enough
+    as pairs: 300 of 300 runs the same | largest output 1 | other numbers in: -
   open (block kinds, relu of its sum): largest output 1
-    as 0 or 1: 300 of 300 runs the same: 0 or 1 is enough
+    as pairs: 300 of 300 runs the same | largest output 1 | other numbers in: -
   pair and open together
-    as 0 or 1: 300 of 300 runs the same: 0 or 1 is enough
+    as pairs: 300 of 300 runs the same | largest output 1 | other numbers in: -
   pick_pair (block pick_pair, relu of its sum): largest output 1
-    as 0 or 1: 300 of 300 runs the same: 0 or 1 is enough
+    as pairs: 300 of 300 runs the same | largest output 1 | other numbers in: -
   pick_open (block pick_open, relu of its sum): largest output 1
-    as 0 or 1: 300 of 300 runs the same: 0 or 1 is enough
+    as pairs: 300 of 300 runs the same | largest output 1 | other numbers in: -
   branch (block branch, relu of its sum): largest output 1
-    as 0 or 1: 300 of 300 runs the same: 0 or 1 is enough
+    as pairs: 300 of 300 runs the same | largest output 1 | other numbers in: -
   can_branch (block can_branch, relu of its sum): largest output 1
-    as 0 or 1: 300 of 300 runs the same: 0 or 1 is enough
-  elim (block writes, a sum with other inputs): largest output 11
-    as 0 or 1: 300 of 300 runs the same: 0 or 1 is enough
-  trail (block writes, a sum with other inputs): largest output 11
-    as 0 or 1: 300 of 300 runs the same: 0 or 1 is enough
+    as pairs: 300 of 300 runs the same | largest output 1 | other numbers in: -
+  elim (block writes, a sum with other inputs): largest output 10
+    as pairs: 300 of 300 runs the same | largest output 1 | other numbers in: activity, sudoku.elim
+  trail (block writes, a sum with other inputs): largest output 10
+    as pairs: 300 of 300 runs the same | largest output 1 | other numbers in: sudoku.trail
   elim and trail together
-    as 0 or 1: 300 of 300 runs the same: 0 or 1 is enough
+    as pairs: 300 of 300 runs the same | largest output 1 | other numbers in: activity, sudoku.elim, sudoku.trail
+  each group but the two counts at once
+    as pairs: 300 of 300 runs the same | largest output 1 | other numbers in: activity, sudoku.elim, sudoku.trail
+  three_up and open together
+    as pairs: 300 of 300 runs the same | largest output 1 | other numbers in: sudoku.three_up
+  each group at once, with open from one count
+    as pairs: 300 of 300 runs the same | largest output 1 | other numbers in: activity, sudoku.elim, sudoku.three_up, sudoku.trail, sudoku.two_up
 
-maze: 300 problems (246 different), 300 runs stopped, 271 with an answer and 29 with none, 912 guesses, 147 steps back
+maze: 300 problems (246 different), 300 runs stopped, 271 with an answer and 29 with none, 912 guesses, 147 steps back in 76 runs (16 of them with no answer)
   option (block option, relu of its sum): largest output 1
-    edges to: move | gates of: - | keys of its synapses: - | its gate: plain
-    as 0 or 1: 300 of 300 runs the same: 0 or 1 is enough
+    edges to: move | gates of: - | keys of its synapses: - | its gate: plain | read outside the model by: -
+    as pairs: 300 of 300 runs the same | largest output 1 | other numbers in: -
   move (block move, relu of its sum): largest output 1
-    edges to: can_move, step, visit | gates of: - | keys of its synapses: - | its gate: plain
-    as 0 or 1: 300 of 300 runs the same: 0 or 1 is enough
+    edges to: can_move, step, visit | gates of: - | keys of its synapses: - | its gate: plain | read outside the model by: -
+    as pairs: 300 of 300 runs the same | largest output 1 | other numbers in: -
   can_move (block can_move, relu of its sum): largest output 1
-    edges to: failed, pop, push | gates of: - | keys of its synapses: - | its gate: plain
-    as 0 or 1: 300 of 300 runs the same: 0 or 1 is enough
+    edges to: failed, pop, push | gates of: - | keys of its synapses: - | its gate: plain | read outside the model by: -
+    as pairs: 300 of 300 runs the same | largest output 1 | other numbers in: -
   arrived (block arrived, relu of its sum): largest output 1
-    edges to: done, failed, pop, push | gates of: - | keys of its synapses: - | its gate: plain
-    as 0 or 1: 300 of 300 runs the same: 0 or 1 is enough
+    edges to: done, failed, pop, push | gates of: - | keys of its synapses: - | its gate: plain | read outside the model by: -
+    as pairs: 300 of 300 runs the same | largest output 1 | other numbers in: -
   visit (block enters, a sum with other inputs): largest output 1
-    edges to: activity | gates of: depart, free, path | keys of its synapses: bias | its gate: plain
-    as 0 or 1: 300 of 300 runs the same: 0 or 1 is enough
+    edges to: activity | gates of: depart, free, path | keys of its synapses: bias | its gate: plain | read outside the model by: -
+    as pairs: 300 of 300 runs the same | largest output 1 | other numbers in: -
   step (block enters, a sum with other inputs): largest output 1
-    edges to: - | gates of: here, left, unstep | keys of its synapses: depth | its gate: plain
-    as 0 or 1: 300 of 300 runs the same: 0 or 1 is enough
+    edges to: - | gates of: here, left, unstep | keys of its synapses: depth | its gate: plain | read outside the model by: shared.maze_events
+    as pairs: 300 of 300 runs the same | largest output 1 | other numbers in: -
   visit and step together
-    as 0 or 1: 300 of 300 runs the same: 0 or 1 is enough
+    as pairs: 300 of 300 runs the same | largest output 1 | other numbers in: -
+  each group at once
+    as pairs: 300 of 300 runs the same | largest output 1 | other numbers in: -
 
-maze, with each output set to 0 at each rest: 300 problems (246 different), 300 runs stopped, 271 with an answer and 29 with none, 912 guesses, 147 steps back
+maze, with each output set to 0 at each rest: 300 problems (246 different), 300 runs stopped, 271 with an answer and 29 with none, 912 guesses, 147 steps back in 76 runs (16 of them with no answer)
   option (block option, relu of its sum): largest output 1
-    as 0 or 1: 300 of 300 runs the same: 0 or 1 is enough
+    as pairs: 300 of 300 runs the same | largest output 1 | other numbers in: -
   move (block move, relu of its sum): largest output 1
-    as 0 or 1: 300 of 300 runs the same: 0 or 1 is enough
+    as pairs: 300 of 300 runs the same | largest output 1 | other numbers in: -
   can_move (block can_move, relu of its sum): largest output 1
-    as 0 or 1: 300 of 300 runs the same: 0 or 1 is enough
+    as pairs: 300 of 300 runs the same | largest output 1 | other numbers in: -
   arrived (block arrived, relu of its sum): largest output 1
-    as 0 or 1: 300 of 300 runs the same: 0 or 1 is enough
+    as pairs: 300 of 300 runs the same | largest output 1 | other numbers in: -
   visit (block enters, a sum with other inputs): largest output 1
-    as 0 or 1: 300 of 300 runs the same: 0 or 1 is enough
+    as pairs: 300 of 300 runs the same | largest output 1 | other numbers in: -
   step (block enters, a sum with other inputs): largest output 1
-    as 0 or 1: 300 of 300 runs the same: 0 or 1 is enough
+    as pairs: 300 of 300 runs the same | largest output 1 | other numbers in: -
   visit and step together
-    as 0 or 1: 300 of 300 runs the same: 0 or 1 is enough
+    as pairs: 300 of 300 runs the same | largest output 1 | other numbers in: -
+  each group at once
+    as pairs: 300 of 300 runs the same | largest output 1 | other numbers in: -
 
-sat: 300 problems (273 different), 300 runs stopped, 266 with an answer and 34 with none, 1121 guesses, 57 steps back
+sat: 300 problems (273 different), 300 runs stopped, 266 with an answer and 34 with none, 1121 guesses, 57 steps back in 50 runs (6 of them with no answer)
   free (block free, relu of its sum): largest output 1
-    edges to: force, pick | gates of: - | keys of its synapses: - | its gate: plain
-    as 0 or 1: 300 of 300 runs the same: 0 or 1 is enough
+    edges to: force, pick | gates of: - | keys of its synapses: - | its gate: plain | read outside the model by: -
+    as pairs: 300 of 300 runs the same | largest output 1 | other numbers in: -
   force (block force, a sum with other inputs): largest output 3
-    edges to: false, trail | gates of: - | keys of its synapses: - | its gate: reads seen
-    as 0 or 1: 300 of 300 runs the same: 0 or 1 is enough
+    edges to: false, trail | gates of: - | keys of its synapses: - | its gate: reads seen | read outside the model by: -
+    as pairs: 300 of 300 runs the same | largest output 3 | other numbers in: -
   empty (block empty, relu of its sum): largest output 1
-    edges to: sound | gates of: - | keys of its synapses: - | its gate: plain
-    as 0 or 1: 300 of 300 runs the same: 0 or 1 is enough
+    edges to: sound | gates of: - | keys of its synapses: - | its gate: plain | read outside the model by: -
+    as pairs: 300 of 300 runs the same | largest output 1 | other numbers in: -
   sound (block sound, relu of its sum): largest output 1
-    edges to: done, failed, pop, push | gates of: - | keys of its synapses: - | its gate: plain
-    as 0 or 1: 300 of 300 runs the same: 0 or 1 is enough
+    edges to: done, failed, pop, push | gates of: - | keys of its synapses: - | its gate: plain | read outside the model by: -
+    as pairs: 300 of 300 runs the same | largest output 1 | other numbers in: -
   pick (block pick, relu of its sum): largest output 1
-    edges to: can_branch, decide | gates of: - | keys of its synapses: - | its gate: plain
-    as 0 or 1: 300 of 300 runs the same: 0 or 1 is enough
+    edges to: can_branch, decide | gates of: - | keys of its synapses: - | its gate: plain | read outside the model by: -
+    as pairs: 300 of 300 runs the same | largest output 1 | other numbers in: -
   can_branch (block can_branch, relu of its sum): largest output 1
-    edges to: done, push | gates of: - | keys of its synapses: - | its gate: plain
-    as 0 or 1: 300 of 300 runs the same: 0 or 1 is enough
+    edges to: done, push | gates of: - | keys of its synapses: - | its gate: plain | read outside the model by: -
+    as pairs: 300 of 300 runs the same | largest output 1 | other numbers in: -
   false (block writes, a sum with other inputs): largest output 3
-    edges to: activity | gates of: alive, false, trail | keys of its synapses: bias | its gate: reads false, start, unfalse
-    as 0 or 1: 0 of 300 runs the same (a number of a run does not fit into 64 bits): the readers need more
+    edges to: activity | gates of: alive, false, trail | keys of its synapses: bias | its gate: reads false, start, unfalse | read outside the model by: -
+    as pairs: 290 of 300 runs the same (6 with a number that does not fit into 64 bits, 4 with other neurons) | largest output 1 | other numbers in: activity, sat.false
   trail (block writes, a sum with other inputs): largest output 3
-    edges to: - | gates of: unfalse, untrail | keys of its synapses: depth | its gate: reads false, start, unfalse
-    as 0 or 1: 290 of 300 runs the same: the readers need more
+    edges to: - | gates of: unfalse, untrail | keys of its synapses: depth | its gate: reads false, start, unfalse | read outside the model by: -
+    as pairs: 290 of 300 runs the same (10 with other neurons) | largest output 1 | other numbers in: sat.trail
   false and trail together
-    as 0 or 1: 300 of 300 runs the same: 0 or 1 is enough
+    as pairs: 300 of 300 runs the same | largest output 1 | other numbers in: activity, sat.false, sat.trail, sat.unfalse, sat.untrail
+  each group at once
+    as pairs: 300 of 300 runs the same | largest output 3 | other numbers in: activity, sat.false, sat.trail, sat.unfalse, sat.untrail
 
-sat, with each output set to 0 at each rest: 300 problems (273 different), 300 runs stopped, 266 with an answer and 34 with none, 1121 guesses, 57 steps back
+sat, with each output set to 0 at each rest: 300 problems (273 different), 300 runs stopped, 266 with an answer and 34 with none, 1121 guesses, 57 steps back in 50 runs (6 of them with no answer)
   free (block free, relu of its sum): largest output 1
-    as 0 or 1: 300 of 300 runs the same: 0 or 1 is enough
+    as pairs: 300 of 300 runs the same | largest output 1 | other numbers in: -
   force (block force, a sum with other inputs): largest output 3
-    as 0 or 1: 300 of 300 runs the same: 0 or 1 is enough
+    as pairs: 300 of 300 runs the same | largest output 3 | other numbers in: -
   empty (block empty, relu of its sum): largest output 1
-    as 0 or 1: 300 of 300 runs the same: 0 or 1 is enough
+    as pairs: 300 of 300 runs the same | largest output 1 | other numbers in: -
   sound (block sound, relu of its sum): largest output 1
-    as 0 or 1: 300 of 300 runs the same: 0 or 1 is enough
+    as pairs: 300 of 300 runs the same | largest output 1 | other numbers in: -
   pick (block pick, relu of its sum): largest output 1
-    as 0 or 1: 300 of 300 runs the same: 0 or 1 is enough
+    as pairs: 300 of 300 runs the same | largest output 1 | other numbers in: -
   can_branch (block can_branch, relu of its sum): largest output 1
-    as 0 or 1: 300 of 300 runs the same: 0 or 1 is enough
+    as pairs: 300 of 300 runs the same | largest output 1 | other numbers in: -
   false (block writes, a sum with other inputs): largest output 3
-    as 0 or 1: 0 of 300 runs the same (a number of a run does not fit into 64 bits): the readers need more
+    as pairs: 290 of 300 runs the same (9 with a number that does not fit into 64 bits, 1 with other neurons) | largest output 1 | other numbers in: activity, sat.false
   trail (block writes, a sum with other inputs): largest output 3
-    as 0 or 1: 290 of 300 runs the same: the readers need more
+    as pairs: 290 of 300 runs the same (10 with other neurons) | largest output 1 | other numbers in: sat.trail
   false and trail together
-    as 0 or 1: 300 of 300 runs the same: 0 or 1 is enough
+    as pairs: 300 of 300 runs the same | largest output 1 | other numbers in: activity, sat.false, sat.trail, sat.unfalse, sat.untrail
+  each group at once
+    as pairs: 300 of 300 runs the same | largest output 3 | other numbers in: activity, sat.false, sat.trail, sat.unfalse, sat.untrail
