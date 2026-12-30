@@ -102,6 +102,12 @@ def test_the_given_groups_of_a_task(task, models):
         values = by_name["force"].targets + by_name["pick"].targets
         assert values == ("force", "pick") and set(values) <= set(given)
         assert "free" not in given
+    # `can_move` and `arrived` of the maze: targets that no list names as a source. A lesson
+    # has values for them, and they are no given groups.
+    if task == "maze":
+        targets = by_name["can_move"].targets + by_name["arrived"].targets
+        assert targets == ("can_move", "arrived") and not set(targets) & set(given)
+        assert not any(set(targets) & set(block.sources) for block in by_name.values())
 
 
 @pytest.mark.parametrize("task", ["sat", "maze", "sudoku"])

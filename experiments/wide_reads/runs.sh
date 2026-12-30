@@ -22,3 +22,20 @@ cd "$(dirname "$0")"
     device=cuda compare=2000 threads=4
 ./run.sh maze_full_own train.py task=maze size=full reads=own seeds=30,31,32,33,34,35 \
     device=cuda compare=2000 threads=4
+# A second draw of seeds, 40 to 45, with the rule and with the lists.
+./run.sh sat_small_wide_40 train.py task=sat size=small reads=wide seeds=40,41,42,43,44,45 \
+    device=cuda compare=2000 threads=4
+./run.sh sat_full_wide_40 train.py task=sat size=full reads=wide seeds=40,41,42,43,44,45 \
+    device=cuda compare=2000 threads=4
+./run.sh maze_small_wide_40 train.py task=maze size=small reads=wide seeds=40,41,42,43,44,45 \
+    device=cuda compare=2000 threads=4
+./run.sh maze_full_wide_40 train.py task=maze size=full reads=wide seeds=40,41,42,43,44,45 \
+    device=cuda compare=2000 threads=4
+./run.sh sat_small_own_40 train.py task=sat size=small reads=own seeds=40,41,42,43,44,45 \
+    device=cuda compare=2000 threads=4
+./run.sh sat_full_own_40 train.py task=sat size=full reads=own seeds=40,41,42,43,44,45 \
+    device=cuda compare=2000 threads=4
+./run.sh maze_small_own_40 train.py task=maze size=small reads=own seeds=40,41,42,43,44,45 \
+    device=cuda compare=2000 threads=4
+./run.sh maze_full_own_40 train.py task=maze size=full reads=own seeds=40,41,42,43,44,45 \
+    device=cuda compare=2000 threads=4
