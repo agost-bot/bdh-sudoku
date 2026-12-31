@@ -5,6 +5,7 @@ import importlib.util
 import json
 import os
 import re
+import shutil
 import subprocess
 from pathlib import Path
 
@@ -207,19 +208,31 @@ def test_a_launch_script_runs_its_jobs_into_a_new_folder(compare, tmp_path, name
     programs, record = tmp_path / "programs", tmp_path / "record"
     programs.mkdir()
     stub = programs / "taskset"
-    stub.write_text('#!/usr/bin/env bash\necho "$*" >> "$RECORD"\necho "a log"\nexit "$STATUS"\n')
+    stub.write_text(
+        '#!/usr/bin/env bash\necho "$*" >> "$RECORD"\necho "a log"\nsleep "$WAIT"\nexit "$STATUS"\n'
+    )
     stub.chmod(0o755)
+    # A program in the place of `mkdir` that waits first: with it, two starts at the same
+    # time both look for the folder before one of them makes it.
+    slow = programs / "mkdir"
+    slow.write_text(f'#!/usr/bin/env bash\nsleep "$WAIT"\nexec {shutil.which("mkdir")} "$@"\n')
+    slow.chmod(0o755)
 
-    def run(*arguments, status="0"):
+    def begin(*arguments, status="0", wait="0"):
         more = {"PATH": f"{programs}:{os.environ['PATH']}", "RECORD": str(record)}
-        return subprocess.run(
+        return subprocess.Popen(
             ["bash", str(script), *arguments],
             cwd=tmp_path,
-            env=os.environ | more | {"STATUS": status},
-            capture_output=True,
+            env=os.environ | more | {"STATUS": status, "WAIT": wait},
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
             text=True,
-            timeout=60,
         )
+
+    def run(*arguments, **more):
+        done = begin(*arguments, **more)
+        done.stdout, done.stderr = done.communicate(timeout=60)
+        return done
 
     # No folder, and two folders: no job starts.
     for arguments in ((), ("one", "two")):
@@ -253,13 +266,29 @@ def test_a_launch_script_runs_its_jobs_into_a_new_folder(compare, tmp_path, name
     assert sorted(ends[:-1]) == statuses
     assert "UTC" in ends[-1] and "UTC" in (logs / start).read_text()
     assert all((logs / file).read_text() == "a log\n" for file in files)
-    # A second start does not write into the logs of the first one.
+    # A second start does not write into the logs of the first one. The script takes no
+    # folder that is there: one with files, an empty one, or one that it cannot read.
+    (tmp_path / "empty").mkdir()
+    (tmp_path / "closed").mkdir()
+    (tmp_path / "closed" / "a.log").write_text("the log of a run\n")
+    (tmp_path / "closed").chmod(0o300)
     before = record.read_text()
-    done = run("new/logs")
-    assert done.returncode == 1 and f"The folder {logs} is not empty." in done.stderr
-    assert record.read_text() == before
-    # The folders of the repository have the logs of the runs: the script refuses them.
+    for folder in ("new/logs", "new/logs/", "empty", "closed", "."):
+        done = run(folder)
+        assert done.returncode == 1 and f"The folder {folder} is there" in done.stderr
+    (tmp_path / "closed").chmod(0o700)
+    assert (tmp_path / "closed" / "a.log").read_text() == "the log of a run\n"
+    assert record.read_text() == before and not list((tmp_path / "empty").iterdir())
+    # The folders of the repository have the logs of the runs: the script takes none.
     assert (LOGS / name / plan["end"]).is_file()
+    # Two starts at the same time: one of them runs the jobs, and the other one stops.
+    both = [begin("at_once/run=2", wait="0.3") for _ in range(2)]
+    ends = [(one.communicate(timeout=60), one.returncode)[1] for one in both]
+    assert sorted(ends) == [0, 1]
+    lines = (tmp_path / "at_once" / "run=2" / plan["end"]).read_text().splitlines()
+    assert sorted(lines[:-1]) == statuses and len(record.read_text().splitlines()) == 2 * len(jobs)
+    # The name of a folder can have the sign `=`: the job gets it in one argument.
+    assert f"copies={tmp_path}/at_once/run=2/copies_" in record.read_text().splitlines()[-1]
     # The exit status of a job that fails is in the file of the statuses, and the counter
     # then has no passed seed of this job.
     done = run(str(tmp_path / "failed"), status="3")
@@ -628,6 +657,30 @@ def maze_lines(maze):
     return {(rest, seed): line for rest in maze for seed, line in maze[rest]["lines"].items()}
 
 
+def test_the_text_has_the_runs_of_one_count_alone_at_the_small_size():
+    """The small log has the group `three_up` alone as a pair two times: in the runs of the
+    Sudoku, and in its runs with each output set to 0 at each rest."""
+    lines = (LOGS / "outputs_small.log").read_text().splitlines()
+    heads = [number for number, line in enumerate(lines) if line.startswith("sudoku")]
+    assert len(heads) == 2 and ":" in lines[heads[0]].split(",")[0]
+    assert lines[heads[1]].startswith("sudoku, with each output set to 0 at each rest:")
+    found = []
+    for begin, end in ((heads[0], heads[1]), (heads[1], len(lines))):
+        part = lines[begin:end]
+        at = [number for number, line in enumerate(part) if line.startswith("  three_up (")]
+        said = next(line for line in part[at[0] :] if line.startswith("    as pairs:"))
+        found.append([int(word) for word in re.findall(r"(\d+) with ", said)])
+        assert said.startswith("    as pairs: 0 of 300 runs the same (")
+        assert "with a number that does not fit into 64 bits" in said and sum(found[-1]) == 300
+    (large, other), (large_reset, other_reset) = found
+    assert (
+        f"Of the runs with `three_up` alone, {large} have a number that does not fit into 64 "
+        f"bits and {other} have other neurons. With each output set to 0 at each rest, these "
+        f"counts are {large_reset} and {other_reset}."
+    ) in text_of()
+    assert (large, other) != (large_reset, other_reset)
+
+
 def test_the_text_has_the_share_of_a_test_that_its_lesson_has():
     """A line of a chain in a log has `test_seen`: the examples of the test whose inputs
     an example of the lesson has."""
@@ -772,6 +825,24 @@ def test_the_text_has_the_counts_of_the_simple_models(compare):
     }
     assert cells["0.02"]["maze"]["fine_only"] == 9
     assert "it changes the count of the fine steps only, from 8 to 9" in text
+
+
+def test_the_script_of_the_inputs_takes_a_folder_with_the_sign_of_an_argument(
+    outside, tmp_path, monkeypatch, capsys
+):
+    """A log with no line has no simple model: the script prints its head and no seed."""
+    logs = tmp_path / "run=2"
+    logs.mkdir()
+    (logs / "maze_0.02_c.log").write_text("")
+    monkeypatch.setattr("sys.argv", ["outside.py", "share=0.02", f"logs={logs}"])
+    outside.main()
+    assert capsys.readouterr().out == "share 0.02, seeds [], unit 65536, device cpu\n"
+    monkeypatch.setattr("sys.argv", ["outside.py", "share=0.02", f"logs={logs}", "seeds=7"])
+    with pytest.raises(SystemExit, match="no simple model that fits for a seed"):
+        outside.main()
+    monkeypatch.setattr("sys.argv", ["outside.py", "folder=some"])
+    with pytest.raises(SystemExit, match="no argument `folder`"):
+        outside.main()
 
 
 def test_the_logs_of_the_inputs_outside_a_lesson(compare):

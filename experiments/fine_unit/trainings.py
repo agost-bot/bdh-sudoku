@@ -6,8 +6,10 @@ weights of its last stage in fine steps.
 
 **The question.** A training of a chain ends with whole numbers: one set of weights after
 the other is pulled to whole numbers and rounded (`stages` of `inner.learn`). The training
-stops if the model is wrong after a stage. In the logs of `../removal_from_count`, 9 of 21
-trainings of the chain `writes` of the Sudoku stopped in the last stage. If the weights of
+stops if the model is wrong in more than one tenth of the examples of its lesson after a
+stage (`give_up`). A training that ends can be wrong in some examples: its whole numbers
+are then not exact. In the logs of `../removal_from_count`, 9 of 21 trainings of the chain
+`writes` of the Sudoku stopped in the last stage. If the weights of
 the last stage stay fractions, in steps of 1/65,536, and each neuron of the blocks of this
 stage is a pair (`fine.paired`), is such a training a right model?
 
@@ -31,10 +33,10 @@ the last stage:
 - `rounded`: the copy with each weight of the last stage as the nearest whole number,
   and then the same steps as for `fine`. It is a control for the fractions. The rounding
   is before `fine.stepped` joins the inner neurons that are the same: two such neurons
-  with 0.375 each for a reader give 0 here, and their joined weight of 0.75 is near 1. So
-  it is not the model `fine` with rounded weights. It is not the model of the training
-  too: a training pulls the weights before it rounds them, its neurons are no pairs, and
-  it joins fewer neurons.
+  with 0.375 each for a reader give 0 here, and the nearest whole number of their joined
+  weight, 0.75, is 1. So it is not the model `fine` with rounded weights. It is also not
+  the model of the training: a training pulls the weights before it rounds them, its
+  neurons are no pairs, and it joins fewer neurons.
 - `simple`, only if the model `fine` does not fit into the places of the model (the check
   1): the model `fine` with fewer inner neurons in use (`fine.simpler`). An inner neuron
   that gives 0 in each example of the lesson gets input weights of 0. An inner neuron
@@ -46,9 +48,11 @@ the last stage:
   unit or more from its threshold. All of this reads the inputs of the lesson and no
   target. The part `simpler` of the line has what changed: for each pool the neurons in
   use before (`in_use`) and after (`left`), the silent ones, the spare ones and the weak
-  ones; `outputs`, the outputs of inner neurons in the lesson that are not the same;
-  and `change`, the largest change of a sum of a neuron with a target, as a share of
-  the unit. For an input that is not in the lesson, this model can differ from `fine`.
+  ones; `outputs`, the outputs in the lesson that are not the same: those of the inner
+  neurons, and the steps of the pairs with a target; and `change`, the largest change of
+  a sum of a neuron with a target, as a share of the unit. A model with `outputs` above 0
+  does not pass. For an input that is not in the lesson, this model can differ from
+  `fine`.
 
 Each other learned chain of the task has its whole numbers in these models if its training
 is solved, and its hand-written weights if not.
@@ -601,7 +605,8 @@ def main():
     keys = [item.split("=")[0] for item in sys.argv[1:]]
     if len(set(keys)) != len(keys):
         raise SystemExit("An argument is there twice.")
-    options = dict(item.split("=") for item in sys.argv[1:])
+    # The name of a folder can have the sign `=`.
+    options = dict(item.split("=", 1) for item in sys.argv[1:])
     task, device = options.pop("task", "sudoku"), options.pop("device", "cpu")
     if task not in CHAINS:
         raise SystemExit("The argument `task` is sudoku or maze.")

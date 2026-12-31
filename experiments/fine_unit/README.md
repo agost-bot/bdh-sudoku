@@ -196,6 +196,7 @@ At the small size (`logs/outputs_small.log`) the results are the same, with thes
 The small Sudoku has no step back, so `elim` alone and `trail` alone give 300 same runs there.
 `false` alone and `trail` alone of the formulas give 290 same runs each. Of the runs with
 `three_up` alone, 192 have a number that does not fit into 64 bits and 108 have other neurons.
+With each output set to 0 at each rest, these counts are 206 and 94.
 
 ## Sums that are wrong by a known amount
 
@@ -684,8 +685,8 @@ The results 1 to 3:
 - `compare.sh`: the 48 trainings of the comparison, with its rule. `logs/comparison` has the
   six logs, and `compare.end` there has the exit status of each job. The comparison ran one
   time, on 2026-12-31, with the code of the commit `fcf1a44`, from a copy of the script with
-  other paths. The script takes the folder of new logs as its argument, and it does not
-  write into a folder that has files.
+  other paths. The script makes the folder of new logs, which is its argument, and it
+  stops if the folder is there.
 - `earlier.sh`: the 40 trainings of the earlier seeds, with the same code. `logs/earlier` has
   the 12 logs, and `earlier.end` there has the exit status of each job. The logs are the run
   of 2026-12-31, after the comparison, from a copy of the script with other paths.
@@ -697,8 +698,9 @@ The results 1 to 3:
   repository. With `logs=<folder>` it reads the logs and the tables of a new run.
 - **The code after the comparison.** A review changed the module and the training script
   after the run: a made-up puzzle with a clue in each cell, one neuron alone in its pool
-  in `fine.simpler`, the count `outputs` of `fine.simpler` for the pairs with a target, and
-  a check of the argument `rest`. No training ran again. With the code of the branch,
+  in `fine.simpler`, the count `outputs` of `fine.simpler` for the pairs with a target, a
+  check of the argument `rest`, and the name of a folder with the sign `=` as an argument.
+  No training ran again. With the code of the branch,
   `fine.simpler` gives the numbers of the logs for each of the 26 simple models of the two
   sets of logs, from the kept tables: `outside.py` checks this for the 13 of its logs, and
   the others came from a script that is not in the repository. The four logs with no

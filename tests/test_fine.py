@@ -3292,4 +3292,11 @@ def test_the_script_of_the_trainings_checks_its_arguments(trainings, monkeypatch
     assert (chain.name, chain.tries, chain.rest) == ("moves", 1, 0.0)
     run("task=maze", "seeds=30", "rest=0.02")
     assert calls[-2][3].rest == 0.02
+    # The name of the folder of the copies can have the sign `=`.
+    made, real_study = [], trainings.Study
+    monkeypatch.setattr(trainings, "Study", lambda *some: made.append(some) or real_study(*some))
+    run("task=maze", "seeds=30", "copies=/logs/run=2/copies_maze_0.0")
+    assert made[-1][-1] == "/logs/run=2/copies_maze_0.0"
+    run("task=maze", "seeds=30")
+    assert made[-1][-1] is None
     assert inner.ANSWER_MAZE[1].name == "arrived" and len(inner.ANSWER_MAZE) == 2

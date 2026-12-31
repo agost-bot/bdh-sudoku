@@ -41,17 +41,17 @@
 # the tables of each training in folders `copies_<task>_<share>` next to the logs.
 set -u
 if [ $# -ne 1 ]; then
-    echo "compare.sh <folder of the new logs>: a folder that is not there, or an empty one." >&2
+    echo "compare.sh <folder of the new logs>: a folder that is not there." >&2
     exit 1
 fi
-# The folder of the logs, from the folder of the call. A second start does not write into
-# the logs of the first one.
-mkdir -p "$1" || exit 1
+# The folder of the logs, from the folder of the call. Only one start can make a folder:
+# a second start does not write into the logs of the first one, also at the same time.
+mkdir -p "$(dirname "$1")" || exit 1
+if ! mkdir "$1" 2> /dev/null; then
+    echo "The folder $1 is there, or the script cannot make it." >&2
+    exit 1
+fi
 logs=$(cd "$1" && pwd) || exit 1
-if [ -n "$(ls -A "$logs")" ]; then
-    echo "The folder $logs is not empty." >&2
-    exit 1
-fi
 cd "$(dirname "$0")/../.." || exit 1
 export OMP_NUM_THREADS=4 PYTHONPATH=src:tests PYTHONDONTWRITEBYTECODE=1
 script=experiments/fine_unit/trainings.py

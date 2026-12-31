@@ -158,7 +158,8 @@ def outside(layout, size, copy, seed, device, said):
 
 
 def main():
-    options = dict(item.split("=") for item in sys.argv[1:])
+    # The name of a folder can have the sign `=`.
+    options = dict(item.split("=", 1) for item in sys.argv[1:])
     share, device = options.pop("share", "0.0"), options.pop("device", "cpu")
     seeds = options.pop("seeds", None)
     logs = Path(options.pop("logs", HERE / "logs" / "comparison"))

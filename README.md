@@ -1920,10 +1920,13 @@ numbers of a small **step**: 1/65,536 of the weight 1. The weight 1 is the **uni
 steps. The readers of a pair get nothing if the sum of the neuron is below half a unit.
 
 - **With no training.** With each learned group of a task as a pair, but the two counts of
-  the Sudoku guess, each run of the model is the run of the hand-written model, round by
-  round, on 300 made-up problems for each of the three tasks at the full sizes. Sums that are
-  wrong by up to 0.45 of the unit in each round change no run, in 504 cases at the two sizes.
-  Sums that are wrong by 0.60 of the unit change each run.
+  the Sudoku guess, each run of the model is the same as the run of the hand-written model,
+  on 300 made-up problems for each of the three tasks at the full sizes. Two runs are the
+  same if the same neurons are on in each round, and if the runs stop in the same round with
+  the same answer and the same numbers of guesses and of steps back. The numbers of some
+  outputs are different in such runs. Sums that are wrong by up to 0.45 of the unit in each
+  round change no run in this sense, in 504 cases at the two sizes. Sums that are wrong by
+  0.60 of the unit change each run.
 - **With a training.** A training ends with whole numbers, one set of weights after the
   other, and it stops if the model is then wrong in more than one tenth of its examples.
   Here the weights of the last set stay fractions, in steps of 1/65,536. Two chains were
@@ -1993,7 +1996,7 @@ Ten tests read the logs, the notes, the script of the runs or the text of
 Ten tests are for `experiments/removal_at_81/`: its scripts, its logs, its notes and its text.
 Seven tests read the logs or the text of `experiments/formula_count/`.
 Five tests read the logs or the text of `experiments/wide_reads/`.
-Eighteen tests read the logs, the launch scripts or the text of `experiments/fine_unit/`.
+Nineteen tests read the logs, the launch scripts or the text of `experiments/fine_unit/`.
 A last test reads two
 files of `results/inner/` with the saved outputs of the notebook of the inner neurons. This
 command does the tests that use only the CPU:
