@@ -2348,6 +2348,36 @@ def test_simpler_counts_an_output_of_a_pair_that_the_rounding_changes(model):
     new["move"][62, 55] = 5
     result, facts = fine.simpler(layout, new, UNIT, given, pairs)
     assert result["move"][62, 52] == 86 and facts["outputs"] == 0 and facts["change"] == 0
+    # A pool whose neurons all give 0 after the change to the pool before it. The blocks
+    # with a target are in fine steps too, and they read two moves only: the move 62 of
+    # above, and the move 63 with the same options from the search in the cell 1. Both
+    # are off after the rounding: each is the sum of no neuron, and loses its output
+    # weights.
+    three = ("move", "can_move", "enters")
+    new = fine.stepped(layout, tables, UNIT, three)
+    for name in ("can_move", "enters"):
+        block = next(block for block in layout.blocks if block.name == name)
+        begin, end = layout.columns(block)["move"]
+        new[name][:, begin:end] = 0
+    new["option"][[52, 53], [0, 1]] = 3
+    new["option"][[55, 56], [0, 1]] = 1
+    new["move"][62, [52, 55]] = 84, 4
+    new["move"][63, [53, 56]] = 84, 4
+    new["can_move"][0, [62, 63]] = 7
+    result, facts = fine.simpler(layout, new, UNIT, given, three)
+    assert facts["pools"]["option"]["spare"] == 2 and facts["pools"]["move"] == {
+        "in_use": 2,
+        "silent": 0,
+        "spare": 2,
+        "weak": 0,
+        "left": 0,
+    }
+    assert not result["can_move"].any() and new["can_move"].any()
+    assert result["move"][62, 52] == 85 and result["move"][63, 53] == 85
+    both = (given["here"][:, 0] == 1).sum() + (given["here"][:, 1] == 1).sum()
+    assert facts["outputs"] == both > 200
+    # The sum of `can_move` was 7 or 14 steps of 512 with one or two of the moves.
+    assert facts["change"] == 14 / UNIT
 
 
 @pytest.fixture(scope="module")
@@ -2902,7 +2932,17 @@ def test_the_lines_of_a_training_that_does_not_pass(trainings, model, capsys, tm
     # The copy of the last stage of the training goes to the folder of `copies`.
     change = by(0.25)
     study_lines(trainings, model, task, capsys, change, copies=tmp_path / "kept")
-    assert [path.name for path in (tmp_path / "kept").glob("*")] == ["sudoku_3_10.npz"]
+    names = sorted(path.name for path in (tmp_path / "kept").glob("*"))
+    assert names == ["sudoku_3_10.npz", "sudoku_3_learned.npz"]
+    # The tables that the training script gave for the blocks of the task.
+    kept = np.load(tmp_path / "kept" / "sudoku_3_learned.npz")
+    narrow = chain_of(model, task, inner.RULED_WRITES)[1]
+    hand = {block.name: trained.hand(model, task, block) for block in narrow.blocks}
+    assert sorted(kept.files) == sorted(hand)
+    assert all(np.array_equal(kept[name], hand[name]) for name in hand)
+    # A training script that gives no table writes the copy only.
+    study_lines(trainings, model, task, capsys, change, whole=False, copies=tmp_path / "one")
+    assert [path.name for path in (tmp_path / "one").glob("*")] == ["sudoku_3_10.npz"]
     kept = np.load(tmp_path / "kept" / "sudoku_3_10.npz")
     layout, _, tables = chain_of(model, task, inner.RULED_WRITES)
     change(tables, layout, None)
@@ -3006,6 +3046,7 @@ def test_the_simple_model_of_a_training_that_does_not_fit(
             copy["move"][:, line] *= 0.5
 
     line = study_lines(trainings, model, task, capsys, doubles, whole=False, copies=tmp_path)
+    # One copy: the simple model writes no copy of its own.
     assert len(saved) == 1 and len(list(tmp_path.iterdir())) == 1
     # The model in fine steps has 54 options for 48 places: it has the checks of its
     # examples only, with the neurons of the training.

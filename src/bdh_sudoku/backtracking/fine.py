@@ -993,7 +993,11 @@ def simpler(layout, tables, unit, given, fine=None, device=None, near=None):
        of two steps). It keeps the first neurons of the pool, in the order of
        their lines, whose outputs are no such sum of the kept neurons before them. Each
        other neuron is spare: its output weights become 0. A neuron that is silent, or
-       that no reader has a weight for, is not kept and is not counted as spare.
+       that no reader has a weight for, is not kept and is not counted as spare. The
+       function finds the sums with floats and a limit (`_independent`): an output that
+       is such a sum but for a share below `LEFT` of its sum of squares counts as a sum
+       too. A neuron that gives 0 in each example after a change to an earlier pool is
+       spare: the sum of no neuron.
     3. Only with `near`, a share of the unit, and only for a pool that still has more
        neurons in use than places in the model, and that only inner blocks of `fine`
        read: each reader is a pair, which gives 1 or 0. The part of a neuron of the pool
@@ -1018,8 +1022,9 @@ def simpler(layout, tables, unit, given, fine=None, device=None, near=None):
       the same after the changes. With 0, each inner neuron gives the same output in each
       example. The change 1 alone changes no output.
     - `change`: the largest change of a sum of a neuron with a target in the examples, as
-      a share of the unit. The change 2 rounds the new weights, so a sum can change by a
-      few steps. The change 3 changes sums of pairs, which have no target.
+      a share of the unit. The change 2 rounds the new weights, and its sums have a
+      limit, so a sum can change. The change 3 changes sums of pairs, which have no
+      target.
 
     For an input that is not in the examples, the model can give another output after the
     changes: a neuron that is silent in the examples can fire there, and a sum of outputs
@@ -1127,12 +1132,16 @@ def simpler(layout, tables, unit, given, fine=None, device=None, near=None):
             if not rest:
                 continue
             # The output of each other neuron as a sum of the outputs of the kept ones.
-            shares = np.linalg.solve(gram[np.ix_(kept, kept)], gram[np.ix_(kept, rest)])
+            # No neuron is kept if each of them gives 0 now, after a change to an earlier
+            # pool.
+            shares = np.zeros((0, len(rest)))
+            if kept:
+                shares = np.linalg.solve(gram[np.ix_(kept, kept)], gram[np.ix_(kept, rest)])
             for reader, columns in readers:
                 table = new[reader.name]
                 moved = table[:, columns[some[rest]]].astype(np.float64) @ shares.T
                 value = np.rint(table[:, columns[some[kept]]] + moved)
-                if not -(2**31) <= value.min() <= value.max() < 2**31:
+                if kept and not -(2**31) <= value.min() <= value.max() < 2**31:
                     text = f"A weight of the block {reader.name} does not fit into 32 bits."
                     raise ValueError(text)
                 table[:, columns[some[kept]]] = value.astype(np.int64)

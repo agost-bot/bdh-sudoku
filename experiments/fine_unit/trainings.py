@@ -117,7 +117,10 @@ numbers of the training, if the training gave some. It passes with these checks 
 no wrong example of the test of the training.
 
 With the argument `copies`, the script writes the copy of the last stage of each training
-to this folder, as `<task>_<seed>_<training>.npz` with a table for each block.
+to this folder, as `<task>_<seed>_<training>.npz` with a table for each block. It also
+writes the tables that the training script gave for the blocks of the task of a seed, as
+`<task>_<seed>_learned.npz`: the whole numbers of the model `whole`, and the tables of
+the other blocks that each model of the seed has.
 
 The arguments are key=value: `task` (sudoku or maze: sudoku), `seeds` (0), `device` (cpu,
 or cuda for the graphics card), `unit` (65536), `rest` (the share of the examples in which
@@ -348,6 +351,11 @@ class Study:
         self.examples.clear()
         learned, facts = self.train(size, model, tasks, chains, **options)
         seed = options["seed"]
+        mine = {name: table for (task, name), table in learned.items() if task == self.task}
+        if self.copies is not None and mine:
+            folder = Path(self.copies)
+            folder.mkdir(parents=True, exist_ok=True)
+            np.savez(folder / f"{self.task}_{seed}_learned.npz", **mine)
         texts = fine.texts(self.task, size, self.count, PROBLEMS + seed)
         read = model.groups[fine.READ[self.task]]
         hand = shared.run(fast.FastKernel(model), texts, read, shared.ROUNDS, self.threads)
