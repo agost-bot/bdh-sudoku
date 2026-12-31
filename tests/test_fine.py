@@ -3265,7 +3265,9 @@ def test_the_script_of_the_trainings_checks_its_arguments(trainings, monkeypatch
         (("unit=4", "unit=8"), "twice"),
         (("task=sat",), "sudoku or maze"),
         (("device=gpu",), "cpu or cuda"),
-        (("size=full",), "no argument `size`"),
+        (("width=full",), "no argument `width`"),
+        (("size=large",), "small or full"),
+        (("task=maze", "notes=some.txt"), "`notes` is for the Sudoku"),
         (("unit=0",), "1 or more"),
         (("problems=0",), "1 or more"),
         (("rest=nan",), "`rest` is a share"),
@@ -3280,7 +3282,8 @@ def test_the_script_of_the_trainings_checks_its_arguments(trainings, monkeypatch
     run("seeds=400,401", "device=cuda", "threads=3")
     (file, folder, arguments, chain), patched = calls
     assert (file, folder) == ("learn.py", "never_both")
-    assert arguments == [*trainings.SUDOKU.split(), "seeds=400,401", "device=cuda", "compare=0",
+    small = trainings.SUDOKU["small"].split()
+    assert arguments == [*small, "seeds=400,401", "device=cuda", "compare=0",
                          "threads=3", "workers=4"]
     assert chain == dataclasses.replace(inner.RULED_WRITES, tries=1)
     assert all(new != old for new, old in zip(patched, real, strict=True))
@@ -3296,7 +3299,12 @@ def test_the_script_of_the_trainings_checks_its_arguments(trainings, monkeypatch
     made, real_study = [], trainings.Study
     monkeypatch.setattr(trainings, "Study", lambda *some: made.append(some) or real_study(*some))
     run("task=maze", "seeds=30", "copies=/logs/run=2/copies_maze_0.0")
-    assert made[-1][-1] == "/logs/run=2/copies_maze_0.0"
+    # The folder of the copies is the sixth argument of the study.
+    assert made[-1][5] == "/logs/run=2/copies_maze_0.0"
     run("task=maze", "seeds=30")
-    assert made[-1][-1] is None
+    assert made[-1][5:] == (None, None, False)
+    # The folder of the trainings, and the limit of the rounds of the full size.
+    run("task=maze", "seeds=30", "size=full", "keep=/logs/run=2/keep")
+    assert made[-1][5:] == (None, "/logs/run=2/keep", True)
+    assert calls[-2][2][0] == "size=full"
     assert inner.ANSWER_MAZE[1].name == "arrived" and len(inner.ANSWER_MAZE) == 2

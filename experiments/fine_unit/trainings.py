@@ -175,6 +175,10 @@ LARGEST, NEAR = 0.4, 0.1
 PROBLEMS = fine.SEED + 100
 # The largest number of cells of a maze with the check of each input.
 INPUT_CELLS = 16
+# At the full size, a run of a learned model has this many times the rounds of the longest
+# run of the hand-written model on the made-up problems of its seed, at most. A wrong
+# model can search up to the limit of the module, and a round of the full model is slow.
+LONGER = 20
 
 
 def module_of(path, name):
@@ -324,15 +328,28 @@ def closest_of(task, kernel, texts, runs, names, threads):
 class Study:
     """The trainings of the chain of the question of one run of `inner.train`."""
 
-    def __init__(self, task, unit, device, count, threads, copies=None, keep=None):
+    def __init__(self, task, unit, device, count, threads, copies=None, keep=None, cap=False):
         self.task, self.unit, self.device = task, unit, device
+        # With `cap`, the runs of a learned model have the limit of rounds of `LONGER`.
+        self.cap, self.limit = cap, None
         self.count, self.threads, self.copies, self.keep = count, threads, copies, keep
         self.trainings, self.examples = [], []
+        # The layout of each set of `examples`, and the calls of `inner.sites_of` for the
+        # chain of a maze: a chain that trains with the sizes of a smaller model needs them.
+        self.layouts, self.sited = [], []
         self.learn, self.train, self.made = inner.learn, inner.train, inner.examples
+        self.sites_of = inner.sites_of
         self.script = None
 
     def patch(self):
         inner.learn, inner.train, inner.examples = self.learned, self.trained, self.given
+        inner.sites_of = self.found
+
+    def found(self, task, size, layout, *rest, **more):
+        """Keep the arguments of a search for the sites of the chain of a maze."""
+        if self.task == "maze" and self.mine(layout):
+            self.sited.append((task, size, layout, rest, more))
+        return self.sites_of(task, size, layout, *rest, **more)
 
     def mine(self, layout):
         return (layout.task, layout.chain.name) == (self.task, CHAINS[self.task])
@@ -345,6 +362,7 @@ class Study:
         made = self.made(layout, roles)
         if self.mine(layout):
             self.examples.append(made)
+            self.layouts.append(layout)
         return made
 
     def learned(self, layout, given, targets, **options):
@@ -376,6 +394,7 @@ class Study:
                 os.replace(part, kept)
         one = {"layout": layout, "given": given, "targets": targets, "copies": copies}
         one |= {"seed": options.get("seed"), "facts": facts, "fits": tables is not None}
+        one |= {"sites": options.get("sites")}
         self.trainings.append(one)
         return tables, facts
 
@@ -402,8 +421,8 @@ class Study:
 
     def trained(self, size, model, tasks, chains, **options):
         """Run the trainings of a seed, and print the lines of the models."""
-        self.trainings.clear()
-        self.examples.clear()
+        for kept in (self.trainings, self.examples, self.layouts, self.sited):
+            kept.clear()
         learned, facts = self.train(size, model, tasks, chains, **options)
         seed = options["seed"]
         mine = {name: table for (task, name), table in learned.items() if task == self.task}
@@ -415,7 +434,11 @@ class Study:
         read = model.groups[fine.READ[self.task]]
         hand = shared.run(fast.FastKernel(model), texts, read, shared.ROUNDS, self.threads)
         line = {"seed": seed, "model": "hand", "summary": fine.summary(texts, hand)}
+        self.limit = None
         more, good = self.runs(size, model, fast.FastKernel, texts, hand, seed)
+        if self.cap:
+            self.limit = LONGER * int(hand.rounds.max())
+            line |= {"longest": int(hand.rounds.max()), "limit": self.limit}
         print(json.dumps(line | more | {"passes": good}), flush=True)
         solved = {fact["chain"]: fact["exact"] for fact in facts}
         if not self.trainings:
@@ -437,8 +460,8 @@ class Study:
                 )
             line |= exports(line)
             print(json.dumps(line), flush=True)
-        self.trainings.clear()
-        self.examples.clear()
+        for kept in (self.trainings, self.examples, self.layouts, self.sited):
+            kept.clear()
         return learned, facts
 
     def errors(self, layout, tables, unit, pairs, given, goals):
@@ -458,7 +481,19 @@ class Study:
         return self.errors(layout, tables, unit, pairs, given, goals)
 
     def runs(self, size, model, kernel, texts, hand, seed, groups=()):
-        """Return the checks by runs of a model, and if each of them passes."""
+        """Return the checks by runs of a model, and if each of them passes. With a limit
+        of the study, each run of these checks has it: the functions of the checks read
+        the limit of the module `shared` when they run."""
+        module_limit = shared.ROUNDS
+        if self.limit is not None:
+            shared.ROUNDS = self.limit
+        try:
+            return self.run_checks(size, model, kernel, texts, hand, seed, groups)
+        finally:
+            shared.ROUNDS = module_limit
+
+    def run_checks(self, size, model, kernel, texts, hand, seed, groups=()):
+        """Return the checks of `runs`."""
         built = kernel(model)
         line = {}
         line["problems"], runs = problems_of(self.task, size, hand, built, texts, self.threads)
@@ -500,6 +535,24 @@ class Study:
             return line | {"failed": f"{type(error).__name__}: {error}", "passes": False}
         return line | more | {"passes": bool(good and passed)}
 
+    def wider(self, one, tables):
+        """Return the tables of `fine.stepped` of a training with the sizes of a smaller
+        model in the layout of the model of the run, with its spare neurons: each weight
+        gets the value of its class (`inner.widen`), and then the inner neurons of a pool
+        with the same input weights become one neuron (`fine.joined`)."""
+        full = self.layouts[0]
+        if "places" not in one:
+            # The sites of the layout of the model with its spare neurons, from the
+            # arguments of the search of the training for the sites of the model.
+            task, size, _, rest, more = self.sited[0]
+            one["places"] = self.sites_of(task, size, full, *rest, **more)[0]
+        if one["places"] is None:
+            raise ValueError("The layout of the model has no sites.")
+        wide = inner.widen(one["layout"], one["sites"], tables, full, one["places"])
+        if wide is None:
+            raise ValueError("The layout of the model has too few neurons in a site.")
+        return fine.joined(full, wide)
+
     def second(
         self, size, model, learned, one, texts, hand, seed, rounded=False, simple=False
     ):
@@ -540,12 +593,20 @@ class Study:
                 )
                 line["copy_mistakes"][name] = int(far.sum())
                 del used, given, goals, far
-            wide = fine.stepped(layout, copy, self.unit, pairs)
+            # A chain that trains with the sizes of a smaller model (`Chain.small`): the
+            # layout, the lesson and the test of the checks below are those of the model.
+            small = layout is not self.layouts[0]
+            lesson = (one["given"], one["targets"])
+            if small:
+                layout, lesson = self.layouts[0], self.examples[0]
+                wide = self.wider(one, fine.stepped(one["layout"], copy, self.unit, pairs, False))
+            else:
+                wide = fine.stepped(layout, copy, self.unit, pairs)
             same = True
             if simple:
                 # The inputs of the lesson, and no target.
                 wide, line["simpler"] = fine.simpler(
-                    layout, wide, self.unit, one["given"], pairs, device, NEAR
+                    layout, wide, self.unit, lesson[0], pairs, device, NEAR
                 )
                 same = line["simpler"]["outputs"] == 0
             tables, line["in_use"] = fine.fitted(layout, wide)
@@ -557,7 +618,7 @@ class Study:
             # A model that does not fit has the checks of its examples with the neurons of
             # the training.
             form = (narrow, tables) if line["fits"] else (layout, wide)
-            sets = (("lesson", (one["given"], one["targets"])), ("test", self.examples[1]))
+            sets = (("lesson", lesson), ("test", self.examples[1]))
             for name, (given, goals) in sets:
                 line[name], passed = self.errors(*form, self.unit, pairs, given, goals)
                 good = good and passed
@@ -688,7 +749,7 @@ def main():
     if chain.name != CHAINS[task]:
         raise SystemExit(f"The chain of the task {task} is not `{CHAINS[task]}`.")
     chain = dataclasses.replace(chain, **own)
-    study = Study(task, unit, device, count, threads, copies, keep)
+    study = Study(task, unit, device, count, threads, copies, keep, size == "full")
     script = module_of(HERE.parent / SCRIPTS[task], f"fine_unit_{task}")
     # A chain with no share of its own has that of the method (`inner.SHARED`).
     resting = inner.SHARED["rest"] if chain.rest is None else chain.rest
