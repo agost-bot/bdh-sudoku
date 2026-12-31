@@ -1885,6 +1885,471 @@ def test_an_inner_block_in_fine_steps(model, first):
 # ---- The script of the trainings ---------------------------------------------------------------
 
 
+def random_examples(layout, count, share=0.5, seed=4):
+    """Some examples of a chain with random given neurons: a neuron is on with `share`."""
+    rng = np.random.default_rng(seed)
+    return {
+        name: (rng.random((count, layout.width[name])) < share).astype(np.float32)
+        for name in layout.given
+    }
+
+
+def copy_of(tables):
+    return {name: table.copy() for name, table in tables.items()}
+
+
+def same_tables(one, two):
+    return set(one) == set(two) and all(np.array_equal(one[name], two[name]) for name in one)
+
+
+def test_the_first_columns_that_are_no_sum_of_other_columns():
+    rng = np.random.default_rng(5)
+    a, b, c, d = rng.integers(0, 4, (4, 200))
+    none = np.zeros(200, dtype=np.int64)
+    table = np.stack([a, b, 2 * a + b, none, a, c, a - b + 3 * c, d], axis=1)
+    assert fine._independent(table.T @ table) == [0, 1, 5, 7]
+    # The first columns are the chosen ones: in another order, other columns are chosen.
+    other = table[:, [2, 0, 1, 4, 6, 5, 3, 7]]
+    assert fine._independent(other.T @ other) == [0, 1, 4, 7]
+    # A column that is a sum in each example but one is no sum.
+    other = table.copy()
+    other[17, 2] += 1
+    assert fine._independent(other.T @ other) == [0, 1, 2, 5, 7]
+    # 60 columns that are sums of 30 columns: the first 30 of them are chosen.
+    wide = rng.integers(0, 6, (500, 30)) @ rng.integers(0, 3, (30, 60))
+    assert np.linalg.matrix_rank(wide[:, :30]) == 30
+    assert fine._independent(wide.T @ wide) == list(range(30))
+    assert fine._independent(np.zeros((3, 3))) == [] == fine._independent(np.zeros((0, 0)))
+
+
+def test_simpler_takes_silent_and_spare_neurons_out_of_use(model):
+    task, pairs = "maze", ("move",)
+    layout, narrow, tables = chain_of(model, task, inner.ANSWER_MAZE[0])
+    whole = fine.stepped(layout, tables, UNIT, pairs)
+    option, move = layout.blocks[:2]
+    assert (option.name, option.sources, option.bias) == ("option", ("here", "free"), True)
+    assert (move.name, move.sources, move.bias) == ("move", ("option",), False)
+    # The columns of an option: 12 of `here`, 12 of `free`, and the threshold.
+    assert layout.shape(option) == (96, 25) and layout.shape(move) == (96, 96)
+    given = random_examples(layout, 300)
+    counted = {name: value.astype(np.int64) for name, value in given.items()}
+    # The hand-written tables have no silent and no spare neuron in use: 34 options and
+    # 34 moves, one for each cell and each neighbor of it. A cell at the border has no
+    # neighbor in a direction: the move of such a place has input weights and no option.
+    # It is silent and not in use, and it loses its input weights.
+    border = np.flatnonzero(~whole["option"][:48].any(axis=1))
+    assert len(border) == 14 and whole["move"][border].any()
+    same, facts = fine.simpler(layout, whole, UNIT, given, pairs)
+    hand = {"in_use": 34, "silent": 0, "spare": 0, "weak": 0, "left": 34}
+    assert facts == {"pools": {"option": hand, "move": hand}, "outputs": 0, "change": 0.0}
+    expected = copy_of(whole)
+    expected["move"][border] = 0
+    assert same_tables(same, expected) and all(same[name] is not whole[name] for name in whole)
+    new = copy_of(whole)
+    # The option 1 is on with the search in the cell 0 and the cell 1 free.
+    assert np.array_equal(np.flatnonzero(new["option"][1]), [0, 13, 24])
+    assert new["move"][1, 1] == UNIT and not new["option"][48:].any()
+    # A silent option with an output weight: its sum is below 0 in each example.
+    new["option"][50, [0, 24]] = 1, -2
+    new["move"][1, 50] = 7
+    # An option with two times the output of the option 1.
+    new["option"][51] = 2 * new["option"][1]
+    new["move"][1, 51] = 3
+    # The options a, b and c with c = 2 a + b in each example: a is the search in the
+    # cell 2 and b is the cell 3 as a free cell. A move reads a and c with 5 and 3 times
+    # 64 steps, and another move reads b.
+    new["option"][52, 2] = 1
+    new["option"][53, 15] = 1
+    new["option"][54, [2, 15]] = 2, 1
+    new["move"][62, [52, 54]] = 5 * 64, 3 * 64
+    new["move"][63, 53] = 4 * 64
+    # A silent move: its sum stays below the threshold. Only this move reads the option 55.
+    new["option"][55, 4] = 1
+    new["move"][60, [1, 55]] = CUT - 5, 3
+    new["can_move"][0, [60, 62, 63]] = 1
+    # An option with two times the output of the option 2, that no move reads: it is not
+    # in use, and it does not count as spare.
+    new["option"][56] = 2 * new["option"][2]
+    result, facts = fine.simpler(layout, new, UNIT, given, pairs)
+    assert facts == {
+        "pools": {
+            "option": {"in_use": 40, "silent": 1, "spare": 2, "weak": 0, "left": 36},
+            "move": {"in_use": 37, "silent": 1, "spare": 0, "weak": 0, "left": 36},
+        },
+        "outputs": 0,
+        "change": 0.0,
+    }
+    expected = copy_of(new)
+    expected["option"][50] = 0
+    expected["move"][[*border, 60]] = 0
+    expected["move"][1, [1, 51]] = UNIT + 2 * 3, 0
+    expected["move"][62, [52, 53, 54]] = 11 * 64, 3 * 64, 0
+    assert same_tables(result, expected)
+    assert fine.fitted(layout, new)[1] == {"option": 40, "move": 37}
+    assert fine.fitted(layout, result)[1] == {"option": 36, "move": 36}
+    # The numbers of the shares are whole numbers here: each sum is the same.
+    before = forward(layout, new, counted, pairs, CUT)
+    after = forward(layout, result, counted, pairs, CUT)
+    assert same_tables(before[0], after[0]) and np.array_equal(before[1]["move"], after[1]["move"])
+    assert before[1]["move"][:, [62, 63]].any(axis=0).all()
+    # The examples say which neuron is silent. With the search never in the cell 0, the
+    # two options of this cell are silent too, and the option with two times the output
+    # of one of them. For an example with the search in this cell, the moves are others.
+    quiet = copy_of(given)
+    quiet["here"][:, 0] = 0
+    less, facts = fine.simpler(layout, new, UNIT, quiet, pairs)
+    counts = {"in_use": 40, "silent": 4, "spare": 1, "weak": 0, "left": 34}
+    assert facts["pools"]["option"] == counts
+    assert facts["outputs"] == 0 and not less["option"][[1, 2, 50, 51]].any()
+    other = forward(layout, less, counted, pairs, CUT)
+    assert not np.array_equal(before[1]["move"], other[1]["move"])
+    # Only blocks of whole numbers read the moves: two moves with the same output stay.
+    double = copy_of(whole)
+    double["move"][61] = double["move"][1]
+    double["can_move"][0, 61] = 1
+    result, facts = fine.simpler(layout, double, UNIT, given, pairs)
+    assert facts["pools"]["move"] == {"in_use": 35, "silent": 0, "spare": 0, "weak": 0, "left": 35}
+    expected = copy_of(double)
+    expected["move"][border] = 0
+    assert same_tables(result, expected)
+    # With the blocks with a target in fine steps, the moves are a pool that only such
+    # blocks read, and the options are not: the move with two times the output of the
+    # move 1 gives its output weight away, and the option with two times an output stays.
+    last = ("can_move", "enters")
+    plain = fine.stepped(layout, tables, UNIT, last)
+    assert plain["move"][1, 1] == 1 and plain["can_move"][0, 1] == UNIT
+    plain["option"][51] = 2 * plain["option"][1]
+    plain["move"][1, 51] = 3
+    plain["move"][61] = 2 * plain["move"][1]
+    plain["can_move"][0, 61] = 5
+    result, facts = fine.simpler(layout, plain, UNIT, given, last)
+    assert facts["pools"] == {
+        "option": {"in_use": 35, "silent": 0, "spare": 0, "weak": 0, "left": 35},
+        "move": {"in_use": 35, "silent": 0, "spare": 1, "weak": 0, "left": 34},
+    }
+    expected = copy_of(plain)
+    expected["move"][border] = 0
+    expected["can_move"][0, [1, 61]] = UNIT + 2 * 5, 0
+    assert same_tables(result, expected) and facts["outputs"] == 0 and facts["change"] == 0
+
+
+def test_simpler_takes_weak_neurons_out_of_a_pool_that_does_not_fit(model):
+    task, pairs = "maze", ("move",)
+    layout, narrow, tables = chain_of(model, task, inner.ANSWER_MAZE[0])
+    whole = fine.stepped(layout, tables, UNIT, pairs)
+    given = random_examples(layout, 300)
+    assert layout.places(("option",)) == 48
+    moves = np.flatnonzero(whole["option"][:48].any(axis=1))[:16]
+
+    def more(first):
+        """16 more options with an output of their own: the search in a cell, or a free
+        cell. A move of the rule reads each of them, the option k with `first` + k
+        steps: 50 options are in use, for 48 places."""
+        new = copy_of(whole)
+        for number, move in enumerate(moves):
+            new["option"][48 + number, number] = 1
+            new["move"][move, 48 + number] = first + number
+        return new
+
+    def pool(weak, left, in_use=50):
+        return {"in_use": in_use, "silent": 0, "spare": 0, "weak": weak, "left": left}
+
+    new = more(1)
+    # A pair that is not in use: it has no output weight. Its sum is at the threshold in
+    # some examples, which does not count.
+    new["move"][61, [1, 2]] = 250, 6
+    counted = {name: value.astype(np.int64) for name, value in given.items()}
+    assert forward(layout, new, counted, pairs, CUT)[1]["move"][:, 61].any()
+    plain, facts = fine.simpler(layout, new, UNIT, given, pairs)
+    assert facts["pools"]["option"] == pool(0, 50) and fine.fitted(layout, plain)[0] is None
+    assert plain["move"][61].any()
+    # With a limit for the sums, the options with the smallest parts leave until the pool
+    # fits: those with 1 step and with 2 steps.
+    result, facts = fine.simpler(layout, new, UNIT, given, pairs, near=0.1)
+    assert facts["pools"]["option"] == pool(2, 48)
+    assert facts["outputs"] == 0 and facts["change"] == 0
+    expected = copy_of(plain)
+    expected["move"][moves[:2], [48, 49]] = 0
+    assert same_tables(result, expected)
+    assert fine.fitted(layout, result)[1] == {"option": 48, "move": 34}
+    # A sum of a move that is off is 16 steps at most here, 240 steps from the threshold
+    # of 256: with a limit of 0.4 of the unit the two options leave, and with a limit of
+    # one half no option can leave.
+    facts = fine.simpler(layout, new, UNIT, given, pairs, None, 0.4)[1]
+    assert facts["pools"]["option"] == pool(2, 48)
+    facts = fine.simpler(layout, new, UNIT, given, pairs, None, 0.5)[1]
+    assert facts["pools"]["option"] == pool(0, 50)
+    # The parts are the weights times the largest outputs: with an output of 40 for the
+    # option with 2 steps, the options with 1 step and with 3 steps leave.
+    large = copy_of(new)
+    large["option"][49, 1] = 40
+    result, facts = fine.simpler(layout, large, UNIT, given, pairs, near=0.1)
+    assert facts["pools"]["option"] == pool(2, 48)
+    assert not result["move"][:, [48, 50]].any() and result["move"][moves[1], 49] == 2
+    # A weak neuron that a pair needs: the options a and b are on with the search in two
+    # cells, and with two free cells. A move is on with a and b only: 200 and 110 steps.
+    # The part of b is the smallest one, and the pair is off without it: no neuron leaves.
+    needs = more(120)
+    needs["option"][70, [2, 3, 24]] = 1, 1, -1
+    needs["option"][71, [17, 18, 24]] = 1, 1, -1
+    needs["move"][62, [70, 71]] = 200, 110
+    needs["can_move"][0, 62] = 1
+    plain, facts = fine.simpler(layout, needs, UNIT, given, pairs)
+    assert facts["pools"]["option"] == pool(0, 52, 52)
+    result, facts = fine.simpler(layout, needs, UNIT, given, pairs, near=0.1)
+    assert facts["pools"]["option"] == pool(0, 52, 52) and same_tables(result, plain)
+    # Without b, each sum of this pair is 56 steps from the threshold, or more: only the
+    # output of the pair keeps b.
+    without = copy_of(needs)
+    without["move"][62, 71] = 0
+    values = forward(layout, without, counted, pairs, CUT)[1]
+    assert values["near"] >= 56 > 0.1 * UNIT
+    assert forward(layout, needs, counted, pairs, CUT)[1]["move"][:, 62].any()
+    assert not values["move"][:, 62].any()
+    # A weak neuron that keeps a sum from the threshold: b is a free cell now, and it is
+    # free in each example with a. The move has 301 steps for a and 10 steps for b: its
+    # sum with a is 311 steps, 55 from the threshold, and 45 without b. The pair keeps
+    # its output, and b leaves only with a smaller limit.
+    close = more(120)
+    close["option"][70, [2, 3, 24]] = 1, 1, -1
+    close["option"][71, 17] = 1
+    close["move"][62, [70, 71]] = 301, 10
+    close["can_move"][0, 62] = 1
+    both = copy_of(given)
+    both["free"][(both["here"][:, [2, 3]] == 1).all(axis=1), 5] = 1
+    assert 50 < (both["here"][:, [2, 3]] == 1).all(axis=1).sum() < 100
+    result, facts = fine.simpler(layout, close, UNIT, both, pairs, near=0.1)
+    assert facts["pools"]["option"] == pool(0, 52, 52)
+    result, facts = fine.simpler(layout, close, UNIT, both, pairs, near=0.05)
+    assert facts["pools"]["option"] == pool(4, 48, 52) and facts["outputs"] == 0
+    assert not result["move"][:, [71, 48, 49, 50]].any() and result["move"][moves[4], 52] == 124
+    for share in (-0.01, 0.51):
+        with pytest.raises(ValueError, match="The share `near` must be from 0 to one half"):
+            fine.simpler(layout, close, UNIT, both, pairs, near=share)
+    # With the blocks with a target in fine steps, the moves are no pairs: they have
+    # whole numbers, and the pool of the options stays.
+    last = ("can_move", "enters")
+    plain = fine.stepped(layout, tables, UNIT, last)
+    for number, move in enumerate(moves):
+        plain["option"][48 + number, number] = 1
+        plain["move"][move, 48 + number] = 1
+    result, facts = fine.simpler(layout, plain, UNIT, given, last, None, 0.1)
+    assert facts["pools"]["option"] == pool(0, 50)
+    assert np.array_equal(result["move"][moves, 48 + np.arange(16)], np.ones(16))
+    # The readers of the inner neurons of `writes` of the Sudoku are no pairs: a pool
+    # that does not fit stays. 129 more inner neurons, each with one candidate and not
+    # another one, and each with a weight of one step: 321 neurons for 320 places.
+    layout, narrow, tables = chain_of(model, "sudoku", inner.RULED_WRITES)
+    new = fine.stepped(layout, tables, UNIT)
+    given = random_examples(layout, 600)
+    begin = layout.columns(layout.blocks[1])["hidden_row"][0]
+    free = np.flatnonzero(~new["hidden"].any(axis=1))[:129]
+    two = [(one, other) for one in range(64) for other in range(one + 1, 64)]
+    for line, (one, other) in zip(free, two):
+        new["hidden"][line, [one, other]] = 1, -1
+        new["writes"][0, begin + line] = 1
+    result, facts = fine.simpler(layout, new, UNIT, given, near=0.1)
+    name = "hidden_row+hidden_column+hidden_box"
+    assert facts["pools"][name] == pool(0, 321, 321)
+    assert layout.places(tuple(name.split("+"))) == 320
+    assert fine.fitted(layout, result)[0] is None and same_tables(result, new)
+
+
+def test_simpler_with_two_pools_of_one_block(model):
+    """The chain of the guess of the Sudoku has an inner block with two pools, `pair` and
+    `open`: the lines of the second pool are not the first lines of the block, and one
+    reader has the columns of the two pools in the other order."""
+    task, pairs = "sudoku", ("pick_pair", "pick_open")
+    chain = next(chain for chain in inner.CHAINS[task] if chain.name == "guess")
+    layout, narrow, tables = chain_of(model, task, chain)
+    kinds = next(block for block in layout.blocks if block.name == "kinds")
+    readers = {block.name: block for block in layout.blocks if block.name in pairs}
+    assert layout.pools["kinds"] == [("pair",), ("open",)]
+    assert np.array_equal(layout.lines_of(kinds, ("open",)), np.arange(32, 64))
+    assert np.array_equal(layout.columns_of(readers["pick_open"], ("pair",)), np.arange(32, 64))
+    assert np.array_equal(layout.columns_of(readers["pick_open"], ("open",)), np.arange(32))
+    assert layout.columns_of(readers["pick_pair"], ("open",)) is None
+    new = fine.stepped(layout, tables, UNIT, pairs)
+    given = random_examples(layout, 300, 0.8)
+    counted = {name: value.astype(np.int64) for name, value in given.items()}
+    # The hand-written neurons have the first 16 places of each group. A neuron of `pair`
+    # with three times the output of the first one, and a neuron of `open` with two times
+    # the output of the first one of `open`.
+    assert new["kinds"][0].any() and new["kinds"][32].any() and not new["kinds"][[16, 48]].any()
+    new["kinds"][16] = 3 * new["kinds"][0]
+    new["kinds"][48] = 2 * new["kinds"][32]
+    # A reader of `pair`, and a reader of `open` and of `pair`, with these neurons.
+    assert not new["pick_pair"][20].any() and not new["pick_open"][20].any()
+    new["pick_pair"][20, [0, 16]] = 300, 5
+    new["pick_open"][20, [0, 16, 32 + 16]] = 300, 7, 4
+    branch = layout.blocks[-1]
+    columns = layout.columns(branch)
+    assert branch.name == "branch" and columns["pick_pair"][0] == 64
+    new["branch"][0, [columns["pick_pair"][0] + 20, columns["pick_open"][0] + 20]] = 1
+    result, facts = fine.simpler(layout, new, UNIT, given, pairs)
+    spare = {name: pool["spare"] for name, pool in facts["pools"].items()}
+    assert spare == {"two_up+three_up": 0, "pair": 1, "open": 1, "pick_pair": 0, "pick_open": 0}
+    assert facts["outputs"] == 0 and facts["change"] == 0
+    # The silent neurons by the rounds of the test, and the weights of the two neurons.
+    values = forward(layout, new, counted, pairs, CUT)[1]
+    assert values["pair"][:, 0].any() and values["open"][:, 0].any()
+    assert values["pick_pair"][:, 20].any() and values["pick_open"][:, 20].any()
+    expected, silent = copy_of(new), 0
+    for block in layout.blocks:
+        if block.name in layout.inner:
+            for name, (begin, end) in layout.rows(block).items():
+                quiet = ~values[name].any(axis=0)
+                silent += int((quiet & expected[block.name][begin:end].any(axis=1)).sum())
+                expected[block.name][begin:end][quiet] = 0
+    # Most neurons of `pick_open` are silent in random examples.
+    assert silent > 10
+    expected["pick_pair"][20, [0, 16]] = 300 + 3 * 5, 0
+    expected["pick_open"][20, [0, 16, 32, 32 + 16]] = 300 + 2 * 7, 0, 3 * 4, 0
+    assert same_tables(result, expected)
+    after = forward(layout, result, counted, pairs, CUT)
+    assert same_tables(forward(layout, new, counted, pairs, CUT)[0], after[0])
+    assert all(np.array_equal(values[name], after[1][name]) for name in ("pick_pair", "pick_open"))
+    # With one of the two readers of `pair` in fine steps, a block of whole numbers
+    # reads this pool too: its neuron with three times an output stays.
+    one = fine.stepped(layout, tables, UNIT, ("pick_pair",))
+    one["kinds"][16] = 3 * one["kinds"][0]
+    one["pick_pair"][20, [0, 16]] = 300, 5
+    one["pick_open"][20, [0, 32 + 16]] = 1, 1
+    one["branch"][0, [columns["pick_pair"][0] + 20, columns["pick_open"][0] + 20]] = 1
+    result, facts = fine.simpler(layout, one, UNIT, given, ("pick_pair",))
+    assert all(pool["spare"] == 0 for pool in facts["pools"].values())
+    assert np.array_equal(result["pick_pair"][20], one["pick_pair"][20])
+    assert np.array_equal(result["pick_open"][20], one["pick_open"][20])
+    # Weak neurons of the pool `pair`, which has 16 places: three more neurons of it, each
+    # with one neuron of the counts as its output, which is 3 at most. A pair of
+    # `pick_open` reads them with 400, 3 and 2 steps, in the columns of `pair` of its
+    # table. The two with the smallest parts leave. The pair is off without the third
+    # one, which stays.
+    assert layout.places(("pair",)) == 16 and not new["kinds"][17:20].any()
+    weak = copy_of(new)
+    weak["kinds"][[17, 18, 19], [0, 1, 2]] = 1
+    weak["pick_open"][21, 32 + np.array([17, 18, 19])] = 400, 3, 2
+    weak["branch"][0, columns["pick_open"][0] + 21] = 1
+    values = forward(layout, weak, counted, pairs, CUT)[1]
+    assert values["pair"][:, 17:20].any(axis=0).all() and values["pair"][:, 17:20].max() == 3
+    assert values["pick_open"][:, 21].any() and not values["pick_open"][:, 21].all()
+    plain, facts = fine.simpler(layout, weak, UNIT, given, pairs)
+    assert facts["pools"]["pair"]["left"] == 19 and facts["pools"]["pair"]["weak"] == 0
+    result, facts = fine.simpler(layout, weak, UNIT, given, pairs, near=0.1)
+    assert facts["pools"]["pair"]["weak"] == 2 and facts["pools"]["pair"]["left"] == 17
+    expected = copy_of(plain)
+    expected["pick_open"][21, 32 + np.array([18, 19])] = 0
+    assert same_tables(result, expected) and result["pick_open"][21, 32 + 17] == 400
+
+
+def test_simpler_rounds_the_new_weights_and_counts_what_changes(model):
+    task = "sudoku"
+    layout, narrow, tables = chain_of(model, task, inner.RULED_WRITES)
+    whole = fine.stepped(layout, tables, UNIT)
+    hidden, writes = layout.blocks
+    given = random_examples(layout, 300)
+    counted = {name: value.astype(np.int64) for name, value in given.items()}
+    pool = "hidden_row+hidden_column+hidden_box"
+    same, facts = fine.simpler(layout, whole, UNIT, given)
+    hand = {"in_use": 192, "silent": 0, "spare": 0, "weak": 0, "left": 192}
+    assert facts == {"pools": {pool: hand}, "outputs": 0, "change": 0.0}
+    assert same_tables(same, whole)
+    # Four more inner neurons, from the first two candidates x and y: a = x + y,
+    # b = x - y and c = y - x where these are above 0, and d = x. In each example,
+    # d = (a + b - c) / 2. The column of an inner neuron in the table of `writes` is its
+    # line and the first column of the inner neurons.
+    a, b, c, d, e, f = np.flatnonzero(~whole["hidden"].any(axis=1))[:6]
+    begin = layout.columns(writes)["hidden_row"][0]
+    assert np.array_equal(layout.columns_of(writes, tuple(pool.split("+"))), begin + np.arange(640))
+    new = copy_of(whole)
+    new["hidden"][a, [0, 1]] = 1, 1
+    new["hidden"][b, [0, 1]] = 1, -1
+    new["hidden"][c, [0, 1]] = -1, 1
+    new["hidden"][d, 0] = 1
+    new["writes"][1, begin + np.array([a, b, c])] = 8
+    # A weight of 4 steps for d is 2, 2 and -2 steps for a, b and c: each sum is the same.
+    new["writes"][0, begin + d] = 4
+    result, facts = fine.simpler(layout, new, UNIT, given)
+    more = {"in_use": 196, "silent": 0, "spare": 1, "weak": 0, "left": 195}
+    assert facts == {"pools": {pool: more}, "outputs": 0, "change": 0.0}
+    expected = copy_of(new)
+    expected["writes"][0, begin + np.array([a, b, c, d])] = 2, 2, -2, 0
+    assert same_tables(result, expected)
+    assert same_tables(forward(layout, new, counted)[0], forward(layout, result, counted)[0])
+    # Two more inner neurons from the third candidate z: e = 3 z, and f = z, a third of
+    # e. A weight of 4 steps for f is 4/3 steps for e: the nearest step is 1, and the sum
+    # of an example with z is one step less. With 5 steps it is 2, and one step more.
+    for steps, weight, less in ((4, 1, 1), (5, 2, -1)):
+        new["hidden"][[e, f], 2] = 3, 1
+        new["writes"][1, begin + e] = 8
+        new["writes"][0, begin + f] = steps
+        result, facts = fine.simpler(layout, new, UNIT, given)
+        most = {"in_use": 198, "silent": 0, "spare": 2, "weak": 0, "left": 196}
+        assert facts == {"pools": {pool: most}, "outputs": 0, "change": 1 / UNIT}
+        expected = copy_of(new)
+        expected["writes"][0, begin + np.array([a, b, c, d, e, f])] = 2, 2, -2, 0, weight, 0
+        assert same_tables(result, expected)
+        before, after = forward(layout, new, counted)[0], forward(layout, result, counted)[0]
+        lost = before["writes"][:, 0] - after["writes"][:, 0]
+        assert np.array_equal(lost, less * counted["cand"][:, 2]) and lost.any()
+        assert np.array_equal(after["writes"][:, 1:], before["writes"][:, 1:])
+
+    def refuses(error, text, some=None, examples=None, names=None):
+        with pytest.raises(error, match=text):
+            fine.simpler(layout, new if some is None else some, UNIT, examples or given, names)
+
+    refuses(ValueError, "writes must have whole numbers", new | {"writes": new["writes"] / 2})
+    short = given | {"naked": given["naked"][:5]}
+    refuses(ValueError, "do not have the same number of examples", examples=short)
+    refuses(ValueError, "The chain has no block naked", names=("naked",))
+    large = given | {"cand": given["cand"].astype(np.float64) * 2.0**45}
+    refuses(OverflowError, "The sums are too large for exact numbers", examples=large)
+    # The check of the size reads the tables of the call: a silent neuron counts in it.
+    heavy = copy_of(whole)
+    heavy["hidden"][a] = -(2**30)
+    heavy["writes"][0, begin + a] = 2**30
+    refuses(OverflowError, "The sums are too large for exact numbers", heavy)
+    # A new weight that does not fit: the output of d is four times that of a here.
+    wide = copy_of(whole)
+    wide["hidden"][a, 0], wide["hidden"][d, 0] = 1, 4
+    wide["writes"][0, begin + np.array([a, d])] = 8, 2**29 - 2
+    refuses(ValueError, "A weight of the block writes does not fit into 32 bits", wide)
+    wide["writes"][0, begin + d] = 2**29 - 3
+    result = fine.simpler(layout, wide, UNIT, given)[0]
+    assert result["writes"][0, begin + a] == 2**31 - 4 and result["writes"][0, begin + d] == 0
+
+
+def test_simpler_counts_an_output_of_a_pair_that_the_rounding_changes(model):
+    task, pairs = "maze", ("move",)
+    layout, narrow, tables = chain_of(model, task, inner.ANSWER_MAZE[0])
+    new = fine.stepped(layout, tables, UNIT, pairs)
+    given = random_examples(layout, 300)
+    # Two more options, from the search in the cell 0 (x): a = 3 x, and d = x, a third
+    # of a. A move reads a with 84 steps and d with 4 steps: with x, its sum is the
+    # threshold of 256 steps. The 4 steps for d are 4/3 steps for a, and the nearest step
+    # is 1: the sum is then 255 steps, and the pair is off.
+    new["option"][52, 0] = 3
+    new["option"][55, 0] = 1
+    new["move"][62, [52, 55]] = 84, 4
+    new["can_move"][0, 62] = 1
+    result, facts = fine.simpler(layout, new, UNIT, given, pairs)
+    expected = copy_of(new)
+    # The moves of the rule with no option are silent.
+    expected["move"][np.flatnonzero(~new["option"][:48].any(axis=1))] = 0
+    expected["move"][62, [52, 55]] = 85, 0
+    assert same_tables(result, expected)
+    changed = int((given["here"][:, 0] == 1).sum())
+    assert 100 < changed < 200 and facts["outputs"] == changed
+    # The neuron `can_move` has a whole number for the move: its sum is one unit less.
+    assert facts["change"] == 1.0
+    counts = {"in_use": 36, "silent": 0, "spare": 1, "weak": 0, "left": 35}
+    assert facts["pools"]["option"] == counts
+    # With one step more for d, the sum stays at the threshold or above it.
+    new["move"][62, 55] = 5
+    result, facts = fine.simpler(layout, new, UNIT, given, pairs)
+    assert result["move"][62, 52] == 86 and facts["outputs"] == 0 and facts["change"] == 0
+
+
 @pytest.fixture(scope="module")
 def trainings():
     """The script of the trainings as a module, under a name of its own."""
@@ -2213,6 +2678,10 @@ def test_the_checks_of_the_scripts_count_the_good_runs(trainings, model, first, 
 def test_the_lines_of_a_training_with_the_hand_written_tables(trainings, model, task, capsys):
     line = study_lines(trainings, model, task, capsys)
     assert line["seed"] == 3 and line["chain"] == trainings.CHAINS[task]
+    # The model in fine steps fits: there is no simple model, and the whole numbers of
+    # the training are its model.
+    assert line["simple"] is None and line["export"] == {"model": "whole", "passes": True}
+    assert line["fine_only"] == {"model": "fine", "passes": True}
     whole = line["whole"]
     right = {"problems": 30, "stopped": 30, "verdict": 30, "right": 30}
     assert whole["passes"] and whole["exact"] and whole["script"]["kernel"] == "Kernel"
@@ -2264,6 +2733,8 @@ def test_the_lines_of_a_training_with_the_hand_written_tables(trainings, model, 
             assert inputs["largest"] == 1 and line[name]["problems"]["right"] == 30
             assert line[name]["script"]["good"]
         assert line["fine"]["lesson"]["wrong"] == line["fine"]["test"]["wrong"] == 0
+        assert line["export"] == {"model": "whole", "passes": False} and line["simple"] is None
+        assert line["fine_only"] == {"model": "fine", "passes": False}
 
 
 def test_each_limit_of_a_training_alone(trainings, model, capsys, monkeypatch):
@@ -2452,6 +2923,9 @@ def test_the_lines_of_a_training_that_does_not_pass(trainings, model, capsys, tm
     assert line["fine"]["failed"] == "The training has no copy of its last stage."
     assert not line["fine"]["passes"] and line["fine"]["stages"] == [["hidden"]]
     assert line["whole"]["passes"] and line["rounded"] == line["fine"]
+    # A model with no check of its places has no simple model.
+    assert line["simple"] is None and line["export"] == {"model": "whole", "passes": True}
+    assert line["fine_only"] == {"model": None, "passes": False}
 
     def inner_fraction(copy, layout, narrow):
         copy["hidden"][0, 0] += 0.5
@@ -2480,6 +2954,161 @@ def test_the_lines_of_a_training_that_does_not_pass(trainings, model, capsys, tm
         "passes": False,
     }
     assert line["fine"]["passes"] and line["solved"] == {"writes": False}
+
+
+def test_the_model_that_a_training_gives(trainings):
+    """The rule reads `exact` of the whole numbers and `fits` of the two other models."""
+
+    def both(whole, fine, simple=None):
+        found = trainings.exports({"whole": whole, "fine": fine, "simple": simple})
+        assert set(found) == {"export", "fine_only"}
+        return found["export"], found["fine_only"]
+
+    good, bad = {"fits": True, "passes": True}, {"fits": True, "passes": False}
+    wide = {"fits": False, "passes": False}
+    exact, stopped = {"exact": True, "passes": True}, {"exact": False, "passes": False}
+    none = {"model": None, "passes": False}
+    fits = {"model": "fine", "passes": True}
+    assert both(exact, good) == ({"model": "whole", "passes": True}, fits)
+    # The whole numbers of a training are its model, also if a check of them fails.
+    wrong = {"exact": True, "passes": False}
+    assert both(wrong, good)[0] == {"model": "whole", "passes": False}
+    assert both(stopped, good)[0] == {"model": "fine", "passes": True}
+    # A model in fine steps that fits is the model, also if it fails a check.
+    assert both(stopped, bad, good) == ({"model": "fine", "passes": False},) * 2
+    assert both(stopped, wide, good) == ({"model": "simple", "passes": True},) * 2
+    assert both(stopped, wide, bad) == ({"model": "simple", "passes": False},) * 2
+    assert both(stopped, wide, wide) == (none, none) == both(stopped, wide)
+    assert both(exact, wide, wide) == ({"model": "whole", "passes": True}, none)
+    # A model with no check of its places: a training with no copy of its last stage.
+    assert both(stopped, {"failed": "no copy", "passes": False}) == (none, none)
+    # A part that passes with no whole numbers of the lesson is not chosen.
+    assert both({"exact": False, "passes": True}, wide)[0] == none
+
+
+def test_the_simple_model_of_a_training_that_does_not_fit(
+    trainings, model, capsys, monkeypatch, tmp_path
+):
+    task = "maze"
+    saved = []
+    real = np.savez
+    monkeypatch.setattr(np, "savez", lambda *some, **more: saved.append(1) or real(*some, **more))
+
+    def doubles(copy, layout, narrow):
+        """20 more options, each with two times the output of an option of the rule. The
+        option of the rule keeps a half of its output weights, and the new option has a
+        quarter of them: each sum is the same."""
+        used = np.flatnonzero(copy["option"][:48].any(axis=1))[:20]
+        assert len(used) == 20 and not copy["option"][48:].any()
+        for number, line in enumerate(used):
+            copy["option"][48 + number] = 2 * copy["option"][line]
+            copy["move"][:, 48 + number] = 0.25 * copy["move"][:, line]
+            copy["move"][:, line] *= 0.5
+
+    line = study_lines(trainings, model, task, capsys, doubles, whole=False, copies=tmp_path)
+    assert len(saved) == 1 and len(list(tmp_path.iterdir())) == 1
+    # The model in fine steps has 54 options for 48 places: it has the checks of its
+    # examples only, with the neurons of the training.
+    first = line["fine"]
+    assert first["fits"] is False and not first["passes"] and "problems" not in first
+    assert first["in_use"] == {"option": 54, "move": 34} and "simpler" not in first
+    inputs = {"examples": 13 * 4096, "wrong": 0, "largest": 0.0, "nearest": 0.5}
+    assert first["inputs"] == inputs and first["lesson"]["wrong"] == 0
+    simple = line["simple"]
+    assert simple["fits"] and "simpler" in simple
+    assert simple["simpler"] == {
+        "pools": {
+            "option": {"in_use": 54, "silent": 0, "spare": 20, "weak": 0, "left": 34},
+            "move": {"in_use": 34, "silent": 0, "spare": 0, "weak": 0, "left": 34},
+        },
+        "outputs": 0,
+        "change": 0.0,
+    }
+    assert simple["fits"] and simple["passes"] and simple["in_use"] == {"option": 34, "move": 34}
+    assert simple["places"] == {"option": 48, "move": 48} and simple["inputs"] == inputs
+    assert simple["lesson"] == {"examples": 300, "wrong": 0, "largest": 0.0, "nearest": 0.5}
+    assert simple["test"] == {"examples": 100, "wrong": 0, "largest": 0.0, "nearest": 0.5}
+    assert simple["problems"]["right"] == 30 and simple["script"]["kernel"] == "Kernel"
+    assert simple["closest"] == {"move": {"on": CUT, "off": CUT}}
+    assert line["export"] == {"model": "simple", "passes": True} == line["fine_only"]
+    # With whole numbers of the training, these are its model.
+    line = study_lines(trainings, model, task, capsys, doubles)
+    assert line["export"] == {"model": "whole", "passes": True} and line["simple"]["passes"]
+    assert line["fine_only"] == {"model": "simple", "passes": True}
+    # The simple model reads the inputs of the lesson. With the search never in the cell
+    # 0 there, the two options of this cell and the two with two times their outputs are
+    # silent, and the model is wrong for the inputs with the search in this cell: the
+    # test and the check of each input have such inputs.
+    line = study_lines(trainings, model, task, capsys, doubles, whole=False, quiet=("here", 0))
+    simple = line["simple"]
+    assert simple["fits"] and simple["simpler"]["outputs"] == 0
+    assert simple["simpler"]["pools"]["option"] == {
+        "in_use": 54,
+        "silent": 4,
+        "spare": 18,
+        "weak": 0,
+        "left": 32,
+    }
+    assert simple["lesson"]["wrong"] == 0 and simple["test"]["wrong"] > 0
+    assert simple["inputs"]["wrong"] > 0 and not simple["passes"]
+    assert line["fine"]["inputs"] == inputs and line["fine"]["test"]["wrong"] == 0
+    assert line["export"] == {"model": "simple", "passes": False}
+
+    def others(copy, layout, narrow):
+        """20 more options with an output of their own: the search in a cell, or a free
+        cell. A move of the rule reads each of them with one step."""
+        used = np.flatnonzero(copy["option"][:48].any(axis=1))[:20]
+        for number, line in enumerate(used):
+            copy["option"][48 + number, number] = 1
+            copy["move"][line, 48 + number] = 1 / UNIT
+
+    # No option is silent or spare. Each has a part of one step in a sum: six of them
+    # leave as weak neurons, and the simple model fits.
+    line = study_lines(trainings, model, task, capsys, others, whole=False)
+    simple = line["simple"]
+    assert simple["fits"] and simple["simpler"]["pools"]["option"] == {
+        "in_use": 54,
+        "silent": 0,
+        "spare": 0,
+        "weak": 6,
+        "left": 48,
+    }
+    assert simple["inputs"] == inputs | {"nearest": round((CUT - 1) / UNIT, 6)}
+    assert simple["passes"] and line["export"] == {"model": "simple", "passes": True}
+
+    def near_ones(copy, layout, narrow):
+        """The 20 options with 0.45 of a unit each: the sum of a move that is off is then
+        0.05 of a unit from the threshold, with or without one of them."""
+        others(copy, layout, narrow)
+        copy["move"][:, 48:68] *= 0.45 * UNIT
+
+    # No option can leave: the simple model does not fit, and there is no model.
+    line = study_lines(trainings, model, task, capsys, near_ones, whole=False)
+    simple = line["simple"]
+    assert simple["simpler"]["pools"]["option"] == {
+        "in_use": 54,
+        "silent": 0,
+        "spare": 0,
+        "weak": 0,
+        "left": 54,
+    }
+    assert simple["fits"] is False and not simple["passes"] and "problems" not in simple
+    assert simple["inputs"] == inputs | {"nearest": round((CUT - 230) / UNIT, 6)}
+    none = {"model": None, "passes": False}
+    assert line["export"] == none == line["fine_only"]
+    # A simple model with an output of the lesson that is not the same does not pass.
+    plain = fine.simpler
+
+    def changed(*some):
+        tables, facts = plain(*some)
+        return tables, facts | {"outputs": 1}
+
+    monkeypatch.setattr(fine, "simpler", changed)
+    line = study_lines(trainings, model, task, capsys, doubles, whole=False)
+    simple = line["simple"]
+    assert simple["fits"] and simple["problems"]["right"] == 30 and simple["script"]["good"]
+    assert simple["inputs"] == inputs and not simple["passes"]
+    assert line["export"] == {"model": "simple", "passes": False} == line["fine_only"]
 
 
 def test_the_script_of_the_trainings_checks_its_arguments(trainings, monkeypatch):

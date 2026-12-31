@@ -24,7 +24,7 @@ small runs of `../removal_from_count` for the Sudoku, and `../maze_ways/train.py
 maze. A training calls a function before each stage (`keep` of `inner.learn`), with a copy
 of its weights. The script keeps the copy of the last stage: each other weight of the chain
 is a whole number there, and the weights of the last stage are not yet pulled. From this
-copy it makes two models (`fine.placed`, `fine.wire`), each with a pair for each neuron of
+copy it makes these models (`fine.placed`, `fine.wire`), each with a pair for each neuron of
 the last stage:
 
 - `fine`: the weights of the last stage in steps of 1/unit.
@@ -32,6 +32,20 @@ the last stage:
   first one in the fractions only, so it says what the fractions are for. It is not the
   model of the training: a training pulls the weights before it rounds them, its neurons
   are no pairs, and it joins fewer neurons.
+- `simple`, only if the model `fine` does not fit into the places of the model (the check
+  1): the model `fine` with fewer inner neurons in use (`fine.simpler`). An inner neuron
+  that gives 0 in each example of the lesson gets input weights of 0. An inner neuron
+  whose output is a sum of the outputs of other neurons of its pool, in each example of
+  the lesson, gives its output weights to these neurons. If a pool that only pairs read
+  then still has more neurons than places, the neuron with the smallest part in the
+  sums of the pairs loses its output weights, one neuron at a time: this needs that
+  each pair keeps its output in each example of the lesson, with its sum 0.1 of the
+  unit or more from its threshold. All of this reads the inputs of the lesson and no
+  target. The part `simpler` of the line has what changed: for each pool the neurons in
+  use before (`in_use`) and after (`left`), the silent ones, the spare ones and the weak
+  ones; `outputs`, the outputs of inner neurons in the lesson that are not the same;
+  and `change`, the largest change of a sum of a neuron with a target, as a share of
+  the unit. For an input that is not in the lesson, this model can differ from `fine`.
 
 Each other learned chain of the task has its whole numbers in these models if its training
 is solved, and its hand-written weights if not.
@@ -71,9 +85,24 @@ is solved, and its hand-written weights if not.
 and of the inputs is wrong, with one example or more in each set, a largest error below
 0.4 and a nearest sum of 0.1 or more; each problem is right; each sum of a pair in the runs
 of the check 4 stays 0.1 of the unit or more from its threshold; and each run of the checks
-6 and 7 is good. The numbers are compared before they are rounded for the line. A check
-that cannot give its numbers is in the line as `failed`, and the model does not pass. These
-limits were fixed before the first run of the result.
+6 and 7 is good. The model `simple` also needs `outputs` of 0. The numbers are compared
+before they are rounded for the line. A check that cannot give its numbers is in the line
+as `failed`, and the model does not pass. These limits were fixed before the first run of
+the result.
+
+**The model that a training gives.** The part `export` of the line names one model for
+the training, by a rule that reads the lesson only: no example of a test, no input that
+the lesson does not have, and no run.
+
+1. `whole`, if the training ends with whole numbers that fit and that are right in each
+   example of its lesson (`exact`).
+2. If not, `fine`, if it fits.
+3. If not, `simple`, if it fits.
+4. If not, no model.
+
+`export.passes` is `passes` of this model, and false with no model. The part `fine_only`
+is the same rule from its step 2: the model in fine steps of a training, with no use of
+its whole numbers of the last stage.
 
 **What a pass does not show.** The checks are examples and runs: they are no proof. A
 Sudoku model can pass each check and give a wrong verdict for a puzzle that no check has: a
@@ -338,6 +367,12 @@ class Study:
                 line[name] = self.second(
                     size, model, learned, one, texts, hand, seed, name == "rounded"
                 )
+            line["simple"] = None
+            if line["fine"].get("fits") is False:
+                line["simple"] = self.second(
+                    size, model, learned, one, texts, hand, seed, simple=True
+                )
+            line |= exports(line)
             print(json.dumps(line), flush=True)
         self.trainings.clear()
         self.examples.clear()
@@ -402,10 +437,12 @@ class Study:
             return line | {"failed": f"{type(error).__name__}: {error}", "passes": False}
         return line | more | {"passes": bool(good and passed)}
 
-    def second(self, size, model, learned, one, texts, hand, seed, rounded=False):
+    def second(
+        self, size, model, learned, one, texts, hand, seed, rounded=False, simple=False
+    ):
         """Return the checks of the model with the weights of the last stage of a training
-        in fine steps, or with `rounded` as the nearest whole numbers (the text at the head
-        of the file)."""
+        in fine steps: with `rounded` as the nearest whole numbers, and with `simple` with
+        fewer inner neurons in use (the text at the head of the file)."""
         import torch
 
         layout, facts, pairs = one["layout"], one["facts"], LAST[self.task]
@@ -418,7 +455,7 @@ class Study:
             text = "The training has no examples of a test."
             return line | {"failed": text, "passes": False}
         copy = last[-1]
-        if self.copies is not None and not rounded:
+        if self.copies is not None and not rounded and not simple:
             folder = Path(self.copies)
             folder.mkdir(parents=True, exist_ok=True)
             np.savez(folder / f"{self.task}_{seed}_{one['seed']}.npz", **copy)
@@ -441,11 +478,19 @@ class Study:
                 line["copy_mistakes"][name] = int(far.sum())
                 del used, given, goals, far
             wide = fine.stepped(layout, copy, self.unit, pairs)
-            tables, line["in_use"] = fine.placed(layout, copy, self.unit, pairs)
+            same = True
+            if simple:
+                # The inputs of the lesson, and no target.
+                wide, line["simpler"] = fine.simpler(
+                    layout, wide, self.unit, one["given"], pairs, device, NEAR
+                )
+                same = line["simpler"]["outputs"] == 0
+            tables, line["in_use"] = fine.fitted(layout, wide)
             narrow = layout.narrow()
             pools = [pool for pools in narrow.pools.values() for pool in pools]
             line["places"] = {"+".join(pool): narrow.places(pool) for pool in pools}
-            line["fits"] = good = tables is not None
+            line["fits"] = tables is not None
+            good = line["fits"] and same
             # A model that does not fit has the checks of its examples with the neurons of
             # the training.
             form = (narrow, tables) if line["fits"] else (layout, wide)
@@ -468,6 +513,24 @@ class Study:
         except (OverflowError, ValueError) as error:
             return line | {"failed": f"{type(error).__name__}: {error}", "passes": False}
         return line | more | {"passes": bool(good and passed)}
+
+
+def exports(line):
+    """Return the parts `export` and `fine_only` of the line of a training: the model that
+    the training gives, by a rule that reads the lesson only (the text at the head of the
+    file), and if this model passes."""
+
+    def chosen(names):
+        for name in names:
+            part = line.get(name) or {}
+            if part.get("exact" if name == "whole" else "fits"):
+                return {"model": name, "passes": bool(part.get("passes"))}
+        return {"model": None, "passes": False}
+
+    return {
+        "export": chosen(("whole", "fine", "simple")),
+        "fine_only": chosen(("fine", "simple")),
+    }
 
 
 def sudoku_script(learn, count, threads, workers):

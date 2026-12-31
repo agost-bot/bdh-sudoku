@@ -910,12 +910,321 @@ def stepped(layout, tables, unit, fine=None):
     return whole
 
 
-def placed(layout, tables, unit, fine=None):
-    """Return the tables of `stepped` in the places of the model, and the number of the
-    inner neurons in use of each pool: the neurons in use go to the places of
+def fitted(layout, tables):
+    """Return the tables of `stepped` or of `simpler` in the places of the model, and the
+    number of the inner neurons in use of each pool: the neurons in use go to the places of
     `layout.narrow()` (`inner._narrow`). The tables are None if a pool has more neurons in
     use than places."""
-    return inner._narrow(layout, stepped(layout, tables, unit, fine))
+    return inner._narrow(layout, tables)
+
+
+def placed(layout, tables, unit, fine=None):
+    """Return the tables of `stepped` in the places of the model, and the number of the
+    inner neurons in use of each pool (`fitted`)."""
+    return fitted(layout, stepped(layout, tables, unit, fine))
+
+
+def _sums(layout, used, values, cut, fine):
+    """Give each block of a chain with the sums of its neurons in some examples, in the
+    order of the rounds. `used` has the tables and `values` the given groups of the
+    examples, as 64-bit floats. `values` gets the outputs of the inner neurons: 1 or 0 for
+    a pair of a block of `fine` (`cut` is the threshold of a pair), and the sum where it is
+    above 0 for each other inner neuron."""
+    import torch
+
+    some = next(iter(values.values()))
+    for block in layout.blocks:
+        # A block of `late` reads the outputs of the second state, where there is one.
+        late = block.name in layout.chain.late
+        parts = [
+            values.get(inner.later(name), values[name]) if late else values[name]
+            for name in block.sources
+        ]
+        if block.bias:
+            parts.append(some.new_ones((len(some), 1)))
+        total = torch.cat(parts, dim=1) @ used[block.name].T
+        if block.name in layout.inner:
+            output = (total >= cut).double() if block.name in fine else torch.relu(total)
+            for name, (begin, end) in layout.rows(block).items():
+                values[name] = output[:, begin:end]
+        yield block, total
+
+
+# A column of outputs is a sum of other columns if what is left of it, after these are
+# taken away, is below this share of its sum of squares.
+LEFT = 1e-9
+
+
+def _independent(gram):
+    """Return the first columns of a table of outputs (examples, neurons) that are no sum
+    of the chosen columns before them, each times a number: their places, in their order.
+    `gram` has the sum of the products of each two columns (neurons, neurons). A column of
+    0 is never chosen. The numbers are floats: `simpler` counts what its changes do to the
+    outputs with exact numbers after them."""
+    gram = np.asarray(gram, dtype=np.float64)
+    chosen, lower = [], np.zeros((0, len(gram)))
+    left = np.diag(gram).copy()
+    for place in range(len(gram)):
+        if left[place] > LEFT * gram[place, place]:
+            line = (gram[place] - lower[:, place] @ lower) / np.sqrt(left[place])
+            lower = np.vstack([lower, line])
+            left = left - line**2
+            chosen.append(place)
+    return chosen
+
+
+def simpler(layout, tables, unit, given, fine=None, device=None, near=None):
+    """Return the tables of `stepped` with fewer inner neurons in use, and what changed.
+
+    `tables` are the tables of `stepped` with this unit and these blocks `fine`, in the
+    layout of the training. `given` has the given groups of some examples of the chain
+    (`inner.examples`): those of the lesson. The function reads no target. The outputs of
+    the neurons are those of `example_errors`. There are two changes, and a third one
+    with `near`:
+
+    1. A **silent** inner neuron gives 0 in each example. Each input weight of it becomes
+       0: the neuron then gives 0 for each input.
+    2. A **spare** neuron of a pool has an output that is a sum of the outputs of other
+       neurons of the pool, each times a number, in each example. With c = 2 a + b in each
+       example, a reader with the weights 5, 0 and 3 for a, b and c has the same sums with
+       the weights 11, 3 and 0. The function does this for a pool that only blocks of
+       `fine` read: a weight of such a reader is a number of fine steps, and each new
+       weight is the nearest step (one of the two nearest ones for a weight in the middle
+       of two steps). It keeps the first neurons of the pool, in the order of
+       their lines, whose outputs are no such sum of the kept neurons before them. Each
+       other neuron is spare: its output weights become 0. A neuron that is silent, or
+       that no reader has a weight for, is not kept and is not counted as spare.
+    3. Only with `near`, a share of the unit, and only for a pool that still has more
+       neurons in use than places in the model, and that only inner blocks of `fine`
+       read: each reader is a pair, which gives 1 or 0. The part of a neuron of the pool
+       in a sum is its output weight times its largest output in the examples. The
+       **weak** neuron is the neuron in use whose largest part is the smallest one. Its
+       output weights become 0 if then, in each example, each pair of the readers gives
+       the output of the tables of the call, and the sum of each such pair in use stays
+       `near` of the unit or more from the threshold. This goes on, one neuron at a time,
+       until the pool fits. If the weak neuron cannot leave, no more neuron leaves the
+       pool.
+
+    The count of the neurons in use (`inner._narrow`) reads the signs of the weights. So it
+    counts a silent neuron that has a weight above 0, and each spare neuron. After the
+    changes these neurons are not in use (`fitted`).
+
+    The second part of the result says what changed:
+
+    - `pools`: for each pool of inner neurons, `in_use` and `left`, the neurons in use by
+      that count before and after; `silent`, the silent ones among those in use before;
+      `spare`; and `weak`.
+    - `outputs`: the number of the outputs of inner neurons in the examples that are not
+      the same after the changes. With 0, each inner neuron gives the same output in each
+      example. The change 1 alone changes no output.
+    - `change`: the largest change of a sum of a neuron with a target in the examples, as
+      a share of the unit. The change 2 rounds the new weights, so a sum can change by a
+      few steps. The change 3 changes sums of pairs, which have no target.
+
+    For an input that is not in the examples, the model can give another output after the
+    changes: a neuron that is silent in the examples can fire there, and a sum of outputs
+    that is right in each example can be wrong there.
+
+    A `ValueError`: tables that are no whole numbers, examples with other numbers of
+    examples, a new weight that does not fit into 32 bits, a share `near` that is not from
+    0 to one half, or what `_fine_of` refuses.
+    Sums of 2**52 or more are an `OverflowError`.
+    """
+    import torch
+
+    device = trained._device(device)
+    unit = operator.index(unit)
+    fine = _fine_of(layout, fine)
+    cut = cut_of(unit)
+    old = {}
+    for block in layout.blocks:
+        table = np.asarray(tables[block.name])
+        if not np.issubdtype(table.dtype, np.integer):
+            raise ValueError(f"The table of the block {block.name} must have whole numbers.")
+        old[block.name] = table.astype(np.int64)
+    if near is not None and not 0 <= near <= 0.5:
+        raise ValueError("The share `near` must be from 0 to one half.")
+    given = {name: torch.as_tensor(value, device=device) for name, value in given.items()}
+    count = len(next(iter(given.values())))
+    if any(len(value) != count for value in given.values()):
+        raise ValueError("The tables of the examples do not have the same number of examples.")
+
+    def floats(some):
+        return {
+            name: torch.as_tensor(table, dtype=torch.float64, device=device)
+            for name, table in some.items()
+        }
+
+    def copy_tables(some):
+        return {name: table.copy() for name, table in some.items()}
+
+    def exact(some):
+        if not _most(layout, some, given, unit, fine) < 2**52:
+            raise OverflowError("The sums are too large for exact numbers.")
+
+    new = copy_tables(old)
+    first = floats(old)
+    exact(first)
+    part = max(1, inner._part(first) // 2)
+
+    def pieces():
+        for begin in range(0, count, part):
+            yield {name: value[begin : begin + part].double() for name, value in given.items()}
+
+    def output_of(block, total):
+        return (total >= cut).double() if block.name in fine else torch.relu(total)
+
+    # 1. The neurons that give 0 in each example: `top` has the largest output of each.
+    top = {
+        block.name: torch.zeros(layout.shape(block)[0], dtype=torch.float64, device=device)
+        for block in layout.blocks
+        if block.name in layout.inner
+    }
+    with torch.no_grad():
+        for values in pieces():
+            for block, total in _sums(layout, first, values, cut, fine):
+                if block.name in layout.inner and len(total):
+                    high = output_of(block, total).amax(dim=0)
+                    top[block.name] = torch.maximum(top[block.name], high)
+    top = {name: high.cpu().numpy() for name, high in top.items()}
+    fires = {name: high > 0 for name, high in top.items()}
+    for name, mask in fires.items():
+        new[name][~mask] = 0
+    # 2. The neurons whose output is a sum of the outputs of other neurons of their pool.
+    spare = {}
+    for block in layout.blocks:
+        if block.name not in layout.inner:
+            continue
+        for pool in layout.pools[block.name]:
+            readers = [
+                (reader, columns)
+                for other, _, reader, columns in inner._readers(layout, block)
+                if other == pool
+            ]
+            spare[pool] = 0
+            if not readers or any(reader.name not in fine for reader, _ in readers):
+                continue
+            lines = layout.lines_of(block, pool)
+            read = np.zeros(len(lines), dtype=bool)
+            for reader, columns in readers:
+                read |= (new[reader.name][:, columns] != 0).any(axis=0)
+            some = np.flatnonzero(read & fires[block.name][lines])
+            if len(some) < 2:
+                continue
+            now = floats(new)
+            gram = torch.zeros((len(some), len(some)), dtype=torch.float64, device=device)
+            index = torch.as_tensor(lines[some], device=device)
+            with torch.no_grad():
+                for values in pieces():
+                    for other, total in _sums(layout, now, values, cut, fine):
+                        if other.name == block.name:
+                            output = output_of(other, total)[:, index]
+                            gram += output.T @ output
+                            break
+            gram = gram.cpu().numpy()
+            kept = _independent(gram)
+            rest = [place for place in range(len(some)) if place not in set(kept)]
+            if not rest:
+                continue
+            # The output of each other neuron as a sum of the outputs of the kept ones.
+            shares = np.linalg.solve(gram[np.ix_(kept, kept)], gram[np.ix_(kept, rest)])
+            for reader, columns in readers:
+                table = new[reader.name]
+                moved = table[:, columns[some[rest]]].astype(np.float64) @ shares.T
+                value = np.rint(table[:, columns[some[kept]]] + moved)
+                if not -(2**31) <= value.min() <= value.max() < 2**31:
+                    text = f"A weight of the block {reader.name} does not fit into 32 bits."
+                    raise ValueError(text)
+                table[:, columns[some[kept]]] = value.astype(np.int64)
+                table[:, columns[some[rest]]] = 0
+            spare[pool] = len(rest)
+    # 3. The neurons with the smallest part in the sums of pairs, for a pool that does
+    # not fit.
+    weak = dict.fromkeys(spare, 0)
+    for block in layout.blocks:
+        if near is None or block.name not in layout.inner:
+            continue
+        for pool in layout.pools[block.name]:
+            readers = [
+                (reader, columns)
+                for other, _, reader, columns in inner._readers(layout, block)
+                if other == pool
+            ]
+            if not readers or any(
+                reader.name not in fine or reader.name not in layout.inner
+                for reader, _ in readers
+            ):
+                continue
+            lines = layout.lines_of(block, pool)
+            # Each neuron that leaves is one neuron in use less.
+            for _ in range(len(lines)):
+                used = inner._in_use(layout, new)
+                if used[pool].sum() <= layout.places(pool):
+                    break
+                share = np.zeros(len(lines))
+                for reader, columns in readers:
+                    largest = np.abs(new[reader.name][:, columns]).max(axis=0)
+                    share = np.maximum(share, largest * top[block.name][lines])
+                place = np.flatnonzero(used[pool])[np.argmin(share[used[pool]])]
+                trial = copy_tables(new)
+                for reader, columns in readers:
+                    trial[reader.name][:, columns[place]] = 0
+                # The pairs of the readers that are in use without the neuron.
+                live = inner._in_use(layout, trial)
+                now, same, nearest = floats(trial), True, float(cut)
+                with torch.no_grad():
+                    for values in pieces():
+                        both = zip(
+                            _sums(layout, first, values, cut, fine),
+                            _sums(layout, now, dict(values), cut, fine),
+                            strict=True,
+                        )
+                        for (other, before), (_, after) in both:
+                            if all(other.name != reader.name for reader, _ in readers):
+                                continue
+                            same = same and bool(((before >= cut) == (after >= cut)).all())
+                            mask = np.zeros(layout.shape(other)[0], dtype=bool)
+                            for group in layout.pools[other.name]:
+                                mask[layout.lines_of(other, group)] = live[group]
+                            mask = torch.as_tensor(mask, device=device)
+                            if len(after) and bool(mask.any()):
+                                distance = float((after[:, mask] - cut).abs().min())
+                                nearest = min(nearest, distance)
+                if not same or nearest < near * unit:
+                    break
+                new = trial
+                weak[pool] += 1
+    # What the changes do to the outputs and to the sums, in the examples.
+    last = floats(new)
+    exact(last)
+    outputs, change = 0, 0.0
+    with torch.no_grad():
+        for values in pieces():
+            both = zip(
+                _sums(layout, first, values, cut, fine),
+                _sums(layout, last, dict(values), cut, fine),
+                strict=True,
+            )
+            for (block, before), (_, after) in both:
+                if block.name in layout.inner:
+                    differ = output_of(block, before) != output_of(block, after)
+                    outputs += int(differ.sum())
+                elif before.numel():
+                    scale = 1 if block.name in fine else unit
+                    change = max(change, float((before - after).abs().max()) * scale)
+    before, after = inner._in_use(layout, old), inner._in_use(layout, new)
+    pools = {}
+    for block in layout.blocks:
+        for pool in layout.pools.get(block.name, ()):
+            quiet = before[pool] & ~fires[block.name][layout.lines_of(block, pool)]
+            pools["+".join(pool)] = {
+                "in_use": int(before[pool].sum()),
+                "silent": int(quiet.sum()),
+                "spare": spare[pool],
+                "weak": weak[pool],
+                "left": int(after[pool].sum()),
+            }
+    return new, {"pools": pools, "outputs": outputs, "change": change / unit}
 
 
 def wire(model, task, tables, unit, fine):
@@ -1049,25 +1358,13 @@ def example_errors(layout, tables, unit, given, targets, device=None, fine=None)
                 # A soft example has a factor that is not 1 as a float32 (`inner._batch`).
                 counts = (targets[inner.SOFT][piece].to(torch.float32) == 1).all(dim=1)
             errors = torch.zeros(size, dtype=torch.float64, device=device)
-            for block in layout.blocks:
-                late = block.name in layout.chain.late
-                parts = [
-                    values.get(inner.later(name), values[name]) if late else values[name]
-                    for name in block.sources
-                ]
-                if block.bias:
-                    parts.append(errors.new_ones((size, 1)))
-                total = torch.cat(parts, dim=1) @ used[block.name].T
+            for block, total in _sums(layout, used, values, cut, fine):
                 if block.name in layout.inner:
-                    output = torch.relu(total)
                     if block.name in fine:
-                        output = (total >= cut).double()
                         near = (total - cut).abs()[counts]
                         if near.numel():
                             near = float(near.min())
                             nearest = near if nearest is None else min(near, nearest)
-                    for name, (first, end) in layout.rows(block).items():
-                        values[name] = output[:, first:end]
                     continue
                 # The errors of a block of whole numbers go to the unit of the pairs.
                 scale = unit if block.name in fine else 1
