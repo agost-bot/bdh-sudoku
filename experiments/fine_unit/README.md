@@ -424,8 +424,8 @@ these models of one training:
   as the nearest whole number, and then the same steps as for `fine`. The rounding is
   before the inner neurons with the same input weights are joined, so it is not the model
   `fine` with rounded weights: two such neurons with 0.375 each for a reader give 0 here,
-  and their joined weight of 0.75 is near 1. It is not the model `whole` too: a training
-  pulls its weights before it rounds them.
+  and the nearest whole number of their joined weight, 0.75, is 1. It is also not the model
+  `whole`: a training pulls its weights before it rounds them.
 - `simple`, only if the model `fine` has more inner neurons in use than the model has places:
   the model `fine` with fewer neurons in use (`fine.simpler`). The function reads the inputs
   of the lesson and no target. It has three changes:
@@ -703,7 +703,8 @@ The results 1 to 3:
   sets of logs, from the kept tables: `outside.py` checks this for the 13 of its logs, and
   the others came from a script that is not in the repository. The four logs with no
   training are the same, line by line, with the code of the commit `fcf1a44`. Of the
-  functions that their scripts call, only `fine.texts` changed after it.
+  functions that their scripts call, only `fine.texts` changed after it, and it gives the
+  same problems for the seeds of each log.
 - `tests/test_fine.py`: the tests of the module and of `trainings.py`.
   `tests/test_fine_unit_logs.py`: the tests of `compare.py`, of the two launch scripts, of
   the logs and of the numbers of this text.
