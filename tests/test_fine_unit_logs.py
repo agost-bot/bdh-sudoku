@@ -3,7 +3,9 @@ its two launch scripts, of the logs of the trainings and of the numbers of the t
 
 import importlib.util
 import json
+import os
 import re
+import subprocess
 from pathlib import Path
 
 import numpy as np
@@ -175,9 +177,6 @@ def test_the_launch_scripts_have_the_jobs_of_the_counter(compare):
     for name, script in (("comparison", "compare.sh"), ("earlier", "earlier.sh")):
         plan = compare.PLANS[name]
         assert lanes_of(FOLDER / script) == (plan["rests"], plan["jobs"])
-        text = (FOLDER / script).read_text()
-        assert f"logs=experiments/fine_unit/logs/{name}\n" in text
-        assert f"mv $logs/lanes.end $logs/{plan['end']}\n" in text
     plan = compare.PLANS["comparison"]
     seeds = [seed for jobs in plan["jobs"].values() for some in jobs.values() for seed in some]
     assert len(seeds) == len(set(seeds)) == 24
@@ -197,6 +196,112 @@ def test_the_launch_scripts_have_the_jobs_of_the_counter(compare):
     ) in text
     assert "If both shares serve both parts, the result is the share 0.0" in text
     assert plan["rests"][0] == "0.0"
+
+
+@pytest.mark.parametrize("name", ["comparison", "earlier"])
+def test_a_launch_script_runs_its_jobs_into_a_new_folder(compare, tmp_path, name):
+    """The launch script with a program in the place of `taskset`, which writes its
+    arguments to a file: the script starts no training here."""
+    plan = compare.PLANS[name]
+    script = FOLDER / {"comparison": "compare.sh", "earlier": "earlier.sh"}[name]
+    programs, record = tmp_path / "programs", tmp_path / "record"
+    programs.mkdir()
+    stub = programs / "taskset"
+    stub.write_text('#!/usr/bin/env bash\necho "$*" >> "$RECORD"\necho "a log"\nexit "$STATUS"\n')
+    stub.chmod(0o755)
+
+    def run(*arguments, status="0"):
+        more = {"PATH": f"{programs}:{os.environ['PATH']}", "RECORD": str(record)}
+        return subprocess.run(
+            ["bash", str(script), *arguments],
+            cwd=tmp_path,
+            env=os.environ | more | {"STATUS": status},
+            capture_output=True,
+            text=True,
+            timeout=60,
+        )
+
+    # No folder, and two folders: no job starts.
+    for arguments in ((), ("one", "two")):
+        done = run(*arguments)
+        assert done.returncode == 1 and "<folder of the new logs>" in done.stderr
+    assert not record.exists() and not (tmp_path / "one").exists()
+    # A new folder, from the folder of the call.
+    done = run("new/logs")
+    assert done.returncode == 0, done.stderr
+    logs = tmp_path / "new" / "logs"
+    jobs = [
+        (task, rest, job, seeds)
+        for task, some in plan["jobs"].items()
+        for job, seeds in some.items()
+        for rest in plan["rests"]
+    ]
+    cores = {"a": "0-15", "b": "16-31", "c": "32-47"}
+    calls = sorted(record.read_text().splitlines())
+    assert calls == sorted(
+        f"-c {cores[job]} python -u experiments/fine_unit/trainings.py task={task} "
+        f"seeds={','.join(str(seed) for seed in seeds)} rest={rest} device=cuda threads=8 "
+        + ("workers=8 " if task == "sudoku" else "")
+        + f"copies={logs}/copies_{task}_{rest}"
+        for task, rest, job, seeds in jobs
+    )
+    start = plan["end"].replace(".end", ".start")
+    files = [f"{task}_{rest}_{job}.log" for task, rest, job, _ in jobs]
+    assert sorted(path.name for path in logs.iterdir()) == sorted([plan["end"], start, *files])
+    ends = (logs / plan["end"]).read_text().splitlines()
+    statuses = sorted(f"{task} {rest} {job}: exit 0" for task, rest, job, _ in jobs)
+    assert sorted(ends[:-1]) == statuses
+    assert "UTC" in ends[-1] and "UTC" in (logs / start).read_text()
+    assert all((logs / file).read_text() == "a log\n" for file in files)
+    # A second start does not write into the logs of the first one.
+    before = record.read_text()
+    done = run("new/logs")
+    assert done.returncode == 1 and f"The folder {logs} is not empty." in done.stderr
+    assert record.read_text() == before
+    # The folders of the repository have the logs of the runs: the script refuses them.
+    assert (LOGS / name / plan["end"]).is_file()
+    # The exit status of a job that fails is in the file of the statuses, and the counter
+    # then has no passed seed of this job.
+    done = run(str(tmp_path / "failed"), status="3")
+    assert done.returncode == 0
+    ends = (tmp_path / "failed" / plan["end"]).read_text().splitlines()
+    assert len(ends) == len(jobs) + 1 and all(line.endswith(": exit 3") for line in ends[:-1])
+    result = compare.counted(tmp_path / "failed", plan)
+    for tasks in result["cells"].values():
+        for cell in tasks.values():
+            assert cell["export"] == 0 and cell["lines"] == {}
+            assert cell["failed"]
+            assert all("its statuses are ['exit 3']" in text for text in cell["failed"])
+
+
+def test_the_counter_reads_the_folder_of_its_argument(compare, tmp_path, monkeypatch, capsys):
+    count = made_up(compare, tmp_path / "all", lambda task, rest, seed: rest == "0.02")
+    assert count()["result"] == "0.02"
+
+    def run(*arguments):
+        monkeypatch.setattr("sys.argv", ["compare.py", *arguments])
+        compare.main()
+        return capsys.readouterr().out
+
+    out = run("comparison", str(tmp_path / "all"))
+    assert "share 0.0, sudoku: 0 of 12 seeds passed (the rule asks for 10)" in out
+    assert "share 0.02, maze: 12 of 12 seeds passed (the rule asks for 9)" in out
+    assert out.endswith("result: the share 0.02\n")
+    # With no folder: the logs of the repository.
+    out = run("comparison")
+    assert "share 0.02, maze: 9 of 12 seeds passed (the rule asks for 9)" in out
+    assert "share 0.0, maze: 5 of 12 seeds passed (the rule asks for 9)" in out
+    assert out.endswith("result: the share 0.02\n")
+    assert "share 0.1, sudoku: 0 of 6 seeds passed\n" in run("earlier")
+    for arguments, text in (
+        ((), "The arguments"),
+        (("other",), "The arguments"),
+        (("comparison", "one", "two"), "The arguments"),
+        (("comparison", str(tmp_path)), "has no file compare.end"),
+        (("earlier", str(tmp_path / "all")), "has no file earlier.end"),
+    ):
+        with pytest.raises(SystemExit, match=text):
+            run(*arguments)
 
 
 def test_the_logs_of_the_comparison(compare):
@@ -303,14 +408,59 @@ def test_the_text_has_the_counts_of_the_comparison(compare):
     assert one["fine"]["script"]["good"] and one["fine"]["dense"]["good"]
     assert round(one["fine"]["lesson"]["largest"], 2) == 0.43
     assert "Its largest error of a sum is 0.43 of the unit, and the limit is 0.4." in text
-    # The maze: the whole numbers alone, and what the fractions add.
+    # The models `rounded` of the Sudoku trainings that stopped: their runs.
+    good = {
+        rest: sum(
+            line["rounded"]["problems"]["right"] == line["rounded"]["problems"]["problems"]
+            and line["rounded"]["script"]["good"]
+            and line["rounded"]["dense"]["good"]
+            for line in some
+        )
+        for rest, some in stopped.items()
+    }
+    assert all(not line["rounded"]["passes"] for some in stopped.values() for line in some)
+    assert (
+        f"{sum(good.values())} of these {sum(counts)} models `rounded` are right in each run "
+        f"of the checks 4 to 6: the {good['0.02']} with the share 0.02, and {good['0.0']} of "
+        f"the {counts[0]} with no resting."
+    ) in text
+    assert good["0.02"] == counts[1]
+    # The maze: the whole numbers alone, and what the fine steps add.
     maze = {rest: cells[rest]["maze"] for rest in cells}
     assert (
         f"With whole numbers alone, {maze['0.0']['whole']} trainings pass with no resting and "
-        f"{maze['0.02']['whole']} with the share 0.02. The fractions add "
-        f"{maze['0.0']['export'] - maze['0.0']['whole']} trainings with no resting and "
-        f"{maze['0.02']['export'] - maze['0.02']['whole']} with the share 0.02."
+        f"{maze['0.02']['whole']} with the share 0.02."
     ) in text
+    more = {rest: maze[rest]["export"] - maze[rest]["whole"] for rest in maze}
+    assert (
+        f"**The fine steps with `fine.simpler` add {sum(more.values())} trainings of the "
+        f"maze**, {more['0.0']} with no resting and {more['0.02']} with the share 0.02: each "
+        f"of the {sum(more.values())} passes with the model `simple`."
+    ) in text
+    added = {
+        (rest, seed): line["rounded"]
+        for rest in maze
+        for seed, line in maze[rest]["lines"].items()
+        if line["export"]["passes"] and not line["whole"]["passes"]
+    }
+    assert sorted(added) == [("0.0", 1200), ("0.0", 1220), ("0.0", 1260), ("0.02", 1340)]
+    for rest in maze:
+        for seed, line in maze[rest]["lines"].items():
+            if (rest, seed) in added:
+                assert line["export"]["model"] == "simple"
+    wrong = {key: one["lesson"]["wrong"] / one["lesson"]["examples"] for key, one in added.items()}
+    fits = {key: one["fits"] for key, one in added.items()}
+    assert (
+        "For the seeds 1220 and 1340 the model `rounded` fits and is wrong in most examples "
+        "of its lesson. For the seeds 1200 and 1260 it is right in each example and each "
+        "input, and it does not fit"
+    ) in text
+    for key in (("0.0", 1220), ("0.02", 1340)):
+        assert fits[key] and wrong[key] > 0.5
+    for key in (("0.0", 1200), ("0.0", 1260)):
+        one = added[key]
+        assert not fits[key]
+        assert one["lesson"]["wrong"] == one["test"]["wrong"] == one["inputs"]["wrong"] == 0
     models = cells["0.02"]["sudoku"]["models"], cells["0.02"]["maze"]["models"]
     assert (
         f"for the Sudoku `whole` in {models[0]['whole']} trainings and `fine` in "
@@ -478,6 +628,84 @@ def maze_lines(maze):
     return {(rest, seed): line for rest in maze for seed, line in maze[rest]["lines"].items()}
 
 
+def test_the_text_has_the_share_of_a_test_that_its_lesson_has():
+    """A line of a chain in a log has `test_seen`: the examples of the test whose inputs
+    an example of the lesson has."""
+    shares = {"writes": [], "moves": []}
+    for path in sorted((LOGS / "comparison").glob("*.log")):
+        for line in path.read_text().splitlines():
+            if line.startswith("{"):
+                line = json.loads(line)
+                if line.get("chain") in shares and "test_seen" in line:
+                    shares[line["chain"]].append(line["test_seen"] / line["test_examples"])
+                    answers = (line.get("together") or {}).get("answers")
+                    assert answers == (4000 if line["chain"] == "writes" else None)
+    assert (len(shares["writes"]), len(shares["moves"])) == (9, 11)
+    assert 0.16 < min(shares["writes"]) < max(shares["writes"]) < 0.17
+    assert 0.97 < min(shares["moves"]) < max(shares["moves"]) < 0.98
+    text = text_of()
+    assert (
+        "16% to 17% of the examples of a test of the Sudoku have the inputs of an example of "
+        "the lesson, and 97% to 98% of those of the maze"
+    ) in text
+    assert "also reads the answers of 2,000 more puzzles" in text
+    heads = {
+        path.name.split("_")[0]: path.read_text().splitlines()[1]
+        for path in sorted((LOGS / "comparison").glob("*.log"))
+    }
+    assert "{'random': 200000, 'few': 100000}" in heads["sudoku"]
+    assert "lesson 2000" in heads["sudoku"] and "together 2000" in heads["sudoku"]
+    assert heads["maze"].startswith("small size, random 300000, ")
+    assert "lesson 2000" in heads["maze"]
+    assert (
+        "For the Sudoku they are 200,000 random states, 100,000 states with few candidates "
+        "and 1,024 made states. For the maze they are the states of the ways of its 2,000 "
+        "mazes and 300,000 random states."
+    ) in text
+
+
+def test_the_root_text_has_the_counts_of_the_comparison(compare):
+    plan = compare.PLANS["comparison"]
+    cells = compare.counted(LOGS / "comparison", plan)["cells"]
+    text = " ".join((FOLDER.parents[1] / "README.md").read_text().split())
+    sudoku = {rest: cells[rest]["sudoku"] for rest in cells}
+    maze = {rest: cells[rest]["maze"] for rest in cells}
+    need = plan["need"]
+    assert (
+        f"a share serves both chains if {need['sudoku']} of the 12 trainings of the Sudoku and "
+        f"{need['maze']} of the 12 of the maze give a model that passes each check. The share "
+        f"0.02 serves both, with {sudoku['0.02']['export']} and {maze['0.02']['export']}: the "
+        "maze is at the limit of the rule. With no resting the counts are "
+        f"{sudoku['0.0']['export']} and {maze['0.0']['export']}. The whole numbers of the same "
+        f"trainings alone pass in {sudoku['0.02']['whole']} and {maze['0.02']['whole']} "
+        f"trainings with the share 0.02, and in {sudoku['0.0']['whole']} and "
+        f"{maze['0.0']['whole']} with no resting"
+    ) in text
+    assert maze["0.02"]["export"] == need["maze"]
+    lines = [line for rest in sudoku for line in sudoku[rest]["lines"].values()]
+    stopped = [line for line in lines if line["fine"].get("stopped") == "the stage of writes"]
+    good = sum(
+        line["rounded"]["problems"]["right"] == 300
+        and line["rounded"]["script"]["good"]
+        and line["rounded"]["dense"]["good"]
+        for line in stopped
+    )
+    assert (
+        f"For the Sudoku, {len(stopped)} of the {len(lines)} trainings gave no whole numbers"
+    ) in text
+    assert f"{good} of these {len(stopped)} controls are right in each puzzle" in text
+    assert all(line["rounded"]["lesson"]["wrong"] > 150_000 for line in stopped)
+    more = sum(maze[rest]["export"] - maze[rest]["whole"] for rest in maze)
+    assert f"For the maze, the fine steps add {more} passed trainings" in text
+    simple = simple_models(compare)
+    fit = [one for one in simple.values() if one["fits"]]
+    wrong = [one for one in fit if one["inputs"]["wrong"]]
+    assert (
+        f"It made {len(fit)} of {len(simple)} such models fit. {len(wrong)} of the {len(fit)} "
+        "were then wrong for the inputs with no position of the search"
+    ) in text
+
+
 def simple_models(compare):
     """The simple models of the maze of the comparison, by share and seed."""
     cells = compare.counted(LOGS / "comparison", compare.PLANS["comparison"])["cells"]
@@ -634,6 +862,42 @@ def test_the_script_counts_the_inputs_with_another_move(outside, monkeypatch):
     other = {**said, "outputs": 1}
     with pytest.raises(SystemExit, match="the log has other numbers of `fine.simpler`"):
         outside.outside(layout, size, tables, 7, "cpu", other)
+    # A count of the silent neurons that is not that of `fine.simpler`.
+    pools = {name: dict(pool) for name, pool in said["pools"].items()}
+    pools["move"]["silent"] += 1
+    monkeypatch.setattr(fine, "simpler", lambda *some: (real(*some)[0], said | {"pools": pools}))
+    with pytest.raises(SystemExit, match="`fine.simpler` has other silent neurons"):
+        outside.outside(layout, size, tables, 7, "cpu", said | {"pools": pools})
+    monkeypatch.setattr(fine, "simpler", real)
+    # The second change can make each input weight of a neuron 0. Such a neuron is not
+    # silent. The first option has a large output with the search in the cell 0, and the
+    # second one has the output 1 there: it is spare. A move reads the second one with
+    # half a unit, and it is on there. Its new weight for the first option is a sixth of
+    # a step, which is rounded to 0: the move is off for each input after the change.
+    _, _, tables = chain_of(model, "maze", inner.ANSWER_MAZE[0])
+    tables["option"][48, 0], tables["option"][49, 0] = 3 * outside.UNIT, 1
+    tables["move"][70, 49], tables["move"][71, 48] = 0.5, 1
+    wide = fine.stepped(layout, tables, outside.UNIT, outside.PAIRS)
+    result, said = fine.simpler(layout, wide, outside.UNIT, lesson, outside.PAIRS, "cpu", 0.1)
+    assert wide["move"][70].any() and not result["move"][70].any()
+    assert said["pools"]["option"]["spare"] == 1 and said["outputs"] == 4096
+    assert [pool["silent"] for pool in said["pools"].values()] == [0, 0]
+    # The four new neurons have an output in an example of the lesson, and a neuron with
+    # no input weight has none.
+    masks = outside.silent_of(layout, wide, lesson, "cpu")
+    assert sorted(masks) == ["move", "option"]
+    # The same from a lesson in many pieces: a neuron is silent if it is so in each piece.
+    whole = outside.PIECE
+    assert len(lesson["here"]) < whole
+    monkeypatch.setattr(outside, "PIECE", 1000)
+    pieces = outside.silent_of(layout, wide, lesson, "cpu")
+    assert all(np.array_equal(pieces[name], masks[name]) for name in masks)
+    monkeypatch.setattr(outside, "PIECE", whole)
+    assert not masks["option"][[48, 49]].any() and not masks["move"][[70, 71]].any()
+    assert masks["option"][50:].all() and masks["move"][72:].all()
+    line = outside.outside(layout, size, tables, 7, "cpu", said)
+    assert line["silent"] == {"inputs": 0, "no_position": 0}
+    assert line["simple"] == {"inputs": 4096, "no_position": 0}
     # The simple models that fit, from a log.
     said = outside.logged(LOGS / "comparison" / "maze_0.0_c.log")
     assert sorted(said) == [1200, 1220, 1260, 1280, 1320, 1340, 1360, 1400]

@@ -846,6 +846,42 @@ def test_the_made_up_puzzles_of_16_cells(model, first):
     assert text.endswith(f" steps back in {back} runs (0 of them with no answer)")
 
 
+def test_a_puzzle_with_a_clue_in_each_cell_gets_no_digit(monkeypatch):
+    """The second and the third kind of the made-up puzzles get one more digit in an empty
+    cell. A drawn puzzle can have a clue in each cell: it then stays as it is."""
+    size = inner.SMALL_SIZES
+    drawn = trained.problems("sudoku", size, 8, 3)
+    before = fine.texts("sudoku", size, 8, 3)
+
+    def clues_of(line):
+        return sum(word != "." for word in line.split())
+
+    # The four kinds: the puzzle, fewer clues, one clue more, and both changes.
+    for number, line in enumerate(before):
+        clues = clues_of(shared.sudoku_text(np.array(drawn[number])))
+        kept = clues // 4
+        assert clues_of(line) == (clues, kept, clues + 1, kept + 1)[number % 4]
+    assert before[0] == shared.sudoku_text(np.array(drawn[0]))
+    # A full grid in the place of the puzzle 2, which gets one more digit.
+    grid = np.array([1, 2, 3, 4, 3, 4, 1, 2, 2, 1, 4, 3, 4, 3, 2, 1], dtype=np.uint8)
+    assert search.search(grid, 2)[0] is not None and len(np.asarray(drawn[2])) == 16
+    full = [grid if number == 2 else clues for number, clues in enumerate(drawn)]
+    monkeypatch.setattr(trained, "problems", lambda *some: [np.array(one) for one in full])
+    after = fine.texts("sudoku", size, 8, 3)
+    assert after[2] == shared.sudoku_text(grid)
+    # The puzzles before it are the same. The full grid takes no random number.
+    assert after[:2] == before[:2] and len(after) == 8
+    # A puzzle with one empty cell gets its digit there.
+    one = grid.copy()
+    one[5] = 0
+    full[2] = one
+    words = fine.texts("sudoku", size, 8, 3)[2].split()
+    assert shared.sudoku_text(one).split()[5] == "." and words[5] in "1234"
+    assert [word for place, word in enumerate(words) if place != 5] == [
+        str(digit) for place, digit in enumerate(grid) if place != 5
+    ]
+
+
 def test_the_puzzle_with_no_answer_and_its_forms(full):
     """The fifth kind of the puzzles of 81 cells: the search takes back many guesses before
     it finds that there is no solution, with pairs too."""
@@ -2319,6 +2355,36 @@ def test_simpler_rounds_the_new_weights_and_counts_what_changes(model):
     assert result["writes"][0, begin + a] == 2**31 - 4 and result["writes"][0, begin + d] == 0
 
 
+def test_simpler_counts_a_step_of_a_pair_with_a_target_that_the_rounding_changes(model):
+    """The neurons of `writes` have a target, and they are pairs. A rounding of the change 2
+    that takes a sum of such a neuron below its threshold is a changed output."""
+    layout, narrow, tables = chain_of(model, "sudoku", inner.RULED_WRITES)
+    new = fine.stepped(layout, tables, UNIT)
+    hidden, writes = layout.blocks
+    given = random_examples(layout, 300)
+    e, f = np.flatnonzero(~new["hidden"].any(axis=1))[:2]
+    begin = layout.columns(writes)["hidden_row"][0]
+    # Two more inner neurons from the third candidate z: e = 3 z, and f = z, a third of
+    # e. The first neuron of `writes` reads only them, e with 84 steps and f with 4 steps:
+    # with z, its sum is the threshold of 256 steps. The 4 steps for f are 4/3 steps for
+    # e, and the nearest step is 1: the sum is then 255 steps, and the pair is off.
+    new["hidden"][[e, f], 2] = 3, 1
+    new["writes"][0] = 0
+    new["writes"][0, begin + np.array([e, f])] = 84, 4
+    result, facts = fine.simpler(layout, new, UNIT, given)
+    assert result["writes"][0, begin + e] == 85 and result["writes"][0, begin + f] == 0
+    changed = int((given["cand"][:, 2] == 1).sum())
+    assert 100 < changed < 200 and facts["outputs"] == changed
+    assert facts["change"] == 1 / UNIT
+    pool = facts["pools"]["hidden_row+hidden_column+hidden_box"]
+    assert (pool["spare"], pool["in_use"] - pool["left"]) == (1, 1)
+    # With one step more for f, the sum stays at the threshold or above it.
+    new["writes"][0, begin + f] = 5
+    result, facts = fine.simpler(layout, new, UNIT, given)
+    assert result["writes"][0, begin + e] == 86 and facts["outputs"] == 0
+    assert facts["change"] == 1 / UNIT
+
+
 def test_simpler_counts_an_output_of_a_pair_that_the_rounding_changes(model):
     task, pairs = "maze", ("move",)
     layout, narrow, tables = chain_of(model, task, inner.ANSWER_MAZE[0])
@@ -2344,6 +2410,12 @@ def test_simpler_counts_an_output_of_a_pair_that_the_rounding_changes(model):
     assert facts["change"] == 1.0
     counts = {"in_use": 36, "silent": 0, "spare": 1, "weak": 0, "left": 35}
     assert facts["pools"]["option"] == counts
+    # A neuron with a target and whole numbers is no pair: a large change of its sum is
+    # no changed step.
+    new["can_move"][0, 62] = 300
+    facts = fine.simpler(layout, new, UNIT, given, pairs)[1]
+    assert facts["outputs"] == changed and facts["change"] == 300.0
+    new["can_move"][0, 62] = 1
     # With one step more for d, the sum stays at the threshold or above it.
     new["move"][62, 55] = 5
     result, facts = fine.simpler(layout, new, UNIT, given, pairs)
@@ -2378,6 +2450,23 @@ def test_simpler_counts_an_output_of_a_pair_that_the_rounding_changes(model):
     assert facts["outputs"] == both > 200
     # The sum of `can_move` was 7 or 14 steps of 512 with one or two of the moves.
     assert facts["change"] == 14 / UNIT
+    # The same with one move alone in its pool: it is spare too.
+    new["move"][63] = 0
+    new["can_move"][0, 63] = 0
+    result, facts = fine.simpler(layout, new, UNIT, given, three)
+    assert facts["pools"]["option"]["spare"] == 1 and facts["pools"]["move"] == {
+        "in_use": 1,
+        "silent": 0,
+        "spare": 1,
+        "weak": 0,
+        "left": 0,
+    }
+    assert not result["can_move"].any() and new["can_move"].any()
+    # One move alone that still has an output is kept.
+    new["move"][62, 55] = 5
+    result, facts = fine.simpler(layout, new, UNIT, given, three)
+    assert facts["pools"]["move"]["spare"] == 0 and facts["pools"]["move"]["left"] == 1
+    assert result["can_move"][0, 62] == 7
 
 
 @pytest.fixture(scope="module")
@@ -3179,6 +3268,11 @@ def test_the_script_of_the_trainings_checks_its_arguments(trainings, monkeypatch
         (("size=full",), "no argument `size`"),
         (("unit=0",), "1 or more"),
         (("problems=0",), "1 or more"),
+        (("rest=nan",), "`rest` is a share"),
+        (("rest=-0.1",), "`rest` is a share"),
+        (("rest=1",), "`rest` is a share"),
+        (("rest=2",), "`rest` is a share"),
+        (("rest=some",), "`rest` is a share"),
     ):
         with pytest.raises(SystemExit, match=text):
             run(*arguments)
@@ -3196,4 +3290,6 @@ def test_the_script_of_the_trainings_checks_its_arguments(trainings, monkeypatch
     assert (file, folder) == ("train.py", "maze_ways")
     assert arguments == ["size=small", "seeds=30", "device=cpu", "compare=0", "threads=4"]
     assert (chain.name, chain.tries, chain.rest) == ("moves", 1, 0.0)
+    run("task=maze", "seeds=30", "rest=0.02")
+    assert calls[-2][3].rest == 0.02
     assert inner.ANSWER_MAZE[1].name == "arrived" and len(inner.ANSWER_MAZE) == 2

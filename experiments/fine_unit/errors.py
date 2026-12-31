@@ -1,9 +1,9 @@
 """Whole searches with learned sums that are wrong by a known amount, and no training.
 
-The script takes the hand-written model. It makes learned neurons into pairs with a fine unit
-(`fine.paired`): each weight to such a neuron is multiplied by the unit, as a trained weight in
-steps of 1 / unit is stored. Then it adds an error to each sum, a share of the unit of the
-rule, and runs the model on made-up problems. `fine.compare` says for each run if it is the
+The script takes the hand-written model. It makes learned neurons into pairs with a unit of
+512 or 65,536 (`fine.paired`): each weight to such a neuron is multiplied by the unit, as a
+trained weight in steps of 1 / unit is stored. Then it adds an error to each sum, a share of
+the unit, and runs the model on made-up problems. `fine.compare` says for each run if it is the
 same as the run of the hand-written model: the two stop in the same round with the same
 answer, and the same neurons have an output in each round.
 

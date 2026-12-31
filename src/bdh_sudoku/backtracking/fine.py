@@ -1,13 +1,17 @@
 """A learned output as a pair of neurons: an exact step from a sum that is a little wrong.
 
 A learned neuron of `trained.py` has whole-number weights. Its input is then exact, and the
-hand-written search reads it as it is. This module is for learned weights in a finer unit, for
+hand-written search reads it as it is. This module is for learned weights in finer steps, for
 example steps of 1/65,536. The sum of such weights can be 1.02 where the rule says 1. The search
 cannot read that: a rest of 0.02 is an output where the rule says none.
 
+The **unit** D is the whole number that stands for the weight 1 of the rule, for example
+65,536. A **step** is 1 of these whole numbers: 1 / D of the weight 1. A share "of the unit"
+is a share of the weight 1: one half of the unit 65,536 is 32,768 steps.
+
 `paired` changes a model so that a neuron T becomes a pair of neurons, T and a new neuron
-`over`. With the unit D and the threshold c = D / 2, with Z the sum of the inputs of T in the
-unit 1 / D, and with h the output of the neuron `on` of the thresholds:
+`over`. With the unit D and the threshold c = D / 2, with Z the sum of the inputs of T in
+steps of 1 / D, and with h the output of the neuron `on` of the thresholds:
 
     x of T      = relu(Z + (1 - c) * h)
     x of `over` = relu(Z - c * h)
@@ -110,8 +114,9 @@ class Paired(graph.Model):
 
 
 def cut_of(unit):
-    """Return the threshold of a pair for the unit 1 / `unit`: the smallest sum that gives the
-    step. It is half of the unit of the rule, and 1 for the unit 1."""
+    """Return the threshold of a pair for weights in steps of 1 / `unit`: the smallest sum,
+    as a number of steps, that gives the step of the pair. It is half of the unit, which is
+    one half of the weight 1 of the rule, and 1 for the unit 1."""
     return (int(unit) + 1) // 2
 
 
@@ -151,7 +156,7 @@ def paired(model, neurons, on, unit=1, extra=None):
     `on` is a neuron with the output 1 in each round of the search, for the thresholds: one
     neuron for each neuron of `neurons`, or one for all. `unit` is the number D: each weight
     of gx to a neuron of `neurons` is multiplied by it. `extra` has more edges of gx to these
-    neurons, in the unit 1 / D: three arrays, the targets, the sources and the weights. A
+    neurons, in steps of 1 / D: three arrays, the targets, the sources and the weights. A
     test gives the errors of the weights in this way. Each neuron of the arguments is a
     neuron of `model`.
 
@@ -357,7 +362,8 @@ def texts(task, size, count, seed):
     The mazes and the formulas are those of `trained.problems`: some mazes have no way out
     and some formulas have no answer. The Sudoku puzzles are those of `trained.problems`, in
     four kinds in turn: as they are, with a quarter of their clues, with one more clue with a
-    random digit in an empty cell, and with both changes. For 81 cells there is a fifth
+    random digit in an empty cell, and with both changes. A puzzle with a clue in each cell
+    gets no digit. For 81 cells there is a fifth
     kind: the puzzle `NO_ANSWER` with its rows, columns and digits in a random order. The
     search takes back many guesses on it before it finds that there is no solution.
     """
@@ -380,8 +386,10 @@ def texts(task, size, count, seed):
         given = np.flatnonzero(clues)
         if kind in (1, 3):
             clues[rng.choice(given, size=len(given) - len(given) // 4, replace=False)] = 0
-        if kind in (2, 3):
-            clues[rng.choice(np.flatnonzero(clues == 0))] = rng.integers(1, side + 1)
+        empty = np.flatnonzero(clues == 0)
+        # A puzzle with a clue in each cell has no cell for one more digit: it stays as it is.
+        if kind in (2, 3) and len(empty):
+            clues[rng.choice(empty)] = rng.integers(1, side + 1)
         result.append(shared.sudoku_text(clues))
     return result
 
@@ -1018,9 +1026,10 @@ def simpler(layout, tables, unit, given, fine=None, device=None, near=None):
     - `pools`: for each pool of inner neurons, `in_use` and `left`, the neurons in use by
       that count before and after; `silent`, the silent ones among those in use before;
       `spare`; and `weak`.
-    - `outputs`: the number of the outputs of inner neurons in the examples that are not
-      the same after the changes. With 0, each inner neuron gives the same output in each
-      example. The change 1 alone changes no output.
+    - `outputs`: the number of the outputs in the examples that are not the same after the
+      changes: those of the inner neurons, and the steps of the pairs with a target (the
+      neurons with a target of a block of `fine`). With 0, each of these neurons gives the
+      same output in each example. The change 1 alone changes no output.
     - `change`: the largest change of a sum of a neuron with a target in the examples, as
       a share of the unit. The change 2 rounds the new weights, and its sums have a
       limit, so a sum can change. The change 3 changes sums of pairs, which have no
@@ -1114,7 +1123,9 @@ def simpler(layout, tables, unit, given, fine=None, device=None, near=None):
             for reader, columns in readers:
                 read |= (new[reader.name][:, columns] != 0).any(axis=0)
             some = np.flatnonzero(read & fires[block.name][lines])
-            if len(some) < 2:
+            # One neuron alone can be spare: it gives 0 in each example after a change to an
+            # earlier pool.
+            if not len(some):
                 continue
             now = floats(new)
             gram = torch.zeros((len(some), len(some)), dtype=torch.float64, device=device)
@@ -1221,6 +1232,9 @@ def simpler(layout, tables, unit, given, fine=None, device=None, near=None):
                 elif before.numel():
                     scale = 1 if block.name in fine else unit
                     change = max(change, float((before - after).abs().max()) * scale)
+                    if block.name in fine:
+                        # A neuron with a target that is a pair gives a step too.
+                        outputs += int(((before >= cut) != (after >= cut)).sum())
     before, after = inner._in_use(layout, old), inner._in_use(layout, new)
     pools = {}
     for block in layout.blocks:

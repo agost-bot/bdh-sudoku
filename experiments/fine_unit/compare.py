@@ -3,10 +3,12 @@ from their logs.
 
     python compare.py comparison
     python compare.py earlier
+    python compare.py comparison <folder of other logs>
 
-The argument is the name of a set of runs (`PLANS`): `comparison` for the logs of
-`compare.sh` in `logs/comparison`, and `earlier` for the logs of `earlier.sh` in
-`logs/earlier`. The script prints the counts of each share of resting and each task, a
+The first argument is the name of a set of runs (`PLANS`): `comparison` for the logs of
+`compare.sh`, and `earlier` for the logs of `earlier.sh`. The second one is the folder of
+the logs: without it, `logs/comparison` or `logs/earlier` next to this file, which have the
+runs of 2026-12-31. The script prints the counts of each share of resting and each task, a
 line for each seed, and for the comparison its result.
 
 **The rule of the comparison** (the text at the head of `compare.sh` has it too). A
@@ -142,10 +144,14 @@ def row(seed, line):
 
 
 def main():
-    if len(sys.argv) != 2 or sys.argv[1] not in PLANS:
-        raise SystemExit(f"The argument is one of: {', '.join(PLANS)}.")
+    if len(sys.argv) not in (2, 3) or sys.argv[1] not in PLANS:
+        raise SystemExit(f"The arguments: one of {', '.join(PLANS)}, and a folder of logs or none.")
     plan = PLANS[sys.argv[1]]
     folder = Path(__file__).parent / "logs" / sys.argv[1]
+    if len(sys.argv) == 3:
+        folder = Path(sys.argv[2])
+        if not (folder / plan["end"]).is_file():
+            raise SystemExit(f"The folder {folder} has no file {plan['end']}.")
     result = counted(folder, plan)
     for rest, tasks in result["cells"].items():
         for task, cell in tasks.items():

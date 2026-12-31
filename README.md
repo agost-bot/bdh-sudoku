@@ -1916,8 +1916,8 @@ chains: the rule gives a target to another block only if a list names it as a so
 model computes with whole numbers, and a training rounds its weights to whole numbers before
 they go into the model. A rounded weight can make a sum wrong by 1, and the search reads 1 as
 "on". Here each learned neuron becomes a **pair** of neurons, and its weights are whole
-numbers of a small **unit**, 1/65,536. The readers of a pair get nothing if the sum of the
-neuron is below half a unit.
+numbers of a small **step**: 1/65,536 of the weight 1. The weight 1 is the **unit**: 65,536
+steps. The readers of a pair get nothing if the sum of the neuron is below half a unit.
 
 - **With no training.** With each learned group of a task as a pair, but the two counts of
   the Sudoku guess, each run of the model is the run of the hand-written model, round by
@@ -1925,17 +1925,24 @@ neuron is below half a unit.
   wrong by up to 0.45 of the unit in each round change no run, in 504 cases at the two sizes.
   Sums that are wrong by 0.60 of the unit change each run.
 - **With a training.** A training ends with whole numbers, one set of weights after the
-  other, and it stops if the model is wrong after a set. Here the weights of the last set
-  stay fractions, in steps of the unit. Two chains were trained at the small sizes: `writes`
-  of the Sudoku and `moves` of the maze. Before, each had its own share of **resting**: the
-  share of the examples in which an inner neuron is off in the first part of a training. The
-  maze had 0.1, and the Sudoku had none.
-- **The comparison.** A rule was fixed before the run: 12 new seeds for each chain, the
+  other, and it stops if the model is then wrong in more than one tenth of its examples.
+  Here the weights of the last set stay fractions, in steps of 1/65,536. Two chains were
+  trained at the small sizes: `writes` of the Sudoku and `moves` of the maze. Before, each
+  had its own share of **resting**: the share of the examples in which an inner neuron is
+  off in the first part of a training. The maze had 0.1, and the Sudoku had none.
+- **The comparison.** A rule was fixed before the run: 12 seeds for each chain that no
+  earlier training of the same task has, the
   shares 0.0 and 0.02, and a share serves both chains if 10 of the 12 trainings of the Sudoku
   and 9 of the 12 of the maze give a model that passes each check. The share 0.02 serves
   both, with 12 and 9: the maze is at the limit of the rule. With no resting the counts are 11
   and 5. The whole numbers of the same trainings alone pass in 4 and 8 trainings with the
-  share 0.02: the Sudoku needs the fractions, and the maze needs the resting.
+  share 0.02, and in 5 and 2 with no resting: the maze needs the resting.
+- **What the fractions do.** For the Sudoku, 15 of the 24 trainings gave no whole numbers,
+  and each of them has a model in fine steps that is right in each example. A control with
+  rounded weights is wrong in most examples of the lesson for each of the 15. In the runs
+  of the checks, 11 of these 15 controls are right in each puzzle: the runs do not show
+  that the Sudoku needs the fractions. For the maze, the fine steps add 4 passed trainings,
+  each with a model that a function made smaller, and no run made a control smaller.
 - **A model that is made smaller from its lesson can be wrong outside it.** A model of the
   maze in fine steps often has more neurons in use than the model has places. A function
   takes neurons out of use, by the examples of the lesson alone. It made 13 of 16 such models
@@ -1986,7 +1993,7 @@ Ten tests read the logs, the notes, the script of the runs or the text of
 Ten tests are for `experiments/removal_at_81/`: its scripts, its logs, its notes and its text.
 Seven tests read the logs or the text of `experiments/formula_count/`.
 Five tests read the logs or the text of `experiments/wide_reads/`.
-Twelve tests read the logs, the launch scripts or the text of `experiments/fine_unit/`.
+Eighteen tests read the logs, the launch scripts or the text of `experiments/fine_unit/`.
 A last test reads two
 files of `results/inner/` with the saved outputs of the notebook of the inner neurons. This
 command does the tests that use only the CPU:

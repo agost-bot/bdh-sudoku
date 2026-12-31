@@ -7,9 +7,10 @@ training: the results 1 to 3. Its second part trains with it: the result 4.
 The model computes with whole numbers. A training gives weights with fractions, and the weights
 are rounded to whole numbers before they go into the model. A rounded weight can make a sum
 wrong by 1, and the hand-written search reads 1 as "on". Here each learned neuron becomes a
-**pair** of neurons, and its weights are whole numbers of a small **unit**, 1/512 or 1/65,536.
-The readers of a pair get a step times the gate of the neuron: nothing if the sum of the neuron
-is below half a unit, and the gate if it is half a unit or more. The results:
+**pair** of neurons, and its weights are whole numbers of a small **step**: 1/512 or 1/65,536
+of the weight 1. The weight 1 is the **unit**: 512 or 65,536 steps. The readers of a pair get
+a step times the gate of the neuron: nothing if the sum of the neuron is below half a unit,
+and the gate if it is half a unit or more. The results:
 
 1. **What a learned output must be.** The three tasks have 31 groups of learned neurons. The
    pairs are those of one task at a time. With each learned group of a task as a pair at once,
@@ -39,7 +40,8 @@ is below half a unit, and the gate if it is half a unit or more. The results:
    And a weight from a neuron that counts has its error times the count: errors that are
    small enough for 300 problems gave a wrong answer on another problem.
 4. **Trainings with the last weights in fine steps.** A training ends with whole numbers, one
-   set of weights after the other, and it stops if the model is wrong after a set. Here the
+   set of weights after the other, and it stops if the model is then wrong in more than one
+   tenth of its examples. Here the
    weights of the last set stay fractions, in steps of 1/65,536, and their neurons are pairs.
    Two parts of the model were trained at the small sizes: `writes` of the Sudoku and `moves`
    of the maze. Before, each had its own share of **resting**, a setting of the training.
@@ -47,7 +49,10 @@ is below half a unit, and the gate if it is half a unit or more. The results:
    has this result: with the share 0.02, a training gives a model that passes each check in
    12 of 12 trainings of the Sudoku and in 9 of 12 of the maze. The rule asks for 10 and 9.
    With no resting the counts are 11 and 5. The whole numbers of the same trainings alone
-   pass in 4 and 8 trainings with the share 0.02. A model of the maze in fine steps often
+   pass in 4 and 8 trainings with the share 0.02. For the Sudoku, the difference is in the
+   checks of the examples: a control with rounded weights is wrong in most examples of its
+   lesson, and with the share 0.02 it is right in each run of the checks. A model of the
+   maze in fine steps often
    has more neurons in use than the model has places. A function that takes neurons out of
    use, by the examples of the lesson alone, made 13 of 16 such models fit. 5 of these 13
    were then wrong for inputs that no lesson has, and the checks found them.
@@ -66,7 +71,9 @@ section "What the experiment does not show" has the limits.
   `x` times its gate.
 - The **unit** is the number that stands for the weight 1. With the unit 512, the weight 1 is
   the whole number 512, and the smallest change of a weight is 1/512. The numbers of the model
-  stay whole numbers.
+  stay whole numbers. A **step** is this smallest change. A share "of the unit" is a share of
+  the weight 1: with the unit 65,536, half a unit is 32,768 steps, and 0.45 of the unit is
+  29,491 steps.
 - A **pair** is two neurons with the same inputs and the same gate. With the sum `Z` and the
   threshold `c`, which is half of the unit, the first neuron has `x = relu(Z - c + 1)` and the
   second has `x = relu(Z - c)`. Each reader takes the first less the second. `Z` is a whole
@@ -367,17 +374,26 @@ at the head of that file has each detail. `compare.sh` has the comparison and it
   has two chains, each at the small sizes: `writes` of a Sudoku of 16 cells, and `moves` of a
   maze of 3 rows and 4 columns. `writes` writes the candidates that leave, and the copies for
   a step back. `moves` says into which cells the search of a maze can go. Each learns from
-  2,000 problems and their answers: no search program gives a target.
-- The **lesson** of a training has its examples: states of these problems, with the outputs
-  that the answers ask for. A lesson has about 300,000 examples. The **test** has about 61,000
-  examples from other problems.
+  2,000 problems and their answers: no search program gives a target. For the Sudoku, the
+  count that gives the targets also reads the answers of 2,000 more puzzles.
+- The **lesson** of a training has its examples: states with the outputs that the answers
+  ask for. A lesson has about 300,000 examples. For the Sudoku they are 200,000 random
+  states, 100,000 states with few candidates and 1,024 made states. For the maze they are
+  the states of the ways of its 2,000 mazes and 300,000 random states.
+- The **test** has about 61,000 examples, made in the same way with 400 other problems and
+  60,000 random states. A test is not all new. In the trainings of the comparison whose log
+  has this count, 16% to 17% of the examples of a test of the Sudoku have the inputs of an
+  example of the lesson, and 97% to 98% of those of the maze: the small maze has 53,248
+  inputs in all.
 - A **seed** is the number that fixes the problems of a training and its random first
   weights.
 - The model has a fixed number of inner neurons of each kind: its **places**. A training has
   more neurons than places. After the training, the neurons in use must fit into the places.
 - **Stages.** A training ends with whole numbers. It does this for one set of weights after
   the other: it pulls the weights of the set to whole numbers, rounds them, and goes on. A
-  set is a stage. The training stops if the model is wrong in an example after a stage. The
+  set is a stage. The training stops if the model is wrong in more than one tenth of the
+  examples of its lesson after a stage. A training that ends can be wrong in some examples:
+  then its whole numbers are not **exact**. The
   **last stage** is the block `writes` for the chain `writes`, and the input weights of the
   inner block `move` for the chain `moves`.
 - **Resting.** In the first part of a training, each inner neuron is off in a share of the
@@ -404,9 +420,12 @@ these models of one training:
 - `whole`: the whole numbers that the training ends with, if it gives some.
 - `fine`: the weights of the last stage in steps of 1/65,536, and each neuron of that stage as
   a pair.
-- `rounded`: the model `fine` with these weights as the nearest whole numbers. It says what
-  the fractions are for. It is not the model `whole`: a training pulls its weights before it
-  rounds them.
+- `rounded`: a control for the fractions. It is the copy with each weight of the last stage
+  as the nearest whole number, and then the same steps as for `fine`. The rounding is
+  before the inner neurons with the same input weights are joined, so it is not the model
+  `fine` with rounded weights: two such neurons with 0.375 each for a reader give 0 here,
+  and their joined weight of 0.75 is near 1. It is not the model `whole` too: a training
+  pulls its weights before it rounds them.
 - `simple`, only if the model `fine` has more inner neurons in use than the model has places:
   the model `fine` with fewer neurons in use (`fine.simpler`). The function reads the inputs
   of the lesson and no target. It has three changes:
@@ -460,8 +479,11 @@ last stage.
 ### The comparison
 
 The rule was written before the run, at the head of `compare.sh`. It has two shares of
-resting, 0.0 and 0.02, and 12 seeds for each chain that no run of the repository had used:
-600, 620, ... 820 for the Sudoku and 1200, 1220, ... 1420 for the maze. One training for each
+resting, 0.0 and 0.02, and 12 seeds for each chain: 600, 620, ... 820 for the Sudoku and
+1200, 1220, ... 1420 for the maze. No earlier training of the same task in the repository
+has one of these seeds, and no choice of the method read them. One of them, 1400 of the
+maze, was the seed of a second training of the Sudoku in the notes of
+`../removal_from_count`. One training for each
 seed and share: 48 trainings, each run one time. A share **serves** both chains if 10 or
 more of the 12 trainings of the Sudoku and 9 or more of the 12 trainings of the maze are
 passed. If both shares serve, the result is the share 0.0. A training with no line in its
@@ -486,13 +508,22 @@ alone, and the two rules of the section before.
 | 0.02 | Sudoku | 4 | 12 | 0 | 4 | 12 | 12 |
 | 0.02 | maze | 8 | 4 | 5 | 8 | 9 | 9 |
 
-- **The Sudoku needs the fractions.** 15 of its 24 trainings stopped in the last stage, 7
-  with no resting and 8 with the share 0.02: they gave no whole numbers. The model `fine` of
-  each of the 24 trainings fits and is right in each example, and 23 pass. The model `rounded`
-  of each of the 15 is wrong in 190,691 to 264,820 of the 301,024 examples of its lesson.
+- **The Sudoku needs the fractions for the checks of the examples.** 15 of its 24 trainings
+  stopped in the last stage, 7 with no resting and 8 with the share 0.02: they gave no whole
+  numbers. The model `fine` of each of the 24 trainings fits and is right in each example,
+  and 23 pass. The model `rounded` of each of the 15 is wrong in 190,691 to 264,820 of the
+  301,024 examples of its lesson.
+- **The runs do not show that the Sudoku needs the fractions.** 11 of these 15 models
+  `rounded` are right in each run of the checks 4 to 6: the 8 with the share 0.02, and 3 of
+  the 7 with no resting. The check of the examples counts a sum that is wrong by half a
+  unit or more, also where the pair gives the right step.
 - **The maze needs the resting.** With whole numbers alone, 2 trainings pass with no resting
-  and 8 with the share 0.02. The fractions add 3 trainings with no resting and 1 with the
-  share 0.02.
+  and 8 with the share 0.02.
+- **The fine steps with `fine.simpler` add 4 trainings of the maze**, 3 with no resting and 1
+  with the share 0.02: each of the 4 passes with the model `simple`. The runs do not say
+  what the fractions alone add there. For the seeds 1220 and 1340 the model `rounded` fits
+  and is wrong in most examples of its lesson. For the seeds 1200 and 1260 it is right in
+  each example and each input, and it does not fit: no run made a rounded model smaller.
 - **Fine steps only** have the counts of the rule in each row. At the share 0.02 they serve
   both chains with no use of the whole numbers of the last stage.
 - **The model of the rule** at the share 0.02: for the Sudoku `whole` in 4 trainings and
@@ -587,6 +618,11 @@ The trainings of the result 4:
   12 trainings for each chain. It does not show how many of 100 trainings pass.
 - **Two shares.** The comparison has the shares 0.0 and 0.02. It does not show that 0.02 is
   the best share. The share 0.02 came from the earlier seeds.
+- **What the fractions alone do.** For the Sudoku, most models with rounded weights are
+  right in each run of the checks. For the maze, no run made a rounded model smaller. The
+  section "The comparison" has both.
+- **A test is not all new.** Most examples of a test of the maze have the inputs of an
+  example of the lesson. The check 3, with each input, does not have this limit.
 - **A simple model can be wrong outside its lesson**: the section with this name. For a
   model of the full size, no check has each input.
 - **Numbers that were chosen by hand.** The unit, the limits 0.4 and 0.1 of the checks, the
@@ -648,15 +684,26 @@ The results 1 to 3:
 - `compare.sh`: the 48 trainings of the comparison, with its rule. `logs/comparison` has the
   six logs, and `compare.end` there has the exit status of each job. The comparison ran one
   time, on 2026-12-31, with the code of the commit `fcf1a44`, from a copy of the script with
-  other paths.
+  other paths. The script takes the folder of new logs as its argument, and it does not
+  write into a folder that has files.
 - `earlier.sh`: the 40 trainings of the earlier seeds, with the same code. `logs/earlier` has
   the 12 logs, and `earlier.end` there has the exit status of each job. The logs are the run
   of 2026-12-31, after the comparison, from a copy of the script with other paths.
-- `compare.py`: the counts of the two sets of logs, and the result of the comparison.
+- `compare.py`: the counts of the two sets of logs, and the result of the comparison. With
+  a folder as its second argument, it counts the logs of that folder.
 - `outside.py`: the inputs for which a simple model of the maze differs from its model in
   fine steps. `logs/outside_0.0.log` and `logs/outside_0.02.log` have its output. It reads
   the tables that `compare.sh` keeps next to its logs: 38 MB, which are not in the
-  repository.
+  repository. With `logs=<folder>` it reads the logs and the tables of a new run.
+- **The code after the comparison.** A review changed the module and the training script
+  after the run: a made-up puzzle with a clue in each cell, one neuron alone in its pool
+  in `fine.simpler`, the count `outputs` of `fine.simpler` for the pairs with a target, and
+  a check of the argument `rest`. No training ran again. With the code of the branch,
+  `fine.simpler` gives the numbers of the logs for each of the 26 simple models of the two
+  sets of logs, from the kept tables: `outside.py` checks this for the 13 of its logs, and
+  the others came from a script that is not in the repository. The four logs with no
+  training are the same, line by line, with the code of the commit `fcf1a44`. Of the
+  functions that their scripts call, only `fine.texts` changed after it.
 - `tests/test_fine.py`: the tests of the module and of `trainings.py`.
   `tests/test_fine_unit_logs.py`: the tests of `compare.py`, of the two launch scripts, of
   the logs and of the numbers of this text.
@@ -667,9 +714,14 @@ The commands, from the root of the repository:
     python experiments/fine_unit/outputs.py size=full problems=300
     python experiments/fine_unit/errors.py size=small problems=300
     python experiments/fine_unit/errors.py size=full problems=300
-    experiments/fine_unit/compare.sh
-    experiments/fine_unit/earlier.sh
     python experiments/fine_unit/compare.py comparison
     python experiments/fine_unit/compare.py earlier
-    python experiments/fine_unit/outside.py share=0.0
-    python experiments/fine_unit/outside.py share=0.02
+
+The trainings again, into new folders. A second run of the same seeds is no new draw:
+
+    experiments/fine_unit/compare.sh new_logs/comparison
+    experiments/fine_unit/earlier.sh new_logs/earlier
+    python experiments/fine_unit/compare.py comparison new_logs/comparison
+    python experiments/fine_unit/compare.py earlier new_logs/earlier
+    python experiments/fine_unit/outside.py share=0.0 logs=new_logs/comparison
+    python experiments/fine_unit/outside.py share=0.02 logs=new_logs/comparison

@@ -28,10 +28,13 @@ copy it makes these models (`fine.placed`, `fine.wire`), each with a pair for ea
 the last stage:
 
 - `fine`: the weights of the last stage in steps of 1/unit.
-- `rounded`: the same weights as the nearest whole numbers. This model differs from the
-  first one in the fractions only, so it says what the fractions are for. It is not the
-  model of the training: a training pulls the weights before it rounds them, its neurons
-  are no pairs, and it joins fewer neurons.
+- `rounded`: the copy with each weight of the last stage as the nearest whole number,
+  and then the same steps as for `fine`. It is a control for the fractions. The rounding
+  is before `fine.stepped` joins the inner neurons that are the same: two such neurons
+  with 0.375 each for a reader give 0 here, and their joined weight of 0.75 is near 1. So
+  it is not the model `fine` with rounded weights. It is not the model of the training
+  too: a training pulls the weights before it rounds them, its neurons are no pairs, and
+  it joins fewer neurons.
 - `simple`, only if the model `fine` does not fit into the places of the model (the check
   1): the model `fine` with fewer inner neurons in use (`fine.simpler`). An inner neuron
   that gives 0 in each example of the lesson gets input weights of 0. An inner neuron
@@ -71,7 +74,7 @@ is solved, and its hand-written weights if not.
    or none. For the Sudoku, a grid must also fit the rules and the clues. The Sudoku of
    16 cells takes no guess back in these problems, and the maze does.
 5. `closest`: in the runs of the check 4 only, how near the sum of a pair comes to its
-   threshold on each side, in steps of the unit (`fine.closest`), or None for a side with
+   threshold on each side, as a number of steps (`fine.closest`), or None for a side with
    no round. The checks 6 and 7 ask for right ends, and not for a distance.
 6. `script`: the check by runs of the training script of the task, on problems with an
    answer each. For the Sudoku: the puzzles of its comparison. For the maze: the mazes of
@@ -124,10 +127,11 @@ the other blocks that each model of the seed has.
 
 The arguments are key=value: `task` (sudoku or maze: sudoku), `seeds` (0), `device` (cpu,
 or cuda for the graphics card), `unit` (65536), `rest` (the share of the examples in which
-an inner neuron rests in the first part of the training: that of the chain without the
-argument), `problems` (300), `compare` (the puzzles or mazes of the check of the script:
-2000 for the Sudoku, 200 for the maze), `threads` (4), `workers` (4, for the puzzles of
-the Sudoku) and `copies` (a folder for the copies of the last stage: none).
+an inner neuron rests in the first part of the training, 0 or more and below 1: that of
+the chain without the argument), `problems` (300), `compare` (the puzzles or mazes of the
+check of the script: 2000 for the Sudoku, 200 for the maze), `threads` (4), `workers` (4,
+for the puzzles of the Sudoku) and `copies` (a folder for the copies of the last stage:
+none).
 """
 
 import dataclasses
@@ -613,7 +617,15 @@ def main():
         raise SystemExit(f"The script has no argument `{sorted(options)[0]}`.")
     if min(unit, count, compare, threads, workers) < 1:
         raise SystemExit("The numbers of the arguments are 1 or more.")
-    own = {"tries": 1} | ({} if rest is None else {"rest": float(rest)})
+    if rest is not None:
+        try:
+            rest = float(rest)
+        except ValueError:
+            rest = float("nan")
+        # A share that is no number, below 0, or 1 or more is no share of the examples.
+        if not 0.0 <= rest < 1.0:
+            raise SystemExit("The argument `rest` is a share: 0 or more, and below 1.")
+    own = {"tries": 1} | ({} if rest is None else {"rest": rest})
     chain = inner.RULED_WRITES if task == "sudoku" else inner.ANSWER_MAZE[0]
     if chain.name != CHAINS[task]:
         raise SystemExit(f"The chain of the task {task} is not `{CHAINS[task]}`.")

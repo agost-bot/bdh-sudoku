@@ -4,17 +4,18 @@ model in fine steps, and how many of them have no position of the search.
     python outside.py share=0.0
     python outside.py share=0.02 seeds=1200,1260 device=cpu
 
-`compare.sh` keeps the copy of the last stage of each training of the maze in
-`logs/comparison/copies_maze_<share>`. For each seed, this script makes the lesson of the
+`compare.sh` keeps the copy of the last stage of each training of the maze in the folder
+`copies_maze_<share>` next to its logs. For each seed, this script makes the lesson of the
 training again, and three sets of tables from the copy:
 
 - `fine`: the weights of the last stage in fine steps (`fine.stepped`).
 - `silent`: `fine` with input weights of 0 for each inner neuron that gives 0 in each
-  example of the lesson. This is the first change of `fine.simpler` alone.
+  example of the lesson (`silent_of`). This is the first change of `fine.simpler` alone.
 - `simple`: the tables of `fine.simpler`, as `trainings.py` calls it.
 
 The script stops if what `fine.simpler` says of the pools is not what the log of the
-training has: then the lesson or the copy is not that of the training. It runs the three
+training has: then the lesson or the copy is not that of the training. It stops too if
+its own count of the silent neurons in use is not that of `fine.simpler`. It runs the three
 sets of tables on each input of the chain (`trainings.maze_inputs`: the search in no cell or
 in one cell, with each set of free cells), and prints a line of JSON for each seed:
 
@@ -25,7 +26,8 @@ in one cell, with each set of free cells), and prints a line of JSON for each se
 
 The arguments are key=value: `share` (0.0), `seeds` (each seed of the log of the share
 whose simple model fits), `device` (cpu, or cuda) and `logs` (the folder of the logs and of
-the copies: `logs/comparison` next to this file).
+the copies: `logs/comparison` next to this file). The copies of the comparison are not in
+the repository: `compare.sh` with a new folder makes logs and copies again.
 """
 
 import importlib.util
@@ -42,6 +44,36 @@ PAIRS, UNIT = ("move",), 65536
 # The numbers of a lesson of `../maze_ways/train.py` at the small sizes: its mazes and its
 # random states. The seed of the lesson is the seed of the run plus this number.
 MAZES, RANDOM, PLUS = 2000, 300_000, 10
+# The examples of one piece of a lesson.
+PIECE = 65_536
+
+
+def silent_of(layout, tables, given, device):
+    """Return the inner neurons of a chain that give 0 in each of some examples: for each
+    inner block, true for such a neuron. `tables` are those of `fine.stepped` with the
+    pairs of `PAIRS`."""
+    import torch
+
+    device = trained._device(device)
+    used = {
+        name: torch.as_tensor(table, dtype=torch.float64, device=device)
+        for name, table in tables.items()
+    }
+    cut, fires = fine.cut_of(UNIT), {}
+    count = len(next(iter(given.values())))
+    with torch.no_grad():
+        for begin in range(0, count, PIECE):
+            values = {
+                name: torch.as_tensor(
+                    value[begin : begin + PIECE], dtype=torch.float64, device=device
+                )
+                for name, value in given.items()
+            }
+            for block, total in fine._sums(layout, used, values, cut, PAIRS):
+                if block.name in layout.inner:
+                    some = ((total >= cut) if block.name in PAIRS else (total > 0)).any(dim=0)
+                    fires[block.name] = some | fires.get(block.name, False)
+    return {name: ~some.cpu().numpy() for name, some in fires.items()}
 
 
 def moves_of(layout, tables, given, device):
@@ -95,10 +127,20 @@ def outside(layout, size, copy, seed, device, said):
     simple, facts = fine.simpler(layout, wide, UNIT, lesson[0], PAIRS, device, trainings.NEAR)
     if facts != said:
         raise SystemExit(f"The seed {seed}: the log has other numbers of `fine.simpler`.")
-    silent = {name: table.copy() for name, table in wide.items()}
-    for name in layout.inner:
-        # `fine.simpler` makes a row 0 only for a silent neuron.
-        silent[name][wide[name].any(axis=1) & ~simple[name].any(axis=1)] = 0
+    silent, quiet = {name: table.copy() for name, table in wide.items()}, {}
+    in_use = inner._in_use(layout, wide)
+    # The first change of `fine.simpler`. The table of its result does not say which
+    # neurons it is: the second change can make each input weight of a neuron 0 too.
+    masks = silent_of(layout, wide, lesson[0], device)
+    for block in layout.blocks:
+        if block.name not in layout.inner:
+            continue
+        mask = masks[block.name]
+        silent[block.name][mask] = 0
+        for pool in layout.pools[block.name]:
+            quiet["+".join(pool)] = int((in_use[pool] & mask[layout.lines_of(block, pool)]).sum())
+    if quiet != {name: pool["silent"] for name, pool in facts["pools"].items()}:
+        raise SystemExit(f"The seed {seed}: `fine.simpler` has other silent neurons.")
     every = inner.examples(layout, trainings.maze_inputs(size))[0]
     none = ~np.asarray(every["here"]).astype(bool).any(axis=1)
     first = moves_of(layout, wide, every, device)

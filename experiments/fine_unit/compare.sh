@@ -1,8 +1,11 @@
 #!/usr/bin/env bash
 # The comparison of two shares of resting on fresh seeds: 48 trainings in 6 jobs.
-#     ./compare.sh
+#     ./compare.sh <folder of the new logs>
 # It needs a graphics card with 8 GiB of free memory, 48 processors and about 100 minutes.
-# The text below was written before the run, on 2026-12-31. `compare.py` counts the result.
+# The logs of the run of 2026-12-31 are in `logs/comparison`. The script writes to another
+# folder, and `compare.py comparison <folder>` counts the result there.
+#
+# The text below was written before that run, on 2026-12-31.
 #
 # The question: is there one share of resting that serves both parts, with the model that
 # the script names for each training (the part `export` of a line)? That model is: the
@@ -29,22 +32,36 @@
 # training, with no use of its whole numbers of the last stage), the model `fine` alone,
 # the model `whole` alone, and the kind of each named model.
 #
+# A note after the run: the sentence on the seeds is too wide. The maze seed 1400 was the
+# seed of a second training of a Sudoku seed in `../removal_from_count/notes`. No earlier
+# training of the maze has a seed of the maze part, and no earlier training has a seed of
+# the Sudoku part.
+#
 # Three jobs on the graphics card at one time, 16 processor threads each. The script keeps
 # the tables of each training in folders `copies_<task>_<share>` next to the logs.
 set -u
+if [ $# -ne 1 ]; then
+    echo "compare.sh <folder of the new logs>: a folder that is not there, or an empty one." >&2
+    exit 1
+fi
+# The folder of the logs, from the folder of the call. A second start does not write into
+# the logs of the first one.
+mkdir -p "$1" || exit 1
+logs=$(cd "$1" && pwd) || exit 1
+if [ -n "$(ls -A "$logs")" ]; then
+    echo "The folder $logs is not empty." >&2
+    exit 1
+fi
 cd "$(dirname "$0")/../.." || exit 1
-logs=experiments/fine_unit/logs/comparison
-# A second start does not write into the logs of the first one.
-mkdir "$logs" || exit 1
 export OMP_NUM_THREADS=4 PYTHONPATH=src:tests PYTHONDONTWRITEBYTECODE=1
 script=experiments/fine_unit/trainings.py
-date -u > $logs/compare.start
+date -u > "$logs/compare.start"
 lane() {
     # lane <cores> <task> <seeds> <name>: the share 0.0 first, then the share 0.02.
     for rest in 0.0 0.02; do
         taskset -c "$1" python -u $script "task=$2" "seeds=$3" rest=$rest device=cuda \
             threads=8 $5 "copies=$logs/copies_$2_$rest" > "$logs/$2_${rest}_$4.log" 2>&1
-        echo "$2 $rest $4: exit $?" >> $logs/lanes.end
+        echo "$2 $rest $4: exit $?" >> "$logs/lanes.end"
     done
 }
 lane 0-15 sudoku 600,620,640,660,680,700 a workers=8 &
@@ -54,5 +71,5 @@ two=$!
 lane 32-47 maze 1200,1220,1240,1260,1280,1300,1320,1340,1360,1380,1400,1420 c "" &
 three=$!
 wait $one $two $three
-date -u >> $logs/lanes.end
-mv $logs/lanes.end $logs/compare.end
+date -u >> "$logs/lanes.end"
+mv "$logs/lanes.end" "$logs/compare.end"
