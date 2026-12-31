@@ -5,3 +5,4 @@ __pycache__/
 /runs/
 /startup_tests/
 /experiments/guess_inside/weights/
+/experiments/fine_unit/logs/*/copies_*/

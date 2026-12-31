@@ -1,0 +1,13 @@
+maze 0.0 c: exit 0
+maze 0.02 c: exit 0
+sudoku 0.0 b: exit 0
+sudoku 0.0 a: exit 0
+maze 0.05 c: exit 0
+maze 0.1 c: exit 0
+sudoku 0.02 b: exit 0
+sudoku 0.02 a: exit 0
+sudoku 0.05 b: exit 0
+sudoku 0.05 a: exit 0
+sudoku 0.1 b: exit 0
+sudoku 0.1 a: exit 0
+Thu Dec 31 13:51:31 UTC 2026
