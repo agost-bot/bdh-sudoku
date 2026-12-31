@@ -139,8 +139,11 @@ none).
 """
 
 import dataclasses
+import hashlib
 import importlib.util
 import json
+import os
+import pickle
 import sys
 from pathlib import Path
 
@@ -155,8 +158,16 @@ SCRIPTS = {"sudoku": "never_both/learn.py", "maze": "maze_ways/train.py"}
 # The blocks of the last stage of the whole numbers of each chain: their neurons are the
 # pairs of the second model.
 LAST = {"sudoku": ("writes",), "maze": ("move",)}
-# The arguments of the small runs of `../removal_from_count`, without the seed.
-SUDOKU = "size=small task=sudoku share=0.0 marks=1 forced=1 together=2000 ruled=1 pool=8"
+# The arguments of the Sudoku of each size, without the seed: those of the small runs of
+# `../removal_from_count`, and those of the runs `plain` of `../removal_at_81`.
+SUDOKU = {
+    "small": "size=small task=sudoku share=0.0 marks=1 forced=1 together=2000 ruled=1 pool=8",
+    "full": "size=full task=sudoku lesson=15000 random=200000 few=400000 share=0.0 marks=1"
+    " forced=1 ruled=1 pool=24",
+}
+# The puzzles or mazes of the check of the script, without the argument `compare`.
+COMPARE = {("sudoku", "small"): 2000, ("sudoku", "full"): 500}
+COMPARE |= {("maze", "small"): 200, ("maze", "full"): 200}
 # The limits of the check `passes`, as shares of the unit: the largest error of an example
 # is below LARGEST, and a sum of a pair stays NEAR or more from its threshold.
 LARGEST, NEAR = 0.4, 0.1
@@ -313,9 +324,9 @@ def closest_of(task, kernel, texts, runs, names, threads):
 class Study:
     """The trainings of the chain of the question of one run of `inner.train`."""
 
-    def __init__(self, task, unit, device, count, threads, copies=None):
+    def __init__(self, task, unit, device, count, threads, copies=None, keep=None):
         self.task, self.unit, self.device = task, unit, device
-        self.count, self.threads, self.copies = count, threads, copies
+        self.count, self.threads, self.copies, self.keep = count, threads, copies, keep
         self.trainings, self.examples = [], []
         self.learn, self.train, self.made = inner.learn, inner.train, inner.examples
         self.script = None
@@ -347,11 +358,47 @@ class Study:
             if outer is not None:
                 outer(names, tables)
 
-        tables, facts = self.learn(layout, given, targets, keep=keep, **options)
+        kept = self.kept(layout, given, targets, options)
+        if kept is not None and kept.exists():
+            # The training of an earlier run with this folder: no new training.
+            with open(kept, "rb") as file:
+                tables, facts, stages = pickle.load(file)
+            for names, some in stages:
+                keep(names, some)
+            print(json.dumps({"seed": options.get("seed"), "kept": kept.name}), flush=True)
+        else:
+            tables, facts = self.learn(layout, given, targets, keep=keep, **options)
+            if kept is not None:
+                kept.parent.mkdir(parents=True, exist_ok=True)
+                part = kept.with_name(f"{kept.name}.part{os.getpid()}")
+                with open(part, "wb") as file:
+                    pickle.dump((tables, facts, copies), file)
+                os.replace(part, kept)
         one = {"layout": layout, "given": given, "targets": targets, "copies": copies}
         one |= {"seed": options.get("seed"), "facts": facts, "fits": tables is not None}
         self.trainings.append(one)
         return tables, facts
+
+    def kept(self, layout, given, targets, options):
+        """Return the file of the folder `keep` for a training, or None with no folder. Its
+        name has a digest of the examples and of the options of the training that are
+        numbers or texts: a training with other examples or options has another file."""
+        if self.keep is None:
+            return None
+        digest = hashlib.sha256()
+        plain = {
+            name: value
+            for name, value in options.items()
+            if value is None or isinstance(value, (bool, int, float, str))
+        }
+        digest.update(repr((layout.task, layout.chain, sorted(plain.items()))).encode())
+        for some in (given, targets):
+            for name in sorted(some):
+                table = np.ascontiguousarray(np.asarray(some[name]))
+                digest.update(repr((name, table.dtype.str, table.shape)).encode())
+                digest.update(table.tobytes())
+        name = f"{self.task}_{options.get('seed')}_{digest.hexdigest()[:16]}.pickle"
+        return Path(self.keep) / name
 
     def trained(self, size, model, tasks, chains, **options):
         """Run the trainings of a seed, and print the lines of the models."""
@@ -615,9 +662,15 @@ def main():
     seeds, unit = options.pop("seeds", "0"), int(options.pop("unit", "65536"))
     rest = options.pop("rest", None)
     count = int(options.pop("problems", "300"))
-    compare = int(options.pop("compare", "2000" if task == "sudoku" else "200"))
+    size = options.pop("size", "small")
+    if size not in SUDOKU:
+        raise SystemExit("The argument `size` is small or full.")
+    compare = int(options.pop("compare", str(COMPARE[task, size])))
     threads, workers = int(options.pop("threads", "4")), int(options.pop("workers", "4"))
-    copies = options.pop("copies", None)
+    copies, keep = options.pop("copies", None), options.pop("keep", None)
+    notes = options.pop("notes", None)
+    if notes is not None and task != "sudoku":
+        raise SystemExit("The argument `notes` is for the Sudoku.")
     if options:
         raise SystemExit(f"The script has no argument `{sorted(options)[0]}`.")
     if min(unit, count, compare, threads, workers) < 1:
@@ -635,24 +688,27 @@ def main():
     if chain.name != CHAINS[task]:
         raise SystemExit(f"The chain of the task {task} is not `{CHAINS[task]}`.")
     chain = dataclasses.replace(chain, **own)
-    study = Study(task, unit, device, count, threads, copies)
+    study = Study(task, unit, device, count, threads, copies, keep)
     script = module_of(HERE.parent / SCRIPTS[task], f"fine_unit_{task}")
     # A chain with no share of its own has that of the method (`inner.SHARED`).
     resting = inner.SHARED["rest"] if chain.rest is None else chain.rest
     head = f"task {task}, chain {chain.name}, unit {unit}, rest {resting}"
     head = f"{head}, tries {chain.tries}, problems {count}, compare {compare}"
+    # The lines of the small size are those of the logs before the argument `size`.
+    head = head if size == "small" else f"{head}, size {size}"
     print(f"{head}, device {device}", flush=True)
     if task == "sudoku":
         study.script = sudoku_script(script, compare, threads, workers)
-        sys.argv[1:] = SUDOKU.split() + [f"seeds={seeds}", f"device={device}", "compare=0"]
-        sys.argv += [f"threads={threads}", f"workers={workers}"]
+        sys.argv[1:] = SUDOKU[size].split() + [f"seeds={seeds}", f"device={device}"]
+        sys.argv += ["compare=0", f"threads={threads}", f"workers={workers}"]
+        sys.argv += [] if notes is None else [f"notes={notes}"]
         study.patch()
         script.main(writes=chain)
     else:
         inner.ANSWER_MAZE = (chain, *inner.ANSWER_MAZE[1:])
         wide = module_of(HERE.parent / "wide_reads" / "train.py", "fine_unit_wide_reads")
         study.script = maze_script(wide, compare, 2000, count, threads)
-        sys.argv[1:] = ["size=small", f"seeds={seeds}", f"device={device}", "compare=0"]
+        sys.argv[1:] = [f"size={size}", f"seeds={seeds}", f"device={device}", "compare=0"]
         sys.argv += [f"threads={threads}"]
         study.patch()
         script.main()
