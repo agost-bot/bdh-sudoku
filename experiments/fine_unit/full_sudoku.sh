@@ -23,11 +23,27 @@
 # With the variable KEPT, the folder of the kept trainings of an earlier run, the script
 # reads a training of that folder and does not train it again: only the checks run. The
 # file of a training has a digest of its chain, its options and its examples in its name.
+# If the folder has no file for a seed, the job of the seed fails and the script does not
+# train (`train=no` of `trainings.py`). The folder is read from the folder of the call.
 # Without the variable, the script keeps its trainings in the folder `keep` of the logs.
 set -u
 if [ $# -lt 4 ] || { [ "$3" != on ] && [ "$3" != off ]; }; then
     echo "full_sudoku.sh <folder of the new logs> <share of resting> <on|off> <seed> ..." >&2
     exit 1
+fi
+# The name of a log has the share as the head of a log has it, and `full.py` reads the
+# logs by these names: 0.02, and not .02 or 0.020.
+if ! [[ $2 =~ ^0\.(0|0{0,3}[1-9]|0{0,3}[1-9][0-9]{0,10}[1-9])$ ]]; then
+    echo "The share of resting is written as 0.02: a 0, a point, and digits with no 0 at" >&2
+    echo "the end. It is 0.0 for no resting, or 0.0001 or more, and below 1." >&2
+    exit 1
+fi
+kept=
+if [ -n "${KEPT:-}" ]; then
+    kept=$(cd "$KEPT" 2> /dev/null && pwd) || {
+        echo "The folder $KEPT of the kept trainings is not there." >&2
+        exit 1
+    }
 fi
 # The folder of the logs, from the folder of the call. Only one start can make a folder:
 # a second start does not write into the logs of the first one, also at the same time.
@@ -41,7 +57,10 @@ share=$2
 stop=()
 [ "$3" = off ] && stop=(give_up=0)
 shift 3
-kept=${KEPT:-$logs/keep}
+# With the folder of KEPT, a run only reads its trainings.
+train=()
+[ -n "$kept" ] && train=(train=no)
+kept=${kept:-$logs/keep}
 cd "$(dirname "$0")/../.." || exit 1
 export OMP_NUM_THREADS=1 PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True
 export PYTHONPATH=src:tests PYTHONDONTWRITEBYTECODE=1
@@ -51,7 +70,8 @@ for seed in "$@"; do
     log="$logs/sudoku_full_${share}_$seed.log"
     taskset -c 0-23 python -u experiments/fine_unit/trainings.py task=sudoku size=full \
         "seeds=$seed" "rest=$share" "${stop[@]}" device=cuda threads=12 workers=24 \
-        "copies=$logs/copies" "keep=$kept" "notes=$logs/notes_$seed.txt" > "$log" 2>&1
+        "copies=$logs/copies" "keep=$kept" "${train[@]}" "notes=$logs/notes_$seed.txt" \
+        > "$log" 2>&1
     status=$?
     passed=$(python - "$log" "$seed" <<'PY'
 import json, sys

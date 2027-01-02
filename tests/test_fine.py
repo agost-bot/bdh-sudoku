@@ -2286,12 +2286,34 @@ def test_simpler_with_two_pools_of_one_block(model):
     expected = copy_of(plain)
     expected["pick_open"][21, 32 + np.array([18, 19])] = 0
     assert same_tables(result, expected) and result["pick_open"][21, 32 + 17] == 400
+    # A neuron that leaves changes the sums that the search keeps. Two neurons have the
+    # outputs x + y and x + z of three counts, each with 20 steps for a pair that has 290
+    # steps for a neuron with the output x. The pair is on with x of 1 or more. Without
+    # one of the two, its smallest sum above the threshold of 256 is 310: 54 steps from the
+    # threshold, and `near` asks for 51.2 here. Without both, it is 290: the second
+    # neuron stays. With the sums of before the first one left, it is 310 again.
+    kept = copy_of(new)
+    kept["kinds"][17, 0] = 1
+    kept["kinds"][18, [0, 2]] = 1
+    kept["kinds"][19, [0, 1]] = 1
+    kept["pick_open"][21, 32 + np.array([17, 18, 19])] = 290, 20, 20
+    kept["branch"][0, columns["pick_open"][0] + 21] = 1
+    values = forward(layout, kept, counted, pairs, CUT)[1]
+    count = values["pair"][:, 17]
+    assert (count == 1).any() and (count == 0).any()
+    assert np.array_equal(values["pick_open"][:, 21] > 0, count >= 1)
+    result, facts = fine.simpler(layout, kept, UNIT, given, pairs, near=0.1)
+    assert facts["pools"]["pair"]["weak"] == 1 and facts["pools"]["pair"]["left"] == 18
+    assert result["pick_open"][21, 32 + 17] == 290
+    assert sorted(result["pick_open"][21, 32 + np.array([18, 19])]) == [0, 20]
 
 
 @pytest.mark.parametrize("task, pairs", [("maze", ("move",)), ("sudoku", ("branch",))])
 def test_the_search_for_the_weak_neurons_keeps_the_sums_of_a_pass(model, task, pairs):
     """`_pool_state` and `_without` against a pass of each example: what the pairs of a
-    reader get without one neuron of a pool. The second case is the chain `guess` with
+    reader get without one neuron of a pool. The search keeps a column of the examples
+    only for a neuron of the pool that is in use, and for a pair with a weight for such a
+    neuron. The second case is the chain `guess` with
     `branch` as a block of `late`: such a block reads the given groups of the second state
     of an example, and the inner neurons of the first state. `simpler` has no such case:
     it looks for weak neurons where each reader is an inner block, and a block of `late`
@@ -2315,7 +2337,7 @@ def test_the_search_for_the_weak_neurons_keeps_the_sums_of_a_pass(model, task, p
         if reader.name == name
     )
     # Six more neurons of the pool, each with the input weights of a neuron of the rule.
-    # Each pair of the reader has a weight of 60 steps or fewer for each of them.
+    # Ten pairs of the reader have a weight of 60 steps or fewer for each of them.
     rng = np.random.default_rng(6)
     ruled = np.flatnonzero(new[block.name][lines].any(axis=1))
     idle = ~new[block.name][lines].any(axis=1) & ~new[name][:, columns].any(axis=0)
@@ -2323,7 +2345,8 @@ def test_the_search_for_the_weak_neurons_keeps_the_sums_of_a_pass(model, task, p
     assert len(free) == 6 and len(ruled) >= 6
     for place, first in zip(free, ruled):
         new[block.name][lines[place]] = new[block.name][lines[first]]
-        new[name][:, columns[place]] = rng.integers(-60, 61, len(new[name]))
+        some = rng.choice(len(new[name]), 10, replace=False)
+        new[name][some, columns[place]] = rng.integers(1, 61, 10) * rng.choice([-1, 1], 10)
     given = random_examples(layout, 200, 0.6)
     if chain.late:
         second = random_examples(layout, 200, 0.6, seed=9)
@@ -2344,14 +2367,53 @@ def test_the_search_for_the_weak_neurons_keeps_the_sums_of_a_pass(model, task, p
                 return total.numpy()
 
     first = sums_of(new)
+    # Twelve neurons of the pool that a pair has a weight for, and the pairs with a weight
+    # for one of them: `simpler` gives each neuron in use of the pool, and their pairs.
+    tried = np.array([*free, *ruled[:6]])
+    assert new[name][:, columns[tried]].any(axis=0).all()
+    used = np.zeros(len(lines), dtype=bool)
+    used[tried] = True
+    keep = np.flatnonzero(new[name][:, columns[used]].any(axis=1))
+    assert 0 < len(keep) < first.shape[1]
     state = fine._pool_state(
-        layout, floats(new), floats(new), pieces, block, lines, {name}, CUT, pairs
+        layout, floats(new), floats(new), pieces, block, lines, used, {name: keep}, CUT, pairs
     )
-    assert np.array_equal(state["sums"][name], first)
-    assert np.array_equal(state["steps"][name], first >= CUT) and not state["other"][name].any()
+    # A column for each neuron in use, and for each pair with a weight for one of them.
+    assert state["out"][name].shape == (len(first), used.sum())
+    assert np.array_equal(state["column"][used], np.arange(used.sum()))
+    assert (state["column"][~used] == -1).all()
+    assert np.array_equal(state["where"][name][keep], np.arange(len(keep)))
+    assert (np.delete(state["where"][name], keep) == -1).all()
+    assert np.array_equal(state["sums"][name], first[:, keep])
+    assert np.array_equal(state["steps"][name], (first >= CUT)[:, keep])
+    # Each neuron of the block has its distance from the threshold.
+    assert not state["other"][name].any() and len(state["other"][name]) == first.shape[1]
     assert np.array_equal(state["near"][name], np.abs(first - CUT).min(axis=0))
+    # A neuron that is not in use has no column, and a pair with no weight for a neuron
+    # in use has none: the search does not ask for them.
+    idle = int(np.flatnonzero(~used)[0])
+    with pytest.raises(ValueError, match="has no column for a neuron"):
+        fine._without(state, new, [(reader, columns)], idle, CUT)
+    heard = copy_of(new)
+    heard[name][np.delete(np.arange(first.shape[1]), keep)[0], columns[free[0]]] = 1
+    with pytest.raises(ValueError, match="has no column for a neuron"):
+        fine._without(state, heard, [(reader, columns)], free[0], CUT)
+    # The tables of the call are other tables: a pair that gives another output with them
+    # in an example is marked, and the steps are those of the tables of the call.
+    before = copy_of(new)
+    before[name][keep[:3], columns[tried[0]]] += 40_000
+    start = sums_of(before)
+    differs = ((first >= CUT) != (start >= CUT)).any(axis=0)
+    assert differs.any() and not differs.all()
+    changed = fine._pool_state(
+        layout, floats(before), floats(new), pieces, block, lines, used, {name: keep}, CUT, pairs
+    )
+    assert np.array_equal(changed["other"][name], differs)
+    assert np.array_equal(changed["steps"][name], (start >= CUT)[:, keep])
+    assert np.array_equal(changed["sums"][name], first[:, keep])
+    assert np.array_equal(changed["near"][name], state["near"][name])
     stays = leaves = 0
-    for place in (*free, *ruled[:6]):
+    for place in tried:
         trial = copy_of(new)
         trial[name][:, columns[place]] = 0
         direct = sums_of(trial)
@@ -3577,10 +3639,11 @@ def test_the_script_keeps_a_training_and_reads_it_again(trainings, model, tmp_pa
                 keep(names, {name: table + len(calls) for name, table in tables.items()})
         return {"writes": np.arange(4) + len(calls)}, {"rounds": [len(calls)]}
 
-    def run(layout=layout, given=given, targets=targets, keep=folder, **options):
+    def run(layout=layout, given=given, targets=targets, keep=folder, only=False, **options):
         """A training of a new study. Return its result, its copies of the stages, the
         stages that the function `keep` of the caller got, and the lines of the script."""
-        study = trainings.Study(task, UNIT, "cpu", 30, 2, None, None if keep is None else str(keep))
+        keep = None if keep is None else str(keep)
+        study = trainings.Study(task, UNIT, "cpu", 30, 2, None, keep, False, only)
         study.learn, outer = learn, []
         capsys.readouterr()
         result = study.learned(
@@ -3618,8 +3681,9 @@ def test_the_script_keeps_a_training_and_reads_it_again(trainings, model, tmp_pa
     ]
     assert new[0][1] == {"rounds": [1]} and np.array_equal(new[0][0]["writes"], np.arange(4) + 1)
     # The same training again: no call of the training, and the result of the file. An
-    # option that is no number and no text does not count.
-    for more in ({}, {"report": len}, {"sites": np.arange(3)}):
+    # option that is no number and no text does not count. The function of the notes
+    # does not count with no notes too, where it is None.
+    for more in ({}, {"report": len}, {"report": None}, {"sites": np.arange(3)}):
         again = run(**options | more)
         assert len(calls) == 1 and files() == [name] and same(new, again)
         assert [json.loads(line) for line in again[3]] == [{"seed": 5, "kept": name}]
@@ -3646,6 +3710,16 @@ def test_the_script_keeps_a_training_and_reads_it_again(trainings, model, tmp_pa
         again = run(**options | change)
         assert len(calls) == number and len(files()) == number and same(result, again)
     assert sum(text.startswith("sudoku_6_") for text in files()) == 1
+    # A study that only reads: a training of the folder is read, and the script stops for
+    # a training that the folder does not have. It trains nothing and writes no file.
+    count, before = len(calls), files()
+    again = run(only=True, **options)
+    assert same(new, again) and [json.loads(line) for line in again[3]] == [
+        {"seed": 5, "kept": name}
+    ]
+    with pytest.raises(SystemExit, match=r"has no training sudoku_7_[0-9a-f]{16}\.pickle"):
+        run(only=True, **options | {"seed": 7})
+    assert len(calls) == count and files() == before
     # A file is whole when it is there: no part of a file stays.
     assert all(re.fullmatch(r"sudoku_[56]_[0-9a-f]{16}\.pickle", text) for text in files())
     # With no folder, each training runs, and no file is written.
@@ -3658,6 +3732,9 @@ def test_the_script_keeps_a_training_and_reads_it_again(trainings, model, tmp_pa
     result = run(layout=inner.Layout(task, conflict, inner.sizes_of(model, task), 2), **options)
     assert len(calls) == 12 and files() == before and result[1] == [] and len(result[2]) == 2
     assert calls[-1] == options
+    # Such a chain trains in a study that only reads, too.
+    run(layout=inner.Layout(task, conflict, inner.sizes_of(model, task), 2), only=True, **options)
+    assert len(calls) == 13 and files() == before
 
 
 def test_the_script_of_the_trainings_checks_its_arguments(trainings, monkeypatch, capsys):
@@ -3701,6 +3778,8 @@ def test_the_script_of_the_trainings_checks_its_arguments(trainings, monkeypatch
         (("give_up=1.5",), "`give_up` is a share"),
         (("give_up=nan",), "`give_up` is a share"),
         (("give_up=off",), "`give_up` is a share"),
+        (("train=never",), "`train` is yes or no"),
+        (("train=no",), "needs the folder of the argument `keep`"),
     ):
         with pytest.raises(SystemExit, match=text):
             run(*arguments)
@@ -3762,9 +3841,14 @@ def test_the_script_of_the_trainings_checks_its_arguments(trainings, monkeypatch
     # The folder of the copies is the sixth argument of the study.
     assert made[-1][5] == "/logs/run=2/copies_maze_0.0"
     run("task=maze", "seeds=30")
-    assert made[-1][5:] == (None, None, False)
+    assert made[-1][5:] == (None, None, False, False)
     # The folder of the trainings, and the limit of the rounds of the full size.
     run("task=maze", "seeds=30", "size=full", "keep=/logs/run=2/keep")
-    assert made[-1][5:] == (None, "/logs/run=2/keep", True)
+    assert made[-1][5:] == (None, "/logs/run=2/keep", True, False)
     assert calls[-2][2][0] == "size=full"
+    # A run that only reads the trainings of the folder.
+    run("task=maze", "seeds=30", "keep=/logs/run=2/keep", "train=no")
+    assert made[-1][5:] == (None, "/logs/run=2/keep", False, True)
+    run("task=maze", "seeds=30", "keep=/logs/run=2/keep", "train=yes")
+    assert made[-1][5:] == (None, "/logs/run=2/keep", False, False)
     assert inner.ANSWER_MAZE[1].name == "arrived" and len(inner.ANSWER_MAZE) == 2

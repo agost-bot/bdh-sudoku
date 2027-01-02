@@ -153,11 +153,14 @@ cells, or the maze of 16 by 16 cells. The head of the log then has `size full`.
 **The folder of the trainings** (the argument `keep`). The script writes each training of
 the chain of the question to this folder, as `<task>_<seed>_<digest>.pickle`: its tables,
 its facts and the copies of its stages. The digest is of the chain, of the options of
-the training that are numbers or texts, and of the examples and the targets. A later run
-with this folder reads the file of a training with the same digest, prints a line `kept`
-with the name of the file, and does not train: only the checks run. A training with
-another chain, option or example has another file. The format `pickle` can run code when
-a file is read: give the script only a folder that it wrote.
+the training that are numbers or texts, and of the examples and the targets. The function
+that writes the notes is no such option: a training has the same file with notes and
+without them. A later run with this folder reads the file of a training with the same
+digest, prints a line `kept` with the name of the file, and does not train: only the
+checks run. A training with another chain, option or example has another file, and the
+script trains it. With the argument `train=no`, the script does not train the chain of
+the question: it stops if the folder has no file for a training. The format `pickle` can
+run code when a file is read: give the script only a folder that it wrote.
 
 **The stop check** (the argument `give_up`). A training stops if more than this share of
 the examples of its lesson is wrong at one of its checks (`give_up` of `inner.learn`),
@@ -173,8 +176,9 @@ that of the method without the argument), `size` (small or full: small), `proble
 (300), `compare` (the puzzles or mazes of the check of the script: 2000 for the Sudoku of
 the small size and 500 for that of the full size, 200 for the maze), `threads` (4),
 `workers` (4, for the puzzles of the Sudoku), `copies` (a folder for the copies of the
-last stage: none), `keep` (a folder of the trainings: none) and `notes` (for the Sudoku,
-a file for the notes of the training script, with the wrong examples of a training each
+last stage: none), `keep` (a folder of the trainings: none), `train` (yes, or no for a
+run that only reads the trainings of the folder `keep`) and `notes` (for the Sudoku, a
+file for the notes of the training script, with the wrong examples of a training each
 250 steps: none).
 """
 
@@ -368,11 +372,16 @@ def closest_of(task, kernel, texts, runs, names, threads):
 class Study:
     """The trainings of the chain of the question of one run of `inner.train`."""
 
-    def __init__(self, task, unit, device, count, threads, copies=None, keep=None, cap=False):
+    def __init__(
+        self, task, unit, device, count, threads, copies=None, keep=None, cap=False, only=False
+    ):
         self.task, self.unit, self.device = task, unit, device
         # With `cap`, the runs of a learned model have the limit of rounds of `LONGER`.
         self.cap, self.limit = cap, None
         self.count, self.threads, self.copies, self.keep = count, threads, copies, keep
+        # With `only`, a training of the chain of the question is only read from the
+        # folder `keep`: the study does not train this chain.
+        self.only = only
         self.trainings, self.examples = [], []
         # The layout of each set of `examples`, and the calls of `inner.sites_of` for the
         # chain of a maze: a chain that trains with the sizes of a smaller model needs them.
@@ -424,6 +433,9 @@ class Study:
             for names, some in stages:
                 keep(names, some)
             print(json.dumps({"seed": options.get("seed"), "kept": kept.name}), flush=True)
+        elif self.only:
+            text = f"The folder {self.keep} has no training {kept.name}"
+            raise SystemExit(f"{text}: with `train=no`, the script does not train it.")
         else:
             tables, facts = self.learn(layout, given, targets, keep=keep, **options)
             if kept is not None:
@@ -441,14 +453,16 @@ class Study:
     def kept(self, layout, given, targets, options):
         """Return the file of the folder `keep` for a training, or None with no folder. Its
         name has a digest of the examples and of the options of the training that are
-        numbers or texts: a training with other examples or options has another file."""
+        numbers or texts: a training with other examples or options has another file. The
+        option `report` is left out: it is None with no notes and a function with notes,
+        and it changes no training."""
         if self.keep is None:
             return None
         digest = hashlib.sha256()
         plain = {
             name: value
             for name, value in options.items()
-            if value is None or isinstance(value, (bool, int, float, str))
+            if name != "report" and (value is None or isinstance(value, (bool, int, float, str)))
         }
         digest.update(repr((layout.task, layout.chain, sorted(plain.items()))).encode())
         for some in (given, targets):
@@ -769,7 +783,11 @@ def main():
     compare = int(options.pop("compare", str(COMPARE[task, size])))
     threads, workers = int(options.pop("threads", "4")), int(options.pop("workers", "4"))
     copies, keep = options.pop("copies", None), options.pop("keep", None)
-    notes = options.pop("notes", None)
+    notes, train = options.pop("notes", None), options.pop("train", "yes")
+    if train not in ("yes", "no"):
+        raise SystemExit("The argument `train` is yes or no.")
+    if train == "no" and keep is None:
+        raise SystemExit("The argument `train=no` needs the folder of the argument `keep`.")
     if notes is not None and task != "sudoku":
         raise SystemExit("The argument `notes` is for the Sudoku.")
     if options:
@@ -801,7 +819,7 @@ def main():
         # task keeps the share of the method (`inner.SHARED`).
         others = tuple(item for item in chain.options if item[0] != "give_up")
         chain = dataclasses.replace(chain, options=(*others, ("give_up", give_up)))
-    study = Study(task, unit, device, count, threads, copies, keep, size == "full")
+    study = Study(task, unit, device, count, threads, copies, keep, size == "full", train == "no")
     script = module_of(HERE.parent / SCRIPTS[task], f"fine_unit_{task}")
     # A chain with no share of its own has that of the method (`inner.SHARED`).
     resting = inner.SHARED["rest"] if chain.rest is None else chain.rest

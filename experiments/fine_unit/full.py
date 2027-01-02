@@ -26,7 +26,8 @@ true in the line of the same seed in the log of the comparison at the small size
 (`logs/comparison/maze_0.02_c.log`). A seed is not passed if the file of the ends has no
 status or more than one for it, if it has no log, if the head of its log names another
 task, share or size, if its log is of the other kind for the stop check or of no kind
-(the paragraph "A log with no stop check"), or if its log has a line of another seed. The
+(the paragraph "A log with no stop check"), or if its log has a line of another seed. A
+log of the maze must have the stop check. The
 share **serves** the maze with 9 or more of its 12 seeds passed. A set of the Sudoku serves
 with 3 or more of the 4 seeds 400 to 403 passed. `full_sudoku.sh` stops after the second
 seed that is not passed: a seed that did not run is not passed.
@@ -39,7 +40,9 @@ count of that step is in the facts of a training that stopped, and in the notes 
 training with no stop check. For each seed the script prints this count, if it is above
 the limit, and the counts of the checks before that step: how many are above the limit,
 and how many have no wrong example. The limit is one tenth of the examples, as a whole
-number: a count above it stops a training.
+number: a count above it stops a training. The notes of a job that was stopped can end
+in the middle of a line. The script reads the notes to the first line that is no JSON,
+and it says so for a seed whose notes have no facts of a training.
 
 **Two trainings of one seed.** A training with no stop check has the seed, the lesson
 and the settings of the training of the same share that stopped. The script compares the
@@ -57,8 +60,8 @@ it has a share in its head and such a line.
 
 **The same lines.** Two logs of a seed have the same lines if their JSON lines are the
 same, with these parts left out: each number of seconds, the line `kept` of a training
-that was read from a file, and the parts of `LATER`, which the code of the first runs
-with the stop check did not print.
+that was read from a file, and a part of `LATER` that the line of the first run does not
+have. The code of the first runs with the stop check did not print these parts.
 """
 
 import json
@@ -95,6 +98,8 @@ EARLIER = HERE.parent / "removal_at_81" / "notes"
 # The parts of a line that the code of the first runs with the stop check did not print:
 # the rounds of the hand-written model, in its line.
 LATER = {"hand": ("longest", "limit")}
+# The text for a seed whose notes have no facts of a training.
+NO_NOTES = "        its notes have no facts of a training: the counts of its checks are not here"
 
 
 def read(path):
@@ -120,7 +125,7 @@ def ends(path):
 def job(statuses, path, seed, head):
     """Return the line of the training of a seed and None, or None and the reason if the
     seed has no such line by the rule. `head` has the parts that the head of the log must
-    have, and says if the log must have a stop check (True), none (False) or any (None)."""
+    have, and says if the log must have a stop check (True) or none (False)."""
     status = statuses.get(seed, [])
     if status != ["0"]:
         return None, f"its statuses are {status}"
@@ -139,7 +144,7 @@ def job(statuses, path, seed, head):
     if not clear or not all("('give_up', 0.0)" in text for text in marks):
         return None, "its log does not say what its stop check is"
     off = bool(shares or marks)
-    if stop is not None and stop == off:
+    if stop == off:
         return None, f"its log has {'no' if off else 'a'} stop check"
     if any(line.get("seed") != seed for line in lines):
         return None, "its log has a line of another seed"
@@ -169,7 +174,8 @@ def maze(folder, small=SMALL):
     found = read(small)[1]
     seeds = {}
     for seed in MAZE_SEEDS:
-        head = (("task maze, chain moves, ", ", rest 0.02, ", ", size full, "), None)
+        # The maze has the stop check of the method.
+        head = (("task maze, chain moves, ", ", rest 0.02, ", ", size full, "), True)
         line, reason = job(statuses, folder / f"maze_full_0.02_{seed}.log", seed, head)
         before = [one for one in found if "training" in one and one.get("seed") == seed]
         before = before[0] if len(before) == 1 else None
@@ -190,11 +196,17 @@ def maze(folder, small=SMALL):
 def checks(path):
     """Return the counts of the training of the first chain of the notes of a seed, which
     is `writes`: the step, the part, the wrong examples and the loss of each check, and
-    the facts of the training (None if the notes have no line `fact`)."""
+    the facts of the training (None if the notes have no line `fact`). A job that was
+    stopped can leave a part of a line: the notes end at the first line that is no JSON."""
     rows = []
     path = Path(path)
     for text in path.read_text().splitlines() if path.is_file() else ():
-        note = json.loads(text)
+        try:
+            note = json.loads(text)
+        except json.JSONDecodeError:
+            break
+        if not isinstance(note, dict):
+            break
         if "fact" in note:
             return rows, note["fact"]
         state = note.get("state", {})
@@ -277,24 +289,31 @@ def earlier(folder=EARLIER):
     return {seed: one for seed, one in found.items() if one}
 
 
-def plain(value, top=True):
-    """Return a JSON value with the parts left out that two runs of the same training can
-    have with other values (the text at the head of the file)."""
+def plain(value, drop=()):
+    """Return a JSON value without its numbers of seconds, which two runs of the same
+    training have with other values, and without the parts `drop` of its first level."""
     if isinstance(value, dict):
-        drop = {"seconds", *(LATER.get(value.get("model"), ()) if top else ())}
-        return {key: plain(one, False) for key, one in value.items() if key not in drop}
+        return {
+            key: plain(one) for key, one in value.items() if key not in ("seconds", *drop)
+        }
     if isinstance(value, list):
-        return [plain(one, False) for one in value]
+        return [plain(one) for one in value]
     return value
 
 
 def same(first, second):
     """Return if two logs of a seed have the same lines (the text at the head of the
-    file). Two logs with no JSON line are not the same."""
-    lines = [
-        [plain(line) for line in read(path)[1] if "kept" not in line] for path in (first, second)
-    ]
-    return bool(lines[0]) and lines[0] == lines[1]
+    file): `first` is the log of the first run. Two logs with no JSON line are not the
+    same."""
+    lines = [[line for line in read(path)[1] if "kept" not in line] for path in (first, second)]
+    if not lines[0] or len(lines[0]) != len(lines[1]):
+        return False
+    for one, two in zip(*lines):
+        # A part of `LATER` that the first run did not print is left out of both lines.
+        drop = [part for part in LATER.get(one.get("model"), ()) if part not in one]
+        if plain(one, drop) != plain(two, drop):
+            return False
+    return True
 
 
 def again(folder, name):
@@ -334,7 +353,8 @@ def series_rows(one):
 def sudoku_row(seed, one):
     """Return the texts of a seed of the Sudoku for the list of the seeds."""
     if one["line"] is None:
-        return [f"    {seed}: not passed: {one['reason']}"]
+        text = f"    {seed}: not passed: {one['reason']}"
+        return [text, *(series_rows(one) if "examples" in one else [NO_NOTES])]
     line = one["line"]
     text = f"    {seed}: {'passed' if one['passed'] else 'not passed'}; gives {one['model']}"
     whole, fine, rounded = line["whole"], line["fine"], line["rounded"]
@@ -342,14 +362,22 @@ def sudoku_row(seed, one):
     if "wrong_examples" in whole:
         text += f", wrong in the lesson {whole['wrong_examples']}"
         text += f", in the test {whole.get('test_wrong_examples')}"
-    if "fits" in fine:
-        text += f"; fine: fits {fine['fits']}, passes {fine['passes']}"
-        text += f", largest error {fine['lesson']['largest']} and {fine['test']['largest']}"
-        text += f"; rounded: passes {rounded['passes']}"
-        text += f", wrong in the lesson {rounded['lesson']['wrong']}"
+    # A model whose checks failed with an error has no numbers of its examples.
+    for name, model in (("fine", fine), ("rounded", rounded)):
+        if "fits" not in model:
+            continue
+        text += f"; {name}: fits {model['fits']}, passes {model.get('passes')}"
+        if "lesson" in model and "test" in model:
+            if name == "fine":
+                largest = (model["lesson"].get("largest"), model["test"].get("largest"))
+                text += f", largest error {largest[0]} and {largest[1]}"
+            else:
+                text += f", wrong in the lesson {model['lesson'].get('wrong')}"
+        if "failed" in model:
+            text += f", its checks failed: {model['failed']}"
     if one["stopped"]:
         text += f"; the training stopped in {one['stopped']}"
-    return [text, *series_rows(one)]
+    return [text, *(series_rows(one) if "examples" in one else [NO_NOTES])]
 
 
 def main():

@@ -57,10 +57,11 @@ and the gate if it is half a unit or more. The results:
    use, by the examples of the lesson alone, made 13 of 16 such models fit. 5 of these 13
    were then wrong for inputs that no lesson has, and the checks found them.
 5. **The full size.** The two chains then ran at the sizes of the model with the share
-   0.02, each with a rule that was fixed before its run. The maze of 16 by 16 cells has the
-   12 trainings of the comparison, with their weights put into the larger grid: 9 of 12
-   give a model that passes, the count of the small size, and the rule asks for 9. The
-   Sudoku of 81 cells failed its rule. Its first two trainings stopped at the **stop
+   0.02, each with a rule that was fixed before its run. The maze of 16 by 16 cells has
+   the 12 seeds of the comparison. The script trains each seed again at the small size,
+   and it puts the weights into the larger grid: 9 of 12 give a model that passes, the
+   count of the small size, and the rule asks for 9. The Sudoku of 81 cells failed its
+   rule. Its first two trainings stopped at the **stop
    check** of a training, which ends a training that is wrong in more than one tenth of
    its examples at a fixed step. They stopped with a smaller share of resting too. With the
    stop check off, each of 4 trainings gives a model that passes, with each of the two
@@ -71,8 +72,9 @@ and the gate if it is half a unit or more. The results:
    fair measure.
 
 The comparison is at the small sizes, and the maze is at the limit of its rule at both
-sizes. The Sudoku at the full size has 8 trainings, of 4 seeds that were read before. The
-section "What the experiment does not show" has the limits.
+sizes. The Sudoku at the full size has 12 trainings, of 4 seeds that were read before: 4
+stopped at the stop check, and 8 ran to their end. The section "What the experiment does
+not show" has the limits.
 
 ## The words
 
@@ -631,10 +633,11 @@ model: a Sudoku of 81 cells, and a maze of 16 rows and 16 columns. `full_maze.sh
 
 - **The maze trains at the small size.** The chain `moves` has the same weights for each
   cell of a grid, so it learns them with the maze of 3 rows and 4 columns also for the
-  model of 16 by 16 cells. The training of a seed is that of the comparison. Its weights
-  then go into the larger grid: each weight between two neurons gets the value of the
-  weight of the small grid between two neurons of the same kinds, with the same offset
-  between their cells (`inner.widen`). The checks are those of the larger model: its
+  model of 16 by 16 cells. The script trains a seed again, with the seed, the lesson and
+  the settings of its training of the comparison. It does not read the weights of the
+  comparison. The weights of the training then go into the larger grid: each weight
+  between two neurons gets the value of the weight of the small grid between two neurons
+  of the same kinds, with the same offset between their cells (`inner.widen`). The checks are those of the larger model: its
   1,024 places for each of the two kinds of inner neurons, a lesson of about 344,000
   examples and a test of about 69,000 examples of mazes of 16 by 16 cells, and runs on
   such mazes.
@@ -645,12 +648,15 @@ model: a Sudoku of 81 cells, and a maze of 16 rows and 16 columns. `full_maze.sh
   Its two stages come after them. It takes about 2 hours 30 minutes on the graphics card.
 - **The stop check.** Each 250 steps, a training counts the examples of its lesson that are
   wrong, and writes the count to its notes. At some steps it compares such a count with
-  a limit: if more than one tenth of the examples is wrong, the training stops and gives
-  no model. These steps are the **stop check** (`give_up` of `inner.learn`). With it, a
-  training that goes wrong does not run to its end, and a next training with other first
-  weights can start sooner. For `writes` at 81 cells, the first stop check is at the step
-  72,000: the cost of the size of the weights has its full size from this step on. The
-  two other stop checks are after the two stages, one after each.
+  a limit: if more than one tenth of the examples is wrong, the training stops. These
+  steps are the **stop check** (`give_up` of `inner.learn`). A training that stops before
+  its last stage gives no model. A training that stops after its last stage gives no
+  whole numbers, and the script makes its models in fine steps from the copy of that
+  stage. With the stop check, a training that goes wrong does not run to its end, and a
+  next training with other first weights can start sooner. For `writes` at 81 cells, the
+  first stop check is at the step 72,000: the cost of the size of the weights has its
+  full size from this step on. The two other stop checks are after the two stages, one
+  after each.
 - **The limit of rounds.** A wrong model can search for a long time, and a round of the
   model of the full size is slow. At the full size, a run of a learned model ends at a
   limit: 20 times the rounds of the longest run of the hand-written model on the 300
@@ -686,10 +692,13 @@ the result of the small size:
 | 3 by 4 cells (the comparison) | 8 | 4 | 5 | 8 | 9 | 9 |
 | 16 by 16 cells | 8 | 4 | 5 | 8 | 9 | 9 |
 
-- **The trainings are those of the comparison.** A seed has the lesson and the first
-  weights of its training of the comparison: the number of its examples is the same in
-  the two logs, for each of the 12 seeds. So this run is no second draw of 12 trainings.
-  It shows what the step to the larger grid does to the 12 trainings that were there.
+- **The trainings are second runs of the trainings of the comparison.** A seed fixes
+  the lesson and the random first weights, and the run is on the same graphics card. The
+  logs have three numbers of a training, and each is the same in the two logs for each
+  of the 12 seeds: the number of the examples of the lesson, where the training
+  stopped, and the wrong examples of the copies of its stages on the lesson. No log has
+  the weights. So this run is no second draw of 12 trainings. It shows what the step to
+  the larger grid does to 12 trainings with the results of the comparison.
 - **The step to the larger grid changed no result.** The model of the rule is `whole` for
   8 seeds and `simple` for the seed 1340, as at the small size. The seeds 1220, 1280 and
   1360 have no model at each of the two sizes. Each of the 9 models is right in each
@@ -796,8 +805,8 @@ The trainings of the results 4 and 5:
   With the share 0.02, three of them do, and the fourth has its model in fine steps.
   Three against four trainings is no measured difference. The share 0.02 is there so that
   the two chains have one share.
-- **The maze at the full size has no new training.** Its 12 trainings are those of the
-  comparison.
+- **The maze at the full size has no new draw of trainings.** Its 12 trainings are second
+  runs of those of the comparison, with the same seeds.
 - **Two chains, and the last stage only.** Each other weight of a chain is still a whole
   number. A training that stops before its last stage gives no model: 2 of the 24 trainings
   of the maze.
