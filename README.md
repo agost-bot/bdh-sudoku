@@ -1952,13 +1952,26 @@ steps. The readers of a pair get nothing if the sum of the neuron is below half 
   fit. 5 of the 13 were then wrong for the inputs with no position of the search, which no
   lesson has. A check of each input of the small maze found them, and so did the runs. A
   model of the full size has no check of each input.
-- **What it does not show.** The trainings are at the small sizes, for two chains, with fine
-  steps in the last set of weights only. 12 trainings for each chain do not show how many of
-  100 pass.
+- **The full size.** The two chains then ran at the sizes of the model with the share 0.02,
+  each with a rule that was fixed before its run. The maze of 16 by 16 cells has the 12
+  trainings of the comparison, with their weights put into the larger grid: 9 of 12 give a
+  model that passes, as at the small size, and the rule asks for 9. The Sudoku of 81 cells
+  failed its rule. Its first two trainings stopped at the **stop check** of a training,
+  which ends a training that is wrong in more than one tenth of its examples at a fixed
+  step. With this check off, each of 4 trainings gives a model that passes: 3 with right
+  whole numbers, and 1 with its model in fine steps. In these 4 trainings, the count of the
+  check is above its limit in 251 to 266 of the 287 checks before that step. The runs with
+  no stop check came after the failure, on seeds that were read before: they are no fair
+  measure.
+- **What it does not show.** The comparison is at the small sizes, for two chains, with
+  fine steps in the last set of weights only. 12 trainings for each chain do not show how
+  many of 100 pass, and 4 trainings of the Sudoku at 81 cells show less. The stop check is
+  off for that chain, and it is not repaired: a training that goes wrong runs to its end.
 - **The limits.** Limit 2, the settings: the share of resting is one number for these two
-  chains at the small sizes, where each chain had its own. New by hand: the unit, the limits
-  of the checks, and the set of weights that has fine steps. Limit 1, the targets: nothing
-  changes.
+  chains, at the small sizes and at the full size, where each chain had its own. The
+  Sudoku at 81 cells has a new setting by hand for it: no stop check. New by hand too: the
+  unit, the limits of the checks, the set of weights that has fine steps, and a limit of
+  rounds for a run at the full size. Limit 1, the targets: nothing changes.
 
 `experiments/fine_unit/README.md` has the runs.
 
@@ -1996,7 +2009,8 @@ Ten tests read the logs, the notes, the script of the runs or the text of
 Ten tests are for `experiments/removal_at_81/`: its scripts, its logs, its notes and its text.
 Seven tests read the logs or the text of `experiments/formula_count/`.
 Five tests read the logs or the text of `experiments/wide_reads/`.
-Nineteen tests read the logs, the launch scripts or the text of `experiments/fine_unit/`.
+Thirty-one tests are for `experiments/fine_unit/`: its two counting scripts, its four launch
+scripts, its logs and its text.
 A last test reads two
 files of `results/inner/` with the saved outputs of the notebook of the inner neurons. This
 command does the tests that use only the CPU:

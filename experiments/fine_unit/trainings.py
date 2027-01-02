@@ -3,6 +3,7 @@ weights of its last stage in fine steps.
 
     python trainings.py task=sudoku seeds=400,401,402 device=cuda threads=4
     python trainings.py task=maze seeds=30,31 rest=0.0 device=cuda threads=4
+    python trainings.py task=maze size=full seeds=1200 rest=0.02 device=cuda threads=12
 
 **The question.** A training of a chain ends with whole numbers: one set of weights after
 the other is pulled to whole numbers and rounded (`stages` of `inner.learn`). The training
@@ -129,13 +130,52 @@ writes the tables that the training script gave for the blocks of the task of a 
 `<task>_<seed>_learned.npz`: the whole numbers of the model `whole`, and the tables of
 the other blocks that each model of the seed has.
 
+**The full size** (the argument `size=full`). The model of the run is the Sudoku of 81
+cells, or the maze of 16 by 16 cells. The head of the log then has `size full`.
+
+- The Sudoku has the arguments of the runs `plain` of `../removal_at_81` (`SUDOKU`), and
+  500 puzzles in the check of the script.
+- The chain `moves` of the maze trains with the sizes of a smaller model (`Chain.small`):
+  the training is that of the small size. The script puts its tables in fine steps into
+  the layout of the model of the run (`Study.wider`): each weight gets the value of its
+  class (`inner.widen`), and then the inner neurons of a pool with the same input weights
+  become one neuron (`fine.joined`). The checks 1, 2, 4, 5 and 6 are those of the model
+  of the run: its places, its lesson and its test, and runs on its problems. The copies
+  of the training are counted on the lesson of the training (`copy_mistakes`).
+- The checks 3 and 7 are for the small sizes only.
+- A run of a learned model has a limit of rounds: `LONGER` times the rounds of the
+  longest run of the hand-written model on the made-up problems of the seed. The line of
+  the hand-written model has these rounds as `longest`, and the limit as `limit`. A
+  wrong model can search for a long time, and a round of the full model is slow. A run
+  that reaches the limit does not stop: it is not right (the check 4) and not good (the
+  check 6).
+
+**The folder of the trainings** (the argument `keep`). The script writes each training of
+the chain of the question to this folder, as `<task>_<seed>_<digest>.pickle`: its tables,
+its facts and the copies of its stages. The digest is of the chain, of the options of
+the training that are numbers or texts, and of the examples and the targets. A later run
+with this folder reads the file of a training with the same digest, prints a line `kept`
+with the name of the file, and does not train: only the checks run. A training with
+another chain, option or example has another file. The format `pickle` can run code when
+a file is read: give the script only a folder that it wrote.
+
+**The stop check** (the argument `give_up`). A training stops if more than this share of
+the examples of its lesson is wrong at one of its checks (`give_up` of `inner.learn`),
+and 0 is a training with no such check. Without the argument, the chain of the question
+has the share of the method, one tenth (`inner.SHARED`). The argument is for the chain
+of the question only, and the head of the log has `give_up` only with the argument.
+
 The arguments are key=value: `task` (sudoku or maze: sudoku), `seeds` (0), `device` (cpu,
 or cuda for the graphics card), `unit` (65536), `rest` (the share of the examples in which
 an inner neuron rests in the first part of the training, 0 or more and below 1: that of
-the chain without the argument), `problems` (300), `compare` (the puzzles or mazes of the
-check of the script: 2000 for the Sudoku, 200 for the maze), `threads` (4), `workers` (4,
-for the puzzles of the Sudoku) and `copies` (a folder for the copies of the last stage:
-none).
+the chain without the argument), `give_up` (the share of the stop check, from 0 to 1:
+that of the method without the argument), `size` (small or full: small), `problems`
+(300), `compare` (the puzzles or mazes of the check of the script: 2000 for the Sudoku of
+the small size and 500 for that of the full size, 200 for the maze), `threads` (4),
+`workers` (4, for the puzzles of the Sudoku), `copies` (a folder for the copies of the
+last stage: none), `keep` (a folder of the trainings: none) and `notes` (for the Sudoku,
+a file for the notes of the training script, with the wrong examples of a training each
+250 steps: none).
 """
 
 import dataclasses
