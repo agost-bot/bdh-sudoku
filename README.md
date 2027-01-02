@@ -1954,15 +1954,15 @@ steps. The readers of a pair get nothing if the sum of the neuron is below half 
   model of the full size has no check of each input.
 - **The full size.** The two chains then ran at the sizes of the model with the share 0.02,
   each with a rule that was fixed before its run. The maze of 16 by 16 cells has the 12
-  seeds of the comparison: the script trains each seed again at the small size, and it
-  puts the weights into the larger grid. 9 of 12 give a model that passes, as at the
-  small size, and the rule asks for 9. The Sudoku of 81 cells failed its rule. Its first two trainings stopped at the **stop check** of a training,
-  which ends a training that is wrong in more than one tenth of its examples at a fixed
-  step. With this check off, each of 4 trainings gives a model that passes: 3 with right
-  whole numbers, and 1 with its model in fine steps. In these 4 trainings, the count of the
-  check is above its limit in 251 to 266 of the 287 checks before that step. The runs with
-  no stop check came after the failure, on seeds that were read before: they are no fair
-  measure.
+  seeds of the comparison: the script trains each seed again at the small size, and it puts
+  the weights into the larger grid. 9 of 12 give a model that passes, as at the small size,
+  and the rule asks for 9. The Sudoku of 81 cells failed its rule. Its first two trainings
+  stopped at the **stop check** of a training, which ends a training that is wrong in more
+  than one tenth of its examples at a fixed step. With this check off, each of 4 trainings
+  gives a model that passes: 3 with right whole numbers, and 1 with its model in fine steps.
+  In these 4 trainings, the count of the check is above its limit in 251 to 266 of the 287
+  checks before that step. The runs with no stop check came after the failure, on seeds that
+  were read before: they are no fair measure.
 - **What it does not show.** The comparison is at the small sizes, for two chains, with
   fine steps in the last set of weights only. 12 trainings for each chain do not show how
   many of 100 pass, and 4 trainings of the Sudoku at 81 cells show less. The stop check is
@@ -2009,7 +2009,7 @@ Ten tests read the logs, the notes, the script of the runs or the text of
 Ten tests are for `experiments/removal_at_81/`: its scripts, its logs, its notes and its text.
 Seven tests read the logs or the text of `experiments/formula_count/`.
 Five tests read the logs or the text of `experiments/wide_reads/`.
-Thirty-two tests are for `experiments/fine_unit/`: its two counting scripts, its four launch
+Thirty-three tests are for `experiments/fine_unit/`: its two counting scripts, its four launch
 scripts, its logs and its text.
 A last test reads two
 files of `results/inner/` with the saved outputs of the notebook of the inner neurons. This

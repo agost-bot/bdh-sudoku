@@ -25,23 +25,30 @@
 # file of a training has a digest of its chain, its options and its examples in its name.
 # If the folder has no file for a seed, the job of the seed fails and the script does not
 # train (`train=no` of `trainings.py`). The folder is read from the folder of the call.
-# Without the variable, the script keeps its trainings in the folder `keep` of the logs.
+# The script stops if the variable has no value or if the folder is not there. Without the
+# variable, the script keeps its trainings in the folder `keep` of the logs.
 set -u
+# A folder of the arguments is read from the folder of the call only.
+unset CDPATH
 if [ $# -lt 4 ] || { [ "$3" != on ] && [ "$3" != off ]; }; then
     echo "full_sudoku.sh <folder of the new logs> <share of resting> <on|off> <seed> ..." >&2
     exit 1
 fi
 # The name of a log has the share as the head of a log has it, and `full.py` reads the
-# logs by these names: 0.02, and not .02 or 0.020.
-if ! [[ $2 =~ ^0\.(0|0{0,3}[1-9]|0{0,3}[1-9][0-9]{0,10}[1-9])$ ]]; then
+# logs by these names: 0.02, and not .02 or 0.020. Each digit is written out: in some
+# locales a range of digits has other signs too.
+digit='[0123456789]'
+some='[123456789]'
+if ! [[ $2 =~ ^0\.(0|0{0,3}$some|0{0,3}$some$digit{0,10}$some)$ ]]; then
     echo "The share of resting is written as 0.02: a 0, a point, and digits with no 0 at" >&2
-    echo "the end. It is 0.0 for no resting, or 0.0001 or more, and below 1." >&2
+    echo "the end. It is 0.0 for no resting, or 0.0001 or more, and below 1, with 12" >&2
+    echo "digits at most from its first digit that is not 0." >&2
     exit 1
 fi
 kept=
-if [ -n "${KEPT:-}" ]; then
-    kept=$(cd "$KEPT" 2> /dev/null && pwd) || {
-        echo "The folder $KEPT of the kept trainings is not there." >&2
+if [ -n "${KEPT+set}" ]; then
+    kept=$([ -n "$KEPT" ] && cd -- "$KEPT" 2> /dev/null && pwd) || {
+        echo "The folder '$KEPT' of the kept trainings is not there." >&2
         exit 1
     }
 fi

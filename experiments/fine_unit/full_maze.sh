@@ -1,11 +1,13 @@
 #!/usr/bin/env bash
-# The 12 trainings of the maze of the comparison with the share 0.02 of resting, each put
-# into the grid of 16 by 16 cells and checked there: one seed after the other, each alone
-# on the graphics card.
+# The 12 seeds of the maze of the comparison with the share 0.02 of resting. Each seed
+# trains again, and its weights are put into the grid of 16 by 16 cells and checked
+# there: one seed after the other, each alone on the graphics card.
 #     ./full_maze.sh <folder of the new logs>
-# The chain `moves` trains with the sizes of the small model, as in the comparison. The
-# script needs a graphics card with 8 GiB of free memory, 24 processors and about 50
-# minutes. The logs of the run are in `logs/full/maze`, and `full.py` counts them.
+# The chain `moves` trains with the sizes of the small model, with the seed, the lesson
+# and the settings of the comparison. The script does not read the weights of the
+# comparison. It needs a graphics card with 8 GiB of free memory, 24 processors and about
+# 50 minutes. The README of the experiment has the largest memory of a process of a run.
+# The logs of the run are in `logs/full/maze`, and `full.py` counts them.
 #
 # The rule, written before the first run, on 2026-12-31: a seed is passed if its job ends
 # with the exit status 0, its log has exactly one line of a training, `export.passes` of
@@ -13,6 +15,8 @@
 # comparison at the small size (`logs/comparison/maze_0.02_c.log`) is true too. The share
 # serves the maze of 16 by 16 cells with 9 or more of the 12 seeds passed.
 set -u
+# The folder of the argument is read from the folder of the call only.
+unset CDPATH
 if [ $# -ne 1 ]; then
     echo "full_maze.sh <folder of the new logs>: a folder that is not there." >&2
     exit 1

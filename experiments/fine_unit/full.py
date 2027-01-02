@@ -12,8 +12,11 @@ for each set of runs. A set with no folder is left out.
   training, with the share of resting of the name.
 - `sudoku_0.00155` and `sudoku_0.02`: the Sudoku with no stop check.
 - `again`: runs of these sets a second time, each in a folder with the name of its set.
-  And `sudoku_0.02_trained`, a second run of seeds of the set `sudoku_0.02`. The script
-  prints for each log of `again` if its lines are those of the first run (`same`).
+  And `sudoku_0.02_trained`, a second run of seeds of the set `sudoku_0.02` with a new
+  training, and the folder `after_review` with second runs of `maze` and of `sudoku_0.02`
+  with later code. The script prints for each log of `again` if its lines are those of
+  the first run (`same`), and for each file of notes of `again` how many of its checks
+  are those of the first run.
 
 The script also counts the checks of four earlier trainings with no resting and with
 the stop check, from their notes in `experiments/removal_at_81/notes`.
@@ -47,7 +50,8 @@ and it says so for a seed whose notes have no facts of a training.
 **Two trainings of one seed.** A training with no stop check has the seed, the lesson
 and the settings of the training of the same share that stopped. The script compares the
 checks of their notes before the step of the stop check: the step, the part, the loss
-and the wrong examples of each.
+and the wrong examples of each. For a folder of `again` with notes, it compares each
+check of the notes of the two runs of a seed.
 
 **A log with no stop check** says so in one of two ways. The head of `trainings.py` has
 `give_up 0.0`. Or the log has a first line `no stop check: options (...)` with the option
@@ -87,8 +91,13 @@ SETS = {
 }
 # The sets with no stop check, each with the set of the same share that has it.
 TWINS = {"sudoku_0.00155": "sudoku_stop_0.00155", "sudoku_0.02": "sudoku_stop_0.02"}
-# The folders of `again`, each with the set of the first run that has its seeds.
-AGAIN = {"maze": "maze"} | {name: name for name in SETS} | {"sudoku_0.02_trained": "sudoku_0.02"}
+# The folders of `again`, each with the set of the first run that has its seeds. The
+# folders of `after_review` have the runs with the code after the first review.
+AGAIN = {"maze": "maze"} | {name: name for name in SETS} | {
+    "sudoku_0.02_trained": "sudoku_0.02",
+    "after_review/maze": "maze",
+    "after_review/sudoku_0.02": "sudoku_0.02",
+}
 # The step of the stop check of `writes` at 81 cells, and the share of the examples above
 # which a training stops.
 STOP, GIVE_UP = 72_000, 0.1
@@ -103,11 +112,20 @@ NO_NOTES = "        its notes have no facts of a training: the counts of its che
 
 
 def read(path):
-    """Return the lines of a log: its texts that are no JSON, and its JSON lines."""
+    """Return the lines of a log: its texts that are no JSON, and its JSON lines. A job
+    that was stopped can leave a part of a JSON line: such a part is a text."""
     path = Path(path)
-    texts = path.read_text().splitlines() if path.is_file() else []
-    plain = [text for text in texts if not text.startswith("{")]
-    return plain, [json.loads(text) for text in texts if text.startswith("{")]
+    plain, lines = [], []
+    for text in path.read_text().splitlines() if path.is_file() else ():
+        try:
+            line = json.loads(text) if text.startswith("{") else None
+        except json.JSONDecodeError:
+            line = None
+        if isinstance(line, dict):
+            lines.append(line)
+        else:
+            plain.append(text)
+    return plain, lines
 
 
 def ends(path):
@@ -215,11 +233,14 @@ def checks(path):
     return rows, None
 
 
-def twins(first, second):
-    """Return the number of the checks of the notes of a training before the step of the
-    stop check, that of a second training, and how many checks are the same in both, one
-    after the other (the text at the head of the file)."""
-    rows = [[row for row in checks(path)[0] if row[0] < STOP] for path in (first, second)]
+def twins(first, second, below=STOP):
+    """Return the number of the checks of the notes of a training before the step `below`
+    (each check with None), that of a second training, and how many checks are the same
+    in both, one after the other (the text at the head of the file)."""
+    rows = [
+        [row for row in checks(path)[0] if below is None or row[0] < below]
+        for path in (first, second)
+    ]
     return len(rows[0]), len(rows[1]), sum(one == two for one, two in zip(*rows))
 
 
@@ -364,9 +385,9 @@ def sudoku_row(seed, one):
         text += f", in the test {whole.get('test_wrong_examples')}"
     # A model whose checks failed with an error has no numbers of its examples.
     for name, model in (("fine", fine), ("rounded", rounded)):
-        if "fits" not in model:
+        if "fits" not in model and "failed" not in model:
             continue
-        text += f"; {name}: fits {model['fits']}, passes {model.get('passes')}"
+        text += f"; {name}: fits {model.get('fits')}, passes {model.get('passes')}"
         if "lesson" in model and "test" in model:
             if name == "fine":
                 largest = (model["lesson"].get("largest"), model["test"].get("largest"))
@@ -430,6 +451,10 @@ def main():
             for log, good in logs.items():
                 if not good:
                     print(f"    {log}: other lines")
+            for notes in sorted((folder / "again" / name).glob("notes_*.txt")):
+                first, second, both = twins(folder / AGAIN[name] / notes.name, notes, None)
+                text = f"    {notes.name}: the training of the first run has {first} checks"
+                print(text + f", this one {second}: {both} the same")
 
 
 if __name__ == "__main__":

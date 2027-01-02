@@ -56,25 +56,26 @@ and the gate if it is half a unit or more. The results:
    has more neurons in use than the model has places. A function that takes neurons out of
    use, by the examples of the lesson alone, made 13 of 16 such models fit. 5 of these 13
    were then wrong for inputs that no lesson has, and the checks found them.
-5. **The full size.** The two chains then ran at the sizes of the model with the share
-   0.02, each with a rule that was fixed before its run. The maze of 16 by 16 cells has
-   the 12 seeds of the comparison. The script trains each seed again at the small size,
-   and it puts the weights into the larger grid: 9 of 12 give a model that passes, the
-   count of the small size, and the rule asks for 9. The Sudoku of 81 cells failed its
-   rule. Its first two trainings stopped at the **stop
-   check** of a training, which ends a training that is wrong in more than one tenth of
-   its examples at a fixed step. They stopped with a smaller share of resting too. With the
-   stop check off, each of 4 trainings gives a model that passes, with each of the two
-   shares. 7 of these 8 trainings end with right whole numbers, and one needs the fine
-   steps for its examples. The count that the stop check reads is above its limit in more
-   than half of the 287 checks before it, in each of 12 trainings that end right. The runs
-   with no stop check came after the failure, on seeds that were read before: they are no
-   fair measure.
+5. **The full size.** The two chains then ran at the sizes of the model with the share 0.02,
+   each with a rule that was fixed before its run. The maze of 16 by 16 cells has the 12
+   seeds of the comparison. The script trains each seed again at the small size, and it puts
+   the weights into the larger grid: 9 of 12 give a model that passes, the count of the
+   small size, and the rule asks for 9. The Sudoku of 81 cells failed its rule. Its first
+   two trainings stopped at the **stop check** of a training, which ends a training that is
+   wrong in more than one tenth of its examples at a fixed step. They stopped with a smaller
+   share of resting too. With the stop check off, each of 4 trainings gives a model that
+   passes, with each of the two shares. 7 of these 8 trainings end with right whole numbers,
+   and one needs the fine steps for its examples. The count that the stop check reads is
+   above its limit in more than half of the 287 checks before it, in each of 12 trainings
+   that end right. The runs with no stop check came after the failure, on seeds that were
+   read before: they are no fair measure.
 
 The comparison is at the small sizes, and the maze is at the limit of its rule at both
-sizes. The Sudoku at the full size has 12 trainings, of 4 seeds that were read before: 4
-stopped at the stop check, and 8 ran to their end. The section "What the experiment does
-not show" has the limits.
+sizes. The Sudoku at the full size has 12 runs of a training, of 4 seeds that were read
+before: 4 stopped at the stop check, and 8 ran to their end. They are 8 different
+trainings: each run that stopped has the seed and the share of a run with no stop check,
+and the same checks to the step of the stop. The section "What the experiment does not
+show" has the limits.
 
 ## The words
 
@@ -632,15 +633,15 @@ model: a Sudoku of 81 cells, and a maze of 16 rows and 16 columns. `full_maze.sh
 ### The words of this part
 
 - **The maze trains at the small size.** The chain `moves` has the same weights for each
-  cell of a grid, so it learns them with the maze of 3 rows and 4 columns also for the
-  model of 16 by 16 cells. The script trains a seed again, with the seed, the lesson and
-  the settings of its training of the comparison. It does not read the weights of the
-  comparison. The weights of the training then go into the larger grid: each weight
-  between two neurons gets the value of the weight of the small grid between two neurons
-  of the same kinds, with the same offset between their cells (`inner.widen`). The checks are those of the larger model: its
-  1,024 places for each of the two kinds of inner neurons, a lesson of about 344,000
-  examples and a test of about 69,000 examples of mazes of 16 by 16 cells, and runs on
-  such mazes.
+  cell of a grid, so it learns them with the maze of 3 rows and 4 columns also for the model
+  of 16 by 16 cells. The script trains a seed again, with the seed, the lesson and the
+  settings of its training of the comparison. It does not read the weights of the
+  comparison. The weights of the training then go into the larger grid: each weight between
+  two neurons gets the value of the weight of the small grid between two neurons of the same
+  kinds, with the same offset between their cells (`inner.widen`). The checks are those of
+  the larger model: its 1,024 places for each of the two kinds of inner neurons, a lesson of
+  about 344,000 examples and a test of about 69,000 examples of mazes of 16 by 16 cells, and
+  runs on such mazes.
 - **The Sudoku trains at 81 cells.** The lesson of the chain `writes` has 765,888 states,
   from 15,000 puzzles and their answers. Its test has 285,888 states, from 3,000 other
   puzzles. The model has 4,131 places for the inner neurons of the chain, and a training
@@ -693,12 +694,15 @@ the result of the small size:
 | 16 by 16 cells | 8 | 4 | 5 | 8 | 9 | 9 |
 
 - **The trainings are second runs of the trainings of the comparison.** A seed fixes
-  the lesson and the random first weights, and the run is on the same graphics card. The
-  logs have three numbers of a training, and each is the same in the two logs for each
-  of the 12 seeds: the number of the examples of the lesson, where the training
-  stopped, and the wrong examples of the copies of its stages on the lesson. No log has
-  the weights. So this run is no second draw of 12 trainings. It shows what the step to
-  the larger grid does to 12 trainings with the results of the comparison.
+  the lesson and the random first weights. The two runs were made on one computer, on its
+  graphics card: the logs say `device cuda`, and not which card. The logs have three
+  numbers of a training. Two are the same in the two logs for each of the 12 seeds: the
+  number of the examples of the lesson, and where the training stopped. The third is
+  the same for the 11 seeds that have it: the wrong examples of the copies of the
+  stages on the lesson. The training of the seed 1220 stopped before its last stage, and
+  it has no copy. No log has the weights. So this run is no second draw of 12 trainings.
+  It shows what the step to the larger grid does to 12 trainings with the results of the
+  comparison.
 - **The step to the larger grid changed no result.** The model of the rule is `whole` for
   8 seeds and `simple` for the seed 1340, as at the small size. The seeds 1220, 1280 and
   1360 have no model at each of the two sizes. Each of the 9 models is right in each
@@ -919,10 +923,19 @@ The results 1 to 3:
   sets with no stop check ran with the code of the commit `b1c46d1`, before `trainings.py`
   had the argument `give_up`. A wrapper of a few lines, which is not in the repository,
   gave the chain the share 0 and printed the first line of these logs. The argument and
-  the two scripts came with the commit `d32e3bd`. `logs/full/again` has runs with the code
-  of that commit:
+  the two scripts came with the commit `d32e3bd`.
+- **The second runs of the full size.** `logs/full/again` has runs of 2027-01-02 with the
+  two scripts themselves. A second run of a seed is no new draw. `full.py` compares each
+  log with the log of the first run of its seed. These runs have the code of `d32e3bd`:
   - `maze`: the 12 trainings of the maze again, on 2027-01-02. Each of the 12 logs has
     the lines of its first run, but for the numbers of seconds.
+  - `sudoku_stop_0.02`, `sudoku_stop_0.00155`, `sudoku_0.00155` and `sudoku_0.02`: the
+    checks of the 12 trainings of the Sudoku again. No training of `writes` ran: the
+    script read each one from the file that its first run kept (`KEPT`). Each of the 12
+    logs has the lines of its first run, but for the numbers of seconds and a line with
+    the name of the kept file. The 4 logs of the two sets with the stop check also have
+    the rounds of the hand-written model, which the code of their first runs did not
+    print.
 - `tests/test_fine.py`: the tests of the module and of `trainings.py`.
   `tests/test_fine_unit_logs.py`: the tests of `compare.py` and of `full.py`, of the four
   launch scripts, of the logs and of the numbers of this text.

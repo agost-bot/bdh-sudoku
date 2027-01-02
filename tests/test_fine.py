@@ -2201,7 +2201,7 @@ def test_simpler_takes_weak_neurons_out_of_a_pool_that_does_not_fit(model):
     assert fine.fitted(layout, result)[0] is None and same_tables(result, new)
 
 
-def test_simpler_with_two_pools_of_one_block(model):
+def test_simpler_with_two_pools_of_one_block(model, monkeypatch):
     """The chain of the guess of the Sudoku has an inner block with two pools, `pair` and
     `open`: the lines of the second pool are not the first lines of the block, and one
     reader has the columns of the two pools in the other order."""
@@ -2281,11 +2281,49 @@ def test_simpler_with_two_pools_of_one_block(model):
     assert values["pick_open"][:, 21].any() and not values["pick_open"][:, 21].all()
     plain, facts = fine.simpler(layout, weak, UNIT, given, pairs)
     assert facts["pools"]["pair"]["left"] == 19 and facts["pools"]["pair"]["weak"] == 0
+    # What the search gets of `simpler`: the neurons in use of the pool, and the pairs of
+    # the reader with a weight for one of them.
+    asked, state_of = [], fine._pool_state
+
+    def search(layout, first, now, pieces, block, lines, used, keep, cut, fine_):
+        asked.append((block.name, len(lines), np.flatnonzero(used), keep))
+        return state_of(layout, first, now, pieces, block, lines, used, keep, cut, fine_)
+
+    monkeypatch.setattr(fine, "_pool_state", search)
     result, facts = fine.simpler(layout, weak, UNIT, given, pairs, near=0.1)
     assert facts["pools"]["pair"]["weak"] == 2 and facts["pools"]["pair"]["left"] == 17
     expected = copy_of(plain)
     expected["pick_open"][21, 32 + np.array([18, 19])] = 0
     assert same_tables(result, expected) and result["pick_open"][21, 32 + 17] == 400
+    # The pool has 32 lines, and 19 of them are in use after the neuron with three times
+    # an output left. The pairs are those with a weight for one of the 19 in the tables
+    # of that time, and not each pair of a block.
+    ((name, count, used, keep),) = asked
+    assert (name, count) == ("kinds", 32) and len(used) == 19 and 16 not in used
+    assert sorted(keep) == ["pick_open", "pick_pair"]
+    for name, some in keep.items():
+        reads = plain[name][:, layout.columns_of(readers[name], ("pair",))].copy()
+        if name == "pick_open":
+            reads[21, [18, 19]] = 3, 2
+        assert np.array_equal(some, np.flatnonzero(reads[:, used].any(axis=1)))
+        assert 0 < len(some) < len(reads) == 32
+    assert 21 in keep["pick_open"]
+    asked.clear()
+    # The second step of `simpler` gives a pair a weight for a neuron that it did not read
+    # before: a neuron with two times the output of the neuron 17, and a pair that reads
+    # only this neuron. The search has a column for this pair.
+    assert not weak["kinds"][20].any() and not weak["pick_open"][22].any()
+    twice = copy_of(weak)
+    twice["kinds"][20] = 2 * twice["kinds"][17]
+    twice["pick_open"][22, 32 + 20] = 200
+    twice["branch"][0, columns["pick_open"][0] + 22] = 1
+    result, facts = fine.simpler(layout, twice, UNIT, given, pairs, near=0.1)
+    assert facts["pools"]["pair"]["weak"] == 2 and facts["pools"]["pair"]["left"] == 17
+    assert list(result["pick_open"][22, 32 + np.array([17, 20])]) == [400, 0]
+    assert list(result["pick_open"][21, 32 + np.array([17, 18, 19])]) == [400, 0, 0]
+    ((name, count, used, keep),) = asked
+    assert 17 in used and 20 not in used and {21, 22} <= set(keep["pick_open"])
+    monkeypatch.undo()
     # A neuron that leaves changes the sums that the search keeps. Two neurons have the
     # outputs x + y and x + z of three counts, each with 20 steps for a pair that has 290
     # steps for a neuron with the output x. The pair is on with x of 1 or more. Without
@@ -2412,6 +2450,26 @@ def test_the_search_for_the_weak_neurons_keeps_the_sums_of_a_pass(model, task, p
     assert np.array_equal(changed["steps"][name], (start >= CUT)[:, keep])
     assert np.array_equal(changed["sums"][name], first[:, keep])
     assert np.array_equal(changed["near"][name], state["near"][name])
+    # The pieces in another order: the examples in which one pair differs, and then the
+    # others. The mark of this pair is from the first piece alone.
+    moves = (first >= CUT) != (start >= CUT)
+    pair = int(np.flatnonzero(differs)[0])
+    order = np.concatenate([np.flatnonzero(moves[:, pair]), np.flatnonzero(~moves[:, pair])])
+    count = int(moves[:, pair].sum())
+    assert 0 < count < len(order)
+
+    def sorted_pieces():
+        for some in (order[:count], order[count:]):
+            yield {key: value[some] for key, value in values.items()}
+
+    split = fine._pool_state(
+        layout, floats(before), floats(new), sorted_pieces, block, lines, used, {name: keep},
+        CUT, pairs,
+    )
+    assert np.array_equal(split["other"][name], differs)
+    assert np.array_equal(split["sums"][name], first[order][:, keep])
+    assert np.array_equal(split["steps"][name], (start >= CUT)[order][:, keep])
+    assert np.array_equal(split["near"][name], state["near"][name])
     stays = leaves = 0
     for place in tried:
         trial = copy_of(new)

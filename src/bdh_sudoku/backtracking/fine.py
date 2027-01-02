@@ -1000,8 +1000,8 @@ def _pool_state(layout, first, now, pieces, block, lines, used, keep, cut, fine)
     each reader block of the pool whose neurons are pairs, the neurons of the block with
     a weight for a neuron in use of the pool: only their sums change when a neuron
     leaves. An array of the examples has a column for each such neuron only. With a
-    column for each neuron of a block, one array has 11 GiB for 344,000 examples and a
-    block of 4,096 neurons.
+    column for each neuron of a block, one array of sums has 10.5 GiB for 344,000
+    examples and a block of 4,096 neurons.
 
     For each block of `keep`:
 

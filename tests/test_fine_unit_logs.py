@@ -1228,6 +1228,12 @@ def test_the_counter_of_the_full_size_counts_a_set_with_parts_missing(full, tmp_
     line["fine"] = {"fits": True, "failed": "OverflowError: a sum", "passes": False}
     line["rounded"] = {"fits": True, "passes": False}
     log.write_text("\n".join([head, hand, json.dumps(line)]) + "\n")
+    # The seed 401: the control has an error and no check of the places.
+    other = folder / "sudoku_full_0.02_401.log"
+    texts = other.read_text().splitlines()
+    second = json.loads(texts[2])
+    second["rounded"] = {"failed": "ValueError: a weight", "passes": False}
+    other.write_text("\n".join([*texts[:2], json.dumps(second)]) + "\n")
     # The seed 402: the job failed, and its notes end in the middle of a line.
     end = folder / "sudoku.end"
     end.write_text(end.read_text().replace("seed 402: exit 0", "seed 402: exit 137"))
@@ -1249,12 +1255,26 @@ def test_the_counter_of_the_full_size_counts_a_set_with_parts_missing(full, tmp_
     assert "; fine: fits True, passes False, its checks failed: OverflowError: a sum" in first[0]
     assert "; rounded: fits True, passes False" in first[0] and "largest error" not in first[0]
     assert len(first) == 4 and "the stop check at the step 72000: 100 of 1005" in first[1]
+    text = "; rounded: fits None, passes False, its checks failed: ValueError: a weight"
+    assert full.sudoku_row(401, seeds[401])[0].endswith(text)
     assert full.sudoku_row(402, seeds[402]) == [
         "    402: not passed: its statuses are ['137']",
         full.NO_NOTES,
     ]
     assert full.sudoku_row(403, seeds[403])[1:] == [full.NO_NOTES]
     assert "its notes have no facts of a training" in full.NO_NOTES
+    # A second run of the set: the log of the seed 400 is the same, the log of the seed
+    # 401 ends in the middle of its last line, and the notes of the seed 400 have another
+    # count in one of their 4 checks.
+    again = tmp_path / "again" / "sudoku_0.02_trained"
+    again.mkdir(parents=True)
+    (again / log.name).write_text(log.read_text())
+    (again / other.name).write_text(other.read_text()[:-40])
+    assert full.read(again / other.name)[1] == full.read(other)[1][:1]
+    assert len(full.read(again / other.name)[0]) == 2
+    assert full.again(tmp_path, "sudoku_0.02_trained") == {log.name: True, other.name: False}
+    assert whole.count('"mistakes": 7}') == 1
+    (again / "notes_400.txt").write_text(whole.replace('"mistakes": 7}', '"mistakes": 8}'))
     # The script itself, with the folder of these logs.
     done = subprocess.run(
         [sys.executable, str(FOLDER / "full.py"), str(tmp_path)],
@@ -1267,6 +1287,11 @@ def test_the_counter_of_the_full_size_counts_a_set_with_parts_missing(full, tmp_
     assert lines[0].startswith("sudoku_0.02, share 0.02, no stop check: 3 of 4 seeds passed")
     assert lines.count(full.NO_NOTES) == 2 and first[0] in lines
     assert "    402: not passed: its statuses are ['137']" in lines
+    assert lines[-3:] == [
+        "again, sudoku_0.02_trained: 1 of 2 logs have the lines of the first run",
+        f"    {other.name}: other lines",
+        "    notes_400.txt: the training of the first run has 4 checks, this one 4: 3 the same",
+    ]
 
 
 def notes_text(rows, fact=None, seed=400):
@@ -1345,6 +1370,10 @@ def test_the_counter_of_the_full_size_compares_two_trainings_of_a_seed(full, tmp
     later = [(72_000, "grow", 120), (120_000, "calm", 0)]
     second.write_text(notes_text(rows + later, {"examples": 1005}))
     assert full.twins(first, second) == (3, 3, 3)
+    # Each check of the two notes, and the checks before another step.
+    assert full.twins(first, second, None) == (3, 5, 3)
+    assert full.twins(second, second, None) == (5, 5, 5)
+    assert full.twins(first, second, 500) == (1, 1, 1)
     # Another count, another part, and another loss of a check.
     for old, new in (
         ('"mistakes": 101', '"mistakes": 102'),
@@ -1423,7 +1452,9 @@ def test_two_logs_of_a_seed_have_the_same_lines(full, tmp_path):
     assert not full.same(second, second) and not full.same(first, tmp_path / "none.log")
     # The folders of `again`, each with the set of its first run.
     assert full.AGAIN == {name: name for name in ("maze", *full.SETS)} | {
-        "sudoku_0.02_trained": "sudoku_0.02"
+        "sudoku_0.02_trained": "sudoku_0.02",
+        "after_review/maze": "maze",
+        "after_review/sudoku_0.02": "sudoku_0.02",
     }
     for name in ("sudoku_0.02", "again/sudoku_0.02", "again/sudoku_0.02_trained"):
         (tmp_path / "logs" / name).mkdir(parents=True)
@@ -1484,10 +1515,10 @@ def launcher(tmp_path, script):
     for program in programs.iterdir():
         program.chmod(0o755)
 
-    def run(*arguments, good="", status="0", kept=None):
+    def run(*arguments, good="", status="0", kept=None, **others):
         more = {"PATH": f"{programs}:{os.environ['PATH']}", "RECORD": str(record)}
         more |= {"GOOD": good, "STATUS": status} | ({} if kept is None else {"KEPT": kept})
-        env = {key: value for key, value in os.environ.items() if key != "KEPT"} | more
+        env = {key: value for key, value in os.environ.items() if key != "KEPT"} | more | others
         return subprocess.run(
             ["bash", str(FOLDER / script), *arguments],
             cwd=tmp_path,
@@ -1580,21 +1611,50 @@ def test_the_launch_script_of_the_sudoku_of_the_full_size(full, tmp_path):
     kept = tmp_path / "kept" / "of a run=1"
     assert record.read_text().splitlines() == [call(403, folder=logs, keep=kept)]
     assert not list(kept.iterdir())
-    # A folder of KEPT that is not there: no job starts, and no folder of logs is made.
-    done = run("none", "0.02", "off", "403", good="403", kept="kept/of no run")
-    assert done.returncode == 1 and "kept/of no run of the kept trainings is not" in done.stderr
+    # A variable CDPATH of the caller does not change the folders: a folder with the name
+    # of KEPT and one with the name of the logs are in a folder of CDPATH too.
+    for name in ("kept/of a run=1", "again/run=3"):
+        (tmp_path / "other" / name).mkdir(parents=True)
+    done = run(
+        "again/run=3", "0.02", "off", "403", good="403", kept="kept/of a run=1",
+        CDPATH=str(tmp_path / "other"),
+    )
+    assert done.returncode == 0, done.stderr
+    logs = tmp_path / "again" / "run=3"
+    assert record.read_text().splitlines()[1:] == [call(403, folder=logs, keep=kept)]
+    assert not list((tmp_path / "other" / "again" / "run=3").iterdir())
+    # A folder of KEPT that is not there, a file, and a variable with no value: no job
+    # starts, and no folder of logs is made.
+    (tmp_path / "kept" / "file").write_text("")
+    for folder in ("kept/of no run", "kept/file", ""):
+        done = run("none", "0.02", "off", "403", good="403", kept=folder)
+        assert done.returncode == 1
+        assert done.stderr == f"The folder '{folder}' of the kept trainings is not there.\n"
     assert not (tmp_path / "none").exists()
     # The share is written as the logs have it: the counter reads the logs by their names.
-    for share in (".02", "0.020", "0.00001", "2e-2", "1", "0", "half", ""):
-        done = run("none", share, "off", "403", good="403")
-        assert done.returncode == 1 and "The share of resting is written as 0.02" in done.stderr
+    # Python reads the sign ٢ as the digit 2, and the name of a log would have the sign.
+    assert float("0.0٢") == 0.02
+    locales = subprocess.run(["locale", "-a"], capture_output=True, text=True).stdout.split()
+    wide = [{"LC_ALL": name} for name in ("C.utf8", "en_US.utf8") if name in locales]
+    assert wide
+    bad = (".02", "0.020", "0.00001", "2e-2", "1", "0", "half", "", "0.0٢", "0.1234567890123")
+    for share in bad:
+        for more in ({}, *wide):
+            done = run("none", share, "off", "403", good="403", **more)
+            assert done.returncode == 1, (share, more)
+            assert "The share of resting is written as 0.02" in done.stderr
     assert not (tmp_path / "none").exists()
-    assert len(record.read_text().splitlines()) == 1
-    for number, share in enumerate(("0.0", "0.5", "0.0001", "0.00155")):
+    assert len(record.read_text().splitlines()) == 2
+    # The check of the share has each digit, and no range of digits: the locales of the
+    # test machine do not show what a range takes in another locale.
+    script = (FOLDER / "full_sudoku.sh").read_text()
+    assert "digit='[0123456789]'" in script and "some='[123456789]'" in script
+    assert "0-9" not in script and "1-9" not in script and "[:digit:]" not in script
+    for number, share in enumerate(("0.0", "0.5", "0.0001", "0.00155", "0.123456789012")):
         done = run(f"share_{number}", share, "on", "400", good="400")
         assert done.returncode == 0, done.stderr
         assert (tmp_path / f"share_{number}" / f"sudoku_full_{share}_400.log").is_file()
-    assert len(record.read_text().splitlines()) == 5
+    assert len(record.read_text().splitlines()) == 7
     # The script takes no folder that is there.
     before = record.read_text()
     (tmp_path / "empty").mkdir()
@@ -1665,10 +1725,22 @@ def test_the_launch_script_of_the_maze_of_the_full_size(full, tmp_path):
         done = run(folder, good=good)
         assert done.returncode == 1 and f"The folder {folder} is there" in done.stderr
     assert record.read_text() == before
+    # A variable CDPATH of the caller does not change the folder of the logs.
+    (tmp_path / "other" / "new" / "second").mkdir(parents=True)
+    done = run("new/second", good=good, CDPATH=str(tmp_path / "other"))
+    assert done.returncode == 0, done.stderr
+    assert (tmp_path / "new" / "second" / "maze.end").is_file()
+    assert not list((tmp_path / "other" / "new" / "second").iterdir())
+    assert f"copies={tmp_path}/new/second/copies" in record.read_text().splitlines()[-1]
     # The text of the rule at the head of the script.
     text = " ".join(
         line.lstrip("# ") for line in (FOLDER / "full_maze.sh").read_text().splitlines()
     )
+    assert (
+        "Each seed trains again, and its weights are put into the grid of 16 by 16 cells "
+        "and checked there"
+    ) in text
+    assert "The script does not read the weights of the comparison." in text
     assert (
         "`export.passes` of this line is true, and `export.passes` of the line of the same "
         "seed in the log of the comparison at the small size "
@@ -1738,13 +1810,21 @@ def test_the_logs_of_the_maze_of_the_full_size(full, compare):
             stopped = [(one.get(part) or {}).get("stopped") for one in (line, before)]
             assert stopped[0] == stopped[1]
         copies.append((line.get("rounded") or {}).get("copy_mistakes"))
-    # These counts are not all 0: they can tell two trainings from each other.
-    assert sum(one is not None for one in copies) == 11
-    assert len({one["last"] for one in copies if one}) == 4
+    # These counts are not all 0: they can tell two trainings from each other. One seed
+    # has no copy: its training stopped before its last stage.
+    with_copies = sum(one is not None for one in copies)
+    assert with_copies == 11 and len({one["last"] for one in copies if one}) == 4
+    (none,) = [seed for seed, one in zip(result["seeds"], copies) if one is None]
+    stage = facts_of(full, FULL / "maze" / f"maze_full_0.02_{none}.log", "moves")["tried"]
+    assert none == 1220 and [one.get("stopped") for one in stage] == [
+        "the stage of can_move, enters"
+    ]
     assert (
-        "each is the same in the two logs for each of the 12 seeds: the number of the "
-        "examples of the lesson, where the training stopped, and the wrong examples of the "
-        "copies of its stages on the lesson."
+        "Two are the same in the two logs for each of the 12 seeds: the number of the "
+        "examples of the lesson, and where the training stopped. The third is the same for "
+        f"the {with_copies} seeds that have it: the wrong examples of the copies of the "
+        f"stages on the lesson. The training of the seed {none} stopped before its last "
+        "stage, and it has no copy."
     ) in text_of()
     # The heads of the logs, and the statuses.
     for seed in full.MAZE_SEEDS:
@@ -2084,9 +2164,16 @@ def test_the_text_has_the_counts_of_the_sudoku_of_the_full_size(full):
     ended = [one for one in ran if one["stopped"] is None]
     halted = [one for one in ran if one["stopped"] == "the search"]
     assert len(ended) == len(free) and len(ran) == len(ended) + len(halted) == 12
+    # A run that stopped has the seed, the share and the checks of a run that ran to its
+    # end: the test of the logs compares the checks of their notes.
+    pairs = {(result["rest"], seed) for result in sets.values() for seed in result["seeds"]}
+    assert len(pairs) == len(ended) == 8
     assert (
-        f"The Sudoku at the full size has {len(ran)} trainings, of 4 seeds that were read "
-        f"before: {len(halted)} stopped at the stop check, and {len(ended)} ran to their end."
+        f"The Sudoku at the full size has {len(ran)} runs of a training, of 4 seeds that "
+        f"were read before: {len(halted)} stopped at the stop check, and {len(ended)} ran to "
+        f"their end. They are {len(pairs)} different trainings: each run that stopped has the "
+        "seed and the share of a run with no stop check, and the same checks to the step of "
+        "the stop."
     ) in text
     exact = [one["line"]["whole"]["exact"] for one in rows["0.02"].values()]
     assert exact == [True, True, True, False]
@@ -2134,11 +2221,58 @@ def test_the_root_text_has_the_counts_of_the_full_size(full):
     ) in text
     # The tests of this file.
     names = [name for name in globals() if name.startswith("test_")]
-    assert len(names) == 32
+    assert len(names) == 33
     assert (
-        "Thirty-two tests are for `experiments/fine_unit/`: its two counting scripts, its "
+        "Thirty-three tests are for `experiments/fine_unit/`: its two counting scripts, its "
         "four launch scripts, its logs and its text."
     ) in text
+
+
+def test_the_second_runs_of_the_sudoku_of_the_full_size_have_the_lines_of_the_first(full):
+    """`logs/full/again` has the checks of each training of the Sudoku again, from the
+    file that its first run kept."""
+    count = later = 0
+    for name, (share, stop) in full.SETS.items():
+        logs = full.again(FULL, name)
+        seeds = (400, 401) if stop else full.SUDOKU_SEEDS
+        assert sorted(logs) == [f"sudoku_full_{share}_{seed}.log" for seed in seeds]
+        assert all(logs.values())
+        count += len(logs)
+        first, second = full.sudoku(FULL / name, name), full.sudoku(FULL / "again" / name, name)
+        assert second["passed"] == first["passed"] == (0 if stop else 4)
+        assert second["serves"] == first["serves"] == (not stop)
+        ends = (FULL / "again" / name / "sudoku.end").read_text().splitlines()
+        assert len(ends) == len(seeds) + 1 + stop and " Jan  2 " in ends[-1]
+        assert not stop or ends[-2] == "stopped: 2 seeds are not passed"
+        for text, seed in zip(ends, seeds):
+            assert text.startswith(f"seed {seed}: exit 0, passed {int(not stop)}, 2027-01-02T")
+            # The second run read the training of `writes` from a file, and the first run
+            # made it. The first runs with the stop check did not print the rounds of the
+            # hand-written model.
+            lines = [
+                full.read(FULL / folder / f"sudoku_full_{share}_{seed}.log")[1]
+                for folder in (name, f"again/{name}")
+            ]
+            kept = [[line for line in some if "kept" in line] for some in lines]
+            assert kept[0] == [] and len(kept[1]) == 1 and kept[1][0]["seed"] == seed
+            assert re.fullmatch(rf"sudoku_{seed}_[0-9a-f]{{16}}\.pickle", kept[1][0]["kept"])
+            hands = [[line for line in some if line.get("model") == "hand"] for some in lines]
+            assert len(hands[0]) == len(hands[1]) == 1
+            assert {"longest", "limit"} <= set(hands[1][0])
+            assert ("longest" in hands[0][0]) == ("limit" in hands[0][0]) == (not stop)
+            later += stop
+    assert (count, later) == (12, 4)
+    text = text_of()
+    assert (
+        "`sudoku_stop_0.02`, `sudoku_stop_0.00155`, `sudoku_0.00155` and `sudoku_0.02`: the "
+        f"checks of the {count} trainings of the Sudoku again. No training of `writes` ran: "
+        "the script read each one from the file that its first run kept (`KEPT`). Each of "
+        f"the {count} logs has the lines of its first run, but for the numbers of seconds "
+        f"and a line with the name of the kept file. The {later} logs of the two sets with "
+        "the stop check also have the rounds of the hand-written model, which the code of "
+        "their first runs did not print."
+    ) in text
+    assert "A second run of a seed is no new draw." in text
 
 
 def test_the_second_run_of_the_maze_of_the_full_size_has_the_lines_of_the_first(full):
