@@ -3,6 +3,7 @@ weights of its last stage in fine steps.
 
     python trainings.py task=sudoku seeds=400,401,402 device=cuda threads=4
     python trainings.py task=maze seeds=30,31 rest=0.0 device=cuda threads=4
+    python trainings.py task=maze size=full seeds=1200 rest=0.02 device=cuda threads=12
 
 **The question.** A training of a chain ends with whole numbers: one set of weights after
 the other is pulled to whole numbers and rounded (`stages` of `inner.learn`). The training
@@ -129,18 +130,64 @@ writes the tables that the training script gave for the blocks of the task of a 
 `<task>_<seed>_learned.npz`: the whole numbers of the model `whole`, and the tables of
 the other blocks that each model of the seed has.
 
+**The full size** (the argument `size=full`). The model of the run is the Sudoku of 81
+cells, or the maze of 16 by 16 cells. The head of the log then has `size full`.
+
+- The Sudoku has the arguments of the runs `plain` of `../removal_at_81` (`SUDOKU`), and
+  500 puzzles in the check of the script.
+- The chain `moves` of the maze trains with the sizes of a smaller model (`Chain.small`):
+  the training is that of the small size. The script puts its tables in fine steps into
+  the layout of the model of the run (`Study.wider`): each weight gets the value of its
+  class (`inner.widen`), and then the inner neurons of a pool with the same input weights
+  become one neuron (`fine.joined`). The checks 1, 2, 4, 5 and 6 are those of the model
+  of the run: its places, its lesson and its test, and runs on its problems. The copies
+  of the training are counted on the lesson of the training (`copy_mistakes`).
+- The checks 3 and 7 are for the small sizes only.
+- A run of a learned model has a limit of rounds: `LONGER` times the rounds of the
+  longest run of the hand-written model on the made-up problems of the seed. The line of
+  the hand-written model has these rounds as `longest`, and the limit as `limit`. A
+  wrong model can search for a long time, and a round of the full model is slow. A run
+  that reaches the limit does not stop: it is not right (the check 4) and not good (the
+  check 6).
+
+**The folder of the trainings** (the argument `keep`). The script writes each training of
+the chain of the question to this folder, as `<task>_<seed>_<digest>.pickle`: its tables,
+its facts and the copies of its stages. The digest is of the chain, of the options of
+the training that are numbers or texts, and of the examples and the targets. The function
+that writes the notes is no such option: a training has the same file with notes and
+without them. A later run with this folder reads the file of a training with the same
+digest, prints a line `kept` with the name of the file, and does not train: only the
+checks run. A training with another chain, option or example has another file, and the
+script trains it. With the argument `train=no`, the script does not train the chain of
+the question: it stops if the folder has no file for a training. The format `pickle` can
+run code when a file is read: give the script only a folder that it wrote.
+
+**The stop check** (the argument `give_up`). A training stops if more than this share of
+the examples of its lesson is wrong at one of its checks (`give_up` of `inner.learn`),
+and 0 is a training with no such check. Without the argument, the chain of the question
+has the share of the method, one tenth (`inner.SHARED`). The argument is for the chain
+of the question only, and the head of the log has `give_up` only with the argument.
+
 The arguments are key=value: `task` (sudoku or maze: sudoku), `seeds` (0), `device` (cpu,
 or cuda for the graphics card), `unit` (65536), `rest` (the share of the examples in which
 an inner neuron rests in the first part of the training, 0 or more and below 1: that of
-the chain without the argument), `problems` (300), `compare` (the puzzles or mazes of the
-check of the script: 2000 for the Sudoku, 200 for the maze), `threads` (4), `workers` (4,
-for the puzzles of the Sudoku) and `copies` (a folder for the copies of the last stage:
-none).
+the chain without the argument), `give_up` (the share of the stop check, from 0 to 1:
+that of the method without the argument), `size` (small or full: small), `problems`
+(300), `compare` (the puzzles or mazes of the check of the script: 2000 for the Sudoku of
+the small size and 500 for that of the full size, 200 for the maze), `threads` (4),
+`workers` (4, for the puzzles of the Sudoku), `copies` (a folder for the copies of the
+last stage: none), `keep` (a folder of the trainings: none), `train` (yes, or no for a
+run that only reads the trainings of the folder `keep`) and `notes` (for the Sudoku, a
+file for the notes of the training script, with the wrong examples of a training each
+250 steps: none).
 """
 
 import dataclasses
+import hashlib
 import importlib.util
 import json
+import os
+import pickle
 import sys
 from pathlib import Path
 
@@ -155,8 +202,16 @@ SCRIPTS = {"sudoku": "never_both/learn.py", "maze": "maze_ways/train.py"}
 # The blocks of the last stage of the whole numbers of each chain: their neurons are the
 # pairs of the second model.
 LAST = {"sudoku": ("writes",), "maze": ("move",)}
-# The arguments of the small runs of `../removal_from_count`, without the seed.
-SUDOKU = "size=small task=sudoku share=0.0 marks=1 forced=1 together=2000 ruled=1 pool=8"
+# The arguments of the Sudoku of each size, without the seed: those of the small runs of
+# `../removal_from_count`, and those of the runs `plain` of `../removal_at_81`.
+SUDOKU = {
+    "small": "size=small task=sudoku share=0.0 marks=1 forced=1 together=2000 ruled=1 pool=8",
+    "full": "size=full task=sudoku lesson=15000 random=200000 few=400000 share=0.0 marks=1"
+    " forced=1 ruled=1 pool=24",
+}
+# The puzzles or mazes of the check of the script, without the argument `compare`.
+COMPARE = {("sudoku", "small"): 2000, ("sudoku", "full"): 500}
+COMPARE |= {("maze", "small"): 200, ("maze", "full"): 200}
 # The limits of the check `passes`, as shares of the unit: the largest error of an example
 # is below LARGEST, and a sum of a pair stays NEAR or more from its threshold.
 LARGEST, NEAR = 0.4, 0.1
@@ -164,6 +219,10 @@ LARGEST, NEAR = 0.4, 0.1
 PROBLEMS = fine.SEED + 100
 # The largest number of cells of a maze with the check of each input.
 INPUT_CELLS = 16
+# At the full size, a run of a learned model has this many times the rounds of the longest
+# run of the hand-written model on the made-up problems of its seed, at most. A wrong
+# model can search up to the limit of the module, and a round of the full model is slow.
+LONGER = 20
 
 
 def module_of(path, name):
@@ -313,15 +372,33 @@ def closest_of(task, kernel, texts, runs, names, threads):
 class Study:
     """The trainings of the chain of the question of one run of `inner.train`."""
 
-    def __init__(self, task, unit, device, count, threads, copies=None):
+    def __init__(
+        self, task, unit, device, count, threads, copies=None, keep=None, cap=False, only=False
+    ):
         self.task, self.unit, self.device = task, unit, device
-        self.count, self.threads, self.copies = count, threads, copies
+        # With `cap`, the runs of a learned model have the limit of rounds of `LONGER`.
+        self.cap, self.limit = cap, None
+        self.count, self.threads, self.copies, self.keep = count, threads, copies, keep
+        # With `only`, a training of the chain of the question is only read from the
+        # folder `keep`: the study does not train this chain.
+        self.only = only
         self.trainings, self.examples = [], []
+        # The layout of each set of `examples`, and the calls of `inner.sites_of` for the
+        # chain of a maze: a chain that trains with the sizes of a smaller model needs them.
+        self.layouts, self.sited = [], []
         self.learn, self.train, self.made = inner.learn, inner.train, inner.examples
+        self.sites_of = inner.sites_of
         self.script = None
 
     def patch(self):
         inner.learn, inner.train, inner.examples = self.learned, self.trained, self.given
+        inner.sites_of = self.found
+
+    def found(self, task, size, layout, *rest, **more):
+        """Keep the arguments of a search for the sites of the chain of a maze."""
+        if self.task == "maze" and self.mine(layout):
+            self.sited.append((task, size, layout, rest, more))
+        return self.sites_of(task, size, layout, *rest, **more)
 
     def mine(self, layout):
         return (layout.task, layout.chain.name) == (self.task, CHAINS[self.task])
@@ -334,6 +411,7 @@ class Study:
         made = self.made(layout, roles)
         if self.mine(layout):
             self.examples.append(made)
+            self.layouts.append(layout)
         return made
 
     def learned(self, layout, given, targets, **options):
@@ -347,16 +425,58 @@ class Study:
             if outer is not None:
                 outer(names, tables)
 
-        tables, facts = self.learn(layout, given, targets, keep=keep, **options)
+        kept = self.kept(layout, given, targets, options)
+        if kept is not None and kept.exists():
+            # The training of an earlier run with this folder: no new training.
+            with open(kept, "rb") as file:
+                tables, facts, stages = pickle.load(file)
+            for names, some in stages:
+                keep(names, some)
+            print(json.dumps({"seed": options.get("seed"), "kept": kept.name}), flush=True)
+        elif self.only:
+            text = f"The folder {self.keep} has no training {kept.name}"
+            raise SystemExit(f"{text}: with `train=no`, the script does not train it.")
+        else:
+            tables, facts = self.learn(layout, given, targets, keep=keep, **options)
+            if kept is not None:
+                kept.parent.mkdir(parents=True, exist_ok=True)
+                part = kept.with_name(f"{kept.name}.part{os.getpid()}")
+                with open(part, "wb") as file:
+                    pickle.dump((tables, facts, copies), file)
+                os.replace(part, kept)
         one = {"layout": layout, "given": given, "targets": targets, "copies": copies}
         one |= {"seed": options.get("seed"), "facts": facts, "fits": tables is not None}
+        one |= {"sites": options.get("sites")}
         self.trainings.append(one)
         return tables, facts
 
+    def kept(self, layout, given, targets, options):
+        """Return the file of the folder `keep` for a training, or None with no folder. Its
+        name has a digest of the examples and of the options of the training that are
+        numbers or texts: a training with other examples or options has another file. The
+        option `report` is left out: it is None with no notes and a function with notes,
+        and it changes no training."""
+        if self.keep is None:
+            return None
+        digest = hashlib.sha256()
+        plain = {
+            name: value
+            for name, value in options.items()
+            if name != "report" and (value is None or isinstance(value, (bool, int, float, str)))
+        }
+        digest.update(repr((layout.task, layout.chain, sorted(plain.items()))).encode())
+        for some in (given, targets):
+            for name in sorted(some):
+                table = np.ascontiguousarray(np.asarray(some[name]))
+                digest.update(repr((name, table.dtype.str, table.shape)).encode())
+                digest.update(table.tobytes())
+        name = f"{self.task}_{options.get('seed')}_{digest.hexdigest()[:16]}.pickle"
+        return Path(self.keep) / name
+
     def trained(self, size, model, tasks, chains, **options):
         """Run the trainings of a seed, and print the lines of the models."""
-        self.trainings.clear()
-        self.examples.clear()
+        for kept in (self.trainings, self.examples, self.layouts, self.sited):
+            kept.clear()
         learned, facts = self.train(size, model, tasks, chains, **options)
         seed = options["seed"]
         mine = {name: table for (task, name), table in learned.items() if task == self.task}
@@ -368,7 +488,11 @@ class Study:
         read = model.groups[fine.READ[self.task]]
         hand = shared.run(fast.FastKernel(model), texts, read, shared.ROUNDS, self.threads)
         line = {"seed": seed, "model": "hand", "summary": fine.summary(texts, hand)}
+        self.limit = None
         more, good = self.runs(size, model, fast.FastKernel, texts, hand, seed)
+        if self.cap:
+            self.limit = LONGER * int(hand.rounds.max())
+            line |= {"longest": int(hand.rounds.max()), "limit": self.limit}
         print(json.dumps(line | more | {"passes": good}), flush=True)
         solved = {fact["chain"]: fact["exact"] for fact in facts}
         if not self.trainings:
@@ -390,8 +514,8 @@ class Study:
                 )
             line |= exports(line)
             print(json.dumps(line), flush=True)
-        self.trainings.clear()
-        self.examples.clear()
+        for kept in (self.trainings, self.examples, self.layouts, self.sited):
+            kept.clear()
         return learned, facts
 
     def errors(self, layout, tables, unit, pairs, given, goals):
@@ -411,7 +535,19 @@ class Study:
         return self.errors(layout, tables, unit, pairs, given, goals)
 
     def runs(self, size, model, kernel, texts, hand, seed, groups=()):
-        """Return the checks by runs of a model, and if each of them passes."""
+        """Return the checks by runs of a model, and if each of them passes. With a limit
+        of the study, each run of these checks has it: the functions of the checks read
+        the limit of the module `shared` when they run."""
+        module_limit = shared.ROUNDS
+        if self.limit is not None:
+            shared.ROUNDS = self.limit
+        try:
+            return self.run_checks(size, model, kernel, texts, hand, seed, groups)
+        finally:
+            shared.ROUNDS = module_limit
+
+    def run_checks(self, size, model, kernel, texts, hand, seed, groups=()):
+        """Return the checks of `runs`."""
         built = kernel(model)
         line = {}
         line["problems"], runs = problems_of(self.task, size, hand, built, texts, self.threads)
@@ -453,6 +589,24 @@ class Study:
             return line | {"failed": f"{type(error).__name__}: {error}", "passes": False}
         return line | more | {"passes": bool(good and passed)}
 
+    def wider(self, one, tables):
+        """Return the tables of `fine.stepped` of a training with the sizes of a smaller
+        model in the layout of the model of the run, with its spare neurons: each weight
+        gets the value of its class (`inner.widen`), and then the inner neurons of a pool
+        with the same input weights become one neuron (`fine.joined`)."""
+        full = self.layouts[0]
+        if "places" not in one:
+            # The sites of the layout of the model with its spare neurons, from the
+            # arguments of the search of the training for the sites of the model.
+            task, size, _, rest, more = self.sited[0]
+            one["places"] = self.sites_of(task, size, full, *rest, **more)[0]
+        if one["places"] is None:
+            raise ValueError("The layout of the model has no sites.")
+        wide = inner.widen(one["layout"], one["sites"], tables, full, one["places"])
+        if wide is None:
+            raise ValueError("The layout of the model has too few neurons in a site.")
+        return fine.joined(full, wide)
+
     def second(
         self, size, model, learned, one, texts, hand, seed, rounded=False, simple=False
     ):
@@ -493,12 +647,20 @@ class Study:
                 )
                 line["copy_mistakes"][name] = int(far.sum())
                 del used, given, goals, far
-            wide = fine.stepped(layout, copy, self.unit, pairs)
+            # A chain that trains with the sizes of a smaller model (`Chain.small`): the
+            # layout, the lesson and the test of the checks below are those of the model.
+            small = layout is not self.layouts[0]
+            lesson = (one["given"], one["targets"])
+            if small:
+                layout, lesson = self.layouts[0], self.examples[0]
+                wide = self.wider(one, fine.stepped(one["layout"], copy, self.unit, pairs, False))
+            else:
+                wide = fine.stepped(layout, copy, self.unit, pairs)
             same = True
             if simple:
                 # The inputs of the lesson, and no target.
                 wide, line["simpler"] = fine.simpler(
-                    layout, wide, self.unit, one["given"], pairs, device, NEAR
+                    layout, wide, self.unit, lesson[0], pairs, device, NEAR
                 )
                 same = line["simpler"]["outputs"] == 0
             tables, line["in_use"] = fine.fitted(layout, wide)
@@ -510,7 +672,7 @@ class Study:
             # A model that does not fit has the checks of its examples with the neurons of
             # the training.
             form = (narrow, tables) if line["fits"] else (layout, wide)
-            sets = (("lesson", (one["given"], one["targets"])), ("test", self.examples[1]))
+            sets = (("lesson", lesson), ("test", self.examples[1]))
             for name, (given, goals) in sets:
                 line[name], passed = self.errors(*form, self.unit, pairs, given, goals)
                 good = good and passed
@@ -613,11 +775,21 @@ def main():
     if device not in ("cpu", "cuda"):
         raise SystemExit("The argument `device` is cpu or cuda.")
     seeds, unit = options.pop("seeds", "0"), int(options.pop("unit", "65536"))
-    rest = options.pop("rest", None)
+    rest, give_up = options.pop("rest", None), options.pop("give_up", None)
     count = int(options.pop("problems", "300"))
-    compare = int(options.pop("compare", "2000" if task == "sudoku" else "200"))
+    size = options.pop("size", "small")
+    if size not in SUDOKU:
+        raise SystemExit("The argument `size` is small or full.")
+    compare = int(options.pop("compare", str(COMPARE[task, size])))
     threads, workers = int(options.pop("threads", "4")), int(options.pop("workers", "4"))
-    copies = options.pop("copies", None)
+    copies, keep = options.pop("copies", None), options.pop("keep", None)
+    notes, train = options.pop("notes", None), options.pop("train", "yes")
+    if train not in ("yes", "no"):
+        raise SystemExit("The argument `train` is yes or no.")
+    if train == "no" and keep is None:
+        raise SystemExit("The argument `train=no` needs the folder of the argument `keep`.")
+    if notes is not None and task != "sudoku":
+        raise SystemExit("The argument `notes` is for the Sudoku.")
     if options:
         raise SystemExit(f"The script has no argument `{sorted(options)[0]}`.")
     if min(unit, count, compare, threads, workers) < 1:
@@ -630,29 +802,46 @@ def main():
         # A share that is no number, below 0, or 1 or more is no share of the examples.
         if not 0.0 <= rest < 1.0:
             raise SystemExit("The argument `rest` is a share: 0 or more, and below 1.")
+    if give_up is not None:
+        try:
+            give_up = float(give_up)
+        except ValueError:
+            give_up = float("nan")
+        if not 0.0 <= give_up <= 1.0:
+            raise SystemExit("The argument `give_up` is a share: from 0 to 1.")
     own = {"tries": 1} | ({} if rest is None else {"rest": rest})
     chain = inner.RULED_WRITES if task == "sudoku" else inner.ANSWER_MAZE[0]
     if chain.name != CHAINS[task]:
         raise SystemExit(f"The chain of the task {task} is not `{CHAINS[task]}`.")
     chain = dataclasses.replace(chain, **own)
-    study = Study(task, unit, device, count, threads, copies)
+    if give_up is not None:
+        # The share is an option of the chain of the question. Each other chain of the
+        # task keeps the share of the method (`inner.SHARED`).
+        others = tuple(item for item in chain.options if item[0] != "give_up")
+        chain = dataclasses.replace(chain, options=(*others, ("give_up", give_up)))
+    study = Study(task, unit, device, count, threads, copies, keep, size == "full", train == "no")
     script = module_of(HERE.parent / SCRIPTS[task], f"fine_unit_{task}")
     # A chain with no share of its own has that of the method (`inner.SHARED`).
     resting = inner.SHARED["rest"] if chain.rest is None else chain.rest
     head = f"task {task}, chain {chain.name}, unit {unit}, rest {resting}"
     head = f"{head}, tries {chain.tries}, problems {count}, compare {compare}"
+    # The lines of the small size are those of the logs before the argument `size`.
+    head = head if size == "small" else f"{head}, size {size}"
+    # The head has the share of the stop check only with the argument `give_up`.
+    head = head if give_up is None else f"{head}, give_up {give_up}"
     print(f"{head}, device {device}", flush=True)
     if task == "sudoku":
         study.script = sudoku_script(script, compare, threads, workers)
-        sys.argv[1:] = SUDOKU.split() + [f"seeds={seeds}", f"device={device}", "compare=0"]
-        sys.argv += [f"threads={threads}", f"workers={workers}"]
+        sys.argv[1:] = SUDOKU[size].split() + [f"seeds={seeds}", f"device={device}"]
+        sys.argv += ["compare=0", f"threads={threads}", f"workers={workers}"]
+        sys.argv += [] if notes is None else [f"notes={notes}"]
         study.patch()
         script.main(writes=chain)
     else:
         inner.ANSWER_MAZE = (chain, *inner.ANSWER_MAZE[1:])
         wide = module_of(HERE.parent / "wide_reads" / "train.py", "fine_unit_wide_reads")
         study.script = maze_script(wide, compare, 2000, count, threads)
-        sys.argv[1:] = ["size=small", f"seeds={seeds}", f"device={device}", "compare=0"]
+        sys.argv[1:] = [f"size={size}", f"seeds={seeds}", f"device={device}", "compare=0"]
         sys.argv += [f"threads={threads}"]
         study.patch()
         script.main()

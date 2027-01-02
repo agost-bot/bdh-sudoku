@@ -1,0 +1,15 @@
+The largest memory of a process of `trainings.py` for each seed of this run: the value
+VmHWM of the file `status` of the process, read each 2 seconds by a loop next to the run.
+The loop is no part of the launch script.
+seed 1200: 14688568 kB
+seed 1220: 5709252 kB
+seed 1240: 5831396 kB
+seed 1260: 5761692 kB
+seed 1280: 14093292 kB
+seed 1300: 5758212 kB
+seed 1320: 5761496 kB
+seed 1340: 12669576 kB
+seed 1360: 14388848 kB
+seed 1380: 5765172 kB
+seed 1400: 5777444 kB
+seed 1420: 5761548 kB

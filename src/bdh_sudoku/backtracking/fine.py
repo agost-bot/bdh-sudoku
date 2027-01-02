@@ -863,7 +863,7 @@ def _fine_of(layout, fine):
     return fine
 
 
-def stepped(layout, tables, unit, fine=None):
+def stepped(layout, tables, unit, fine=None, join=True):
     """Return the tables of a training of a chain as whole numbers for neurons with pairs,
     in the layout of the training.
 
@@ -878,7 +878,9 @@ def stepped(layout, tables, unit, fine=None):
     - each other block: its whole numbers.
 
     Each weight is rounded first. Then the inner neurons of a pool with the same input
-    weights become one neuron.
+    weights become one neuron (`joined`). Without `join` they stay as they are: the tables
+    then have one value for each class of the weights of a training with sites, and
+    `inner.widen` can put them into the layout of another size.
 
     A `ValueError`: a block with no table, a weight that is no number, a weight of a block
     that is not of `fine` and that is no whole number, or a weight that does not fit into
@@ -910,6 +912,14 @@ def stepped(layout, tables, unit, fine=None):
         if table.size and not -(2**31) <= table.min() <= table.max() < 2**31:
             raise ValueError(f"A weight of the block {block.name} does not fit into 32 bits.")
         whole[block.name] = table.astype(np.int64)
+    return joined(layout, whole) if join else whole
+
+
+def joined(layout, tables):
+    """Return tables of whole numbers of a layout with the inner neurons of a pool that
+    have the same input weights as one neuron (`_join_same`). A sum of output weights that
+    does not fit into 32 bits is a `ValueError`."""
+    whole = {name: np.array(table, dtype=np.int64) for name, table in tables.items()}
     _join_same(layout, whole)
     for name, table in whole.items():
         # A sum of the output weights of neurons that became one can be too large.
@@ -979,6 +989,147 @@ def _independent(gram):
             left = left - line**2
             chosen.append(place)
     return chosen
+
+
+def _pool_state(layout, first, now, pieces, block, lines, used, keep, cut, fine):
+    """Return what the search for the weak neurons of a pool keeps of the examples, as
+    arrays of the processor.
+
+    `lines` are the lines of the neurons of the pool in the inner block `block`, and
+    `used` says which of them are in use: only such a neuron can leave. `keep` has, for
+    each reader block of the pool whose neurons are pairs, the neurons of the block with
+    a weight for a neuron in use of the pool: only their sums change when a neuron
+    leaves. An array of the examples has a column for each such neuron only. With a
+    column for each neuron of a block, one array of sums has 10.5 GiB for 344,000
+    examples and a block of 4,096 neurons.
+
+    For each block of `keep`:
+
+    - `out`: what the block reads of the neurons in use of the pool (examples, neurons
+      in use). These are their outputs, or the outputs of the second state for a block of
+      `Chain.late`. A neuron that leaves changes no output of the pool.
+    - `sums`: the sums of its neurons of `keep` (examples, such neurons) with the tables
+      `now`.
+    - `steps`: if such a sum is the threshold `cut` or more with the tables `first`.
+    - `other`: for each neuron of the block, if its pair gives another output with `now`
+      than with `first` in an example.
+    - `near`: for each neuron of the block, the smallest distance of its sum from the
+      threshold in the examples.
+    - `where`: for each neuron of the block, its column in `sums` and `steps`, or -1.
+
+    And `column`: for each neuron of the pool, its column in `out`, or -1.
+
+    `pieces` gives the examples in pieces. `first` and `now` are tables as floats: those
+    of the call of `simpler`, and those of the pool before its first weak neuron leaves.
+    """
+    import torch
+
+    names = sorted(keep)
+    used = np.asarray(used, dtype=bool)
+    device = next(iter(now.values())).device
+    index = torch.as_tensor(np.asarray(lines)[used], device=device)
+    some = {name: torch.as_tensor(np.asarray(keep[name]), device=device) for name in names}
+    width = {
+        name: layout.shape(next(one for one in layout.blocks if one.name == name))[0]
+        for name in names
+    }
+    sums, steps = {name: [] for name in names}, {name: [] for name in names}
+    other = {name: np.zeros(width[name], dtype=bool) for name in names}
+    near = dict.fromkeys(names)
+    # A block of `late` reads the outputs of the second state, where there is one.
+    kinds = {name in layout.chain.late for name in names}
+    out = {kind: [] for kind in kinds}
+    with torch.no_grad():
+        for values in pieces():
+            step = {}
+            for tables, last in ((first, False), (now, True)):
+                left, own = set(names), dict(values)
+                for reader, total in _sums(layout, tables, own, cut, fine):
+                    if reader.name == block.name and last:
+                        for kind in kinds:
+                            read = torch.zeros_like(total)
+                            for name, (begin, end) in layout.rows(block).items():
+                                later = own.get(inner.later(name)) if kind else None
+                                read[:, begin:end] = own[name] if later is None else later
+                            out[kind].append(read[:, index].cpu().numpy())
+                    if reader.name not in names:
+                        continue
+                    name = reader.name
+                    if not last:
+                        step[name] = total >= cut
+                        steps[name].append(step[name][:, some[name]].cpu().numpy())
+                    else:
+                        sums[name].append(total[:, some[name]].cpu().numpy())
+                        # Each neuron of the block, from this piece of the examples.
+                        if len(total):
+                            differ = ((total >= cut) != step[name]).any(dim=0)
+                            other[name] |= differ.cpu().numpy()
+                            close = (total - cut).abs().amin(dim=0).cpu().numpy()
+                            before = near[name]
+                            near[name] = close if before is None else np.minimum(before, close)
+                    left.discard(name)
+                    # No later block of the chain is a reader.
+                    if not left:
+                        break
+
+    def whole(parts, count, kind=np.float64):
+        """One array of the pieces. The pieces are not kept after it."""
+        result = np.concatenate(parts) if parts else np.zeros((0, count), dtype=kind)
+        parts.clear()
+        return result
+
+    out = {kind: whole(parts, int(used.sum())) for kind, parts in out.items()}
+    column = np.full(len(used), -1)
+    column[used] = np.arange(int(used.sum()))
+    state = {"out": {}, "sums": {}, "steps": {}, "other": other, "near": {}, "where": {}}
+    state["column"] = column
+    for name in names:
+        count = len(keep[name])
+        state["out"][name] = out[name in layout.chain.late]
+        state["sums"][name] = whole(sums[name], count)
+        state["steps"][name] = whole(steps[name], count, bool)
+        close = near[name]
+        state["near"][name] = np.full(width[name], float(cut)) if close is None else close
+        where = np.full(width[name], -1)
+        where[np.asarray(keep[name], dtype=np.int64)] = np.arange(count)
+        state["where"][name] = where
+    return state
+
+
+def _without(state, tables, readers, place, cut):
+    """Return what the pairs of the readers of a pool get without the neuron `place` of the
+    pool: for each reader block the neurons with a weight for it, their new sums in each
+    example, and the smallest distance of each neuron of the block from the threshold
+    then. `state` is that of `_pool_state` for the tables `tables`. The sum of a pair
+    changes by what its block reads of the neuron times the weight of the pair for it, and
+    no other sum changes. None if a pair then gives another output in an example than with
+    the tables of the call of `simpler`. The neuron and the pairs with a weight for it
+    must be among those that `state` has columns for."""
+    weights = {}
+    for reader, columns in readers:
+        line = tables[reader.name][:, columns[place]]
+        weights[reader.name] = weights.get(reader.name, 0) + line
+    column = state["column"][place]
+    moved = {}
+    for name, line in weights.items():
+        some = np.flatnonzero(line)
+        kept = state["where"][name][some]
+        if column < 0 or (kept < 0).any():
+            raise ValueError("The search for the weak neurons has no column for a neuron.")
+        read = state["out"][name][:, column]
+        sums = state["sums"][name][:, kept] - np.outer(read, line[some])
+        if ((sums >= cut) != state["steps"][name][:, kept]).any():
+            return None
+        # A pair with no weight for the neuron keeps its outputs.
+        other = state["other"][name].copy()
+        other[some] = False
+        if other.any():
+            return None
+        close = state["near"][name].copy()
+        if len(sums):
+            close[some] = np.abs(sums - cut).min(axis=0)
+        moved[name] = (some, sums, close)
+    return moved
 
 
 def simpler(layout, tables, unit, given, fine=None, device=None, near=None):
@@ -1176,6 +1327,11 @@ def simpler(layout, tables, unit, given, fine=None, device=None, near=None):
             ):
                 continue
             lines = layout.lines_of(block, pool)
+            names = {reader.name for reader, _ in readers}
+            # What the search keeps of the examples (`_pool_state`). It is made with the
+            # first neuron that can leave, for the neurons that are in use then: a neuron
+            # that is not in use does not leave, and a weight that is 0 stays 0.
+            state = None
             # Each neuron that leaves is one neuron in use less.
             for _ in range(len(lines)):
                 used = inner._in_use(layout, new)
@@ -1191,27 +1347,31 @@ def simpler(layout, tables, unit, given, fine=None, device=None, near=None):
                     trial[reader.name][:, columns[place]] = 0
                 # The pairs of the readers that are in use without the neuron.
                 live = inner._in_use(layout, trial)
-                now, same, nearest = floats(trial), True, float(cut)
-                with torch.no_grad():
-                    for values in pieces():
-                        both = zip(
-                            _sums(layout, first, values, cut, fine),
-                            _sums(layout, now, dict(values), cut, fine),
-                            strict=True,
-                        )
-                        for (other, before), (_, after) in both:
-                            if all(other.name != reader.name for reader, _ in readers):
-                                continue
-                            same = same and bool(((before >= cut) == (after >= cut)).all())
-                            mask = np.zeros(layout.shape(other)[0], dtype=bool)
-                            for group in layout.pools[other.name]:
-                                mask[layout.lines_of(other, group)] = live[group]
-                            mask = torch.as_tensor(mask, device=device)
-                            if len(after) and bool(mask.any()):
-                                distance = float((after[:, mask] - cut).abs().min())
-                                nearest = min(nearest, distance)
-                if not same or nearest < near * unit:
+                if state is None:
+                    keep = {}
+                    for reader, columns in readers:
+                        has = (new[reader.name][:, columns[used[pool]]] != 0).any(axis=1)
+                        keep[reader.name] = keep.get(reader.name, False) | has
+                    keep = {name: np.flatnonzero(has) for name, has in keep.items()}
+                    state = _pool_state(
+                        layout, first, floats(new), pieces, block, lines, used[pool], keep,
+                        cut, fine,
+                    )
+                moved = _without(state, new, readers, place, cut)
+                nearest = float(cut)
+                for name in names if moved is not None else ():
+                    other = next(reader for reader, _ in readers if reader.name == name)
+                    mask = np.zeros(layout.shape(other)[0], dtype=bool)
+                    for group in layout.pools[other.name]:
+                        mask[layout.lines_of(other, group)] = live[group]
+                    if count and mask.any():
+                        nearest = min(nearest, float(moved[name][2][mask].min()))
+                if moved is None or nearest < near * unit:
                     break
+                for name, (some, sums, close) in moved.items():
+                    state["sums"][name][:, state["where"][name][some]] = sums
+                    state["other"][name][some] = False
+                    state["near"][name] = close
                 new = trial
                 weak[pool] += 1
     # What the changes do to the outputs and to the sums, in the examples.

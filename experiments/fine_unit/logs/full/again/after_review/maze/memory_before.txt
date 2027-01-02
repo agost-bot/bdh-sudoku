@@ -1,0 +1,5 @@
+The same measure as `memory.txt` for two seeds, with the code of the commit `d32e3bd` and
+the command of `full_maze.sh` for one seed, on 2027-01-02. The two logs of these runs have
+the lines of the first run, and they are not in the repository.
+seed 1200: 62683824 kB
+seed 1340: 61749680 kB
