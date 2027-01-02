@@ -1292,6 +1292,18 @@ def test_the_counter_of_the_full_size_counts_a_set_with_parts_missing(full, tmp_
         f"    {other.name}: other lines",
         "    notes_400.txt: the training of the first run has 4 checks, this one 4: 3 the same",
     ]
+    # A log with the same number of lines and another number: the script names the part.
+    (again / other.name).write_text(other.read_text().replace('"passes": true', '"passes": 1', 1))
+    done = subprocess.run(
+        [sys.executable, str(FOLDER / "full.py"), str(tmp_path)],
+        capture_output=True,
+        text=True,
+        timeout=120,
+    )
+    assert done.returncode == 0, done.stderr
+    place = full.differ(other, again / other.name)
+    assert len(place) == 1 and place[0].endswith("passes")
+    assert done.stdout.splitlines()[-2] == f"    {other.name}: other lines: {place[0]}"
 
 
 def notes_text(rows, fact=None, seed=400):
@@ -1447,9 +1459,30 @@ def test_two_logs_of_a_seed_have_the_same_lines(full, tmp_path):
     ):
         write(second, lines)
         assert not full.same(first, second)
+    # The parts in which two logs with the same number of lines differ: the names on the
+    # way to each, with the seconds and the other parts of `same` left out.
+    assert full.differ(first, first) == []
+    write(second, [hand, training | {"limit": 5}, fact | {"exact": False, "seconds": 1.0}])
+    assert full.differ(first, second) == ["limit", "exact"]
+    changed = fact | {"tried": [{"fits": False, "seconds": 7.0}]}
+    write(second, [kept, hand | rounds, training | {"fine": {"passes": False}}, changed])
+    assert full.differ(first, second) == ["fine.passes", "tried.0.fits"]
+    assert full.differ(second, first) == ["limit", "longest", "fine.passes", "tried.0.fits"]
+    write(second, [hand, fact, training])
+    assert len(full.differ(first, second)) > 4
+    write(second, [hand, training, fact, fact])
+    assert full.differ(first, second) is None
+    assert full.places({"a": [1, {"b": 2}], "c": 1}, {"a": [1, {"b": 3}], "c": 1}) == ["a.1.b"]
+    assert full.places({"a": [1, 2]}, {"a": [1]}) == ["a"] and full.places([1], [2]) == ["0"]
+    assert full.places({"a": 1}, {"b": 1}) == ["a", "b"] and full.places(1.5, 1.5) == []
+    # Two values of other types differ.
+    assert full.places({"a": True, "b": 1}, {"a": 1, "b": 1.0}) == ["a", "b"]
+    assert full.places({"a": None}, {"a": 0}) == ["a"]
+    assert full.places({"a": {}}, {"a": []}) == ["a"]
     # A log with no line, and no log.
     write(second, [])
     assert not full.same(second, second) and not full.same(first, tmp_path / "none.log")
+    assert full.differ(second, second) is None
     # The folders of `again`, each with the set of its first run.
     assert full.AGAIN == {name: name for name in ("maze", *full.SETS)} | {
         "sudoku_0.02_trained": "sudoku_0.02",
@@ -2221,9 +2254,9 @@ def test_the_root_text_has_the_counts_of_the_full_size(full):
     ) in text
     # The tests of this file.
     names = [name for name in globals() if name.startswith("test_")]
-    assert len(names) == 33
+    assert len(names) == 35
     assert (
-        "Thirty-three tests are for `experiments/fine_unit/`: its two counting scripts, its "
+        "Thirty-five tests are for `experiments/fine_unit/`: its two counting scripts, its "
         "four launch scripts, its logs and its text."
     ) in text
 
@@ -2273,6 +2306,185 @@ def test_the_second_runs_of_the_sudoku_of_the_full_size_have_the_lines_of_the_fi
         "their first runs did not print."
     ) in text
     assert "A second run of a seed is no new draw." in text
+
+
+def test_the_second_training_of_a_seed_of_the_sudoku_of_the_full_size(full):
+    """`logs/full/again/sudoku_0.02_trained` has the seed 403 of the set with no stop
+    check and the share 0.02 again, with a new training of `writes`. The second training
+    has the results of the first one, and not each of its numbers."""
+    folder = FULL / "again" / "sudoku_0.02_trained"
+    name = "sudoku_full_0.02_403.log"
+    assert full.again(FULL, "sudoku_0.02_trained") == {name: False}
+    # The log is of the launch script itself: its head has the argument `give_up`, and
+    # the first run had the line of the wrapper. No line names a kept file: the chain
+    # trained.
+    texts, lines = full.read(folder / name)
+    assert texts[0] == f"{SUDOKU_HEAD.format('0.02')}, size full, give_up 0.0, device cuda"
+    assert not [line for line in lines if "kept" in line]
+    assert full.read(FULL / "sudoku_0.02" / name)[0][0] == WRAPPER
+    # Five numbers of the model in fine steps are not those of the first run.
+    other = full.differ(FULL / "sudoku_0.02" / name, folder / name)
+    assert other == [
+        "fine.closest.elim.off",
+        "fine.closest.elim.on",
+        "fine.closest.trail.off",
+        "fine.lesson.largest",
+        "fine.test.largest",
+    ]
+    result = full.sudoku(folder, "sudoku_0.02")
+    before = full.sudoku(FULL / "sudoku_0.02", "sudoku_0.02")
+    assert (result["ran"], result["passed"]) == (1, 1)
+    one, first = result["seeds"][403], before["seeds"][403]
+    assert one["model"] == first["model"] == "fine" and one["stopped"] is None
+    for key in ("examples", "at_check", "above", "right", "grow", "last"):
+        assert one[key] == first[key]
+    line, old = one["line"], first["line"]
+    for part in ("whole", "rounded", "export", "fine_only", "simple"):
+        assert full.places(full.plain(old[part]), full.plain(line[part])) == []
+    assert line["whole"]["wrong_examples"] == 387_148 and not line["whole"]["exact"]
+    largest = [
+        [some["fine"][part]["largest"] for part in ("lesson", "test")] for some in (old, line)
+    ]
+    assert largest == [[0.048157, 0.048706], [0.050537, 0.05101]]
+    assert line["fine"]["lesson"]["wrong"] == line["fine"]["test"]["wrong"] == 0
+    ends = (folder / "sudoku.end").read_text().splitlines()
+    assert len(ends) == 2 and ends[0].startswith("seed 403: exit 0, passed 1, 2027-01-02T")
+    # The checks of the notes: each count of wrong examples is that of the first
+    # training. The loss is the same to the step 122,000, and it differs in some of the
+    # checks after it.
+    notes = [FULL / name / "notes_403.txt" for name in ("sudoku_0.02", "again/sudoku_0.02_trained")]
+    rows = [full.checks(path)[0] for path in notes]
+    count = len(rows[0])
+    both = sum(one == two for one, two in zip(*rows))
+    assert full.twins(*notes, None) == (count, count, both) == (529, 529, 515)
+    assert [row[:3] for row in rows[0]] == [row[:3] for row in rows[1]]
+    apart = [place for place, (one, two) in enumerate(zip(*rows)) if one != two]
+    assert len(apart) == count - both == 14
+    assert rows[0][apart[0] - 1][0] == 122_000 and rows[0][apart[0]][0] == 122_250
+    assert full.twins(*notes, 122_250) == (apart[0], apart[0], apart[0]) == (488, 488, 488)
+    text = text_of()
+    assert (
+        "`sudoku_0.02_trained`: the seed 403 with the share 0.02 and no stop check again, "
+        "with a new training of `writes`. The second training has the results of the first "
+        "one, and not each of its numbers."
+    ) in text
+    assert (
+        f"Each of its {count} checks has the count of wrong examples of the first training. "
+        f"The loss is the same in the {apart[0]} checks to the step 122,000. The "
+        f"{count - apart[0]} checks after it are checks of the two stages of the whole numbers, "
+        f"and the loss differs in {len(apart)} of them."
+    ) in text
+    # The checks after the step 122,000 are of the parts of the whole numbers, and each
+    # check that differs is one of them.
+    assert {row[1] for row in rows[0][: apart[0] - 1]} == {"grow", "calm"}
+    assert {row[1] for row in rows[0][apart[0] - 1 :]} == {"harden", "round"}
+    assert [row[1] for row in rows[0]].count("round") == 2
+    assert (
+        f"{len(other)} numbers of the model in fine steps differ. Its largest error is "
+        "0.051 and not 0.048 in the lesson, and 0.051 and not 0.049 in the test. Three of "
+        "its four numbers `closest`, which say how near a sum comes to its threshold in the "
+        "runs, differ by 1 to 11 steps."
+    ) in text
+    sides = [(block, side) for block in ("elim", "trail") for side in ("on", "off")]
+    closest = [
+        [some["fine"]["closest"][block][side] for block, side in sides] for some in (old, line)
+    ]
+    gaps = sorted(abs(one - two) for one, two in zip(*closest))
+    assert gaps == [0, 1, 2, 11]
+    # The two trainings had the same chain, options, examples and targets: the name of
+    # the kept file of the first run, which has their digest, is in the text.
+    kept = full.read(FULL / "again" / "sudoku_0.02" / name)[1][0]["kept"]
+    assert kept == "sudoku_403_c5e3313d79f74512.pickle" and f"`{kept}`" in text
+    assert "The 11 other runs of a training of the Sudoku did not run again." in text
+    assert "No file of `src` changed between the code of the two runs:" in text
+    assert "Each training of the maze gave each line again, in each of its runs." in text
+    maze = [full.again(FULL, name) for name in ("maze", "after_review/maze")]
+    assert all(len(logs) == 12 and all(logs.values()) for logs in maze)
+    # The text on the seed has the largest error of both trainings.
+    assert "with a largest error of 0.049 of the unit" in text
+    assert (
+        "A second training of this seed, on 2027-01-02, has the same results and a largest "
+        "error of 0.051 of the unit"
+    ) in text
+    assert [round(max(pair), 3) for pair in largest] == [0.049, 0.051]
+
+
+def test_the_runs_of_the_full_size_with_the_code_after_the_review(full):
+    """`logs/full/again/after_review` has the maze again, and the checks of one seed of
+    the Sudoku from its kept training, with the code after the first review."""
+    folder = FULL / "again" / "after_review"
+    logs = full.again(FULL, "after_review/maze")
+    assert sorted(logs) == [f"maze_full_0.02_{seed}.log" for seed in full.MAZE_SEEDS]
+    assert all(logs.values())
+    first, second = full.maze(FULL / "maze"), full.maze(folder / "maze")
+    assert second["passed"] == first["passed"] == 9 and second["parts"] == first["parts"]
+    assert all(one["reason"] is None for one in second["seeds"].values())
+    ends = (folder / "maze" / "maze.end").read_text().splitlines()
+    assert len(ends) == 13 and " Jan  2 " in ends[-1] and ends[-1].endswith("UTC 2027")
+    # The memory of the process of each seed, in GiB: a loop next to the run read it each
+    # 2 seconds. The search for the weak neurons starts for a seed with a model `simple`
+    # whose pool `option` has more neurons in use than places after the spare neurons
+    # left.
+    def memory_of(path):
+        found = {}
+        for words in (line.replace(":", "").split() for line in path.read_text().splitlines()):
+            if words[:1] == ["seed"]:
+                assert words[3] == "kB" and int(words[1]) not in found
+                found[int(words[1])] = int(words[2]) / 2**20
+        return found
+
+    memory = memory_of(folder / "maze" / "memory.txt")
+    assert sorted(memory) == list(full.MAZE_SEEDS)
+    searched = []
+    for seed, one in second["seeds"].items():
+        simple = one["line"]["simple"]
+        if simple is not None:
+            pool = simple["simpler"]["pools"]["option"]
+            assert pool["in_use"] - pool["spare"] >= pool["left"] + pool["weak"]
+            if pool["left"] + pool["weak"] > 1024:
+                searched.append(seed)
+    assert searched == [1200, 1280, 1340, 1360]
+    high = [memory[seed] for seed in searched]
+    low = [value for seed, value in memory.items() if seed not in searched]
+    assert [f"{value:.1f}" for value in (min(high), max(high), min(low), max(low))] == [
+        "12.1", "14.0", "5.4", "5.6"
+    ]
+    # The same measure with the code before the review, for two of these seeds.
+    before = memory_of(folder / "maze" / "memory_before.txt")
+    assert sorted(before) == [1200, 1340]
+    assert all(before[seed] > memory[seed] for seed in before)
+    text = text_of()
+    assert (
+        "`maze`: the 12 trainings of the maze again. Each of the "
+        f"{sum(logs.values())} logs has the lines of its first run, but for the numbers of "
+        "seconds. `memory.txt` has the largest memory of the process of each seed, read "
+        f"each 2 seconds by a loop next to the run: {min(high):.1f} to {max(high):.1f} GiB "
+        f"for the {len(high)} seeds in which the search for the weak neurons starts, and "
+        f"{min(low):.1f} to {max(low):.1f} GiB for the {len(low)} others. With the code of "
+        f"`d32e3bd`, the same measure gave {before[1200]:.1f} GiB for the seed 1200 and "
+        f"{before[1340]:.1f} GiB for the seed 1340 (`memory_before.txt`)."
+    ) in text
+    assert f"and about {max(high) + 1:.0f} GiB of memory" in text
+    # The Sudoku: the checks of the seed 403 from the file that its first run kept.
+    logs = full.again(FULL, "after_review/sudoku_0.02")
+    assert logs == {"sudoku_full_0.02_403.log": True}
+    texts, lines = full.read(folder / "sudoku_0.02" / "sudoku_full_0.02_403.log")
+    assert texts[0] == f"{SUDOKU_HEAD.format('0.02')}, size full, give_up 0.0, device cuda"
+    kept = [line for line in lines if "kept" in line]
+    other = full.read(FULL / "again" / "sudoku_0.02" / "sudoku_full_0.02_403.log")[1]
+    assert len(kept) == 1 and kept == [line for line in other if "kept" in line]
+    result = full.sudoku(folder / "sudoku_0.02", "sudoku_0.02")
+    assert (result["ran"], result["passed"]) == (1, 1)
+    assert result["seeds"][403]["model"] == "fine"
+    ends = (folder / "sudoku_0.02" / "sudoku.end").read_text().splitlines()
+    assert len(ends) == 2 and ends[0].startswith("seed 403: exit 0, passed 1, 2027-01-02T")
+    assert (
+        "`sudoku_0.02`: the checks of the seed 403 with the share 0.02 and no stop check "
+        "again, from the file that its first run kept. Its log has the lines of its first "
+        "run, but for the numbers of seconds and the line with the name of the kept file."
+    ) in text
+    # The commit of the code of these runs is in the branch of the text.
+    assert "`logs/full/again/after_review` has runs with the code of the commit `fb66b62`" in text
 
 
 def test_the_second_run_of_the_maze_of_the_full_size_has_the_lines_of_the_first(full):

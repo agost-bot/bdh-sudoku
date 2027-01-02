@@ -65,7 +65,9 @@ it has a share in its head and such a line.
 **The same lines.** Two logs of a seed have the same lines if their JSON lines are the
 same, with these parts left out: each number of seconds, the line `kept` of a training
 that was read from a file, and a part of `LATER` that the line of the first run does not
-have. The code of the first runs with the stop check did not print these parts.
+have. The code of the first runs with the stop check did not print these parts. For two
+logs with the same number of lines that are not the same, the script prints the parts
+that differ, such as `fine.lesson.largest`.
 """
 
 import json
@@ -322,19 +324,44 @@ def plain(value, drop=()):
     return value
 
 
+def places(one, two, head=""):
+    """Return the parts in which two values of a JSON line differ, each as the names on
+    the way to it with points between them. Two values of other types differ: true is
+    not 1, and 1 is not 1.0."""
+    if isinstance(one, dict) and isinstance(two, dict):
+        found = []
+        for key in sorted(set(one) | set(two)):
+            if key in one and key in two:
+                found += places(one[key], two[key], f"{head}{key}.")
+            else:
+                found.append(f"{head}{key}")
+        return found
+    if isinstance(one, list) and isinstance(two, list) and len(one) == len(two):
+        pairs = enumerate(zip(one, two))
+        return [place for count, (a, b) in pairs for place in places(a, b, f"{head}{count}.")]
+    return [] if type(one) is type(two) and one == two else [head.rstrip(".")]
+
+
+def differ(first, second):
+    """Return the parts in which the lines of two logs of a seed differ, with the parts
+    of `same` left out: `first` is the log of the first run. None if the logs do not have
+    the same number of JSON lines, or if they have none."""
+    lines = [[line for line in read(path)[1] if "kept" not in line] for path in (first, second)]
+    if not lines[0] or len(lines[0]) != len(lines[1]):
+        return None
+    found = []
+    for one, two in zip(*lines):
+        # A part of `LATER` that the first run did not print is left out of both lines.
+        drop = [part for part in LATER.get(one.get("model"), ()) if part not in one]
+        found += places(plain(one, drop), plain(two, drop))
+    return found
+
+
 def same(first, second):
     """Return if two logs of a seed have the same lines (the text at the head of the
     file): `first` is the log of the first run. Two logs with no JSON line are not the
     same."""
-    lines = [[line for line in read(path)[1] if "kept" not in line] for path in (first, second)]
-    if not lines[0] or len(lines[0]) != len(lines[1]):
-        return False
-    for one, two in zip(*lines):
-        # A part of `LATER` that the first run did not print is left out of both lines.
-        drop = [part for part in LATER.get(one.get("model"), ()) if part not in one]
-        if plain(one, drop) != plain(two, drop):
-            return False
-    return True
+    return differ(first, second) == []
 
 
 def again(folder, name):
@@ -450,7 +477,8 @@ def main():
             print(f"again, {name}: {count} of {len(logs)} logs have the lines of the first run")
             for log, good in logs.items():
                 if not good:
-                    print(f"    {log}: other lines")
+                    other = differ(folder / AGAIN[name] / log, folder / "again" / name / log)
+                    print(f"    {log}: other lines" + (f": {', '.join(other)}" if other else ""))
             for notes in sorted((folder / "again" / name).glob("notes_*.txt")):
                 first, second, both = twins(folder / AGAIN[name] / notes.name, notes, None)
                 text = f"    {notes.name}: the training of the first run has {first} checks"

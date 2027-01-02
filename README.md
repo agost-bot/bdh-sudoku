@@ -2009,7 +2009,7 @@ Ten tests read the logs, the notes, the script of the runs or the text of
 Ten tests are for `experiments/removal_at_81/`: its scripts, its logs, its notes and its text.
 Seven tests read the logs or the text of `experiments/formula_count/`.
 Five tests read the logs or the text of `experiments/wide_reads/`.
-Thirty-three tests are for `experiments/fine_unit/`: its two counting scripts, its four launch
+Thirty-five tests are for `experiments/fine_unit/`: its two counting scripts, its four launch
 scripts, its logs and its text.
 A last test reads two
 files of `results/inner/` with the saved outputs of the notebook of the inner neurons. This

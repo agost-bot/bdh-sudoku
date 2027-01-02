@@ -740,7 +740,9 @@ the result of the small size:
   state of the lesson and of the test with a largest error of 0.049 of the unit, and it
   passes each check. The control `rounded` of the seed is wrong in 387,148 states of the
   lesson too, and it is right in each run: 300 of 300 made-up puzzles and 500 of 500
-  puzzles. As at the small size, the runs do not show that the Sudoku needs the fractions.
+  puzzles. As at the small size, the runs do not show that the Sudoku needs the fractions. A
+  second training of this seed, on 2027-01-02, has the same results and a largest error of
+  0.051 of the unit: the text on the second runs of the full size, below, has its numbers.
 - **The runs with no stop check are no fair measure.** They came after the runs with the
   stop check had failed, with a changed method, on seeds whose trainings had been read to
   the step 72,000.
@@ -926,7 +928,8 @@ The results 1 to 3:
   the two scripts came with the commit `d32e3bd`.
 - **The second runs of the full size.** `logs/full/again` has runs of 2027-01-02 with the
   two scripts themselves. A second run of a seed is no new draw. `full.py` compares each
-  log with the log of the first run of its seed. These runs have the code of `d32e3bd`:
+  log with the log of the first run of its seed, and it names the numbers of a log that
+  differ. These runs have the code of `d32e3bd`:
   - `maze`: the 12 trainings of the maze again, on 2027-01-02. Each of the 12 logs has
     the lines of its first run, but for the numbers of seconds.
   - `sudoku_stop_0.02`, `sudoku_stop_0.00155`, `sudoku_0.00155` and `sudoku_0.02`: the
@@ -936,6 +939,48 @@ The results 1 to 3:
     the name of the kept file. The 4 logs of the two sets with the stop check also have
     the rounds of the hand-written model, which the code of their first runs did not
     print.
+  - `sudoku_0.02_trained`: the seed 403 with the share 0.02 and no stop check again, with a
+    new training of `writes`. The second training has the results of the first one, and not
+    each of its numbers. The seed is passed again with its model in fine steps, and the
+    whole numbers, the control `rounded` and each run of a model have the numbers of the
+    first run. Each of its 529 checks has the count of wrong examples of the first training.
+    The loss is the same in the 488 checks to the step 122,000. The 41 checks after it are
+    checks of the two stages of the whole numbers, and the loss differs in 14 of them. 5
+    numbers of the model in fine steps differ. Its largest error is 0.051 and not 0.048 in
+    the lesson, and 0.051 and not 0.049 in the test. Three of its four numbers `closest`,
+    which say how near a sum comes to its threshold in the runs, differ by 1 to 11 steps.
+    The two trainings had the same chain, examples and targets, and the same options that
+    are numbers or texts: the file that each of them kept has the name
+    `sudoku_403_c5e3313d79f74512.pickle`, with a digest of these. No file of `src` changed
+    between the code of the two runs: `trainings.py` got the argument `give_up`, in the
+    place of the wrapper. So a training of the Sudoku of 81 cells on the graphics card does
+    not give each number again, and the step that gives other numbers is not known. Each
+    training of the maze gave each line again, in each of its runs. The head of this log has
+    `give_up 0.0`: the first run had the wrapper. The 11 other runs of a training of the
+    Sudoku did not run again.
+- **The code after these runs.** A review changed the code after `d32e3bd`. `fine.simpler`:
+  the search for the weak neurons keeps numbers of each example only for the neurons in use
+  of a pool and for the pairs with a weight for one of them. Before, it kept them for each
+  neuron of the pool and of its readers: 22 GiB for the seed 1340 of the maze at the full
+  size. `trainings.py`: the argument `train`, and the function of the notes is no part of
+  the name of a kept training. The name of a training with notes is as before. A file that a
+  run with no notes kept before has another name now: the script does not find it, and it
+  trains again. `full_sudoku.sh`: the checks of the share and of the folder of `KEPT`. Both
+  launch scripts read a folder from the folder of the call, also with a variable `CDPATH`.
+  `full.py`: a log of the maze must have the stop check, and notes or a log that end in the
+  middle of a line do not stop the count. Of the files of `src`, only `fine.py` changed: the
+  module of the trainings, `inner.py`, is the same. `logs/full/again/after_review` has runs
+  with the code of the commit `fb66b62`:
+  - `maze`: the 12 trainings of the maze again. Each of the 12 logs has the lines of its
+    first run, but for the numbers of seconds. `memory.txt` has the largest memory of the
+    process of each seed, read each 2 seconds by a loop next to the run: 12.1 to 14.0 GiB
+    for the 4 seeds in which the search for the weak neurons starts, and 5.4 to 5.6 GiB for
+    the 8 others. With the code of `d32e3bd`, the same measure gave 59.8 GiB for the seed
+    1200 and 58.9 GiB for the seed 1340 (`memory_before.txt`). The number grows with the
+    neurons in use of a pool.
+  - `sudoku_0.02`: the checks of the seed 403 with the share 0.02 and no stop check again,
+    from the file that its first run kept. Its log has the lines of its first run, but for
+    the numbers of seconds and the line with the name of the kept file.
 - `tests/test_fine.py`: the tests of the module and of `trainings.py`.
   `tests/test_fine_unit_logs.py`: the tests of `compare.py` and of `full.py`, of the four
   launch scripts, of the logs and of the numbers of this text.
@@ -959,9 +1004,9 @@ The trainings again, into new folders. A second run of the same seeds is no new 
     python experiments/fine_unit/outside.py share=0.0 logs=new_logs/comparison
     python experiments/fine_unit/outside.py share=0.02 logs=new_logs/comparison
 
-The runs of the full size again. The maze takes about 50 minutes, and a training of the
-Sudoku about 2 hours 40 minutes with its checks. The name of a folder of the Sudoku says
-what the set is: `full.py` reads the sets with the names of `logs/full`.
+The runs of the full size again. The maze takes about 50 minutes and about 15 GiB of memory,
+and a training of the Sudoku about 2 hours 40 minutes with its checks. The name of a folder
+of the Sudoku says what the set is: `full.py` reads the sets with the names of `logs/full`.
 
     experiments/fine_unit/full_maze.sh new_logs/full/maze
     experiments/fine_unit/full_sudoku.sh new_logs/full/sudoku_0.02 0.02 off 400 401 402 403
