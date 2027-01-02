@@ -721,7 +721,7 @@ def main():
     if device not in ("cpu", "cuda"):
         raise SystemExit("The argument `device` is cpu or cuda.")
     seeds, unit = options.pop("seeds", "0"), int(options.pop("unit", "65536"))
-    rest = options.pop("rest", None)
+    rest, give_up = options.pop("rest", None), options.pop("give_up", None)
     count = int(options.pop("problems", "300"))
     size = options.pop("size", "small")
     if size not in SUDOKU:
@@ -744,11 +744,23 @@ def main():
         # A share that is no number, below 0, or 1 or more is no share of the examples.
         if not 0.0 <= rest < 1.0:
             raise SystemExit("The argument `rest` is a share: 0 or more, and below 1.")
+    if give_up is not None:
+        try:
+            give_up = float(give_up)
+        except ValueError:
+            give_up = float("nan")
+        if not 0.0 <= give_up <= 1.0:
+            raise SystemExit("The argument `give_up` is a share: from 0 to 1.")
     own = {"tries": 1} | ({} if rest is None else {"rest": rest})
     chain = inner.RULED_WRITES if task == "sudoku" else inner.ANSWER_MAZE[0]
     if chain.name != CHAINS[task]:
         raise SystemExit(f"The chain of the task {task} is not `{CHAINS[task]}`.")
     chain = dataclasses.replace(chain, **own)
+    if give_up is not None:
+        # The share is an option of the chain of the question. Each other chain of the
+        # task keeps the share of the method (`inner.SHARED`).
+        others = tuple(item for item in chain.options if item[0] != "give_up")
+        chain = dataclasses.replace(chain, options=(*others, ("give_up", give_up)))
     study = Study(task, unit, device, count, threads, copies, keep, size == "full")
     script = module_of(HERE.parent / SCRIPTS[task], f"fine_unit_{task}")
     # A chain with no share of its own has that of the method (`inner.SHARED`).
@@ -757,6 +769,8 @@ def main():
     head = f"{head}, tries {chain.tries}, problems {count}, compare {compare}"
     # The lines of the small size are those of the logs before the argument `size`.
     head = head if size == "small" else f"{head}, size {size}"
+    # The head has the share of the stop check only with the argument `give_up`.
+    head = head if give_up is None else f"{head}, give_up {give_up}"
     print(f"{head}, device {device}", flush=True)
     if task == "sudoku":
         study.script = sudoku_script(script, compare, threads, workers)

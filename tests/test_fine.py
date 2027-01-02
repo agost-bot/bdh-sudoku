@@ -3241,7 +3241,7 @@ def test_the_simple_model_of_a_training_that_does_not_fit(
     assert line["export"] == {"model": "simple", "passes": False} == line["fine_only"]
 
 
-def test_the_script_of_the_trainings_checks_its_arguments(trainings, monkeypatch):
+def test_the_script_of_the_trainings_checks_its_arguments(trainings, monkeypatch, capsys):
     calls = []
 
     def loaded(path, name):
@@ -3253,13 +3253,16 @@ def test_the_script_of_the_trainings_checks_its_arguments(trainings, monkeypatch
         return types.SimpleNamespace(main=main, ACCEPT=0)
 
     monkeypatch.setattr(trainings, "module_of", loaded)
-    for name in ("learn", "train", "examples", "ANSWER_MAZE"):
+    for name in ("learn", "train", "examples", "sites_of", "ANSWER_MAZE", "RULED_WRITES"):
         monkeypatch.setattr(inner, name, getattr(inner, name))
     real = (inner.learn, inner.train, inner.examples)
 
     def run(*arguments):
+        """Run the script, and return the head of its log."""
         monkeypatch.setattr(sys, "argv", ["trainings.py", *arguments])
+        capsys.readouterr()
         trainings.main()
+        return capsys.readouterr().out.splitlines()[0]
 
     for arguments, text in (
         (("unit=4", "unit=8"), "twice"),
@@ -3275,11 +3278,19 @@ def test_the_script_of_the_trainings_checks_its_arguments(trainings, monkeypatch
         (("rest=1",), "`rest` is a share"),
         (("rest=2",), "`rest` is a share"),
         (("rest=some",), "`rest` is a share"),
+        (("give_up=-0.1",), "`give_up` is a share"),
+        (("give_up=1.5",), "`give_up` is a share"),
+        (("give_up=nan",), "`give_up` is a share"),
+        (("give_up=off",), "`give_up` is a share"),
     ):
         with pytest.raises(SystemExit, match=text):
             run(*arguments)
     assert not calls and (inner.learn, inner.train, inner.examples) == real
-    run("seeds=400,401", "device=cuda", "threads=3")
+    head = run("seeds=400,401", "device=cuda", "threads=3")
+    assert head == (
+        "task sudoku, chain writes, unit 65536, rest 0.0, tries 1, problems 300, "
+        "compare 2000, device cuda"
+    )
     (file, folder, arguments, chain), patched = calls
     assert (file, folder) == ("learn.py", "never_both")
     small = trainings.SUDOKU["small"].split()
@@ -3287,6 +3298,30 @@ def test_the_script_of_the_trainings_checks_its_arguments(trainings, monkeypatch
                          "threads=3", "workers=4"]
     assert chain == dataclasses.replace(inner.RULED_WRITES, tries=1)
     assert all(new != old for new, old in zip(patched, real, strict=True))
+    # Without `give_up`, the chain has no share of its own for the stop of a training: the
+    # share is that of the method. With it, the chain has this share after its other
+    # options, and the head says so. The share 0 is no stop.
+    options = inner.RULED_WRITES.options
+    assert "give_up" not in dict(options) and inner.SHARED["give_up"] == 0.1
+    head = run("seeds=400", "size=full", "give_up=0")
+    assert head == (
+        "task sudoku, chain writes, unit 65536, rest 0.0, tries 1, problems 300, "
+        "compare 500, size full, give_up 0.0, device cpu"
+    )
+    assert calls[-2][3] == dataclasses.replace(
+        inner.RULED_WRITES, tries=1, options=(*options, ("give_up", 0.0))
+    )
+    assert options and inner.RULED_WRITES.options == options
+    run("seeds=400", "rest=0.02", "give_up=1")
+    assert calls[-2][3].options == (*options, ("give_up", 1.0)) and calls[-2][3].rest == 0.02
+    # A share of the chain itself leaves for the share of the argument.
+    own = dataclasses.replace(inner.RULED_WRITES, options=(("give_up", 0.5), *options))
+    monkeypatch.setattr(inner, "RULED_WRITES", own)
+    run("seeds=400", "give_up=0.25")
+    assert calls[-2][3].options == (*options, ("give_up", 0.25))
+    run("seeds=400")
+    assert calls[-2][3].options == (("give_up", 0.5), *options)
+    monkeypatch.setattr(inner, "RULED_WRITES", dataclasses.replace(own, options=options))
     calls.clear()
     run("task=maze", "seeds=30", "rest=0.0")
     (file, folder, arguments, chain), _ = calls[-2:]
@@ -3295,6 +3330,12 @@ def test_the_script_of_the_trainings_checks_its_arguments(trainings, monkeypatch
     assert (chain.name, chain.tries, chain.rest) == ("moves", 1, 0.0)
     run("task=maze", "seeds=30", "rest=0.02")
     assert calls[-2][3].rest == 0.02
+    # The chain of the maze, with the share of the argument.
+    first = inner.ANSWER_MAZE[0]
+    head = run("task=maze", "seeds=30", "give_up=0")
+    assert head.endswith(", compare 200, give_up 0.0, device cpu")
+    assert calls[-2][3].options == (*first.options, ("give_up", 0.0))
+    assert "give_up" not in dict(first.options)
     # The name of the folder of the copies can have the sign `=`.
     made, real_study = [], trainings.Study
     monkeypatch.setattr(trainings, "Study", lambda *some: made.append(some) or real_study(*some))
